@@ -65,12 +65,13 @@ impl Discovered {
             "capabilities": if self.state != "available" {
                 json!({})
             } else if self.kind == "claude" {
-                json!({ "approvalReview": false, "streaming": false, "tools": false })
+                json!({ "approvalReview": false, "streaming": false, "tools": false, "scope": "off" })
             } else if self.kind == "codex" {
                 // codex 有自己的 shell（基座沙箱兜底），但没有审批卡，工具面只能按沙箱粗分。
-                json!({ "approvalReview": false, "streaming": false, "tools": true })
+                json!({ "approvalReview": false, "streaming": false, "tools": true, "scope": "coarse" })
             } else {
-                json!({ "approvalReview": true, "streaming": true, "tools": true })
+                // 能按工具收窄：exact 是给 Lodge 看的“这具身体能表达多细”。
+                json!({ "approvalReview": true, "streaming": true, "tools": true, "scope": "exact" })
             },
         })
     }

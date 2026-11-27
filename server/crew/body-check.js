@@ -8,7 +8,7 @@ export const bodyIssueOf = (instance, member = null) => (
   instance === undefined || instance === null
     ? ''
     : engineBlockReason(instance) || scopeRefusal({
-      engine: instance.instanceId ?? instance.engine ?? instance.driverKind ?? '',
+      instance,
       permissions: member?.permissions ?? {},
     })
 )

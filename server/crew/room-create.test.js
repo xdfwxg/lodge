@@ -534,7 +534,7 @@ test('a single-vendor studio records the downgrade', async () => {
   // 一家厂商也能组队：这里要的是“只有一家”的降级，不是某一家引擎的工具面。
   const engine = fakeEngine({ available: ['pi'] })
   engine.capabilities = () => ({ provisioning: true, mentions: true, mcp: false })
-  engine.instances = async () => [{ id: 'pi', engine: 'pi', available: true, capabilities: { approvalReview: true, tools: true } }]
+  engine.instances = async () => [{ id: 'pi', engine: 'pi', available: true, capabilities: { approvalReview: true, tools: true, scope: 'exact' } }]
   const result = await run(store, {
     goal: '默认允许同厂商但标注降级',
     roomType: 'studio',

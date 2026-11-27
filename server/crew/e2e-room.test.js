@@ -21,7 +21,7 @@ const scriptedEngine = (store, { approvalReview = true, authenticated, tools } =
   let seq = 0
   return {
     capabilities: () => ({ provisioning: true, mentions: true, mcp: false }),
-    instances: async () => [{ id: 'fake', engine: 'fake', available: true, ...(authenticated === undefined ? {} : { authenticated }), capabilities: { approvalReview, ...(tools === undefined ? {} : { tools }) } }],
+    instances: async () => [{ id: 'fake', engine: 'fake', available: true, ...(authenticated === undefined ? {} : { authenticated }), capabilities: { approvalReview, ...(tools === undefined ? {} : { tools }), scope: 'exact' } }],
     createMemberBot: async ({ name }) => ({ id: `member-${name}`, name, engine: 'fake', model: 'fake-model' }),
     setBotSkills: async (botId, skills) => ({ assignedSkills: skills }),
     createRoom: async ({ name }) => ({ id: `chat-${name}`, sessionRef: `thread-${name}` }),

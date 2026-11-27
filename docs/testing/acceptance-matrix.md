@@ -163,6 +163,8 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 
 ## 最近真实运行
 
+- 2026-11-27：**能力声明改成握手，Lodge 不再认识具体引擎**。之前 `shared/engine-scope.js` 里写着一张 `pi/claude/codex → exact/off/coarse` 的表，和基座 `/api/instances` 的 capabilities 是两份真相。现在基座在 capabilities 里报 `scope`，Lodge 只读它；没报按 `unknown` 处理，需要手就拒绝。验证：`shared/engine-scope.test.js` 五条（含“没报就是 unknown、乱报也是 unknown”）、`server/crew/body-check.test.js`、`server/crew/e2e-room.test.js`；`npm test` 1779 全过。
+
 - 2026-11-27：**收口时核对整轮目标的证明，越界开始记账**。新增 `acceptance/outcomes.js`：把每条契约要求映射到拥有它的那一步，收口时逐条核对“那一步的证明跑绿了没有”，缺一条就把 PASS 改写成平台拒收并写清第几步缺哪条（`review/checks/outcome-proofs.js`，`verified` 之外都算缺）。新增 `server/crew/friction.js`：读别人的副本、改了工作包之外的文件都会被记进本轮 `frictions`（谁、哪一步、什么、被哪条边界挡，最多 20 条），放宽要人看过再动。验证：`server/crew/rooms/studio/acceptance/outcomes.test.js` 四条、`server/crew/rooms/studio/acceptance/review/checks/outcome-proofs.test.js` 四条、`server/crew/friction.test.js` 三条；`npm test` 1778 全过。
 
 - 2026-11-27：**每一步记下它跑在什么边界里**。基座在开回合时把实际落下去的边界（工作副本可写/只读、网络档、读规则、单文件与进程上限、沙箱开没开）记进回合账本，落终态时写进 digest；Lodge 把它挂到结果证据的 `meta.grant`，复核员看到的不只是结果，还有结果是在什么边界里跑出来的。同时补上“驱动必须声明自己能表达多细”：`shared/engine-scope.js` 是唯一声明表（pi/fake = exact、codex = coarse、claude = off），建房体检拿它问一句，表达不了就拒绝并说清原因（验收员要“能执行、不能写”，codex 分不开，就拦下），不再悄悄忽略。验证：`base-rs/pi-driver.test.mjs` 断言 digest 带 grant；`server/crew/live-turn-modules.test.js` 断言结果证据带 grant；`shared/engine-scope.test.js` 四条；`npm run check:sandbox` 仍全绿。
