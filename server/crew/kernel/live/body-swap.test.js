@@ -161,7 +161,7 @@ test('the body carries an editable soul and skills', async () => {
   ])
   assert.match(calls.patched[0].payload.soul, /只做复核，不解释/)
   assert.deepEqual(calls.skills[0].skills, expected)
-  assert.deepEqual(calls.patched[0].payload.mcp.map(grant => grant.server), ['chrome-devtools'])
+  assert.deepEqual(calls.patched[0].payload.lease.mcp.servers, ['chrome-devtools'])
 })
 
 test('an executor cannot add non-browser tools', async () => {

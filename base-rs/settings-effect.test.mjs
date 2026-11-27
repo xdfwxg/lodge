@@ -46,14 +46,7 @@ try {
   const created = await client.createBot({
     name: '设置成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: {
-      soul: '你是执行官',
-      cwd: turnDir,
-      nativeTools: ['read', 'bash'],
-      approvalMode: 'auto',
-      network: 'none',
-      budget: { toolCalls: 50, maxMs: 30_000 },
-    },
+    settings: { soul: '你是执行官', cwd: turnDir, lease: { tools: { native: ['read', 'bash'] }, approval: 'auto', budget: { toolCalls: 50, maxMs: 30_000 }, network: 'none' } },
   })
   const bot = created.bot
   const group = await client.createGroup({ name: '设置生效', memberIds: [bot.id] })
@@ -73,9 +66,7 @@ try {
   // 2. PATCH 之后，同一个成员的下一次回合用的是新设置，不是旧快照。
   await client.patchBot(bot.id, {
     cwd: dataDir,
-    nativeTools: ['read'],
-    approvalMode: 'ask',
-    network: 'proxy',
+    lease: { tools: { native: ['read'] }, approval: 'ask', network: 'proxy' },
   })
   await client.sendGroupMessage(group.group.id, 'ECHO_ENV')
   await waitFor(async () => (await messagesOf(threadId)).filter(message => message.kind === 'digest').length >= 2, 'second digest')
@@ -86,7 +77,7 @@ try {
   assert.match(String(second.httpProxy), /^http:\/\/127\.0\.0\.1:\d+$/, 'network:proxy 时回合经代理')
 
   // 3. 预算也是设置：声明 1 次工具调用，发 3 次就必须在第 1 次之后停下并说清原因。
-  await client.patchBot(bot.id, { budget: { toolCalls: 1, maxMs: 30_000 } })
+  await client.patchBot(bot.id, { lease: { budget: { toolCalls: 1, maxMs: 30_000 } } })
   await client.sendGroupMessage(group.group.id, '多步：3')
   await waitFor(async () => (await messagesOf(threadId)).filter(message => message.kind === 'digest').length >= 3, 'third digest')
   const digest = (await messagesOf(threadId)).filter(message => message.kind === 'digest').at(-1)

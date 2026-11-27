@@ -26,6 +26,10 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
   syncDecisionMembers()
   // 第一个活动就说明成员已经在做活；成员级计时到此为止，后面的长回合交给阶段截止。
   const trackTool = message => {
+    // 回合回执随终态一起到：先把提交换成完整入参，再让后面的捕获读这份。
+    if (message?.kind === 'turn' && message.turn?.receipt !== undefined) {
+      state.applyReceipt(message.turn.turnId ?? message.turnId, message.turn.receipt)
+    }
     state.trackTool(message)
     if (message?.kind !== 'activity') return
     const room = store.readRoom(roomId)

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { gateRefusalsOf, gateSubmissionOf, isGateToolName, rewindRequestOf, resumeRequestOf, stopRequestOf } from './gate.js'
+import { gateRefusalsOf, gateSubmissionOf, isGateToolName, rewindRequestOf, resumeRequestOf, stopRequestOf, workSubmissionOf } from './gate.js'
 import { judgmentFromGate } from './judgment.js'
 
 const verdict = overrides => ({
@@ -12,6 +12,21 @@ const verdict = overrides => ({
     coverage: [{ item: '文件内容正确', evidence: '读了文件并运行检查' }],
     ...overrides,
   }),
+})
+
+test('a work submission is the last valid submit_work call, and only that', () => {
+  const calls = [
+    { name: 'mcp__lodge_gate__submit_work', input: '{"summary":"旧","files":["a.txt"]}' },
+    { name: 'mcp__lodge_gate__submit_work', input: '{"summary":"新","files":["b.txt"]}' },
+    { name: 'mcp__lodge_gate__submit_plan', input: '{"plan":{"stages":[]}}' },
+  ]
+  assert.deepEqual(workSubmissionOf(calls), { summary: '新', files: ['b.txt'] })
+  // 被工具拒掉的调用不是提交。
+  assert.equal(workSubmissionOf([{ name: 'mcp__lodge_gate__submit_work', ok: false, input: '{"summary":"x","files":["a"]}' }]), null)
+  // 缺文件或缺摘要都不算交回。
+  assert.equal(workSubmissionOf([{ name: 'mcp__lodge_gate__submit_work', input: '{"summary":"x","files":[]}' }]), null)
+  assert.equal(workSubmissionOf([{ name: 'mcp__lodge_gate__submit_work', input: '{"summary":"  ","files":["a"]}' }]), null)
+  assert.equal(workSubmissionOf([]), null)
 })
 
 test('a gate verdict arrives without parsing the reply text', () => {

@@ -2,16 +2,8 @@ import { readGateSubmission } from '../../../gate/spool.js'
 import { advanceProgress, NO_PROGRESS_LIMIT } from './progress.js'
 
 // 基座活动里的 input 是给界面看的预览，长方案会被截成「[additional data omitted]」。
-// 判定工具的成功回执带 submissionId；有它就用暂存的完整入参替换预览，平台照旧重新校验。
-const fullToolOf = tool => {
-  const output = typeof tool.output === 'string'
-    ? (() => { try { return JSON.parse(tool.output) } catch { return null } })()
-    : tool.output
-  const submissionId = output?.submissionId
-  if (typeof submissionId !== 'string') return tool
-  const args = readGateSubmission(submissionId)
-  return args === null ? tool : { ...tool, input: JSON.stringify(args) }
-}
+// 完整的提交只在回合回执里：基座记下判定工具交出的 submissionId，平台按它取回落盘的入参。
+// 两份都来自基座，业务不再从活动文本里刮，也不再看工具输出长什么样。
 
 export const createTurnState = ({ store, roomId, emit }) => {
   const turns = new Map()
@@ -32,7 +24,7 @@ export const createTurnState = ({ store, roomId, emit }) => {
     if (message.kind !== 'activity' || typeof message.turnId !== 'string') return
     const calls = turns.get(message.turnId) ?? []
     // 回执里带 ok：被工具拒掉的调用不能当成一次提交，判定侧要按原话让模型重交。
-    const tool = { ...fullToolOf(message.tool ?? {}), ok: message.ok !== false }
+    const tool = { ...(message.tool ?? {}), ok: message.ok !== false }
     // 同一个工具调用会先来“开始”，完成后再补一次回执；后到的版本覆盖前一条，不能当成重复丢掉。
     const itemId = message.tool?.id ?? message.tool?.itemId
     const index = itemId === undefined ? -1 : calls.findIndex(call => (call.id ?? call.itemId) === itemId)
@@ -70,7 +62,22 @@ export const createTurnState = ({ store, roomId, emit }) => {
     if (updated !== null) emit?.('room', updated)
   }
 
+  // 回执到了就把预览换成真提交：按工具名和顺序对上这一回合的调用。
+  const applyReceipt = (turnId, receipt) => {
+    const calls = turns.get(turnId)
+    const submissions = Array.isArray(receipt?.submissions) ? receipt.submissions : []
+    for (const submission of submissions) {
+      if (typeof submission?.submissionId !== 'string') continue
+      const args = readGateSubmission(submission.submissionId)
+      if (args === null) continue
+      const index = (calls ?? []).findIndex(call => call.name === submission.tool && call.ok !== false)
+      if (index < 0) continue
+      calls[index] = { ...calls[index], input: JSON.stringify(args) }
+    }
+  }
+
   return {
+    applyReceipt,
     turns,
     capturedTurns,
     resultRuns,

@@ -6,14 +6,13 @@ import { PROMISE_STATUS } from '../../../../shared/promise.js'
 import { disarmPromise } from '../../promise/queue.js'
 import {
   approvalOf,
-  networkModeOf,
   normalizeRoomPolicy,
   policySummaryOf,
   roomPolicyOf,
 } from '../../../../shared/room-policy.js'
 import { bodyChangeBlocker } from '../../body-change.js'
-import { TURN_BUDGET } from '../../../../shared/turn-budget.js'
-import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor } from '../../tool-scope.js'
+import { turnLeaseFor } from '../../turn-lease.js'
+import { supportsToolScoping } from '../../tool-scope.js'
 import { roomToolsFor } from '../../gate/tool.js'
 import { newWebhookToken, webhookPathOf } from '../../webhook.js'
 
@@ -39,15 +38,13 @@ export const createAdminActions = deps => {
         await engine.patchMemberBot(ref, {
           // 只改权限相关的字段：soul 是建房时按角色生成的，不能拿 spec 里的原文覆盖。
           description: member.station,
-          approval: supportsToolScoping(member.body?.engine) ? approvalOf(policy) : 'ask',
-          mcp: Array.isArray(member.body?.spec?.mcp) ? member.body.spec.mcp : [],
-          roomTools: roomToolsFor(member),
-          toolScope: toolScopeFor(member),
-          nativeTools: nativeToolsFor(member),
-          budget: TURN_BUDGET,
-          profile: executionProfileFor(member, member.body?.engine),
-          limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
-          network: networkModeOf(policy),
+          lease: turnLeaseFor({
+            member,
+            engine: member.body?.engine ?? '',
+            policy,
+            grants: Array.isArray(member.body?.spec?.mcp) ? member.body.spec.mcp : [],
+            roomTools: roomToolsFor(member),
+          }),
           modelSelection: selection,
         })
       } catch (error) {

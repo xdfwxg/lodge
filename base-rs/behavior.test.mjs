@@ -44,36 +44,37 @@ try {
   const created = await client.createBot({
     name: '行为成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { soul: '你是执行官', approvalMode: 'auto', nativeTools: ['read', 'bash'], budget: { toolCalls: 50, maxMs: 60000 } },
+    settings: { soul: '你是执行官', lease: { tools: { native: ['read', 'bash'] }, approval: 'auto', budget: { toolCalls: 50, maxMs: 60000 } } },
   })
   let bootstrap = await client.bootstrap()
   let bot = bootstrap.bots.find(item => item.id === created.bot.id)
   assert.equal(bot.settings.soul, '你是执行官')
-  assert.equal(bot.settings.approvalMode, 'auto')
-  assert.deepEqual(bot.settings.nativeTools, ['read', 'bash'])
-  assert.deepEqual(bot.settings.budget, { toolCalls: 50, maxMs: 60000 })
+  assert.equal(bot.settings.lease.approval, 'auto')
+  assert.deepEqual(bot.settings.lease.tools.native, ['read', 'bash'])
+  assert.deepEqual(bot.settings.lease.budget, { toolCalls: 50, maxMs: 60000 })
 
   // 2. PATCH 的设置字段必须落进 settings（不是顶层的装饰）。
   await client.patchBot(bot.id, {
     soul: '你是新的执行官',
-    approvalMode: 'ask',
-    mcpServers: ['demo'],
-    autoMcpServers: ['demo'],
-    network: 'none',
-    profile: 'strict',
-    nativeTools: ['read'],
-    budget: { toolCalls: 10, maxMs: 5000 },
+    lease: {
+      tools: { native: ['read'] },
+      mcp: { servers: ['demo'], auto: ['demo'] },
+      approval: 'ask',
+      network: 'none',
+      profile: 'strict',
+      budget: { toolCalls: 10, maxMs: 5000 },
+    },
   })
   bootstrap = await client.bootstrap()
   bot = bootstrap.bots.find(item => item.id === created.bot.id)
   assert.equal(bot.settings.soul, '你是新的执行官')
-  assert.equal(bot.settings.approvalMode, 'ask')
-  assert.deepEqual(bot.settings.mcpServers, ['demo'])
-  assert.deepEqual(bot.settings.autoMcpServers, ['demo'])
-  assert.equal(bot.settings.network, 'none')
-  assert.equal(bot.settings.profile, 'strict')
-  assert.deepEqual(bot.settings.nativeTools, ['read'])
-  assert.deepEqual(bot.settings.budget, { toolCalls: 10, maxMs: 5000 })
+  assert.equal(bot.settings.lease.approval, 'ask')
+  assert.deepEqual(bot.settings.lease.mcp.servers, ['demo'])
+  assert.deepEqual(bot.settings.lease.mcp.auto, ['demo'])
+  assert.equal(bot.settings.lease.network, 'none')
+  assert.equal(bot.settings.lease.profile, 'strict')
+  assert.deepEqual(bot.settings.lease.tools.native, ['read'])
+  assert.deepEqual(bot.settings.lease.budget, { toolCalls: 10, maxMs: 5000 })
   assert.equal(bot.soul, undefined, 'settings do not leak to the top level')
 
   // 3. 身份和模型选择仍然在顶层，并且不被设置 patch 弄坏。
@@ -99,27 +100,29 @@ try {
   // 5. settings 的每一个键都写进去、读回来：这些就是服务端真正读的那份。
   await client.patchBot(bot.id, {
     cwd: '/tmp/worker',
-    network: 'proxy',
-    profile: 'standard',
-    limits: { fileBytes: 1048576, processes: 7 },
-    toolScope: { deny: ['mcp:agents:*'] },
-    lease: { read: ['/tmp/worker'], write: [], exec: false, network: [] },
+    lease: {
+      tools: { deny: ['mcp:agents:*'] },
+      network: 'proxy',
+      profile: 'standard',
+      limits: { fileBytes: 1048576, processes: 7 },
+      scope: { read: ['/tmp/worker'], write: [], exec: false, network: [] },
+    },
   })
   bootstrap = await client.bootstrap()
   bot = bootstrap.bots.find(item => item.id === created.bot.id)
   assert.equal(bot.settings.cwd, '/tmp/worker')
-  assert.equal(bot.settings.network, 'proxy')
-  assert.equal(bot.settings.profile, 'standard')
-  assert.deepEqual(bot.settings.limits, { fileBytes: 1048576, processes: 7 })
-  assert.deepEqual(bot.settings.toolScope, { deny: ['mcp:agents:*'] })
-  assert.deepEqual(bot.settings.lease, { read: ['/tmp/worker'], write: [], exec: false, network: [] })
-  // 只改一个字段，别的设置原样保留。
-  await client.patchBot(bot.id, { network: 'none' })
+  assert.equal(bot.settings.lease.network, 'proxy')
+  assert.equal(bot.settings.lease.profile, 'standard')
+  assert.deepEqual(bot.settings.lease.limits, { fileBytes: 1048576, processes: 7 })
+  assert.deepEqual(bot.settings.lease.tools.deny, ['mcp:agents:*'])
+  assert.deepEqual(bot.settings.lease.scope, { read: ['/tmp/worker'], write: [], exec: false, network: [] })
+  // 租约是一个对象：换一份就是整份换，不做字段级合并——合并会造出第二处真相。
+  await client.patchBot(bot.id, { lease: { network: 'none' } })
   bootstrap = await client.bootstrap()
   bot = bootstrap.bots.find(item => item.id === created.bot.id)
-  assert.equal(bot.settings.network, 'none')
-  assert.equal(bot.settings.cwd, '/tmp/worker')
-  assert.deepEqual(bot.settings.budget, { toolCalls: 10, maxMs: 5000 })
+  assert.equal(bot.settings.lease.network, 'none')
+  assert.equal(bot.settings.lease.budget, undefined, '旧租约的字段不会残留')
+  assert.equal(bot.settings.cwd, '/tmp/worker', '租约之外的设置不动')
 
   // 6. 技能库：导入 → 列表 → 启用 → 分配给成员 → 成员读回。
   const skillText = '---\nname: behavior-skill\ndescription: 测试用\n---\n# Skill\n正文\n'
@@ -176,7 +179,7 @@ try {
   assert.equal(bootstrap.groups.find(item => item.id === group.group.id).holds[bot.id], false)
 
   // 10. 删除是真的删：成员和群读回都没有。
-  const doomed = await client.createBot({ name: '临时成员', modelSelection: { instanceId: 'pi', model: '' }, settings: {} })
+  const doomed = await client.createBot({ name: '临时成员', modelSelection: { instanceId: 'pi', model: '' }, settings: { lease: {} } })
   await client.deleteBot(doomed.bot.id)
   assert.equal((await client.bootstrap()).bots.some(item => item.id === doomed.bot.id), false)
   await client.deleteGroup(group.group.id)

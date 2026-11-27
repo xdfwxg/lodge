@@ -46,7 +46,7 @@ try {
   const bot = (await client.createBot({
     name: 'pi 成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { soul: '安静', lease: { read: [], write: [], exec: false, network: [] } },
+    settings: { soul: '安静', lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const group = (await client.createGroup({ name: '重试房', memberIds: [bot.id] })).group
   await client.setupGroup(group.id, {

@@ -12,9 +12,8 @@ import { plainRuntimeError } from '../../base-error.js'
 import { independenceOf } from '../../independence.js'
 import { roomToolsFor } from '../../gate/tool.js'
 import { instancesAtNeed } from '../../instances.js'
-import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor, workCopyFor } from '../../tool-scope.js'
-import { TURN_BUDGET } from '../../../../shared/turn-budget.js'
-import { approvalOf, networkModeOf, roomPolicyOf } from '../../../../shared/room-policy.js'
+import { turnLeaseFor } from '../../turn-lease.js'
+import { roomPolicyOf } from '../../../../shared/room-policy.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../../shared/desktop-mcp.js'
 
 const labelOf = (instances, engineId, model) => {
@@ -119,19 +118,14 @@ export const createBodySwap = ({ store, engine, emit }) => {
       await engine.patchMemberBot(member.body.ref, {
         soul,
         description: member.station,
-        approval: policy === null
-          ? member.approval
-          : (supportsToolScoping(instance.id) ? approvalOf(policy) : 'ask'),
-        mcp: spec.mcp,
-        autoMcpServers: spec.mcp.filter(grant => grant?.approval === 'auto' && typeof grant?.server === 'string').map(grant => grant.server),
-        roomTools: roomToolsFor(member),
-        toolScope: toolScopeFor(member),
-        nativeTools: nativeToolsFor(member),
-        workCopy: workCopyFor(member),
-        budget: TURN_BUDGET,
-        profile: executionProfileFor(member, instance.id),
-        limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
-        network: policy === null ? 'proxy' : networkModeOf(policy),
+        // 换身体换的是同一份授权对象：工具面、副本、MCP、预算、档位一起换。
+        lease: turnLeaseFor({
+          member,
+          engine: instance.id,
+          policy,
+          grants: spec.mcp,
+          roomTools: roomToolsFor(member),
+        }),
         modelSelection: selection,
       })
       // 没有技能可改时不去碰基座的技能库；聊天室成员本来就不挂工具。

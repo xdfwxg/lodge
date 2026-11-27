@@ -105,7 +105,7 @@ try {
   const errorBot = await bot('错误成员')
   const noResultBot = await bot('无终态成员')
   const errorItemBot = await bot('错误项成员')
-  const budgetBot = await bot('预算成员', { budget: { maxMs: 1500 } })
+  const budgetBot = await bot('预算成员', { lease: { budget: { maxMs: 1500 } } })
   const keyBot = await bot('凭据成员')
   // 技能正文不进提示词：清单进提示词，正文由一个只有 use_skill 的 MCP 服务器现取。
   await client.importLibrarySkill('---\nname: lodge-build\n---\n# Build\n先跑最小切片。正文标记 SKILL-BODY-6260')

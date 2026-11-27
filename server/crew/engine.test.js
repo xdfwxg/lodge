@@ -42,16 +42,25 @@ const fakeClient = () => {
   }
 }
 
-test('member prompts and semantic capability settings cross the engine port', async () => {
+test('member prompts and the lease cross the engine port', async () => {
   const client = fakeClient()
   const engine = createEngine({ client })
+  const lease = {
+    tools: { native: [], deny: ['mcp:agents:*'], contract: [] },
+    work: { copy: 'read-only' },
+    mcp: { servers: ['github'], auto: [] },
+    approval: 'ask',
+    budget: { toolCalls: 1000, maxMs: 1000 },
+    profile: 'standard',
+    limits: { fileBytes: 1024, processes: 8 },
+    network: 'proxy',
+  }
   const member = await engine.createMemberBot({
     name: 'PlannerAbc',
     soul: '你是队长',
     description: '规划',
-    approval: 'ask',
     cwd: '/work/planner',
-    mcp: [{ server: 'github', approval: 'ask' }],
+    lease,
   })
 
   assert.equal(member.id, 'member-1')
@@ -61,40 +70,14 @@ test('member prompts and semantic capability settings cross the engine port', as
   assert.equal(client.captured.bot.settings.description, '规划')
   // 工作副本跟着成员走，不能落在房间群里某个人的目录上。
   assert.equal(client.captured.bot.settings.cwd, '/work/planner')
-  assert.equal(client.captured.bot.settings.approvalMode, 'ask')
-  assert.deepEqual(client.captured.bot.settings.mcpServers, ['github'])
-  assert.deepEqual(client.captured.bot.settings.toolScope, { deny: ['mcp:agents:*'] })
+  // 授权只有一个对象，原样送到基座：适配层不逐字段重建，也就漏不掉。
+  assert.deepEqual(client.captured.bot.settings.lease, lease)
   assert.equal(engine.capabilities().mcp, true)
   assert.equal(engine.capabilities().cancel, true)
   assert.equal(engine.capabilities().schedules, false)
 })
 
-test('a body with no engine gets one after a check, instead of failing the room', async () => {
-  const client = fakeClient()
-  let probes = 0
-  const record = state => ({
-    instanceId: 'pi',
-    driverKind: 'pi',
-    displayName: 'Pi',
-    snapshot: { state },
-    models: { default: 'pi/x', options: [] },
-    capabilities: {},
-  })
-  let probed = false
-  client.bootstrap = async () => ({ bots: [], groups: [] })
-  client.instances = async () => ({ instances: [record(probed ? 'available' : 'unknown')] })
-  client.probeInstances = async () => {
-    probes += 1
-    probed = true
-    return { instances: [record('available')] }
-  }
-  const engine = createEngine({ client })
-  await engine.createMemberBot({ name: 'Host', approval: 'ask' })
-  assert.equal(probes, 1, '没检查过就先检查，再选身体')
-  assert.deepEqual(client.captured.bot.modelSelection, { instanceId: 'pi', model: 'pi/x' })
-})
-
-test('a pi member carries the tool grant and the workspace-consented servers', async () => {
+test('the whole lease crosses the port unchanged', async () => {
   const client = fakeClient()
   client.instances = async () => ({ instances: [{
     instanceId: 'pi',
@@ -103,25 +86,26 @@ test('a pi member carries the tool grant and the workspace-consented servers', a
     models: { default: 'm', options: [{ id: 'm' }] },
   }] })
   const engine = createEngine({ client })
-  await engine.createMemberBot({
-    name: 'Worker',
-    engine: 'pi',
-    model: '',
+  const lease = {
+    tools: {
+      native: ['read', 'grep', 'find', 'ls', 'write', 'edit', 'bash'],
+      deny: ['mcp:agents:*', 'mcp:lodge_gate:submit_verdict'],
+      contract: ['mcp__lodge_gate__'],
+    },
+    work: { copy: 'read-write' },
+    mcp: { servers: ['desktop'], auto: ['desktop'] },
     approval: 'auto',
-    mcp: [{ server: 'desktop', approval: 'auto' }],
-    autoMcpServers: ['desktop'],
-    nativeTools: ['read', 'bash'],
-    workCopy: 'read-write',
-    contractTools: ['mcp__lodge_gate__'],
     budget: { toolCalls: 1000, maxMs: 1000 },
-  })
-  assert.deepEqual(client.captured.bot.settings.mcpServers, ['desktop'])
-  assert.deepEqual(client.captured.bot.settings.autoMcpServers, ['desktop'])
-  assert.deepEqual(client.captured.bot.settings.nativeTools, ['read', 'bash'])
-  // 副本读写是产品声明：适配层不许把它漏掉，基座缺了就当只读。
-  assert.equal(client.captured.bot.settings.workCopy, 'read-write')
-  // 判定工具前缀漏了就会被当成外部工具、弹出审批卡，回合白等。
-  assert.deepEqual(client.captured.bot.settings.contractTools, ['mcp__lodge_gate__'])
+    profile: 'standard',
+    limits: { fileBytes: 1024, processes: 8 },
+    network: 'proxy',
+  }
+  await engine.createMemberBot({ name: 'Worker', engine: 'pi', model: '', lease })
+  // 一个对象、一处声明：副本读写、判定工具前缀、原生工具、MCP 都跟着它走。
+  assert.deepEqual(client.captured.bot.settings.lease, lease)
+  assert.equal(client.captured.bot.settings.mcpServers, undefined)
+  assert.equal(client.captured.bot.settings.nativeTools, undefined)
+  assert.equal(client.captured.bot.settings.workCopy, undefined)
 })
 
 test('instances say whether they were checked, and a check happens only on request', async () => {
@@ -175,37 +159,30 @@ test('private member threads deliver messages but carry the private flag', () =>
   assert.equal(events[1].message.text, '公开内容')
 })
 
-test('a role tool scope is merged with the base agents deny', async () => {
+test('a body patch sends the lease as one object', async () => {
   const client = fakeClient()
   const engine = createEngine({ client })
-  await engine.createMemberBot({
-    name: 'Worker',
-    soul: '你是执行官',
-    toolScope: { deny: ['mcp:lodge_gate:*'] },
-  })
-  assert.deepEqual(client.captured.bot.settings.toolScope, {
-    deny: ['mcp:agents:*', 'mcp:lodge_gate:*'],
-  })
-})
-
-test('a body patch keeps semantic fields on this side of the port', async () => {
-  const client = fakeClient()
-  const engine = createEngine({ client })
+  const lease = {
+    tools: { native: ['read'], deny: ['mcp:agents:*'], contract: [] },
+    work: { copy: 'read-only' },
+    mcp: { servers: ['github'], auto: [] },
+    approval: 'ask',
+    budget: { toolCalls: 1000, maxMs: 1000 },
+    profile: 'standard',
+    limits: { fileBytes: 1024, processes: 8 },
+    network: 'proxy',
+  }
   const result = await engine.patchMemberBot('bot-1', {
     soul: '新性格',
     description: '工位',
-    approval: 'ask',
-    mcp: [{ server: 'github', approval: 'ask' }],
-    roomTools: ['lodge_gate'],
+    lease,
     modelSelection: { instanceId: 'pi', model: 'deepseek/deepseek-flash' },
   })
   assert.equal(result.threadId, 'thread-1')
   assert.deepEqual(client.captured.botPatch.payload, {
     soul: '新性格',
     description: '工位',
-    approvalMode: 'ask',
-    mcpServers: ['github', 'lodge_gate'],
-    toolScope: { deny: ['mcp:agents:*'] },
+    lease,
     modelSelection: { instanceId: 'pi', model: 'deepseek/deepseek-flash' },
   })
 })
@@ -276,16 +253,21 @@ test('exact mention ids cross the engine port with the text', async () => {
   assert.equal(result.messageId, 'm1')
 })
 
-test('room tools are mounted next to external MCP grants', async () => {
+test('room tools ride in the lease next to external MCP grants', async () => {
   const client = fakeClient()
   const engine = createEngine({ client })
-  await engine.createMemberBot({
-    name: 'PlannerAbc',
+  const lease = {
+    tools: { native: [], deny: ['mcp:agents:*'], contract: [] },
+    work: { copy: 'read-only' },
+    mcp: { servers: ['github', 'lodge-planner-room-abc123'], auto: [] },
     approval: 'ask',
-    mcp: [{ server: 'github', approval: 'ask' }],
-    roomTools: ['lodge-planner-room-abc123'],
-  })
-  assert.deepEqual(client.captured.bot.settings.mcpServers, ['github', 'lodge-planner-room-abc123'])
+    budget: { toolCalls: 1000, maxMs: 1000 },
+    profile: 'strict',
+    limits: { fileBytes: 1024, processes: 8 },
+    network: 'proxy',
+  }
+  await engine.createMemberBot({ name: 'PlannerAbc', lease })
+  assert.deepEqual(client.captured.bot.settings.lease.mcp.servers, ['github', 'lodge-planner-room-abc123'])
 })
 
 test('a member engine binds to an available runtime instance', async () => {
@@ -547,23 +529,14 @@ test('an explicit CREW_MODEL override wins over the base default bot, loudly', a
     delete process.env.CREW_MODEL_INSTANCE
     delete process.env.CREW_MODEL
     const baseClient = fakeClient()
-    await createEngine({ client: baseClient }).createMemberBot({
-      name: '默认',
-      budget: { toolCalls: 200, maxMs: 1_800_000 },
-    })
+    await createEngine({ client: baseClient }).createMemberBot({ name: '默认' })
     assert.deepEqual(baseClient.captured.bot.modelSelection, { instanceId: 'claude', model: 'claude-sonnet-5' })
 
     process.env.CREW_MODEL_INSTANCE = 'pi'
     process.env.CREW_MODEL = 'deepseek/deepseek-flash'
     const overrideClient = fakeClient()
-    await createEngine({ client: overrideClient }).createMemberBot({
-      name: '覆盖',
-      budget: { toolCalls: 200, maxMs: 1_800_000 },
-    })
+    await createEngine({ client: overrideClient }).createMemberBot({ name: '覆盖' })
     assert.deepEqual(overrideClient.captured.bot.modelSelection, { instanceId: 'pi', model: 'deepseek/deepseek-flash' })
-    // 预算只在执行它的驱动上传；base 默认模型那条路不带这个字段。
-    assert.deepEqual(overrideClient.captured.bot.settings.budget, { toolCalls: 200, maxMs: 1_800_000 })
-    assert.equal(baseClient.captured.bot.settings.budget, undefined)
     assert.ok(
       warnings.some(line => line.includes('CREW_MODEL_INSTANCE') && line.includes('覆盖基座默认模型')),
       'the silent override becomes a startup warning',
@@ -598,24 +571,26 @@ test('pi members carry the sandbox declarations from the product layer', async (
     },
   }
   const engine = createEngine({ client })
-  await engine.createMemberBot({
-    name: 'Pi',
-    engine: 'pi',
+  const lease = {
+    tools: { native: [], deny: ['mcp:agents:*'], contract: [] },
+    work: { copy: 'read-only' },
+    mcp: { servers: [], auto: [] },
+    approval: 'ask',
+    budget: { toolCalls: 1000, maxMs: 1000 },
     profile: 'strict',
     limits: { fileBytes: 1024, processes: 8 },
     network: 'proxy',
-  })
-  assert.equal(captured.bot.settings.profile, 'strict')
-  assert.deepEqual(captured.bot.settings.limits, { fileBytes: 1024, processes: 8 })
-  assert.equal(captured.bot.settings.network, 'proxy')
+  }
+  await engine.createMemberBot({ name: 'Pi', engine: 'pi', lease })
+  assert.equal(captured.bot.settings.lease.profile, 'strict')
+  assert.deepEqual(captured.bot.settings.lease.limits, { fileBytes: 1024, processes: 8 })
+  assert.equal(captured.bot.settings.lease.network, 'proxy')
 
   await engine.patchMemberBot('pi-1', {
     modelSelection: { instanceId: 'pi', model: 'pi/default' },
-    profile: 'standard',
-    limits: { fileBytes: 2048, processes: 16 },
-    network: 'none',
+    lease: { ...lease, profile: 'standard', limits: { fileBytes: 2048, processes: 16 }, network: 'none' },
   })
-  assert.equal(captured.patch.profile, 'standard')
-  assert.deepEqual(captured.patch.limits, { fileBytes: 2048, processes: 16 })
-  assert.equal(captured.patch.network, 'none')
+  assert.equal(captured.patch.lease.profile, 'standard')
+  assert.deepEqual(captured.patch.lease.limits, { fileBytes: 2048, processes: 16 })
+  assert.equal(captured.patch.lease.network, 'none')
 })

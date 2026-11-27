@@ -94,7 +94,7 @@ try {
   const echoBot = (await client.createBot({
     name: 'claude 聊天成员',
     modelSelection: { instanceId: 'claude', model: '' },
-    settings: { ...baseSettings, soul: '你是小陈，说话简短。' },
+    settings: {  ...baseSettings, soul: '你是小陈，说话简短。' },
   })).bot
   const errorBot = (await client.createBot({
     name: '错误成员',
@@ -109,7 +109,7 @@ try {
   const budgetBot = (await client.createBot({
     name: '预算成员',
     modelSelection: { instanceId: 'claude', model: '' },
-    settings: { ...baseSettings, budget: { maxMs: 1500 } },
+    settings: {  ...baseSettings, lease: { budget: { maxMs: 1500 } } },
   })).bot
   const modelBot = (await client.createBot({
     name: '指定模型成员',

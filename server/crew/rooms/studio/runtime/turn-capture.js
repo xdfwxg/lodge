@@ -227,6 +227,29 @@ export const createTurnCapture = ({
       state.turns.delete(turnId)
       writeTurn('stopped', { stopReason })
       store.appendEvent(roomId, 'turn.stopped', { turnId, memberId, stage: stageIndex, stopReason })
+      // 没交回是一次可以马上纠正的事实：先提醒一次交点东西，不立刻判死。
+      // 只提醒一次；还是不交，才按“没有交回”处理，房间亮出退回重做的卡。
+      if (
+        stopReason === 'incomplete' &&
+        assignment !== null &&
+        ['created', 'sent', 'working'].includes(assignment.status) &&
+        assignment.flags?.closureNudge !== true &&
+        typeof sendToMember === 'function'
+      ) {
+        updateAssignment(store, assignment.id, { flags: { ...(assignment.flags ?? {}), closureNudge: true } })
+        store.appendMessage(roomId, {
+          kind: 'system',
+          text: `${memberDisplayName(room, memberId)} 这一回合没有交回结果；已经提醒它用 lodge_gate_submit_work 交回。`,
+          meta: { kind: 'turn_incomplete', turnId },
+        })
+        void Promise.resolve(sendToMember(memberId, [
+          '这一回合没有交回结果。',
+          '做完后用 lodge_gate_submit_work 交回：summary 一句话写清交回了什么，files 列出这次改动的文件路径（相对仓库根）。',
+          '交付物没齐就说明卡在哪，不要交空清单。',
+        ].join('\n'))).catch(() => {})
+        emit?.('room', store.readRoom(roomId))
+        return
+      }
       if (assignment !== null && ['created', 'sent', 'working'].includes(assignment.status)) {
         transitionAssignment(store, assignment.id, 'failed', {
           resultText: stopReason === 'stopped' ? '回合被停下' : '回合没有跑完',
@@ -248,9 +271,13 @@ export const createTurnCapture = ({
           }
         }
       }
+      // 没交回不是“没跑完”：它跑完了，但没有任何结构性提交，平台不拿文字当结果。
+      const stopLabel = stopReason === 'incomplete'
+        ? '没有交回结果'
+        : stopReason === 'stopped' ? '被停下' : stopReason
       store.appendMessage(roomId, {
         kind: 'system',
-        text: `${memberDisplayName(room, memberId)} 这一回合没有跑完（${stopReason === 'stopped' ? '被停下' : stopReason}）；这一步还没有交回。`,
+        text: `${memberDisplayName(room, memberId)} 这一回合没有跑完（${stopLabel}）；这一步还没有交回。`,
         // 重启后基座会重放这一回合；带上 turnId，seed 认得它已经处理过。
         meta: { kind: 'turn_stopped', turnId },
       })

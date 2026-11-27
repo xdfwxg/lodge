@@ -615,6 +615,11 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
                 let duration = frame.get("durationMs").and_then(Value::as_u64);
+                // 判定提交号是回执的一部分：平台自己记，不再让业务从活动文本里刮。
+                // 各家 runtime 把 structuredContent 放在 result 顶层、或包一层、或塞进 content 文本里，
+                // 这里递归找 `submissionId`，不猜某一种形状。
+                let submission = submission_of(&output);
+                app.turns.note_tool(&ctx.turn_id, name, ok, submission.as_deref());
                 let input = tool_args.remove(item).unwrap_or_default();
                 app.events.emit(message_frame(
                     &ctx.thread_id,
@@ -852,6 +857,26 @@ fn step_of(name: &str, input: &str) -> Value {
 }
 
 /// 工具活动的消息形状：Lodge 的房间判定靠它取回执，界面拿它显示这一回合做了什么。
+/// 从工具结果里找判定提交号：形状由 runtime 决定，键名是平台约定的。
+fn submission_of(output: &str) -> Option<String> {
+    fn find(value: &serde_json::Value) -> Option<String> {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(serde_json::Value::String(id)) = map.get("submissionId") {
+                    if !id.is_empty() {
+                        return Some(id.clone());
+                    }
+                }
+                map.values().find_map(find)
+            }
+            serde_json::Value::Array(items) => items.iter().find_map(find),
+            serde_json::Value::String(text) => serde_json::from_str::<serde_json::Value>(text).ok().and_then(|inner| find(&inner)),
+            _ => None,
+        }
+    }
+    serde_json::from_str::<serde_json::Value>(output).ok().and_then(|value| find(&value))
+}
+
 fn activity_message(
     ctx: &DriverContext,
     item_id: &str,
@@ -954,6 +979,18 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn a_submission_id_is_found_whatever_shape_the_runtime_uses() {
+        let flat = r#"{"kind":"work","ok":true,"submissionId":"flat-1"}"#;
+        let wrapped = r#"{"content":[{"type":"text","text":"ok"}],"structuredContent":{"submissionId":"wrapped-1"}}"#;
+        let nested_text = r#"{"content":[{"type":"text","text":"{\"submissionId\":\"nested-1\"}"}]}"#;
+        assert_eq!(submission_of(flat).as_deref(), Some("flat-1"));
+        assert_eq!(submission_of(wrapped).as_deref(), Some("wrapped-1"));
+        assert_eq!(submission_of(nested_text).as_deref(), Some("nested-1"));
+        assert_eq!(submission_of("{}"), None);
+        assert_eq!(submission_of("not json"), None);
+    }
+
     fn activity_says_what_the_tool_is_touching() {
         // 房间和界面靠这一步说“在跑什么”；只有工具名等于看不见。
         let bash = step_of("bash", r#"{"command":"cd /tmp && rm -rf vnl\nnpm test"}"#);

@@ -16,8 +16,14 @@ test('tool scope never narrows native tools: claudeAgent cannot run with that se
   }
 })
 
-test('the executor and chat members hide the whole room gate', () => {
-  assert.deepEqual(toolScopeFor({ roleKind: 'executor' }).deny, ['mcp:agents:*', 'mcp:lodge_gate:*', 'mcp:ogb:ask_user'])
+test('the executor only keeps submit_work; chat members hide the whole gate', () => {
+  const executor = toolScopeFor({ roleKind: 'executor' }).deny
+  // 结果要有一个结构性出口：执行官只拿到 submit_work，方案和判定都看不见。
+  assert.equal(executor.includes('mcp:lodge_gate:submit_work'), false)
+  for (const tool of ['submit_verdict', 'submit_decision', 'submit_plan', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round']) {
+    assert.ok(executor.includes(`mcp:lodge_gate:${tool}`), tool)
+  }
+  assert.ok(executor.includes('mcp:ogb:ask_user'))
   assert.deepEqual(toolScopeFor({ roleKind: 'participant' }).deny, ['mcp:agents:*', 'mcp:lodge_gate:*'])
 })
 

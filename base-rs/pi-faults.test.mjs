@@ -67,7 +67,7 @@ try {
   const killed = (await client.createBot({
     name: '被杀的执行官',
     modelSelection: { instanceId: 'pi', model },
-    settings: { lease: { read: [], write: [], exec: false, network: [] } },
+    settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const killedGroup = (await client.createGroup({ name: '杀进程', memberIds: [killed.id] })).group
   await client.setupGroup(killedGroup.id, {
@@ -96,10 +96,7 @@ try {
   const hung = (await client.createBot({
     name: '挂住的执行官',
     modelSelection: { instanceId: 'pi', model },
-    settings: {
-      lease: { read: [], write: [], exec: false, network: [] },
-      budget: { toolCalls: 50, maxMs: 6_000 },
-    },
+    settings: { lease: { budget: { toolCalls: 50, maxMs: 6_000 }, scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const hungGroup = (await client.createGroup({ name: '挂住', memberIds: [hung.id] })).group
   await client.setupGroup(hungGroup.id, {

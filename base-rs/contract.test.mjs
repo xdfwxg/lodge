@@ -96,7 +96,7 @@ try {
   const bot = (await client.createBot({
     name: '验收员',
     modelSelection: { instanceId: 'fake', model: 'fake/echo' },
-    settings: { toolScope: { deny: [] } },
+    settings: { lease: { tools: { deny: [] } } },
   })).bot
   assert.equal(typeof bot.id, 'string')
 
@@ -196,7 +196,7 @@ try {
   const second = (await client.createBot({
     name: '第二位',
     modelSelection: { instanceId: 'fake', model: 'fake/echo' },
-    settings: { toolScope: { deny: [] } },
+    settings: { lease: { tools: { deny: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, second.id] })
   await client.sendGroupMessage(group.id, '点你', { mentions: [second.id] })
@@ -209,7 +209,7 @@ try {
   const unsupported = (await client.createBot({
     name: '未接入',
     modelSelection: { instanceId: 'gemini', model: '' },
-    settings: { toolScope: { deny: [] } },
+    settings: { lease: { tools: { deny: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, second.id, unsupported.id] })
   const beforeUnsupported = events.length

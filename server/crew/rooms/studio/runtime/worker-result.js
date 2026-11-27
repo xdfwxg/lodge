@@ -3,6 +3,7 @@ import { evidenceStageOf, evidenceView } from '../../../evidence.js'
 // 一次回合的收尾规则都在这一个文件里；编排在 turn-capture.js。
 import { createHash } from 'node:crypto'
 import { memberDisplayName } from '../../../members/labels.js'
+import { workSubmissionOf } from '../../../../../shared/gate.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { dispatchOf } from '../../../assignment-projections.js'
@@ -29,7 +30,9 @@ export const captureWorkerResult = async (deps) => {
 
     // 同一个回合可能从群聊和成员线程各重放一次：和这位成员在这一步的最后一条证据比，
     // 不看时间窗——事实是“同一段话已经记过”，不是“两分钟内”。
-    const replyText = String(turn.reply ?? '').trim()
+    // 交回只认结构性提交：submit_work 的摘要就是这一步的结果，回复里的文字不是。
+    const work = workSubmissionOf(calls)
+    const replyText = String(work?.summary ?? turn.reply ?? '').trim()
     const lastByMember = evidenceView(store.readMessages(roomId))
       .latest(message => message.authorId === memberId && evidenceStageOf(message) === stage)
     const duplicated = replyText !== '' && memberId !== null &&
@@ -77,7 +80,7 @@ export const captureWorkerResult = async (deps) => {
       kind: 'evidence',
       authorId: memberId ?? 'worker',
       ts: Date.now(),
-      text: redactSecrets(turn.reply || summary),
+      text: redactSecrets(work?.summary || turn.reply || summary),
       meta: {
         kind: 'turn',
         vcs: vcsOf(room),
@@ -93,6 +96,9 @@ export const captureWorkerResult = async (deps) => {
           hookCoverage: turn.hookCoverage,
         }, null, 2)),
         capturedAt: new Date().toISOString(),
+        // 结果挂在工作项上：提交、判定和退回都以它为单位，不再靠消息反推。
+        ...(assignment === null || assignment === undefined ? {} : { workItemId: assignment.id }),
+        ...(work === null ? {} : { submittedFiles: work.files }),
         // 这一步实际跑在什么边界里：平台自己的事实，随结果一起进证据。
         ...(turn.grant === undefined ? {} : { grant: turn.grant }),
       },

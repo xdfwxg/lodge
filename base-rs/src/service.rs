@@ -9,7 +9,10 @@ use uuid::Uuid;
 
 use crate::drivers::{self, DriverContext, DriverKind};
 use crate::events::{group_frame, runtime_frame};
-use crate::model::{native_tools_of, work_copy_writable, Lease, TurnOutcome, TurnUsage};
+use crate::model::{
+    lease_approval, lease_contract_tools, lease_limits, lease_mcp_auto, lease_mcp_servers,
+    lease_network, lease_profile, native_tools_of, work_copy_writable, Lease, TurnOutcome, TurnUsage,
+};
 use crate::sandbox::{Network, TurnInputs, TurnSandbox};
 use crate::state::{driver_kind_of, App};
 use crate::turns::{settle, CancelToken, TurnHandle};
@@ -169,7 +172,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         }
     };
     let native_tools = native_tools_of(&settings);
-    let auto_mcp_servers: Vec<String> = crate::model::string_list(settings.get("autoMcpServers"))
+    let auto_mcp_servers: Vec<String> = lease_mcp_auto(&settings)
         .into_iter()
         .filter(|name| name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-'))
         .collect();
@@ -214,7 +217,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     }
     // 成员的声明优先：none 整轮不出网；model 只走“只放行模型厂商”的代理；
     // 没声明才走默认白名单。要代理却没有代理就失败，不在沙箱里静默放开。
-    let declared = settings.get("network").and_then(Value::as_str).unwrap_or("");
+    let declared = lease_network(&settings).unwrap_or("");
     let network = match network_for(
         declared,
         app.egress.as_ref().map(|proxy| proxy.port),
@@ -241,19 +244,10 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             });
         }
     };
-    let strict = settings.get("profile").and_then(Value::as_str) == Some("strict");
-    let file_bytes = settings
-        .get("limits")
-        .and_then(|limits| limits.get("fileBytes"))
-        .and_then(Value::as_u64);
-    let processes = settings
-        .get("limits")
-        .and_then(|limits| limits.get("processes"))
-        .and_then(Value::as_u64)
-        .map(|value| value as u32);
-    let approval_mode = settings
-        .get("approvalMode")
-        .and_then(Value::as_str)
+    let strict = lease_profile(&settings) == Some("strict");
+    let (file_bytes, processes) = lease_limits(&settings);
+    let processes = processes.map(|value| value as u32);
+    let approval_mode = lease_approval(&settings)
         .filter(|mode| *mode == "ask" || *mode == "auto")
         .unwrap_or("ask")
         .to_string();
@@ -262,7 +256,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     // 壳会把所有工具变成同一个名字，审批看不到真实工具，角色规则也失准。
     let mut servers = serde_json::Map::new();
     let mut mcp_tools = Vec::new();
-    for name in crate::model::string_list(settings.get("mcpServers")) {
+    for name in lease_mcp_servers(&settings) {
         match app.store.mcp_server(&name) {
             Ok(Some(mut server)) => {
                 if server.get("enabled").and_then(Value::as_bool) == Some(false) {
@@ -291,7 +285,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     local_ports.dedup();
 
     // 契约工具由 Lodge 声明前缀；基座只做透传，不认“哪个服务器是判定工具”。
-    let contract_tools = crate::model::string_list(settings.get("contractTools"));
+    let contract_tools = lease_contract_tools(&settings);
     let kind = driver_kind_of(&bot);
     // 严格档的读白名单要知道引擎装在哪：pi / claude / codex 各用各的入口。
     let engine_binary = match kind {
@@ -403,6 +397,8 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     if let Some(grant) = sandbox.as_ref().map(|sandbox| sandbox.grant()) {
         app.turns.record_grant(&turn_id, grant);
     }
+    // 回执里原样带回这一回合生效的租约：业务对照它就知道实际拿到了什么。
+    app.turns.record_lease(&turn_id, settings.get("lease").cloned().unwrap_or(Value::Null));
     drivers::spawn(
         app.clone(),
         kind,

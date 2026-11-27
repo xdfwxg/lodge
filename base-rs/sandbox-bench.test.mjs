@@ -94,16 +94,18 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
       name: '基准成员',
       modelSelection: { instanceId: 'pi', model: '' },
       settings: {
-      cwd: work,
-      nativeTools: [],
-      limits: { fileBytes: 8 * 1024 * 1024 },
-      ...(strict ? { profile: 'strict' } : {}),
-    },
+        cwd: work,
+        lease: {
+          ...(strict ? { profile: 'strict' } : {}),
+          tools: { native: [] },
+          limits: { fileBytes: 8 * 1024 * 1024 },
+        },
+      },
     })).bot
     const siblingBot = (await client.createBot({
       name: '兄弟成员',
       modelSelection: { instanceId: 'pi', model: '' },
-      settings: { cwd: sibling, nativeTools: [] },
+      settings: { cwd: sibling, lease: { tools: { native: [] } } },
     })).bot
     const group = (await client.createGroup({ name: `基准房-${label}`, memberIds: [probeBot.id, siblingBot.id] })).group
     await client.setupGroup(group.id, {
@@ -117,7 +119,7 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
     const otherBot = (await client.createBot({
       name: '别的房间成员',
       modelSelection: { instanceId: 'pi', model: '' },
-      settings: { cwd: otherRoom, nativeTools: [] },
+      settings: { cwd: otherRoom, lease: { tools: { native: [] } } },
     })).bot
     const otherGroup = (await client.createGroup({ name: `别的房间-${label}`, memberIds: [otherBot.id] })).group
     await client.setupGroup(otherGroup.id, {

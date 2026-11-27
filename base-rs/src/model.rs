@@ -27,11 +27,11 @@ impl Lease {
         }
     }
 
-    /// 从 bot 的 settings 里取显式租约；没有声明就是拒绝，不猜。
+    /// 从回合租约里取显式范围；没有声明就是拒绝，不猜。
     pub fn from_settings(settings: &Value) -> Self {
         let declared = settings
             .get("lease")
-            .or_else(|| settings.get("toolScope"))
+            .and_then(|lease| lease.get("scope"))
             .cloned()
             .unwrap_or(Value::Null);
         if declared.is_null() {
@@ -87,7 +87,7 @@ pub struct TurnBudget {
 
 /// 显式声明的预算；没声明或写了不合理的值，用基座的安全默认，不放开成无限。
 pub fn budget_of(settings: &Value) -> TurnBudget {
-    let declared = settings.get("budget");
+    let declared = lease_of(settings).get("budget");
     TurnBudget {
         tool_calls: declared
             .and_then(|budget| budget.get("toolCalls"))
@@ -107,10 +107,48 @@ pub fn budget_of(settings: &Value) -> TurnBudget {
     }
 }
 
+/// 一回合的完整授权只有一个对象：工具面、副本读写、MCP、预算、档位、网络。
+/// 基座只读这一个键；新增声明只改产品层的一处，不会在某个白名单里被悄悄丢掉。
+pub fn lease_of(settings: &Value) -> &Value {
+    settings.get("lease").unwrap_or(&Value::Null)
+}
+
+pub fn lease_contract_tools(settings: &Value) -> Vec<String> {
+    string_list(lease_of(settings).get("tools").and_then(|tools| tools.get("contract")))
+}
+
+pub fn lease_mcp_servers(settings: &Value) -> Vec<String> {
+    string_list(lease_of(settings).get("mcp").and_then(|mcp| mcp.get("servers")))
+}
+
+pub fn lease_mcp_auto(settings: &Value) -> Vec<String> {
+    string_list(lease_of(settings).get("mcp").and_then(|mcp| mcp.get("auto")))
+}
+
+pub fn lease_profile(settings: &Value) -> Option<&str> {
+    lease_of(settings).get("profile").and_then(Value::as_str)
+}
+
+pub fn lease_network(settings: &Value) -> Option<&str> {
+    lease_of(settings).get("network").and_then(Value::as_str)
+}
+
+pub fn lease_approval(settings: &Value) -> Option<&str> {
+    lease_of(settings).get("approval").and_then(Value::as_str)
+}
+
+pub fn lease_limits(settings: &Value) -> (Option<u64>, Option<u64>) {
+    let limits = lease_of(settings).get("limits");
+    (
+        limits.and_then(|value| value.get("fileBytes")).and_then(Value::as_u64),
+        limits.and_then(|value| value.get("processes")).and_then(Value::as_u64),
+    )
+}
+
 /// bot 设置里的显式原生工具授权；没声明就是没有授权，不按房型猜。
 /// 不在这里维护工具名白名单：pi 升级多出新工具时，Lodge 声明就能用，基座不用改。
 pub fn native_tools_of(settings: &Value) -> Vec<String> {
-    let mut tools: Vec<String> = string_list(settings.get("nativeTools"))
+    let mut tools: Vec<String> = string_list(lease_of(settings).get("tools").and_then(|tools| tools.get("native")))
         .into_iter()
         .filter(|name| !name.trim().is_empty())
         .collect();
@@ -119,16 +157,20 @@ pub fn native_tools_of(settings: &Value) -> Vec<String> {
     tools
 }
 
-/// 工作副本能不能写，只看调用方声明的 `workCopy`。
-/// 不从 `nativeTools` 推导：同一件事两个来源，改一处就会漏。缺声明按不可写（未知不等于允许）。
+/// 工作副本能不能写，只看租约里的 `work.copy`。
+/// 不从工具名单推导：同一件事两个来源，改一处就会漏。缺声明按不可写（未知不等于允许）。
 pub fn work_copy_writable(settings: &Value) -> bool {
-    settings.get("workCopy").and_then(Value::as_str) == Some("read-write")
+    lease_of(settings)
+        .get("work")
+        .and_then(|work| work.get("copy"))
+        .and_then(Value::as_str)
+        == Some("read-write")
 }
 
 /// Lodge 的工具选择是 `native:<name>` / `mcp:<server>:<name>`；pi 认的是 `name` / `mcp__server__name`。
 /// 只翻译 deny 清单：allow 清单是基座自己的工具面前提，不在这里二次解释。
 pub fn exclude_tools_of(settings: &Value) -> Vec<String> {
-    let deny = string_list(settings.get("toolScope").and_then(|scope| scope.get("deny")));
+    let deny = string_list(lease_of(settings).get("tools").and_then(|tools| tools.get("deny")));
     let mut tools: Vec<String> = deny
         .into_iter()
         .filter_map(|selector| {
@@ -161,6 +203,8 @@ pub(crate) fn string_list(value: Option<&Value>) -> Vec<String> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TurnOutcome {
     Completed,
+    /// 跑完了，但没有交回结果：租约要求闭环，回执里却没有任何提交。
+    Incomplete,
     Stopped,
     Failed,
     Expired,
@@ -170,6 +214,7 @@ impl TurnOutcome {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Completed => "completed",
+            Self::Incomplete => "incomplete",
             Self::Stopped => "stopped",
             Self::Failed => "failed",
             Self::Expired => "expired",
@@ -215,11 +260,11 @@ mod tests {
         assert_eq!(fallback.tool_calls, DEFAULT_TOOL_CALLS);
         assert_eq!(fallback.max_ms, DEFAULT_MAX_MS);
         assert_eq!(fallback.idle_ms, DEFAULT_IDLE_MS);
-        let declared = budget_of(&json!({ "budget": { "toolCalls": 12, "maxMs": 5000, "idleMs": 90_000 } }));
+        let declared = budget_of(&json!({ "lease": { "budget": { "toolCalls": 12, "maxMs": 5000, "idleMs": 90_000 } } }));
         assert_eq!(declared.tool_calls, 12);
         assert_eq!(declared.max_ms, 5000);
         assert_eq!(declared.idle_ms, 90_000);
-        let nonsense = budget_of(&json!({ "budget": { "toolCalls": 0, "maxMs": 10, "idleMs": 1 } }));
+        let nonsense = budget_of(&json!({ "lease": { "budget": { "toolCalls": 0, "maxMs": 10, "idleMs": 1 } } }));
         assert_eq!(nonsense.tool_calls, DEFAULT_TOOL_CALLS);
         assert_eq!(nonsense.max_ms, DEFAULT_MAX_MS);
         assert_eq!(nonsense.idle_ms, DEFAULT_IDLE_MS);
@@ -227,11 +272,11 @@ mod tests {
 
     #[test]
     fn work_copy_writability_is_declared_not_guessed_from_tools() {
-        assert!(work_copy_writable(&json!({ "workCopy": "read-write" })));
-        assert!(!work_copy_writable(&json!({ "workCopy": "read-only" })));
+        assert!(work_copy_writable(&json!({ "lease": { "work": { "copy": "read-write" } } })));
+        assert!(!work_copy_writable(&json!({ "lease": { "work": { "copy": "read-only" } } })));
         assert!(!work_copy_writable(&json!({})), "没声明就是不可写");
         assert!(
-            !work_copy_writable(&json!({ "nativeTools": ["bash", "write", "edit"] })),
+            !work_copy_writable(&json!({ "lease": { "tools": { "native": ["bash", "write", "edit"] } } })),
             "工具名单不是写权限的声明"
         );
     }
@@ -240,7 +285,7 @@ mod tests {
     fn native_tools_come_from_the_declaration_without_a_hardcoded_list() {
         assert!(native_tools_of(&json!({})).is_empty(), "没声明就是没有工具");
         assert_eq!(
-            native_tools_of(&json!({ "nativeTools": ["bash", "read", "rm", "read"] })),
+            native_tools_of(&json!({ "lease": { "tools": { "native": ["bash", "read", "rm", "read"] } } })),
             vec!["bash".to_string(), "read".to_string(), "rm".to_string()],
             "重复的丢掉；名字不靠基座白名单，pi 升级多出的工具声明就能用"
         );
@@ -249,7 +294,7 @@ mod tests {
     #[test]
     fn denied_tools_are_translated_for_pi() {
         let settings = json!({
-            "toolScope": { "deny": ["mcp:agents:*", "mcp:probe:submit_verdict", "native:bash"] }
+            "lease": { "tools": { "deny": ["mcp:agents:*", "mcp:probe:submit_verdict", "native:bash"] } }
         });
         assert_eq!(
             exclude_tools_of(&settings),

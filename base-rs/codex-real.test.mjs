@@ -82,7 +82,7 @@ try {
       const bot = (await client.createBot({
         name: '真实 codex',
         modelSelection: { instanceId: 'codex', model: codex.models?.default ?? 'deepseek-chat' },
-        settings: { lease: { read: [], write: [], exec: false, network: [] } },
+        settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
       })).bot
       const group = (await client.createGroup({ name: '真实 codex 房', memberIds: [bot.id] })).group
       await client.setupGroup(group.id, {

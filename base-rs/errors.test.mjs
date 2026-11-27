@@ -47,7 +47,7 @@ try {
       () => client.createBot({
         name: '写不进去',
         modelSelection: { instanceId: 'fake', model: 'fake/echo' },
-        settings: { toolScope: { deny: [] } },
+        settings: { lease: { tools: { deny: [] } } },
       }),
       /base 500/,
     )
@@ -58,7 +58,7 @@ try {
     const created = await client.createBot({
       name: '写进去了',
       modelSelection: { instanceId: 'fake', model: 'fake/echo' },
-      settings: { toolScope: { deny: [] } },
+      settings: { lease: { tools: { deny: [] } } },
     })
     assert.equal(typeof created.bot?.id, 'string')
 

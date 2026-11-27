@@ -116,6 +116,8 @@ pub struct TurnRegistry {
     waiters: Mutex<HashMap<String, oneshot::Sender<Decision>>>,
     /// 每回合真正落下去的边界；回合开跑时记下，落终态时写进 digest。
     grants: Mutex<HashMap<String, serde_json::Value>>,
+    /// 回合回执：生效的租约、工具调用、判定提交。基座是唯一写者，业务只读。
+    receipts: Mutex<HashMap<String, serde_json::Value>>,
 }
 
 impl TurnRegistry {
@@ -173,6 +175,43 @@ impl TurnRegistry {
     fn take_grant(&self, turn_id: &str) -> Option<serde_json::Value> {
         self.grants.lock().ok()?.remove(turn_id)
     }
+    /// 回合开跑时记下实际生效的租约；回执里原样带回，业务不用再猜。
+    pub fn record_lease(&self, turn_id: &str, lease: serde_json::Value) {
+        if let Ok(mut receipts) = self.receipts.lock() {
+            let entry = receipts
+                .entry(turn_id.to_string())
+                .or_insert_with(|| serde_json::json!({ "toolCalls": [], "submissions": [] }));
+            entry["lease"] = lease;
+        }
+    }
+
+    /// 工具调用落一条：名字、是否成功、判定提交号（如果有）。
+    pub fn note_tool(&self, turn_id: &str, name: &str, ok: bool, submission: Option<&str>) {
+        if let Ok(mut receipts) = self.receipts.lock() {
+            let entry = receipts
+                .entry(turn_id.to_string())
+                .or_insert_with(|| serde_json::json!({ "toolCalls": [], "submissions": [] }));
+            if let Some(calls) = entry.get_mut("toolCalls").and_then(serde_json::Value::as_array_mut) {
+                // 回执要有界：一次回合再长，也只留前 200 条。
+                if calls.len() < 200 {
+                    calls.push(serde_json::json!({
+                        "name": name,
+                        "ok": ok,
+                        "at": crate::store::now(),
+                    }));
+                }
+            }
+            if let Some(id) = submission {
+                if let Some(list) = entry.get_mut("submissions").and_then(serde_json::Value::as_array_mut) {
+                    list.push(serde_json::json!({ "tool": name, "submissionId": id }));
+                }
+            }
+        }
+    }
+
+    fn take_receipt(&self, turn_id: &str) -> Option<serde_json::Value> {
+        self.receipts.lock().ok()?.remove(turn_id)
+    }
 
     /// 只有当前回合能声明终态；第二次调用返回 false。
     pub fn claim(&self, thread_id: &str, turn_id: &str) -> bool {
@@ -223,7 +262,28 @@ pub fn settle(
         return;
     }
     let grant = registry.take_grant(turn_id);
-    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, grant);
+    let mut receipt = registry.take_receipt(turn_id);
+    // 闭环：租约要求交回、回执里却没有任何提交，就不能算完成。
+    // 基座只判断“有没有闭环”，交回的东西好不好仍然由房间的验收规则回答。
+    let mut outcome = outcome;
+    let mut text = text.to_string();
+    if let Some(entry) = receipt.as_mut() {
+        let required = entry
+            .get("lease")
+            .and_then(|lease| lease.get("closure"))
+            .and_then(serde_json::Value::as_str)
+            == Some("required");
+        let submitted = entry
+            .get("submissions")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|list| !list.is_empty());
+        entry["closure"] = serde_json::json!({ "required": required, "submitted": submitted });
+        if outcome == TurnOutcome::Completed && required && !submitted {
+            outcome = TurnOutcome::Incomplete;
+            text = "这一回合没有交回结果（没有调用提交工具）；这一步还没有交回。".to_string();
+        }
+    }
+    finish(store, events, thread_id, bot_id, turn_id, outcome, &text, usage, grant, receipt);
     // 跑通的一回合是这台引擎能用的最硬证据；失败不归到引擎头上。
     crate::discovery::note_turn(store, bot_id, outcome);
 }
@@ -239,7 +299,7 @@ pub fn settle_forced(
     text: &str,
     usage: &TurnUsage,
 ) {
-    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, None);
+    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, None, None);
 }
 
 fn finish(
@@ -252,6 +312,7 @@ fn finish(
     text: &str,
     usage: &TurnUsage,
     grant: Option<serde_json::Value>,
+    receipt: Option<serde_json::Value>,
 ) {
     let at = now();
     // 耗时从回合账本的起点算起；读不到起点才记 0（例如恢复时行已不在），不猜。
@@ -270,6 +331,15 @@ fn finish(
             "text": text,
             "turnId": turn_id,
             "turnTerminal": true,
+            "from": { "botId": bot_id },
+        }),
+        TurnOutcome::Incomplete => json!({
+            "id": uuid::Uuid::new_v4().to_string(),
+            "at": at,
+            "role": "agent",
+            "kind": "incomplete",
+            "text": text,
+            "turnId": turn_id,
             "from": { "botId": bot_id },
         }),
         TurnOutcome::Stopped => json!({
@@ -310,6 +380,13 @@ fn finish(
     // 边界事实随终态一起走：这是平台实际落下去的，不是谁声明的。
     if let Some(grant) = grant {
         digest["grant"] = grant;
+    }
+    // 回合回执：实际生效的租约、每个工具调用、判定提交都在这里。
+    // 业务读这一份，不再从活动文本里拼；没有发生就是没有，不猜。
+    if let Some(mut receipt) = receipt {
+        receipt["outcome"] = json!(outcome.as_str());
+        receipt["at"] = json!(at);
+        digest["receipt"] = receipt;
     }
     events.emit(message_frame(
         thread_id,
@@ -556,6 +633,7 @@ pub fn recover(
                 "基座重启：这一回合没有完成。",
                 &TurnUsage::default(),
                 None,
+                None,
             ),
             Err(error) => {
                 eprintln!("lodge-base-slice: 读回合账本失败: {error}");
@@ -568,6 +646,7 @@ pub fn recover(
                     TurnOutcome::Failed,
                     "基座重启：这一回合没有完成。",
                     &TurnUsage::default(),
+                    None,
                     None,
                 );
             }

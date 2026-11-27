@@ -63,10 +63,7 @@ try {
   const bot = (await client.createBot({
     name: 'pi 成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: {
-      soul: '你是小林，先找漏洞，再谈信心。',
-      lease: { read: [], write: [], exec: false, network: [] },
-    },
+    settings: { soul: '你是小林，先找漏洞，再谈信心。', lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const group = (await client.createGroup({ name: 'pi 契约房', memberIds: [bot.id] })).group
   await client.setupGroup(group.id, {
@@ -104,7 +101,7 @@ try {
   const noNetBot = (await client.createBot({
     name: '断网成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { network: 'none' },
+    settings: { lease: { network: 'none' } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, noNetBot.id] })
   await client.sendGroupMessage(group.id, '网络模式', { mentions: [noNetBot.id] })
@@ -143,7 +140,7 @@ try {
   const toolBot = (await client.createBot({
     name: '工具成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { soul: '你是执行官', nativeTools: ['bash', 'read'] },
+    settings: { soul: '你是执行官', lease: { tools: { native: ['bash', 'read'] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id] })
   await client.sendGroupMessage(group.id, '工具', { mentions: [toolBot.id] })
@@ -175,11 +172,7 @@ try {
   const mcpBot = (await client.createBot({
     name: '挂载成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: {
-      nativeTools: ['read'],
-      mcpServers: ['gate'],
-      toolScope: { deny: ['mcp:gate:hidden', 'native:bash'] },
-    },
+    settings: { lease: { tools: { native: ['read'], deny: ['mcp:gate:hidden', 'native:bash'] }, mcp: { servers: ['gate'] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id] })
   await client.sendGroupMessage(group.id, '挂载', { mentions: [mcpBot.id] })
@@ -214,7 +207,7 @@ try {
   const urlBot = (await client.createBot({
     name: '远端成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { nativeTools: ['read'], mcpServers: ['remote'] },
+    settings: { lease: { tools: { native: ['read'] }, mcp: { servers: ['remote'] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, urlBot.id] })
   await client.sendGroupMessage(group.id, '挂载', { mentions: [urlBot.id] })
@@ -253,12 +246,67 @@ try {
   assert.match(String(activity.message.tool.input), /契约/)
   assert.equal(typeof activity.message.turnId, 'string')
 
+  // 回合回执：实际生效的租约、工具调用、判定提交都在 digest 里，业务不必再拼活动文本。
+  await waitFor(
+    () => events.some(event => event.type === 'message'
+      && event.message?.kind === 'turn'
+      && event.message?.turn?.turnId === activity.message.turnId
+      && event.message?.turn?.receipt?.submissions?.some(item => item.submissionId === 'sub-1')),
+    'the digest carries the turn receipt',
+  )
+  const receiptTurn = events.find(event => event.type === 'message'
+    && event.message?.kind === 'turn'
+    && event.message?.turn?.turnId === activity.message.turnId)
+  const receipt = receiptTurn.message.turn.receipt
+  assert.equal(receipt.outcome, 'completed')
+  assert.ok(receipt.lease !== undefined, '回执带实际生效的租约')
+  assert.ok(
+    receipt.toolCalls.some(call => call.name === 'mcp__lodge_gate__submit_plan' && call.ok === true),
+    '回执逐个记下工具调用',
+  )
+  assert.deepEqual(receipt.submissions, [{
+    tool: 'mcp__lodge_gate__submit_plan',
+    submissionId: 'sub-1',
+  }])
+
+  // 闭环：租约要求交回，但这一回合没有调用任何提交工具——基座记成 incomplete，不当完成。
+  const silentBot = (await client.createBot({
+    name: '未交回成员',
+    modelSelection: { instanceId: 'pi', model: '' },
+    settings: { lease: { closure: 'required', tools: { native: [] } } },
+  })).bot
+  const silentGroup = (await client.createGroup({ name: '闭环房', memberIds: [silentBot.id] })).group
+  await client.setupGroup(silentGroup.id, {
+    action: 'complete',
+    cwd: '/tmp',
+    bulletin: 'x',
+    defaultResponder: { kind: 'member', botId: silentBot.id },
+  })
+  const unsubscribeSilent = engine.subscribe({
+    roomId: silentGroup.id,
+    sessionRef: silentGroup.threadId,
+    onEvent: event => events.push(event),
+    onState: () => {},
+  })
+  await client.sendGroupMessage(silentGroup.id, 'hello', { mentions: [silentBot.id] })
+  await waitFor(
+    () => events.some(event => event.type === 'message'
+      && event.message?.kind === 'turn'
+      && event.message?.turn?.stopReason === 'incomplete'),
+    'a required closure without a submission is not completed',
+  )
+  const silentTurn = events.find(event => event.type === 'message'
+    && event.message?.kind === 'turn'
+    && event.message?.turn?.stopReason === 'incomplete')
+  assert.deepEqual(silentTurn.message.turn.receipt.closure, { required: true, submitted: false })
+  unsubscribeSilent?.()
+
   // 工作目录属于成员：同一个群里每个成员可以有自己的副本，群目录只是兜底。
   const ownDir = mkdtempSync(join(tmpdir(), 'lodge-own-cwd-'))
   const cwdBot = (await client.createBot({
     name: '目录成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { cwd: ownDir, nativeTools: [] },
+    settings: { cwd: ownDir, lease: { tools: { native: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, cwdBot.id] })
   await client.sendGroupMessage(group.id, '工作目录', { mentions: [cwdBot.id] })
@@ -277,7 +325,7 @@ try {
   const siblingBot = (await client.createBot({
     name: '兄弟成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { cwd: siblingDir, nativeTools: [] },
+    settings: { cwd: siblingDir, lease: { tools: { native: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, cwdBot.id, siblingBot.id] })
   await client.sendGroupMessage(group.id, `读兄弟:${join(siblingDir, 'secret.txt')}`, { mentions: [cwdBot.id] })
@@ -320,7 +368,7 @@ try {
   const processBot = (await client.createBot({
     name: '进程成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { cwd: '/tmp', nativeTools: [], limits: { processes: 4 } },
+    settings: { cwd: '/tmp', lease: { tools: { native: [] }, limits: { processes: 4 } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, processBot.id] })
   const beforeStorm = events.length
@@ -336,7 +384,7 @@ try {
   const budgetBot = (await client.createBot({
     name: '预算成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { nativeTools: ['read'], budget: { toolCalls: 2 } },
+    settings: { lease: { tools: { native: ['read'] }, budget: { toolCalls: 2 } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, budgetBot.id] })
   const beforeBudget = events.length
@@ -351,7 +399,7 @@ try {
   const slowBot = (await client.createBot({
     name: '时间预算成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { nativeTools: ['read'], budget: { maxMs: 1500 } },
+    settings: { lease: { tools: { native: ['read'] }, budget: { maxMs: 1500 } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, budgetBot.id, slowBot.id] })
   const beforeDeadline = events.length
@@ -367,7 +415,7 @@ try {
   const idleBot = (await client.createBot({
     name: '沉默预算成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { nativeTools: ['read'], budget: { idleMs: 1200, maxMs: 60000 } },
+    settings: { lease: { tools: { native: ['read'] }, budget: { idleMs: 1200, maxMs: 60000 } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, budgetBot.id, slowBot.id, idleBot.id] })
   const beforeIdle = events.length

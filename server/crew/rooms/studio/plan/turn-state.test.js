@@ -26,14 +26,17 @@ test('a cut tool preview is replaced by the full submission the gate stored', ()
   }
   const submissionId = writeGateSubmission(args)
   const turns = state()
+  // 活动里只有界面预览；完整提交来自回合回执。
   turns.trackTool({
     kind: 'activity',
     turnId: 'turn-1',
     tool: {
       name: 'mcp__lodge_gate__submit_plan',
       input: '{"plan":{"stages":[{"packages":[{"clauseIds":["[additional data omitted]"]}]}]}}',
-      output: JSON.stringify({ ok: true, kind: 'plan', submissionId }),
     },
+  })
+  turns.applyReceipt('turn-1', {
+    submissions: [{ tool: 'mcp__lodge_gate__submit_plan', submissionId }],
   })
   const call = turns.turns.get('turn-1')[0]
   assert.deepEqual(JSON.parse(call.input), args)
@@ -61,7 +64,10 @@ test('a completed tool call replaces the started preview for the same item', () 
     tool: { id: 'call-1', name: 'mcp__lodge_gate__submit_plan', input: '{"truncated":true}' },
   }
   turns.trackTool(base)
-  turns.trackTool({ ...base, tool: { ...base.tool, output: JSON.stringify({ ok: true, submissionId }) } })
+  turns.trackTool(base)
+  turns.applyReceipt('turn-4', {
+    submissions: [{ tool: 'mcp__lodge_gate__submit_plan', submissionId }],
+  })
   assert.equal(turns.turns.get('turn-4').length, 1)
   assert.deepEqual(JSON.parse(turns.turns.get('turn-4')[0].input), args)
 })
@@ -76,7 +82,7 @@ test('a call without a gate receipt keeps its activity input', () => {
   assert.equal(turns.turns.get('turn-2')[0].input, '{"command":"ls"}')
 })
 
-test('a receipt without the full submission leaves the preview alone', () => {
+test('a receipt without a usable submission leaves the preview alone', () => {
   const turns = state()
   turns.trackTool({
     kind: 'activity',
@@ -84,9 +90,9 @@ test('a receipt without the full submission leaves the preview alone', () => {
     tool: {
       name: 'mcp__lodge_gate__submit_plan',
       input: '{"truncated":true}',
-      output: JSON.stringify({ ok: true, kind: 'plan' }),
     },
   })
+  turns.applyReceipt('turn-3', { submissions: [{ tool: 'mcp__lodge_gate__submit_plan', submissionId: 'missing' }] })
   assert.equal(turns.turns.get('turn-3')[0].input, '{"truncated":true}')
 })
 

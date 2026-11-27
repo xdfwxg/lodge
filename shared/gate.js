@@ -7,6 +7,7 @@ export const GATE_SERVER_NAME = 'lodge_gate'
 
 export const GATE_TOOL_NAMES = Object.freeze({
   submit_verdict: 'verdict',
+  submit_work: 'work',
   submit_decision: 'planner',
   submit_plan: 'plan',
   adjust_member_model: 'model',
@@ -119,6 +120,24 @@ export const gateSubmissionOf = (calls, {
       at,
     })
     if (judgment !== null) return judgment
+  }
+  return null
+}
+
+// 执行官交回结果：摘要 + 交付文件清单。没有这次提交的回合就是没有闭环，平台不拿文字当结果。
+export const workSubmissionOf = calls => {
+  if (!Array.isArray(calls)) return null
+  for (const call of [...calls].reverse()) {
+    if (toolKind(call?.name) !== 'work' || refused(call)) continue
+    const input = parseInput(call?.input)
+    if (input === null) continue
+    const summary = String(input.summary ?? '').trim().slice(0, 4000)
+    const files = (Array.isArray(input.files) ? input.files : [])
+      .map(item => (typeof item === 'string' ? item.trim() : (typeof item?.path === 'string' ? item.path.trim() : '')))
+      .filter(item => item !== '')
+      .slice(0, 50)
+    if (summary === '' || files.length === 0) continue
+    return { summary, files }
   }
   return null
 }

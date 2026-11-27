@@ -50,7 +50,7 @@ try {
   const bot = (await client.createBot({
     name: '真实 pi',
     modelSelection: { instanceId: 'pi', model: pi.models?.default ?? '' },
-    settings: { lease: { read: [], write: [], exec: false, network: [] } },
+    settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const group = (await client.createGroup({ name: '真实 pi 房', memberIds: [bot.id] })).group
   await client.setupGroup(group.id, {
@@ -76,7 +76,7 @@ try {
   const strictBot = (await client.createBot({
     name: '严格成员',
     modelSelection: { instanceId: 'pi', model: pi.models?.default ?? '' },
-    settings: { profile: 'strict', lease: { read: [], write: [], exec: false, network: [] } },
+    settings: { lease: { profile: 'strict', scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, strictBot.id] })
   const beforeStrict = (await client.threadMessages(group.threadId)).messages.length

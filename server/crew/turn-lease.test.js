@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { hostLease, turnLeaseFor } from './turn-lease.js'
+
+const executor = {
+  roleKind: 'executor',
+  approval: 'auto',
+  permissions: { read: true, write: true, exec: true },
+}
+
+test('an executor lease is one object with tools, copy, mcp, budget and sandbox', () => {
+  const lease = turnLeaseFor({
+    member: executor,
+    engine: 'pi',
+    grants: [{ server: 'desktop', approval: 'auto' }, { server: 'github', approval: 'ask' }],
+    roomTools: ['lodge_gate'],
+    contractTools: ['mcp__lodge_gate__'],
+  })
+  assert.deepEqual(lease.tools.native, ['read', 'grep', 'find', 'ls', 'write', 'edit', 'bash'])
+  assert.ok(lease.tools.deny.includes('mcp:agents:*'), 'agents 协调面所有成员都隐藏')
+  assert.deepEqual(lease.tools.contract, ['mcp__lodge_gate__'])
+  assert.equal(lease.work.copy, 'read-write')
+  assert.deepEqual(lease.mcp.servers, ['desktop', 'github', 'lodge_gate'])
+  assert.deepEqual(lease.mcp.auto, ['desktop'], '工作区已同意的提供方不再逐条问')
+  assert.equal(lease.approval, 'auto')
+  assert.equal(lease.profile, 'standard')
+  assert.equal(lease.network, 'proxy')
+  assert.ok(lease.budget.toolCalls > 0)
+  assert.ok(lease.limits.processes > 0)
+})
+
+test('a planner lease is read-only and cannot submit verdicts', () => {
+  const lease = turnLeaseFor({
+    member: { roleKind: 'planner', permissions: { read: true } },
+    engine: 'pi',
+  })
+  assert.deepEqual(lease.tools.native, ['read', 'grep', 'find', 'ls'])
+  assert.equal(lease.work.copy, 'read-only')
+  assert.ok(lease.tools.deny.some(selector => selector.includes('submit_verdict')))
+  assert.deepEqual(lease.mcp.servers, [])
+})
+
+test('room policy decides approval and network; an engine that cannot scope keeps asking', () => {
+  const policy = { files: 'direct', network: 'model', external: 'auto' }
+  const scoped = turnLeaseFor({ member: executor, engine: 'pi', policy })
+  assert.equal(scoped.network, 'model')
+  assert.equal(scoped.approval, 'auto', '支持收窄的引擎可以按房间策略省掉逐次审批')
+  const blunt = turnLeaseFor({ member: executor, engine: 'codex', policy })
+  assert.equal(blunt.approval, 'ask', '收窄不了的引擎只能继续问人')
+})
+
+test('a host seat has no tools, a read-only copy and the strict profile', () => {
+  const lease = hostLease({ approval: 'ask' })
+  assert.deepEqual(lease.tools.native, [])
+  assert.equal(lease.work.copy, 'read-only')
+  assert.equal(lease.profile, 'strict')
+  assert.equal(lease.network, 'proxy')
+})

@@ -3,6 +3,7 @@
 // 不能按名字禁原生工具：claudeAgent 不支持收窄 native:*，写了 native:SendMessage 会让整个回合起不来。
 const GATE_TOOLS = [
   'submit_verdict',
+  'submit_work',
   'submit_decision',
   'submit_plan',
   'adjust_member_model',
@@ -13,9 +14,10 @@ const GATE_TOOLS = [
   'resume_round',
 ]
 const GATE_DENIED_BY_ROLE = Object.freeze({
-  planner: ['submit_verdict'],
+  // 规划和验收不交工作结果；执行官只交工作结果，不碰方案和判定。
+  planner: ['submit_verdict', 'submit_work'],
   verifier: GATE_TOOLS.filter(tool => tool !== 'submit_verdict'),
-  executor: ['*'],
+  executor: GATE_TOOLS.filter(tool => tool !== 'submit_work'),
   participant: ['*'],
 })
 

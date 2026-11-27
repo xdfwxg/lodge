@@ -122,6 +122,24 @@ export const GATE_TOOLS = Object.freeze([
     },
   },
   {
+    name: 'submit_work',
+    description: '交回这一步的结果：一句摘要 + 这次改动的文件清单（相对仓库根）。平台以这次提交为准，不用回复里的文字当结果；没有调用它，这一回合就不算交回。交付物没齐、被卡住时不要调用，直接在回复里说明卡在哪。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string', minLength: 1, maxLength: 2000 },
+        files: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 50,
+          items: { type: 'string', minLength: 1, maxLength: 400 },
+        },
+      },
+      required: ['summary', 'files'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'submit_plan',
     description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包、执行官与验收员（含 engine/model）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。不写验收命令；验收方法由验收员按目标决定。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
     inputSchema: {
@@ -383,6 +401,18 @@ const callTool = (id, params) => {
     const normalized = normalizeCrewProposal(args)
     if (normalized.error !== undefined) return toolFailure(id, normalized.error)
     return toolOk(id, '方案和队伍已提交，等平台校验。', { ok: true, kind: 'plan' })
+  }
+  if (name === 'submit_work') {
+    const summary = String(args.summary ?? '').trim()
+    if (summary === '') return toolFailure(id, '缺少 summary：一句话写清这一步交回了什么。')
+    const raw = Array.isArray(args.files) ? args.files : []
+    const files = raw
+      .map(item => (typeof item === 'string' ? item.trim() : ''))
+      .filter(item => item !== '')
+    if (files.length === 0 || files.length !== raw.length) {
+      return toolFailure(id, '缺少 files：写清这次改动的文件路径（相对仓库根），一个也不能是空的。')
+    }
+    return toolOk(id, `已交回：${summary.slice(0, 80)}`, { ok: true, kind: 'work' })
   }
   const reason = String(args.reason ?? args.note ?? '').trim()
   if (reason === '') return toolFailure(id, '缺少 reason：请用一句话说明判定依据。')

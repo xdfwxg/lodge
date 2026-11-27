@@ -24,7 +24,7 @@ try {
   const engine = createEngine({ client })
   await client.importLibrarySkill('---\nname: lodge-build\n---\n# Build\n先跑最小切片。最后一行标记：SKILL-MARK-7788')
   await client.approveLibrarySkill('lodge-build')
-  const bot = (await client.createBot({ name: '技能成员', modelSelection: { instanceId: 'pi', model: '' }, settings: { soul: '你是测试成员', nativeTools: ['read'] } })).bot
+  const bot = (await client.createBot({ name: '技能成员', modelSelection: { instanceId: 'pi', model: '' }, settings: { soul: '你是测试成员', lease: { tools: { native: ['read'] } } } })).bot
   await client.setBotSkills(bot.id, ['lodge-build'])
   const group = (await client.createGroup({ name: '技能房', memberIds: [bot.id] })).group
   await client.setupGroup(group.id, { action: 'complete', cwd: '/tmp', bulletin: '技能探针', defaultResponder: { kind: 'member', botId: bot.id }, followMentions: false })

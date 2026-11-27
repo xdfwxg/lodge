@@ -151,8 +151,8 @@ test('a new studio applies its room policy to the member bodies', async () => {
   assert.equal(result.ok, true)
   assert.equal(result.body.room.policy.network, 'model')
   const lead = engine.seatSettings.find(item => item.name === '规划师')
-  assert.equal(lead.approval, 'ask')
-  assert.equal(lead.network, 'model')
+  assert.equal(lead.lease.approval, 'ask')
+  assert.equal(lead.lease.network, 'model')
 })
 
 test('a new studio picks bodies by itself and keeps review cross-vendor', async () => {
@@ -206,9 +206,9 @@ test('every seat declares whether its work copy is writable', async () => {
   assert.equal(result.ok, true)
   const seat = name => engine.seatSettings.find(item => item.name === name)
   // 副本的读写跟着成员权限走：规划师只读；执行官写、验收员跑命令，都拿可写副本。
-  assert.equal(seat('规划').workCopy, 'read-only')
-  assert.equal(seat('执行').workCopy, 'read-write')
-  assert.equal(seat('验收').workCopy, 'read-write')
+  assert.equal(seat('规划').lease.work.copy, 'read-only')
+  assert.equal(seat('执行').lease.work.copy, 'read-write')
+  assert.equal(seat('验收').lease.work.copy, 'read-write')
 })
 
 test('model-only is refused when a member engine cannot enforce it', async () => {
@@ -235,7 +235,7 @@ test('a member engine without tool scoping keeps asking', async () => {
   }, engine)
   assert.equal(result.ok, true)
   const lead = engine.seatSettings.find(item => item.name === '规划')
-  assert.equal(lead.approval, 'ask')
+  assert.equal(lead.lease.approval, 'ask')
 })
 
 test('a handoff brief with a long topic names the stage after the task, not the paperwork', async () => {
@@ -739,10 +739,10 @@ test('the computer is a workspace: studio only, provider required, executors get
     assert.equal(studio.ok, true)
     assert.equal(studio.body.room.workspace.capabilities.desktop, true)
     const worker = engine.seatSettings.find(settings => settings.name === '执行')
-    assert.ok(worker.mcp?.some(grant => grant.server === 'desktop'), 'the executor gets the computer tools')
-    assert.deepEqual(worker.autoMcpServers, ['desktop'], 'the workspace choice is the consent')
+    assert.ok(worker.lease.mcp.servers.includes('desktop'), 'the executor gets the computer tools')
+    assert.deepEqual(worker.lease.mcp.auto, ['desktop'], 'the workspace choice is the consent')
     const verifier = engine.seatSettings.find(settings => settings.name === '验收')
-    assert.equal(verifier.mcp?.some(grant => grant.server === 'desktop') ?? false, false, 'the verifier does not')
+    assert.equal(verifier.lease.mcp.servers.includes('desktop'), false, 'the verifier does not')
   } finally {
     if (saved === undefined) delete process.env.LODGE_DESKTOP_MCP_URL
     else process.env.LODGE_DESKTOP_MCP_URL = saved

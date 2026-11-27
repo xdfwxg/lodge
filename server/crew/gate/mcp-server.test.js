@@ -24,8 +24,37 @@ test('the gate server speaks the minimal MCP handshake', () => {
 
 test('the gate server lists the judgment tools and the planner rewind tool', () => {
   const response = handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_plan', 'adjust_member_model', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round'])
+  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'submit_plan', 'adjust_member_model', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round'])
   assert.equal(GATE_TOOLS[0].inputSchema.required.includes('reason'), true)
+})
+
+test('a work submission is accepted with a summary and files, refused without them', () => {
+  const ok = handleMessage({
+    jsonrpc: '2.0',
+    id: 21,
+    method: 'tools/call',
+    params: { name: 'submit_work', arguments: { summary: '写入 hello.txt', files: ['hello.txt'] } },
+  })
+  assert.equal(ok.result.structuredContent.ok, true)
+  assert.equal(ok.result.structuredContent.kind, 'work')
+  assert.equal(typeof ok.result.structuredContent.submissionId, 'string')
+
+  const missingFiles = handleMessage({
+    jsonrpc: '2.0',
+    id: 22,
+    method: 'tools/call',
+    params: { name: 'submit_work', arguments: { summary: '写入 hello.txt', files: [] } },
+  })
+  assert.equal(missingFiles.result.isError, true)
+  assert.match(missingFiles.result.content[0].text, /files/)
+
+  const missingSummary = handleMessage({
+    jsonrpc: '2.0',
+    id: 23,
+    method: 'tools/call',
+    params: { name: 'submit_work', arguments: { summary: '  ', files: ['hello.txt'] } },
+  })
+  assert.equal(missingSummary.result.isError, true)
 })
 
 test('a verdict call echoes a structured result', () => {

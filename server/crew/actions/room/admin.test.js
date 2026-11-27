@@ -79,8 +79,8 @@ test('a room policy reaches every member and is saved', async () => {
   })
   assert.equal(result.ok, true)
   assert.deepEqual(ctx.patches.map(item => item.ref), ['bot-lead'])
-  assert.equal(ctx.patches[0].input.approval, 'ask')
-  assert.equal(ctx.patches[0].input.network, 'model')
+  assert.equal(ctx.patches[0].input.lease.approval, 'ask')
+  assert.equal(ctx.patches[0].input.lease.network, 'model')
   assert.equal(ctx.room().policy.network, 'model')
   assert.equal(ctx.room().members[0].approval, 'ask')
   assert.match(ctx.messages.at(-1).text, /权限调好了/)
@@ -125,7 +125,7 @@ test('an engine that cannot scope tools keeps asking even when the room says dir
     readBody: async () => ({ policy: { files: 'direct', network: 'proxy', external: 'auto' } }),
   })
   assert.equal(first.ok, true)
-  assert.equal(claude.patches[0].input.approval, 'ask')
+  assert.equal(claude.patches[0].input.lease.approval, 'ask')
   assert.equal(claude.room().members[0].approval, 'ask')
 
   const pi = setup({ members: [memberOf('pi')] })
@@ -134,7 +134,7 @@ test('an engine that cannot scope tools keeps asking even when the room says dir
     readBody: async () => ({ policy: { files: 'direct', network: 'proxy', external: 'auto' } }),
   })
   assert.equal(second.ok, true)
-  assert.equal(pi.patches[0].input.approval, 'auto')
+  assert.equal(pi.patches[0].input.lease.approval, 'auto')
 })
 
 test('model-only is refused when a member engine cannot scope the network', async () => {
@@ -180,8 +180,8 @@ test('a partial patch rolls the patched members back', async () => {
     policy: { files: 'direct', network: 'proxy', external: 'ask' },
   }, {
     patchMemberBot: async (ref, input) => {
-      seen.push({ ref, approval: input.approval })
-      if (ref === 'bot-b' && input.approval === 'auto') throw new Error('基座没应答')
+      seen.push({ ref, approval: input.lease?.approval })
+      if (ref === 'bot-b' && input.lease?.approval === 'auto') throw new Error('基座没应答')
     },
   })
   const result = await ctx.actions.permissions({

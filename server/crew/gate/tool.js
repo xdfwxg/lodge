@@ -59,5 +59,8 @@ export const ensureGateServer = async engine => {
 // 只有规划和验收需要提交判定；执行官不加载这个工具。
 export const roomToolsFor = member => {
   const kind = member?.roleKind ?? member?.role
-  return kind === 'lead' || kind === 'planner' || kind === 'verifier' ? [GATE_SERVER_NAME] : []
+  // 执行官也挂同一个服务，但只放行 submit_work：结果要有一个结构性出口，文字不是出口。
+  return kind === 'lead' || kind === 'planner' || kind === 'verifier' || kind === 'executor'
+    ? [GATE_SERVER_NAME]
+    : []
 }

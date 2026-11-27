@@ -126,6 +126,8 @@ const normalizeMessage = (raw, responderName) => {
         hookCoverage: digest.hookCoverage,
         // 平台实际落下去的边界：随回合事实一起进房间，复核员能看到它。
         ...(digest.grant === undefined ? {} : { grant: digest.grant }),
+        // 回合回执：生效的租约、工具调用、判定提交。业务读这一份，不拼活动文本。
+        ...(digest.receipt === undefined ? {} : { receipt: digest.receipt }),
       },
     }
   }
@@ -422,43 +424,22 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
     }
   }
 
-  const normalizeToolScope = toolScope => {
-    const deny = Array.isArray(toolScope?.deny) ? toolScope.deny : []
-    return { deny: [...new Set(['mcp:agents:*', ...deny])] }
-  }
+  // 一回合的授权只有一个对象（工具面、副本读写、MCP、预算、档位、网络、审批）。
+  // 适配层只做透传，不再逐字段重建——字段漏一个就是一次静默失效。
+  const leaseSettings = (lease, extra = {}) => ({
+    ...extra,
+    ...(lease !== null && typeof lease === 'object' && !Array.isArray(lease) ? { lease } : {}),
+  })
 
-  const createMemberBot = async ({ name, soul, description, approval, cwd = '', mcp, roomTools = [], autoMcpServers = null, engine, model, toolScope = null, nativeTools = null, contractTools = null, workCopy = null, budget = null, profile = null, limits = null, network = null }) => {
+  const createMemberBot = async ({ name, soul, description, cwd = '', lease = null, engine, model }) => {
     const resolved = await resolveMemberEngine(engine, model)
     const selection = resolved.selection
-    const servers = [...new Set([
-      ...(Array.isArray(mcp) ? mcp.map(grant => grant.server) : []),
-      ...(Array.isArray(roomTools) ? roomTools : []),
-    ])]
-    const settings = {
+    const settings = leaseSettings(lease, {
       ...(typeof soul === 'string' && soul !== '' ? { soul } : {}),
       ...(typeof description === 'string' && description !== '' ? { description } : {}),
       // 工作副本跟着成员走：房间群聊可能被几个人共用，不能拿其中一个人的目录当所有人的 cwd。
       ...(typeof cwd === 'string' && cwd !== '' ? { cwd } : {}),
-      ...(approval === undefined ? {} : { approvalMode: approval }),
-      ...(servers.length > 0 ? { mcpServers: servers } : {}),
-      // 基座会给每个 bot 自动挂内置 agents MCP；Lodge 的成员只用原生 read/exec/write，
-      // 不把 coordinate_bots/session_search 这类团队工具带进房间。
-      toolScope: normalizeToolScope(toolScope),
-      // 原生工具面只在支持收窄的驱动上传；别的驱动保持基座默认，不吃未知字段。
-      ...(selection.instanceId === 'pi' && Array.isArray(nativeTools) ? { nativeTools } : {}),
-      // 工作区已经同意的提供方：这些服务器的工具不再逐条问。
-      ...(selection.instanceId === 'pi' && Array.isArray(autoMcpServers) && autoMcpServers.length > 0 ? { autoMcpServers } : {}),
-      // 运行时预算同样只给执行它的驱动；数字由产品层声明，基座不猜。
-      ...(selection.instanceId === 'pi' && budget !== null && typeof budget === 'object' ? { budget } : {}),
-      // 沙箱边界也是产品的声明：档位、上限、网络。只有支持边界的驱动才收这些字段。
-      ...(selection.instanceId === 'pi' && typeof profile === 'string' ? { profile } : {}),
-      ...(selection.instanceId === 'pi' && limits !== null && typeof limits === 'object' ? { limits } : {}),
-      ...(selection.instanceId === 'pi' && typeof network === 'string' ? { network } : {}),
-      // 平台自己的判定工具：免审批，也不该被当成外部工具。这是产品声明，必须送到。
-      ...(Array.isArray(contractTools) && contractTools.length > 0 ? { contractTools } : {}),
-      // 副本能不能写是产品声明，任何驱动都要如实送到；基座缺声明按不可写处理。
-      ...(typeof workCopy === 'string' && workCopy !== '' ? { workCopy } : {}),
-    }
+    })
     const created = await client.createBot({ name, modelSelection: selection, settings })
     const bot = created?.bot ?? created
     if (typeof bot?.id !== 'string') throw new Error('基座没有返回 bot')
@@ -476,27 +457,12 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
   }
 
   // 原地换身体：基座支持在同一个 bot/thread 上换模型和设定，历史不用重开。
-  // 语义参数留在业务侧，基座字段只在这个适配层出现。
-  const patchMemberBot = async (botId, { soul, description, approval, mcp = [], roomTools = [], autoMcpServers = null, modelSelection, toolScope = null, nativeTools = null, workCopy = null, budget = null, profile = null, limits = null, network = null }) => {
-    const servers = [...new Set([
-      ...(Array.isArray(mcp) ? mcp.map(grant => grant.server) : []),
-      ...(Array.isArray(roomTools) ? roomTools : []),
-    ])]
-    const body = await client.patchBot(botId, {
+  const patchMemberBot = async (botId, { soul, description, lease = null, modelSelection }) => {
+    const body = await client.patchBot(botId, leaseSettings(lease, {
       ...(typeof soul === 'string' && soul !== '' ? { soul } : {}),
       ...(typeof description === 'string' && description !== '' ? { description } : {}),
-      ...(approval === undefined ? {} : { approvalMode: approval }),
-      mcpServers: servers,
-      toolScope: normalizeToolScope(toolScope),
-      ...(modelSelection?.instanceId === 'pi' && Array.isArray(nativeTools) ? { nativeTools } : {}),
-      ...(modelSelection?.instanceId === 'pi' && Array.isArray(autoMcpServers) && autoMcpServers.length > 0 ? { autoMcpServers } : {}),
-      ...(modelSelection?.instanceId === 'pi' && budget !== null && typeof budget === 'object' ? { budget } : {}),
-      ...(modelSelection?.instanceId === 'pi' && typeof profile === 'string' ? { profile } : {}),
-      ...(modelSelection?.instanceId === 'pi' && limits !== null && typeof limits === 'object' ? { limits } : {}),
-      ...(modelSelection?.instanceId === 'pi' && typeof network === 'string' ? { network } : {}),
-      ...(typeof workCopy === 'string' && workCopy !== '' ? { workCopy } : {}),
       modelSelection,
-    })
+    }))
     const bot = body?.bot ?? body
     return {
       id: bot?.id ?? botId,

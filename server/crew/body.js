@@ -2,10 +2,8 @@ import * as log from './log.js'
 import { bodyIssueOf } from './body-check.js'
 import { instancesAtNeed } from './instances.js'
 import { ensureGateServer, roomToolsFor } from './gate/tool.js'
-import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor, workCopyFor } from './tool-scope.js'
+import { hostLease, turnLeaseFor } from './turn-lease.js'
 import { mergeRoleSkills } from '../../shared/role-toolbox.js'
-import { TURN_BUDGET } from '../../shared/turn-budget.js'
-import { approvalOf, networkModeOf } from '../../shared/room-policy.js'
 
 // 身体工厂：只负责让一具基座身体上线、进入共享房间、退役。
 // 成员身份、权限、交接、房间状态都不在这里；建房、换身体、添加成员共用这一条路。
@@ -45,27 +43,22 @@ export const createBodyFactory = ({ engine }) => {
         roomTools = []
       }
     }
+    // 这一回合的授权只有一个对象；适配层透传，基座只读 settings.lease。
+    const lease = turnLeaseFor({
+      member,
+      engine: config.engine,
+      policy,
+      grants: mcp,
+      roomTools,
+      // 平台自己的判定工具：免审批，也不该被当成外部工具。
+      contractTools: ['mcp__lodge_gate__'],
+    })
     const memberRef = await engine.createMemberBot({
       name: member.name,
       soul: config.soul,
       description: member.station,
-      approval: policy === null
-        ? member.approval
-        : (supportsToolScoping(config.engine) ? approvalOf(policy) : 'ask'),
       cwd: typeof thread.cwd === 'string' ? thread.cwd : '',
-      mcp,
-      autoMcpServers: mcp.filter(grant => grant?.approval === 'auto' && typeof grant?.server === 'string').map(grant => grant.server),
-      roomTools,
-      toolScope: toolScopeFor(member),
-      // 平台自己的判定工具：免审批，也不该被当成外部工具。
-      contractTools: ['mcp__lodge_gate__'],
-      nativeTools: nativeToolsFor(member),
-      // 副本能不能写，由成员权限直接声明；基座不再从工具名单里猜。
-      workCopy: workCopyFor(member),
-      budget: TURN_BUDGET,
-      profile: executionProfileFor(member, config.engine),
-      limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
-      network: policy === null ? 'proxy' : networkModeOf(policy),
+      lease,
       engine: config.engine,
       model: config.model,
     })
@@ -114,13 +107,7 @@ export const createBodyFactory = ({ engine }) => {
     name,
     soul,
     description,
-    approval,
-    mcp,
-    roomTools: [],
-    toolScope: toolScopeFor({ roleKind: 'participant' }),
-    profile: 'strict',
-    limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
-    network: 'proxy',
+    lease: hostLease({ approval, grants: mcp }),
   })
 
   const retireHost = async (ref, { strict = false } = {}) => {
