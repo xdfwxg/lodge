@@ -25,6 +25,14 @@ export const createStuckAudit = ({ store, now = () => Date.now(), idleMs = 120_0
       reported.add(room.id)
       const reason = `第 ${index + 1} 步在做，但没有任何在跑或等人的交接`
       warn(`[state] ${room.id}: ${reason}`)
+      // 只在日志里说等于没说：房间里也要有一句，人打开就能看到哪里停住了。
+      try {
+        store.appendMessage?.(room.id, {
+          kind: 'system',
+          text: `第 ${index + 1} 步停住了：没有在跑的回合，也没有等着的交接。可以点重做，或告诉我下一步做什么。`,
+          meta: { kind: 'stall', stage: index },
+        })
+      } catch {}
       try {
         store.appendEvent(room.id, 'state.violation', { violations: [reason], drift: [], source: 'audit' })
       } catch {}

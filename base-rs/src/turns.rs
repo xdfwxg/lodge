@@ -268,15 +268,24 @@ pub fn settle(
     let mut outcome = outcome;
     let mut text = text.to_string();
     if let Some(entry) = receipt.as_mut() {
-        let required = entry
-            .get("lease")
-            .and_then(|lease| lease.get("closure"))
+        let closure = entry.get("lease").and_then(|lease| lease.get("closure"));
+        let required = closure
+            .and_then(|value| value.get("mode"))
             .and_then(serde_json::Value::as_str)
             == Some("required");
+        // 闭环只认这个角色自己的工具：别人交的东西关不掉我的回合。
+        let tool = closure
+            .and_then(|value| value.get("tool"))
+            .and_then(serde_json::Value::as_str);
         let submitted = entry
             .get("submissions")
             .and_then(serde_json::Value::as_array)
-            .is_some_and(|list| !list.is_empty());
+            .is_some_and(|list| {
+                list.iter().any(|item| {
+                    let name = item.get("tool").and_then(serde_json::Value::as_str).unwrap_or("");
+                    tool.is_none_or(|expected| name.ends_with(expected))
+                })
+            });
         entry["closure"] = serde_json::json!({ "required": required, "submitted": submitted });
         if outcome == TurnOutcome::Completed && required && !submitted {
             outcome = TurnOutcome::Incomplete;

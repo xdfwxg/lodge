@@ -8,6 +8,8 @@ import { advanceProgress, NO_PROGRESS_LIMIT } from './progress.js'
 export const createTurnState = ({ store, roomId, emit }) => {
   const turns = new Map()
   const capturedTurns = new Set()
+  // 回执对账每回合只记一次。
+  const receiptChecked = new Set()
   const resultRuns = new Set()
 
   const seed = messages => {
@@ -79,6 +81,7 @@ export const createTurnState = ({ store, roomId, emit }) => {
   return {
     applyReceipt,
     turns,
+    receiptChecked,
     capturedTurns,
     resultRuns,
     seed,

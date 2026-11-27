@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { hostLease, turnLeaseFor } from './turn-lease.js'
+import { assertLease, hostLease, turnLeaseFor } from './turn-lease.js'
 
 const executor = {
   roleKind: 'executor',
@@ -55,4 +55,24 @@ test('a host seat has no tools, a read-only copy and the strict profile', () => 
   assert.equal(lease.work.copy, 'read-only')
   assert.equal(lease.profile, 'strict')
   assert.equal(lease.network, 'proxy')
+})
+
+test('a role closes with its own tool, not any submission', () => {
+  const plannerLease = turnLeaseFor({ member: { roleKind: 'planner', permissions: { read: true } } })
+  const executorLease = turnLeaseFor({ member: executor })
+  const verifierLease = turnLeaseFor({ member: { roleKind: 'verifier', permissions: { read: true, exec: true } } })
+  assert.deepEqual(plannerLease.closure, { mode: 'required', tool: 'submit_plan' })
+  assert.deepEqual(executorLease.closure, { mode: 'required', tool: 'submit_work' })
+  assert.deepEqual(verifierLease.closure, { mode: 'required', tool: 'submit_verdict' })
+  assert.deepEqual(hostLease().closure, { mode: 'none' })
+})
+
+test('a misspelled lease is refused at construction, not silently weakened', () => {
+  const base = turnLeaseFor({ member: executor })
+  assert.throws(() => assertLease({ ...base, work: { copy: 'read-writ' } }), /work\.copy/)
+  assert.throws(() => assertLease({ ...base, approval: 'never' }), /approval/)
+  assert.throws(() => assertLease({ ...base, profile: 'loose' }), /profile/)
+  assert.throws(() => assertLease({ ...base, network: 'open' }), /network/)
+  assert.throws(() => assertLease({ ...base, closure: { mode: 'required', tool: 'submit_other' } }), /闭环工具/)
+  assert.throws(() => assertLease({ ...base, tools: { ...base.tools, native: 'read' } }), /tools\.native/)
 })

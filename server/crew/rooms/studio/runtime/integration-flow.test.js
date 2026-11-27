@@ -1,0 +1,261 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { rejectMeta, makeRoom, fakeStore } from './live-turn-fixtures.test.js'
+import { createHandoff } from '../delivery/handoff.js'
+import { createStageIntegrator } from '../delivery/integration.js'
+import { createStageStarter } from '../plan/stage.js'
+import { createLiveTurns } from './turns.js'
+import { registerWorkspaceProvider } from '../../../workspace/index.js'
+
+test('an exhausted rework budget asks the human instead of reworking again', async () => {
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+      { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
+    ],
+    workers: ['executor'],
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'verdict', authorId: 'verifier', text: 'REJECT', meta: rejectMeta(0),
+  })
+  for (const at of [1, 2, 3]) {
+    store.appendMessage('room-1', {
+      kind: 'rework', authorId: 'system', text: `重做 ${at}`, meta: { stage: 0, source: 'planner' },
+    })
+  }
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({ reply: '返工\n再改一次', turnId: 't-lead-budget', toolCalls: 0 }, 'bot-plan')
+  assert.equal(room.lastPlannerDecision.kind, 'human')
+  assert.equal(room.lastPlannerDecision.judgment.source, 'policy')
+  assert.match(room.lastPlannerDecision.judgment.actionRequired, /重做次数/)
+  assert.equal(store.messages.filter(message => message.kind === 'rework' && message.meta?.stage === 0).length, 3)
+  assert.ok(store.events.some(event => event.type === 'handoff.human'))
+})
+
+test('result evidence comes from the acting member worktree, not the room integration path', async () => {
+  registerWorkspaceProvider('test-result-path', {
+    capabilities: () => ({ candidate: false, vcs: 'git' }),
+    changes: async ({ path }) => ({
+      files: path === '/worker' ? ['worker.txt'] : [],
+      diff: '',
+      status: '',
+    }),
+    head: ({ path }) => (path === '/worker' ? 'worker-head' : 'integration-head'),
+  })
+  const room = makeRoom({
+    workspace: { provider: 'test-result-path' },
+    repoPath: '/integration',
+    worktrees: { executor: '/worker', verifier: '/verifier' },
+  })
+  const store = fakeStore(room)
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({ turnId: 't-member-path', reply: '做完了', toolCalls: 1 }, 'bot-exec')
+  await new Promise(resolve => setTimeout(resolve, 50))
+  const evidence = store.messages.find(message => message.kind === 'evidence' && message.meta?.kind === 'result')
+  assert.ok(evidence)
+  assert.equal(evidence.meta.repoPath, '/worker')
+  assert.deepEqual(evidence.meta.files, ['worker.txt'])
+})
+
+test('a turn that started before the work stage began is not stage evidence', async () => {
+  const room = makeRoom({
+    stages: [
+      { title: '目标对齐', kind: 'decision', spine: true, state: 'passed' },
+      { title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it', activatedAt: 20_000 },
+    ],
+  })
+  const store = fakeStore(room)
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  // 对齐阶段被 @ 醒的执行官在阶段确认后才结束；它说的是“等你确认”，不是第一步的产出。
+  await turns.captureTurn({
+    reply: '口径没问题，等你确认阶段后我就开始。',
+    turnId: 't-align-echo',
+    toolCalls: 0,
+    at: 16_000,
+    durationMs: 9_000,
+  }, 'bot-exec')
+  assert.ok(!store.messages.some(message => message.kind === 'evidence'))
+  assert.ok(store.messages.some(message => /旧回合结果已忽略/.test(message.text ?? '')))
+  assert.ok(store.events.some(event => event.type === 'turn.stale' && event.payload.reason === 'stage-started'))
+})
+
+test('a merge conflict is left for the human instead of being auto-reworked', async () => {
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+      { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
+    ],
+    workers: ['executor'],
+  })
+  room.mergeConflict = { stage: 0, files: ['shared.txt'] }
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'verdict', authorId: 'verifier', text: 'REJECT', meta: rejectMeta(0),
+  })
+  const sent = []
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({ reply: '返工\n把 shared.txt 改成 alpha', turnId: 't-lead-3', toolCalls: 0 }, 'bot-plan')
+  assert.equal(sent.length, 0)
+  assert.equal(room.mergeConflict.stage, 0)
+  assert.equal(room.lastPlannerDecision.kind, 'rework')
+})
+
+test('the integrator settles the last worker and turns queue failures into room messages', async () => {
+  const room = makeRoom()
+  const store = fakeStore(room)
+  for (const worker of ['a', 'b']) {
+    store.writeAssignment({
+      id: `as-${worker}`,
+      roomId: 'room-1',
+      stageIndex: 0,
+      fromMemberId: 'planner',
+      toMemberId: worker,
+      reason: 'dispatch',
+      brief: {},
+      status: 'reported',
+      context: { base: 'base' },
+      flags: {},
+      createdAt: 1,
+      updatedAt: 1,
+    })
+  }
+  const integrator = createStageIntegrator({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    markProgress: () => {},
+    requestReview: async () => {},
+    run: async () => ({ exit: 0 }),
+  })
+  store.updateAssignment('as-b', assignment => { assignment.status = 'sent'; return true })
+  assert.equal(integrator.settle('a', 't1', false), null)
+  store.updateAssignment('as-b', assignment => { assignment.status = 'reported'; return true })
+  const done = integrator.settle('b', 't2', false)
+  assert.deepEqual(done.workers, ['a', 'b'])
+  assert.equal(done.base, 'base')
+  await integrator.enqueue(async () => { throw new Error('boom') })
+  assert.match(store.messages.at(-1).text, /合改动时出了点问题/)
+  assert.equal(store.messages.at(-1).meta?.detail, 'boom')
+})
+
+test('parallel dispatch wakes every assignee and tracks pending seats', async () => {
+  registerWorkspaceProvider('test-live-parallel', {
+    capabilities: () => ({ candidate: false, merge: true, isolation: 'worktree' }),
+    head: () => 'base',
+  })
+  const room = makeRoom({
+    workspace: { provider: 'test-live-parallel' },
+    repoPath: '/repo',
+    orchestration: 'parallel',
+    workers: ['executor', 'executor-2'],
+    members: [
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+      { "id": "executor-2", "name": "执行官 2", "role": "worker", "roleKind": "executor", body: {"kind":"base","name":"Exec2"} },
+    ],
+  })
+  const store = fakeStore(room)
+  const prompts = []
+  const sendToMember = async (memberId, prompt) => {
+    prompts.push({ memberId, prompt })
+    return { messageId: `m-${memberId}` }
+  }
+  const handoff = createHandoff({ store, roomId: 'room-1', sendToMember, emit: () => {} })
+  const starter = createStageStarter({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    handoff,
+    sendToMember,
+    integrate: async () => {},
+    enqueue: task => task(),
+  })
+  await starter.startStage(room, 0)
+  assert.deepEqual(prompts.map(item => item.memberId), ['executor', 'executor-2'])
+  assert.match(prompts[0].prompt, /自己的 worktree/)
+  assert.match(prompts[0].prompt, /自己的 worktree/)
+  assert.match(prompts[1].prompt, /自己的 worktree/)
+  const assignments = store.readAssignments('room-1')
+  assert.deepEqual(assignments.map(assignment => assignment.toMemberId), ['executor', 'executor-2'])
+  assert.deepEqual(assignments.filter(assignment => assignment.status === 'sent').map(assignment => assignment.toMemberId), ['executor', 'executor-2'])
+  assert.equal(assignments[0].context.base, 'base')
+  assert.equal(room.stageDispatch, undefined)
+})
+
+test('retrying one branch revives the cancelled sibling on the same stage', async () => {
+  registerWorkspaceProvider('test-live-parallel-revive', {
+    capabilities: () => ({ candidate: false, merge: true, isolation: 'worktree' }),
+    head: () => 'base',
+  })
+  const room = makeRoom({
+    workspace: { provider: 'test-live-parallel-revive' },
+    repoPath: '/repo',
+    orchestration: 'parallel',
+    stageBases: { 0: 'base' },
+    workers: ['executor', 'executor-2'],
+    members: [
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
+      { "id": "executor-2", "name": "执行官 2", "role": "worker", "roleKind": "executor", body: {"kind":"base","name":"Exec2"} },
+    ],
+  })
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-a', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    brief: {}, status: 'failed', context: { parallel: true }, flags: {},
+  })
+  store.writeAssignment({
+    id: 'as-b', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor-2', reason: 'dispatch',
+    brief: {}, status: 'cancelled', context: { parallel: true }, flags: {},
+  })
+  const prompts = []
+  const sendToMember = async (memberId, prompt, options = {}) => {
+    prompts.push({ memberId, prompt, options })
+    return { messageId: `m-${memberId}` }
+  }
+  const starter = createStageStarter({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    handoff: createHandoff({ store, roomId: 'room-1', sendToMember, emit: () => {} }),
+    sendToMember,
+    integrate: async () => {},
+    enqueue: task => task(),
+  })
+  await starter.startStage(room, 0, { only: ['executor'], rework: true })
+  assert.deepEqual(prompts.map(item => item.memberId).sort(), ['executor', 'executor-2'])
+})

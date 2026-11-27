@@ -273,7 +273,7 @@ try {
   const silentBot = (await client.createBot({
     name: '未交回成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { lease: { closure: 'required', tools: { native: [] } } },
+    settings: { lease: { closure: { mode: 'required', tool: 'submit_work' }, tools: { native: [] } } },
   })).bot
   const silentGroup = (await client.createGroup({ name: '闭环房', memberIds: [silentBot.id] })).group
   await client.setupGroup(silentGroup.id, {
@@ -299,6 +299,17 @@ try {
     && event.message?.kind === 'turn'
     && event.message?.turn?.stopReason === 'incomplete')
   assert.deepEqual(silentTurn.message.turn.receipt.closure, { required: true, submitted: false })
+
+  // 交了别的工具也不算：闭环只认这个角色自己的工具。
+  await client.sendGroupMessage(silentGroup.id, '活动', { mentions: [silentBot.id] })
+  await waitFor(
+    () => events.some(event => event.type === 'message'
+      && event.message?.kind === 'turn'
+      && event.message?.turn?.turnId !== silentTurn.message.turn.turnId
+      && event.message?.turn?.stopReason === 'incomplete'
+      && event.message?.turn?.receipt?.submissions?.length > 0),
+    'a submission from another tool does not close the turn',
+  )
   unsubscribeSilent?.()
 
   // 工作目录属于成员：同一个群里每个成员可以有自己的副本，群目录只是兜底。

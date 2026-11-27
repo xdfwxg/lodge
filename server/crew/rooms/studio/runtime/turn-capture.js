@@ -3,6 +3,7 @@ import { addTurnUsage } from '../../../../../shared/usage.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { createTurnDiagnostics } from './diagnostics.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
+import { receiptIssueOf } from '../../../../../shared/turn-receipt.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { ASSIGNMENT_TERMINAL, OPEN_ROUND_STATUSES, STAGE_STATE } from '../../../../../shared/states.js'
 import { askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf, modelAdjustmentOf } from '../../../../../shared/gate.js'
@@ -66,6 +67,20 @@ export const createTurnCapture = ({
       })
     }
     const memberId = memberForRef(room, authorRef)
+    // 回执与角色对账：基座说它实际拿到了什么，业务对照自己要求了什么；对不上记一条事实。
+    if (room !== null && memberId !== null && turn?.receipt !== undefined && !state.receiptChecked.has(turnId)) {
+      state.receiptChecked.add(turnId)
+      const member = memberOf(room, memberId)
+      const issue = receiptIssueOf({ receipt: turn?.receipt, roleKind: member?.roleKind ?? member?.role })
+      if (issue !== null) {
+        store.appendMessage(roomId, {
+          kind: 'system',
+          text: `${memberDisplayName(room, memberId)} 这一回合的回执和租约对不上：${issue}；已记录，继续。`,
+          meta: { kind: 'receipt_mismatch', turnId },
+        })
+        store.appendEvent?.(roomId, 'turn.receipt_mismatch', { turnId, issue })
+      }
+    }
     // 成员的 shell 不做 OS 沙箱；这里在回合后对账，越界写到别人工作树的改动退回。
     if (memberId !== null) {
       // 并行派发时别人的副本本来就在变：跨人对账会把队友的工作算成越界，只看说话人自己的树。
@@ -236,7 +251,9 @@ export const createTurnCapture = ({
         assignment.flags?.closureNudge !== true &&
         typeof sendToMember === 'function'
       ) {
-        updateAssignment(store, assignment.id, { flags: { ...(assignment.flags ?? {}), closureNudge: true } })
+        updateAssignment(store, assignment.id, {
+          flags: { ...(assignment.flags ?? {}), closureNudge: true, closureNudgeAt: Date.now() },
+        })
         store.appendMessage(roomId, {
           kind: 'system',
           text: `${memberDisplayName(room, memberId)} 这一回合没有交回结果；已经提醒它用 lodge_gate_submit_work 交回。`,

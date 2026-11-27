@@ -1,4 +1,5 @@
 import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor, workCopyFor } from './tool-scope.js'
+import { CLOSURE_TOOL } from '../../shared/turn-receipt.js'
 import { TURN_BUDGET } from '../../shared/turn-budget.js'
 import { approvalOf, networkModeOf } from '../../shared/room-policy.js'
 
@@ -12,6 +13,49 @@ const serversOf = (grants = [], roomTools = []) => unique([
   ...roomTools,
 ])
 
+// 租约是平台的契约：拼错一个键不应该静默降权，构造时就把形状卡住。
+const ENUMS = Object.freeze({
+  copy: new Set(['read-write', 'read-only']),
+  approval: new Set(['ask', 'auto']),
+  profile: new Set(['standard', 'strict']),
+  network: new Set(['proxy', 'model', 'none']),
+})
+
+const stringList = (value, label) => {
+  if (!Array.isArray(value) || value.some(item => typeof item !== 'string' || item.trim() === '')) {
+    throw new Error(`租约的 ${label} 必须是字符串数组`)
+  }
+  return value
+}
+
+export const assertLease = lease => {
+  if (lease === null || typeof lease !== 'object' || Array.isArray(lease)) throw new Error('租约必须是一个对象')
+  stringList(lease.tools?.native, 'tools.native')
+  stringList(lease.tools?.deny, 'tools.deny')
+  stringList(lease.tools?.contract, 'tools.contract')
+  stringList(lease.mcp?.servers, 'mcp.servers')
+  stringList(lease.mcp?.auto, 'mcp.auto')
+  if (!ENUMS.copy.has(lease.work?.copy)) throw new Error(`租约的 work.copy 只能是 read-write / read-only，收到 ${lease.work?.copy}`)
+  if (!ENUMS.approval.has(lease.approval)) throw new Error(`租约的 approval 只能是 ask / auto，收到 ${lease.approval}`)
+  if (!ENUMS.profile.has(lease.profile)) throw new Error(`租约的 profile 只能是 standard / strict，收到 ${lease.profile}`)
+  if (!ENUMS.network.has(lease.network)) throw new Error(`租约的 network 只能是 proxy / model / none，收到 ${lease.network}`)
+  const closure = lease.closure
+  if (closure?.mode === 'required') {
+    if (!Object.values(CLOSURE_TOOL).includes(closure.tool)) {
+      throw new Error(`租约要求的闭环工具不认识：${closure.tool}`)
+    }
+  } else if (closure?.mode !== 'none') {
+    throw new Error('租约的 closure.mode 只能是 required / none')
+  }
+  for (const key of ['fileBytes', 'processes']) {
+    if (!Number.isFinite(lease.limits?.[key]) || lease.limits[key] <= 0) throw new Error(`租约的 limits.${key} 必须是正数`)
+  }
+  if (!Number.isFinite(lease.budget?.toolCalls) || !Number.isFinite(lease.budget?.maxMs)) {
+    throw new Error('租约的 budget 要写 toolCalls 和 maxMs')
+  }
+  return lease
+}
+
 export const turnLeaseFor = ({
   member,
   engine = '',
@@ -19,7 +63,7 @@ export const turnLeaseFor = ({
   grants = [],
   roomTools = [],
   contractTools = [],
-}) => ({
+}) => assertLease({
   tools: {
     native: nativeToolsFor(member),
     // deny 选择器来自角色规则；`native:` / `mcp:` 的翻译由基座做，不在这里解释。
@@ -34,10 +78,12 @@ export const turnLeaseFor = ({
       .filter(grant => grant?.approval === 'auto' && typeof grant?.server === 'string')
       .map(grant => grant.server)),
   },
-  // 被派活、给判定的角色必须闭环：没有调用自己的提交工具，基座会把这一回合记成“没有交回”。
-  closure: ['planner', 'executor', 'verifier'].includes(member?.roleKind ?? member?.role) ? 'required' : 'none',
+  // 被派活、给判定的角色必须闭环：只有自己的提交工具能关闭这一回合，别的提交不算数。
+  closure: CLOSURE_TOOL[member?.roleKind ?? member?.role] === undefined
+    ? { mode: 'none' }
+    : { mode: 'required', tool: CLOSURE_TOOL[member?.roleKind ?? member?.role] },
   approval: policy === null
-    ? member?.approval
+    ? (member?.approval ?? 'ask')
     : (supportsToolScoping(engine) ? approvalOf(policy) : 'ask'),
   budget: TURN_BUDGET,
   profile: executionProfileFor(member, engine),
@@ -46,8 +92,8 @@ export const turnLeaseFor = ({
 })
 
 // 主持人只占一个基座席位：没有工具，副本只读，网络按房间默认。
-export const hostLease = ({ approval = 'ask', grants = [], roomTools = [] } = {}) => ({
-  closure: 'none',
+export const hostLease = ({ approval = 'ask', grants = [], roomTools = [] } = {}) => assertLease({
+  closure: { mode: 'none' },
   tools: { native: [], deny: [], contract: [] },
   work: { copy: 'read-only' },
   mcp: { servers: serversOf(grants, roomTools), auto: [] },

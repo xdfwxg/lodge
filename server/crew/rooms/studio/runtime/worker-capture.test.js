@@ -1,0 +1,525 @@
+import assert from 'node:assert/strict'
+import test, { mock } from 'node:test'
+import { proofCall, makeRoom, fakeStore } from './live-turn-fixtures.test.js'
+import { createReviewCoordinator } from '../acceptance/review.js'
+import { createLiveTurns } from './turns.js'
+import { createTurnState } from '../plan/turn-state.js'
+import { registerWorkspaceProvider } from '../../../workspace/index.js'
+
+test('a plan that never lands leaves the room waiting visibly, not "running"', async () => {
+  const room = makeRoom({
+    stages: [{ title: '目标对齐', kind: 'decision', spine: true, state: 'active' }],
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-planner', name: 'Planner' } },
+    ],
+    workers: [],
+  })
+  const store = fakeStore(room)
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+    // 现场：基座超时、组队没落地。房间不能说“进行中”然后什么都不做。
+    applyPlan: async () => { throw new Error('The operation was aborted due to timeout') },
+  })
+  turns.trackTool({
+    kind: 'activity',
+    turnId: 't-plan',
+    tool: {
+      id: 'call-plan',
+      name: 'mcp__lodge_gate__submit_plan',
+      input: JSON.stringify({
+        contract: {
+          outcomes: [{ id: 'run', statement: '能跑', observable: '测试退出码为 0' }],
+          boundaries: [], nonGoals: [],
+        },
+        plan: { stages: [{ title: '实现', deliverable: 'tests pass', clauseIds: ['run'], packages: [{ title: '实现', files: ['src/index.js'], clauseIds: ['run'] }] }] },
+        crew: { executors: [{ engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
+      }),
+    },
+  })
+  await turns.captureTurn({ reply: '方案已提交', turnId: 't-plan', toolCalls: 1 }, 'bot-planner')
+  await new Promise(resolve => setImmediate(resolve))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(store.readRoom('room-1').blocked?.reason, 'setup')
+})
+
+test('a changed existing test must be acknowledged, an added test does not', async () => {
+  const room = makeRoom({ verifiers: ['verifier'] })
+  const store = fakeStore(room)
+  const diff = [
+    'diff --git a/test/initials.test.js b/test/initials.test.js',
+    'index 111..222 100644',
+    '--- a/test/initials.test.js',
+    '+++ b/test/initials.test.js',
+    '@@ -1 +1 @@',
+    '-expect(initials("a b")).toBe("AB")',
+    '+expect(initials("a b")).not.toBe("")',
+    'diff --git a/test/new.test.js b/test/new.test.js',
+    'new file mode 100644',
+    '--- /dev/null',
+    '+++ b/test/new.test.js',
+    '+expect(true).toBe(true)',
+  ].join('\n')
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    authorId: 'executor',
+    meta: {
+      stage: 0,
+      kind: 'result',
+      diff,
+      changedFiles: ['test/initials.test.js', 'test/new.test.js'],
+    },
+  })
+  const sent = []
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    updateTasks: () => {},
+  })
+  await review.request(0)
+  const call = input => ({ name: 'mcp__lodge_gate__submit_verdict', input: JSON.stringify(input) })
+  // 只确认新增测试不够：既有断言被改写，必须逐条确认。
+  assert.equal(await review.consume({
+    turn: { reply: '' },
+    memberId: 'verifier',
+    turnId: 't1',
+    room,
+    calls: [call({ decision: 'PASS', reason: '改好了', outsideDiff: '无', coverage: [{ item: 'ship it', evidence: '读了改动文件' }], protectedFiles: ['test/new.test.js'] }), proofCall],
+  }), true)
+  assert.ok(!store.messages.some(message => message.kind === 'verdict'))
+  assert.match(sent.at(-1).prompt, /test\/initials\.test\.js/)
+  assert.equal(await review.consume({
+    turn: { reply: '' },
+    memberId: 'verifier',
+    turnId: 't2',
+    room,
+    calls: [call({ decision: 'PASS', reason: '改好了', outsideDiff: '无', coverage: [{ item: 'ship it', evidence: '读了改动文件' }], protectedFiles: ['test/initials.test.js'], falsify: [{ command: 'node --test' }] }), proofCall],
+  }), true)
+  assert.equal(store.messages.find(message => message.kind === 'verdict')?.meta?.pass, true)
+})
+
+test('turn usage accumulates on the room and keeps unknown costs visible', async () => {
+  const room = makeRoom({})
+  const store = fakeStore(room)
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({
+    turnId: 't-usage-1',
+    reply: '',
+    toolCalls: 0,
+    usage: { input: 10, output: 5, costUsd: 0.002 },
+  }, 'bot-exec')
+  assert.equal(room.usage.costStatus, 'reported')
+  assert.equal(room.usage.costMicroUsd, 2000)
+  await turns.captureTurn({
+    turnId: 't-usage-2',
+    reply: '',
+    toolCalls: 0,
+    usage: { input: 1, output: 1, costUsd: null },
+  }, 'bot-exec')
+  assert.equal(room.usage.costStatus, 'partial')
+  assert.equal(room.usage.costMicroUsd, 2000)
+})
+
+test('the same worker reply replayed under another turn id lands once', async () => {
+  const room = makeRoom({})
+  const store = fakeStore(room)
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  const reply = '实现和测试都已补完，npm test 全部通过；原实现没被动过。'
+  await turns.captureTurn({ turnId: 't-first', reply, toolCalls: 0 }, 'bot-exec')
+  await turns.captureTurn({ turnId: 't-replay', reply, toolCalls: 0 }, 'bot-exec')
+  const evidence = store.messages.filter(message => (
+    message.kind === 'evidence' && message.authorId === 'executor'
+  ))
+  assert.equal(evidence.length, 1)
+})
+
+test('the applied boundary rides with the result evidence', async () => {
+  registerWorkspaceProvider('test-grant-evidence', {
+    capabilities: () => ({ candidate: false }),
+    changes: async () => ({ files: [], diff: '', status: '' }),
+    head: () => 'grant-head',
+  })
+  const room = makeRoom({
+    workspace: { provider: 'test-grant-evidence' },
+    repoPath: '/grant',
+    worktrees: { executor: '/grant/worker' },
+  })
+  const store = fakeStore(room)
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  const grant = { work: 'read-write', scratch: 'read-write', network: 'proxy', read: 'deny-list' }
+  await turns.captureTurn({ turnId: 't-grant', reply: '做完了', toolCalls: 1, grant }, 'bot-exec')
+  const evidence = store.messages.find(message => message.kind === 'evidence' && message.meta?.kind === 'result')
+  assert.ok(evidence)
+  assert.deepEqual(evidence.meta.grant, grant, 'the boundary the platform applied is recorded with the result')
+})
+
+test('a room without a workspace path never runs workspace commands in the process directory', async () => {
+  let workspaceCalls = 0
+  registerWorkspaceProvider('test-no-repo-path', {
+    capabilities: () => ({ candidate: true, vcs: 'git', merge: true }),
+    submit: () => { workspaceCalls += 1; return 'candidate' },
+    head: () => { workspaceCalls += 1; return 'head' },
+    changes: async () => { workspaceCalls += 1; return { files: [], diff: '', status: '' } },
+  })
+  const room = makeRoom({ workspace: { provider: 'test-no-repo-path' }, repoPath: null })
+  const store = fakeStore(room)
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({ turnId: 't-no-repo', reply: '做完了', toolCalls: 1 }, 'bot-exec')
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(workspaceCalls, 0)
+  const evidence = store.messages.filter(message => message.kind === 'evidence' && message.meta?.kind === 'result')
+  assert.equal(evidence.length, 1)
+  assert.deepEqual(evidence[0].meta.files, [])
+  assert.equal(evidence[0].meta.candidate, null)
+})
+
+test('a captured turn writes a diagnostic with its outcome and usage', async () => {
+  const room = makeRoom({})
+  const store = fakeStore(room)
+  const diagnostics = []
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+    writeDiagnostic: (_room, turnId, payload) => diagnostics.push({ turnId, payload }),
+  })
+  await turns.captureTurn({
+    turnId: 't-diagnostic',
+    reply: '',
+    toolCalls: 0,
+    durationMs: 1200,
+    usage: { input: 3, output: 2, costUsd: 0.001 },
+  }, 'bot-exec')
+  const last = diagnostics.at(-1)
+  assert.equal(last.turnId, 't-diagnostic')
+  assert.equal(last.payload.outcome, 'empty')
+  assert.equal(last.payload.stage, 0)
+  assert.equal(last.payload.durationMs, 1200)
+  assert.equal(last.payload.usage.input, 3)
+  assert.equal(last.payload.version, 2)
+  assert.ok(last.payload.assessment.evidence.includes('耗时 1.2s'))
+  assert.ok(last.payload.assessment.unknown.includes('回复为空'))
+  assert.ok(last.payload.assessment.next.includes('检查续接或重开记录；必要时交给人'))
+  assert.equal(room.stageDiagnostics[0].outcome, 'empty')
+  assert.equal(room.stageDiagnostics[0].memberId, 'executor')
+  assert.deepEqual(room.stageDiagnostics[0].assessment, last.payload.assessment)
+})
+
+test('a late turn from an older attempt is dropped before it touches evidence', async () => {
+  const room = makeRoom({})
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-late',
+    roomId: 'room-1',
+    stageIndex: 0,
+    toMemberId: 'executor',
+    reason: 'dispatch',
+    brief: {},
+    status: 'sent',
+    sentAt: 10_000,
+    context: {},
+    flags: {},
+  })
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({
+    reply: '旧回合的结果',
+    turnId: 't-old',
+    toolCalls: 1,
+    at: 12_000,
+    durationMs: 9_000,
+  }, 'bot-exec')
+  assert.ok(!store.messages.some(message => message.kind === 'evidence'))
+  assert.ok(store.messages.some(message => /旧回合结果已忽略/.test(message.text ?? '')))
+  assert.ok(store.events.some(event => event.type === 'turn.stale'))
+})
+
+test('a late turn with usage on a finished round is ignored instead of throwing', async () => {
+  const room = makeRoom({ workRound: { status: 'completed' } })
+  const store = fakeStore(room)
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await assert.doesNotReject(async () => turns.captureTurn({
+    turnId: 't-late-usage',
+    reply: '旧回合',
+    toolCalls: 0,
+    usage: { input: 10, output: 2 },
+  }, 'bot-exec'))
+  assert.equal(store.messages.some(message => message.kind === 'evidence' && message.turnId === 't-late-usage'), false)
+})
+
+test('turn state resets progress', async () => {
+  const room = makeRoom({ noProgress: 3 })
+  const store = fakeStore(room)
+  const state = createTurnState({ store, roomId: 'room-1', emit: () => {} })
+  state.markProgress()
+  assert.equal(room.noProgress, 0)
+  assert.ok(room.lastProgressAt > 0)
+})
+
+test('the first activity cancels the member clock before evidence arrives', async () => {
+  const room = makeRoom({})
+  const store = fakeStore(room)
+  const cancelled = []
+  store.cancelWork = id => cancelled.push(id)
+  // 租约是一族队列项：取消靠 readWork 找到它们，不靠猜那一个 id。
+  store.readWork = () => [{ id: 'assignment-lease:room-1:as-live', status: 'pending' }]
+  store.writeAssignment({
+    id: 'as-live', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    brief: {}, status: 'sent', context: {}, flags: {},
+  })
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  turns.trackTool({
+    kind: 'activity',
+    authorRef: 'bot-exec',
+    turnId: 't-long',
+    ts: Date.now(),
+    tool: { id: 'call-1' },
+  })
+  assert.ok(cancelled.includes('assignment-lease:room-1:as-live'))
+})
+
+test('a worker turn cancels the member clock before its 8-minute expiry', async () => {
+  mock.timers.enable({ apis: ['Date'], now: 0 })
+  try {
+    const room = makeRoom({})
+    const store = fakeStore(room)
+    const enqueued = []
+    const work = []
+    const cancelled = []
+    store.enqueueWork = item => {
+      enqueued.push(item)
+      const index = work.findIndex(current => current.id === item.id)
+      if (index >= 0) work[index] = item
+      else work.push(item)
+      return item
+    }
+    store.cancelWork = id => cancelled.push(id)
+    // 假队列要说自己的状态：真队列里的项都有 pending/leased/done。
+    store.readWork = () => work.map(item => ({ status: 'pending', ...item }))
+    store.writeAssignment({
+      id: 'as-live', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+      brief: {}, status: 'sent', context: {}, flags: {},
+    })
+    const turns = createLiveTurns({
+      store,
+      roomId: 'room-1',
+      emit: () => {},
+      sendToMember: async () => ({ messageId: null }),
+      commands: { run: async () => ({}) },
+      files: { exists: () => false, read: () => Buffer.from('') },
+    })
+    // 模拟交接时落下的 8 分钟租约；7 分钟时成员交回证据，租约还没到期。
+    store.enqueueWork({ id: 'assignment-lease:room-1:as-live', roomId: 'room-1', kind: 'assignment.lease', availableAt: 8 * 60_000 })
+    enqueued.length = 0
+    mock.timers.tick(7 * 60_000)
+    await turns.captureTurn({ turnId: 't-live', reply: '实现完成，测试通过。', toolCalls: 0 }, 'bot-exec')
+    assert.equal(enqueued.filter(item => item.id === 'assignment-lease:room-1:as-live').length, 0)
+    assert.ok(cancelled.includes('assignment-lease:room-1:as-live'))
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('a worker turn without an assignment leaves an unattributed diagnostic', async () => {
+  const room = makeRoom({})
+  const store = fakeStore(room)
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({ turnId: 't-stray', reply: '随手说一句', toolCalls: 0 }, 'bot-exec')
+  assert.ok(store.events.some(event => (
+    event.type === 'turn.unattributed' &&
+    event.payload.turnId === 't-stray' &&
+    event.payload.memberId === 'executor'
+  )))
+})
+
+test('a turn that lands on a closed assignment leaves a late-terminal diagnostic', async () => {
+  const room = makeRoom({})
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-done', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    brief: {}, status: 'passed', turnId: 't-old', context: {}, flags: {},
+  })
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({ turnId: 't-old', reply: '旧回合结果', toolCalls: 0 }, 'bot-exec')
+  assert.ok(store.events.some(event => (
+    event.type === 'turn.late_terminal' &&
+    event.payload.turnId === 't-old' &&
+    event.payload.assignmentId === 'as-done'
+  )))
+})
+
+test('restart wakes an assignment that never reported', async () => {
+  const room = makeRoom({ live: true, busy: false })
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-open', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    brief: {}, status: 'sent', context: {}, flags: {},
+  })
+  const sent = []
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.resume()
+  assert.ok(sent.some(item => item.memberId === 'executor'))
+})
+
+test('an incomplete turn gets one reminder and keeps the assignment open', async () => {
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+    ],
+    workers: ['executor'],
+  })
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-1', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    brief: {}, status: 'sent', context: {}, flags: {}, sentAt: Date.now() - 60_000,
+  })
+  const sent = []
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({ reply: '做完了，没交', turnId: 't-inc-1', toolCalls: 2, stopReason: 'incomplete' }, 'bot-exec')
+  // 先提醒一次，不立刻判死。
+  assert.equal(store.readAssignment('as-1').status, 'sent')
+  assert.equal(store.readAssignment('as-1').flags.closureNudge, true)
+  assert.equal(typeof store.readAssignment('as-1').flags.closureNudgeAt, 'number')
+  assert.ok(sent.some(item => item.memberId === 'executor' && /submit_work/.test(item.prompt)))
+  assert.ok(store.messages.some(message => /已经提醒它/.test(message.text ?? '')))
+  assert.equal(store.readAssignment('as-1').flags.stalled, undefined)
+
+  // 第二次还不交：按“没有交回”结算，房间亮出退回重做的卡。
+  await turns.captureTurn({ reply: '还是没交', turnId: 't-inc-2', toolCalls: 2, stopReason: 'incomplete' }, 'bot-exec')
+  assert.equal(store.readAssignment('as-1').status, 'failed')
+  assert.equal(store.readAssignment('as-1').flags.stalled, true)
+  assert.ok(store.messages.some(message => /没有交回结果/.test(message.text ?? '')))
+})
+
+test('a receipt that asks for another role’s tool is reported, not swallowed', async () => {
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+    ],
+    workers: ['executor'],
+  })
+  const store = fakeStore(room)
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: 'm1' }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  // 基座说这一回合要交的是 submit_plan，而成员是执行官：对不上，记一条事实。
+  await turns.captureTurn({
+    turnId: 't-mismatch',
+    reply: '',
+    toolCalls: 0,
+    stopReason: 'completed',
+    receipt: {
+      closure: { required: true, submitted: false },
+      lease: { closure: { mode: 'required', tool: 'submit_plan' } },
+      submissions: [],
+    },
+  }, 'bot-exec')
+  const note = store.messages.find(message => message.meta?.kind === 'receipt_mismatch')
+  assert.ok(note, '回执与角色不符要留痕')
+  assert.match(note.text, /回执和租约对不上/)
+  assert.match(note.text, /submit_work/)
+})
