@@ -49,7 +49,10 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
 
   // 并行结果已经合到一个提交上：把 diff 和文件清单固定成结果证据，再交给验收员。
   // 验收员自己在副本里验证，不需要平台预先跑一条命令。
-  const acceptHead = async ({ room, stageIndex, head, workers, base, merged = [], turnId = '' }) => {
+  // alreadyReviewed：这一次的结果是不是已经由回合采集送去复核了。
+  // 由调用方明说，不拿“剩一位执行官”当代理——并行阶段有一位失败时也只剩一位，
+  // 而回合采集在并行路径上从不送审，代理会把复核吞掉（2026-11-28 真房停在这一步）。
+  const acceptHead = async ({ room, stageIndex, head, workers, base, merged = [], turnId = '', alreadyReviewed = false }) => {
     const integration = room.repoPath
     const stage = room.stages?.[stageIndex]
     if (typeof head !== 'string' || head === '') {
@@ -59,10 +62,8 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
     for (const item of activeDispatchAssignments(store, roomId, stageIndex)) {
       updateAssignment(store, item.id, { flags: { ...(item.flags ?? {}), integrated: true } })
     }
-    // 单个执行官的结果已经由回合采集写成证据；这里再写一份同一个 head 的证据，
-    // 会让验收员收到两次复核请求。多人并行才需要集成后的新证据。
-    const alreadyCaptured = workers.length === 1 && evidenceView(store.readMessages(roomId)).resultForStage(stageIndex) !== undefined
-    if (alreadyCaptured) {
+    // 回合采集已经送过审时不再写第二份证据，否则验收员会收到两次复核请求。
+    if (alreadyReviewed) {
       clearBlocked(stageIndex)
       markProgress()
       return
@@ -108,7 +109,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
     }
   }
 
-  const integrateStage = async ({ stageIndex, workers, base, turnId, failed = [] }) => {
+  const integrateStage = async ({ stageIndex, workers, base, turnId, failed = [], alreadyReviewed = false }) => {
     const room = store.readRoom(roomId)
     if (room === null) return
     const stage = room.stages[stageIndex]
@@ -180,7 +181,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
       return
     }
     const head = candidate ?? workspaceOf(room).head({ path: integration })
-    await acceptHead({ room, stage, stageIndex, head, workers, base, merged, turnId })
+    await acceptHead({ room, stage, stageIndex, head, workers, base, merged, turnId, alreadyReviewed })
   }
 
   // 人解决完冲突后，直接用当前集成分支的 HEAD 验收，不再重新合并 worker 分支。

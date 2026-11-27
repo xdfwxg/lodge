@@ -189,7 +189,14 @@ export const captureWorkerResult = async (deps) => {
         const latest = [...store.readMessages(roomId)].reverse()
           .find(message => message.kind === 'verdict' && message.meta?.stage === stage)
         if (latest !== undefined && verdictPassed(latest)) return
-        await integrator.integrate({ stageIndex: stage, workers: [memberId], base: workspaceOf(current).head({ path: current.repoPath }), turnId })
+        // 管线里的单执行官由回合采集 markResultReady 送审；这里只同步状态，不重复写证据。
+        await integrator.integrate({
+          stageIndex: stage,
+          workers: [memberId],
+          base: workspaceOf(current).head({ path: current.repoPath }),
+          turnId,
+          alreadyReviewed: true,
+        })
       })
       return
     }

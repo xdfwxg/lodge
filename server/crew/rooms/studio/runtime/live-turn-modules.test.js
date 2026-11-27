@@ -2942,7 +2942,7 @@ test('a stopped turn is not a delivery: it fails the assignment and never reache
   )))
 })
 
-test('a single-worker result is not captured and reviewed twice', async () => {
+test('the pipeline tail says it already sent the result to review', async () => {
   registerWorkspaceProvider('test-integration-single', {
     capabilities: () => ({ merge: true, candidate: false }),
     integrate: () => ({ ok: true }),
@@ -2970,9 +2970,49 @@ test('a single-worker result is not captured and reviewed twice', async () => {
     requestReview: async () => { reviews += 1 },
     run: async () => ({ exit: 0 }),
   })
-  await integrator.integrate({ stageIndex: 0, workers: ['executor'], base: 'head-0', turnId: 't1' })
+  await integrator.integrate({ stageIndex: 0, workers: ['executor'], base: 'head-0', turnId: 't1', alreadyReviewed: true })
   assert.equal(reviews, 0)
   assert.equal(store.messages.filter(message => message.kind === 'evidence' && message.meta?.kind === 'result').length, 1)
+})
+
+test('a parallel stage reduced to one worker still asks for a review', async () => {
+  // 2026-11-28 真房：并行阶段一位执行官失败，只剩一位；旧实现拿“只剩一位”当“回合采集已经送审”，
+  // 而并行路径从不送审——复核就这样被吞掉，房间停在 active。
+  registerWorkspaceProvider('test-integration-parallel-left', {
+    capabilities: () => ({ merge: true, candidate: false }),
+    integrate: () => ({ ok: true }),
+    head: () => 'head-1',
+    rangeChanges: async () => ({ diff: '', files: [], manifest: [] }),
+  })
+  const room = makeRoom({
+    workspace: { provider: 'test-integration-parallel-left' },
+    repoPath: '/repo',
+    sourceRepo: '/src',
+    branches: { executor: 'crew/room/executor' },
+    worktrees: { executor: '/wt/executor' },
+  })
+  const store = fakeStore(room)
+  // 这一位执行官自己的回合采集已经写过证据，但并行路径不会送审。
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    meta: { stage: 0, kind: 'result', head: 'head-1', candidate: 'head-1' },
+  })
+  let reviews = 0
+  const integrator = createStageIntegrator({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    markProgress: () => {},
+    requestReview: async () => { reviews += 1 },
+    run: async () => ({ exit: 0 }),
+  })
+  await integrator.integrate({ stageIndex: 0, workers: ['executor'], base: 'head-0', turnId: 't1' })
+  assert.equal(reviews, 1, '只剩一位执行官的并行结果也必须送审')
+  assert.equal(
+    store.messages.filter(message => message.kind === 'evidence' && message.meta?.kind === 'result').length,
+    2,
+    '集成后的结果写第二份证据',
+  )
 })
 
 test('a merge conflict stops integration with a concrete room conflict', async () => {
