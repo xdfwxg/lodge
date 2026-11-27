@@ -27,7 +27,7 @@ export const createLodgeActions = deps => {
         ...(attachments.length === 0 ? {} : { meta: { attachments } }),
       })
       if (room.live !== true || deps.live.isAttached?.(room.id) !== true) {
-        return fail('conflict', 'Lodge 还没有连上模型服务')
+        return fail('conflict', 'Lodge 还没有连上 Agent')
       }
       // 主持这一轮同时回答和判断：要做事或找人时会带回 open，不用再问一次前台。
       const reply = await chat.input(room, { note: withAttachments(text, attachments) })

@@ -19,7 +19,7 @@ export const failureNextStep = kind => (
 
 export const failureCopy = (kind, name) => ({
   quota: `${failureLabel(kind, name)}，房间已暂停。充值或给这位成员换个模型后，点“继续”。`,
-  auth: `${failureLabel(kind, name)}，房间已暂停。重新登录或换个模型服务后，点“继续”。`,
+  auth: `${failureLabel(kind, name)}，房间已暂停。重新登录或换个 Agent 后，点“继续”。`,
   rate_limit: `${failureLabel(kind, name)}，房间已暂停。稍后点“继续”，或给这位成员换个模型。`,
-  engine: `${failureLabel(kind, name)}，房间已暂停。检查模型服务设置后，点“继续”。`,
-}[kind] ?? `${failureLabel(kind, name)}，房间已暂停。检查模型服务设置后，点“继续”。`)
+  engine: `${failureLabel(kind, name)}，房间已暂停。检查 Agent 设置后，点“继续”。`,
+}[kind] ?? `${failureLabel(kind, name)}，房间已暂停。检查 Agent 设置后，点“继续”。`)

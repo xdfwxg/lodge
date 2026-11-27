@@ -9,7 +9,7 @@ test('a failed first start names the model service, not Lodge, and offers a retr
     runtime: { ok: false, error: 'fetch failed' },
   }), {
     title: 'Lodge 还没准备好',
-    body: '模型服务没连上，稍后自动重试。',
+    body: 'Agent 没连上，稍后自动重试。',
     tone: 'error',
     retry: true,
   })

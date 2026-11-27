@@ -8,7 +8,7 @@ test('base errors become plain Chinese reasons', () => {
     '房间正在做事，等这一轮结束再试',
   )
   assert.equal(plainRuntimeError(new Error('base 403: forbidden: this change must come from the desktop app or a paired device')), '这个 Lodge 服务属于另一个桌面应用，当前 Lodge 不能改它')
-  assert.equal(plainRuntimeError(new Error('base 401 unauthorized')), '模型服务没有登录，先登录再试')
+  assert.equal(plainRuntimeError(new Error('base 401 unauthorized')), 'Agent 没有登录，先登录再试')
   assert.equal(plainRuntimeError(new Error('base 403 /api/bots')), 'Lodge 服务没有接受这次操作，稍后再试')
   assert.equal(plainRuntimeError(new Error('base 404 /api/groups/x')), 'Lodge 服务里找不到对应的记录')
   assert.match(

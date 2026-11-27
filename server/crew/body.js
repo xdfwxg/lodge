@@ -1,5 +1,6 @@
 import * as log from './log.js'
 import { bodyIssueOf } from './body-check.js'
+import { instancesAtNeed } from './instances.js'
 import { ensureGateServer, roomToolsFor } from './gate/tool.js'
 import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor, workCopyFor } from './tool-scope.js'
 import { mergeRoleSkills } from '../../shared/role-toolbox.js'
@@ -9,9 +10,10 @@ import { approvalOf, networkModeOf } from '../../shared/room-policy.js'
 // 身体工厂：只负责让一具基座身体上线、进入共享房间、退役。
 // 成员身份、权限、交接、房间状态都不在这里；建房、换身体、添加成员共用这一条路。
 export const createBodyFactory = ({ engine }) => {
+  // 身体工厂读实例只有一种用途：现在要给谁装身体。没检查过的引擎在这一刻检查一次。
   const instances = async () => {
     try {
-      return await engine.instances()
+      return await instancesAtNeed(engine)
     } catch {
       return []
     }

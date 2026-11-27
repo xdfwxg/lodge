@@ -1047,3 +1047,17 @@ body[data-side=rail] .crew-side-me{justify-content:center;padding:8px 0}
   display: block;
   margin: 2px 0 0;
 }
+/* 本机的 Agent：设置里的一张清单，只回答“装了什么、能不能用、为什么”。 */
+.crew-agent-settings{display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--bt-line-2)}
+.crew-agent-settings .crew-field-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.crew-agent-list{display:flex;flex-direction:column;gap:10px;margin:0;padding:0;list-style:none}
+.crew-agent-row{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:var(--bt-radius-card);background:var(--bt-shade-2)}
+.crew-agent-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.crew-agent-name{font-size:var(--bt-text-label);font-weight:600;color:var(--bt-ink)}
+.crew-agent-state{flex:none;font-size:var(--bt-text-helper);font-weight:600;color:var(--bt-ink-3)}
+.crew-agent-state[data-state=ok]{color:var(--bt-ok-text,var(--bt-accent))}
+.crew-agent-state[data-state=bad]{color:var(--bt-danger-text)}
+.crew-agent-state[data-state=wait]{color:var(--bt-ink-3)}
+.crew-agent-detail{margin:0;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-3);word-break:break-all}
+.crew-agent-reason{margin:0;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-2)}
+.crew-agent-actions{display:flex;gap:12px;padding-top:2px}

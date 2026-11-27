@@ -6,8 +6,8 @@ export const engineHasModel = engine => {
 }
 
 export const engineBlockReason = (engine, { requireApproval = false } = {}) => {
-  if (engine === undefined || engine === null) return '没有这个模型服务'
-  if (engine.available !== true) return engine.reason === '' || engine.reason === undefined ? '模型服务不可用' : engine.reason
+  if (engine === undefined || engine === null) return '没有这个 Agent'
+  if (engine.available !== true) return engine.reason === '' || engine.reason === undefined ? 'Agent 不可用' : engine.reason
   if (engine.authenticated === false) return '登录失效'
   if (!engineHasModel(engine)) return '没有配置模型'
   // 没有工具面的驱动根本做不了要动手的活；这话比“不会先问你”更接近用户看到的事实。

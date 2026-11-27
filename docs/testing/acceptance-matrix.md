@@ -133,7 +133,6 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 | 启动自检 fail-closed：pi 不认 `-e`、沙箱立不起来时拒绝开回合并说清；假 pi 忽略 `-e` 的用例 | `base-rs/self-check.test.mjs`、`base-rs/src/selfcheck.rs` 单测 | 无 |
 | 设置生效到回合（不只是读回）：cwd、工具授权、审批级别、上网代理、工具调用预算都到驱动的回合环境里，PATCH 之后下一次回合用新值 | `base-rs/settings-effect.test.mjs` | 无 |
 | 浸泡：默认 120 回合 / 2000 事件、每 25 回合断线重连一次，断言 RSS 与 fd 增长在阈值内、每回合有终态、退出零孤儿 | `base-rs/soak.test.mjs`（`npm run base:rs:soak`，`SOAK_TURNS`/`SOAK_EVENTS` 可放大） | 夜间跑大号规模 |
-| 可替换的实跑对照：两个基座同时在线时，按“换回旧基座还跑不跑得动”的方向比形状，并各跑一遍一致性检查 | `scripts/compare-bases.mjs`（`npm run base:rs:compare`） | 2026-11-27 起只作诊断：旧基座会拒绝 `profile`/`nativeTools`，Lodge 不再为它保留兼容路径（见最近真实运行） |
 | 杀进程三时点后重启：历史还在、旧游标按新流从头补（hello `resumed:false`），等审批时被杀也有终态、卡作废不可答 | `base-rs/kill-matrix.test.mjs` | 无 |
 | 基座活动看得见：活动消息带命令或路径摘要，digest 报真实工具调用次数；一次工具调用在时间线上只有一行 | `base-rs/src/drivers/pi.rs` 单测、`server/crew/kernel/live/live-projection.test.js`、`server/crew/turn-assessment.test.js` | 无 |
 | 被停下或失败的回合不是交付：digest 的 `stopReason` 决定分路，不把“已停下”送去复核 | `server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`base-rs/src/turns.rs` 单测 | 无 |

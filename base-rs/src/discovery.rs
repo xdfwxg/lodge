@@ -119,7 +119,7 @@ fn describe(spec: &DriverSpec, store: &Store) -> Discovered {
             version: None,
             authenticated: None,
             state: STATE_UNKNOWN.to_string(),
-            reason: Some("还没有检查过这台引擎".to_string()),
+            reason: Some("还没有检查过这个 Agent".to_string()),
             capabilities: None,
             checked_at: None,
             last_turn: None,

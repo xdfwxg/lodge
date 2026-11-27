@@ -298,7 +298,18 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
       return override
     }
     if (bot?.modelSelection) return bot.modelSelection
-    throw new Error('还没有可用的模型；先在模型服务里配置一个。')
+    // 要有身体才谈得上默认模型：没检查过的引擎在这一刻检查一次（列表本身从不执行程序）。
+    const pick = async () => {
+      const list = await instances().catch(() => [])
+      const ready = list.find(item => item.available === true && item.authenticated !== false)
+      return ready === undefined ? null : { instanceId: ready.id, model: ready.models?.default ?? '' }
+    }
+    const first = await pick()
+    if (first !== null) return first
+    await probe().catch(() => [])
+    const second = await pick()
+    if (second !== null) return second
+    throw new Error('还没有可用的模型；先在 Agent 里配置一个。')
   }
 
   const ENGINE_ALIASES = {
@@ -316,12 +327,6 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
     'gemini-cli': 'antigravityAgent',
   }
 
-  // 本机用 CLI 自己的 token 配置（例如 Claude Code 指向 DeepSeek 的 anthropic 端点）时，
-  // `claude auth status` 仍是 loggedIn:false。显式打开这个开关就把这条 CLI 当成可用；
-  // 只对 claude 生效，也只在开发机自己设置时才开。
-  const CLI_TOKEN_ENGINES = new Set(['claudeAgent', 'claude'])
-  const acceptCliToken = process.env.LODGE_ACCEPT_CLI_TOKEN === '1'
-
   // 基座的一份实例记录映射成 Lodge 的形状；列表和检查共用这一份。
   const toInstance = item => ({
     id: item.instanceId,
@@ -331,16 +336,14 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
     // unknown：找到了命令但还没检查过。列表不替用户执行程序，也不把没验过的东西说成可用。
     state: item.snapshot?.state ?? 'unknown',
     reason: item.snapshot?.reason ?? '',
-    // 基座已经探测过登录；undefined 表示这个驱动没有这项信息。
-    authenticated: item.snapshot?.authenticated === true
-      ? true
-      : acceptCliToken && CLI_TOKEN_ENGINES.has(item.driverKind) ? true : item.snapshot?.authenticated,
-    ...(acceptCliToken && CLI_TOKEN_ENGINES.has(item.driverKind) && item.snapshot?.authenticated !== true
-      ? { authSource: 'cli-token' }
-      : {}),
+    // 基座已经探测过登录；undefined 表示这个驱动没有这项信息，不当成“已登录”。
+    authenticated: item.snapshot?.authenticated === true ? true : item.snapshot?.authenticated,
     models: item.models ?? { default: '', options: [] },
     capabilities: item.capabilities ?? {},
     login: item.login ?? null,
+    // 诊断页要回答“装的是哪个、在哪、什么时候检查过”。
+    ...(typeof item.version === 'string' && item.version !== '' ? { version: item.version } : {}),
+    ...(typeof item.binary === 'string' && item.binary !== '' ? { binary: item.binary } : {}),
     ...(item.snapshot?.checkedAt === undefined ? {} : { checkedAt: item.snapshot.checkedAt }),
   })
 
@@ -424,7 +427,7 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
     return { deny: [...new Set(['mcp:agents:*', ...deny])] }
   }
 
-  const createMemberBot = async ({ name, soul, description, approval, cwd = '', mcp, roomTools = [], autoMcpServers = null, engine, model, toolScope = null, nativeTools = null, budget = null, profile = null, limits = null, network = null }) => {
+  const createMemberBot = async ({ name, soul, description, approval, cwd = '', mcp, roomTools = [], autoMcpServers = null, engine, model, toolScope = null, nativeTools = null, contractTools = null, workCopy = null, budget = null, profile = null, limits = null, network = null }) => {
     const resolved = await resolveMemberEngine(engine, model)
     const selection = resolved.selection
     const servers = [...new Set([
@@ -451,6 +454,10 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
       ...(selection.instanceId === 'pi' && typeof profile === 'string' ? { profile } : {}),
       ...(selection.instanceId === 'pi' && limits !== null && typeof limits === 'object' ? { limits } : {}),
       ...(selection.instanceId === 'pi' && typeof network === 'string' ? { network } : {}),
+      // 平台自己的判定工具：免审批，也不该被当成外部工具。这是产品声明，必须送到。
+      ...(Array.isArray(contractTools) && contractTools.length > 0 ? { contractTools } : {}),
+      // 副本能不能写是产品声明，任何驱动都要如实送到；基座缺声明按不可写处理。
+      ...(typeof workCopy === 'string' && workCopy !== '' ? { workCopy } : {}),
     }
     const created = await client.createBot({ name, modelSelection: selection, settings })
     const bot = created?.bot ?? created
@@ -470,7 +477,7 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
 
   // 原地换身体：基座支持在同一个 bot/thread 上换模型和设定，历史不用重开。
   // 语义参数留在业务侧，基座字段只在这个适配层出现。
-  const patchMemberBot = async (botId, { soul, description, approval, mcp = [], roomTools = [], autoMcpServers = null, modelSelection, toolScope = null, nativeTools = null, budget = null, profile = null, limits = null, network = null }) => {
+  const patchMemberBot = async (botId, { soul, description, approval, mcp = [], roomTools = [], autoMcpServers = null, modelSelection, toolScope = null, nativeTools = null, workCopy = null, budget = null, profile = null, limits = null, network = null }) => {
     const servers = [...new Set([
       ...(Array.isArray(mcp) ? mcp.map(grant => grant.server) : []),
       ...(Array.isArray(roomTools) ? roomTools : []),
@@ -487,6 +494,7 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
       ...(modelSelection?.instanceId === 'pi' && typeof profile === 'string' ? { profile } : {}),
       ...(modelSelection?.instanceId === 'pi' && limits !== null && typeof limits === 'object' ? { limits } : {}),
       ...(modelSelection?.instanceId === 'pi' && typeof network === 'string' ? { network } : {}),
+      ...(typeof workCopy === 'string' && workCopy !== '' ? { workCopy } : {}),
       modelSelection,
     })
     const bot = body?.bot ?? body

@@ -11,20 +11,35 @@ export const chooseDirectory = async () => {
 }
 
 // 检查本机引擎：会执行用户机器上的命令，所以只在真实需要时调（打开建房流程、登录后）。
+// 桌面版的写操作必须走主进程桥：动作令牌只在主进程里，渲染层直接 fetch 会被拒绝。
 export const checkEngines = async (kinds = []) => {
-  const response = await fetch('/api/engines/check', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ kinds }),
-  })
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(data.error ?? '没能检查这台电脑上的模型服务')
-  return Array.isArray(data.engines) ? data.engines : []
+  const path = '/api/engines/check'
+  const payload = { kinds }
+  const bridge = globalThis.lodge?.request
+  const response = typeof bridge === 'function'
+    ? await bridge(path, payload).then(result => ({
+      ok: result?.ok === true,
+      status: Number(result?.status ?? 0),
+      body: result?.body ?? {},
+    }))
+    : await fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then(async raw => ({
+      ok: raw.ok,
+      status: raw.status,
+      body: await raw.json().catch(() => ({})),
+    }))
+  if (!response.ok) {
+    throw new Error(response.body?.error ?? `没能检查这台电脑上的 Agent（HTTP ${response.status}）`)
+  }
+  return Array.isArray(response.body.engines) ? response.body.engines : []
 }
 
 export const loginRuntime = async id => {
   const login = globalThis.lodge?.loginRuntime
-  if (typeof login !== 'function') throw new Error('内置模型服务登录只支持 Lodge 桌面版')
+  if (typeof login !== 'function') throw new Error('内置 Agent 登录只支持 Lodge 桌面版')
   const result = await login(id)
   if (result?.ok === false) throw new Error(result.error ?? '没能打开登录')
 }

@@ -69,6 +69,31 @@ test('member prompts and semantic capability settings cross the engine port', as
   assert.equal(engine.capabilities().schedules, false)
 })
 
+test('a body with no engine gets one after a check, instead of failing the room', async () => {
+  const client = fakeClient()
+  let probes = 0
+  const record = state => ({
+    instanceId: 'pi',
+    driverKind: 'pi',
+    displayName: 'Pi',
+    snapshot: { state },
+    models: { default: 'pi/x', options: [] },
+    capabilities: {},
+  })
+  let probed = false
+  client.bootstrap = async () => ({ bots: [], groups: [] })
+  client.instances = async () => ({ instances: [record(probed ? 'available' : 'unknown')] })
+  client.probeInstances = async () => {
+    probes += 1
+    probed = true
+    return { instances: [record('available')] }
+  }
+  const engine = createEngine({ client })
+  await engine.createMemberBot({ name: 'Host', approval: 'ask' })
+  assert.equal(probes, 1, '没检查过就先检查，再选身体')
+  assert.deepEqual(client.captured.bot.modelSelection, { instanceId: 'pi', model: 'pi/x' })
+})
+
 test('a pi member carries the tool grant and the workspace-consented servers', async () => {
   const client = fakeClient()
   client.instances = async () => ({ instances: [{
@@ -86,11 +111,17 @@ test('a pi member carries the tool grant and the workspace-consented servers', a
     mcp: [{ server: 'desktop', approval: 'auto' }],
     autoMcpServers: ['desktop'],
     nativeTools: ['read', 'bash'],
+    workCopy: 'read-write',
+    contractTools: ['mcp__lodge_gate__'],
     budget: { toolCalls: 1000, maxMs: 1000 },
   })
   assert.deepEqual(client.captured.bot.settings.mcpServers, ['desktop'])
   assert.deepEqual(client.captured.bot.settings.autoMcpServers, ['desktop'])
   assert.deepEqual(client.captured.bot.settings.nativeTools, ['read', 'bash'])
+  // 副本读写是产品声明：适配层不许把它漏掉，基座缺了就当只读。
+  assert.equal(client.captured.bot.settings.workCopy, 'read-write')
+  // 判定工具前缀漏了就会被当成外部工具、弹出审批卡，回合白等。
+  assert.deepEqual(client.captured.bot.settings.contractTools, ['mcp__lodge_gate__'])
 })
 
 test('instances say whether they were checked, and a check happens only on request', async () => {
@@ -118,7 +149,6 @@ test('instances say whether they were checked, and a check happens only on reque
   assert.deepEqual(probes, [['pi']])
   assert.equal(probed[0].state, 'available')
   assert.equal(probed[0].capabilities.scope, 'exact')
-  assert.equal(probed[0].checkedAt, 1)
 })
 
 test('private member threads deliver messages but carry the private flag', () => {

@@ -39,7 +39,7 @@ export const stopOf = (room, messages = []) => {
         : { kind: 'question', stage: null, label: '待回答', detail: '有成员在等你的回答。' }
     }
     if (room.live === true && typeof room.connectionError === 'string' && room.connectionError !== '') {
-      return { kind: 'connection', stage: null, label: '连接断了', detail: '模型服务掉线了；Lodge 会自动重连，也可以点重试。' }
+      return { kind: 'connection', stage: null, label: '连接断了', detail: 'Agent 掉线了；Lodge 会自动重连，也可以点重试。' }
     }
     // 2. 阶段级显式停住：平台上确实没有活了，说清楚为什么。
     const blocked = blockedSignalOf(room)

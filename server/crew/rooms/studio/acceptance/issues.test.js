@@ -39,6 +39,21 @@ test('timeouts are their own friction item', () => {
   assert.deepEqual(retro.items.map(item => item.kind), ['timeout'])
 })
 
+test('blocked boundary crossings show up in the retro, with the steps they happened on', () => {
+  const retro = studioRetroOf({
+    frictions: [
+      { stage: 0, kind: 'read-boundary', detail: '别人的副本' },
+      { stage: 1, kind: 'write-boundary', detail: 'a.txt' },
+      { stage: 1, kind: 'write-boundary', detail: 'b.txt' },
+    ],
+  }, [])
+  const item = retro.items.find(entry => entry.kind === 'friction')
+  assert.ok(item, '摩擦要有读者')
+  assert.match(item.text, /被边界挡下 3 次/)
+  assert.match(item.text, /第 1、2 步/)
+  assert.match(item.suggestion, /放宽/)
+})
+
 test('studio retro keeps at most three items', () => {
   const retro = studioRetroOf({}, [
     { kind: 'rework', text: 'a' },

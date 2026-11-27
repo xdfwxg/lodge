@@ -4,13 +4,14 @@ import { useOverlay } from './overlay.js'
 import { Segmented } from './segmented.js'
 import { readAvatar } from './profile.js'
 import { ProfileMark } from './profile-mark.js'
+import { EngineSettings } from './engine-settings.js'
 import { setThemePreference, themePreference } from './theme.js'
 
 const currentTheme = () => themePreference()
   ?? (document.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light')
 
 // 本地身份不是登录：换头像、改名字、挑黑白主题，改完就生效。
-export function ProfileDialog({ open, profile, store = null, onClose, onSave }) {
+export function ProfileDialog({ open, profile, store = null, engines = [], onRefresh = null, onClose, onSave }) {
   const [name, setName] = useState(profile.name)
   const [avatar, setAvatar] = useState(profile.avatar)
   const [theme, setTheme] = useState(currentTheme)
@@ -240,6 +241,8 @@ export function ProfileDialog({ open, profile, store = null, onClose, onSave }) 
                 ? h('button', { type: 'button', className: 'crew-link', disabled: emailBusy, onClick: () => void clearEmail() }, '断开')
                 : null))
           : null),
+      // 本机的 Agent：只在这里看和修，不在设置里替房间挑人。
+      h(EngineSettings, { open, engines, onRefresh }),
       note === '' ? null : h('p', { className: 'crew-field-hint', role: 'alert' }, note)),
     h('div', { className: 'crew-dialog-foot crew-profile-foot' },
       h('button', {

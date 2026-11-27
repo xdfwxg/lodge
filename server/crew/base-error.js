@@ -11,7 +11,7 @@ export const plainRuntimeError = error => {
     return '这个 Lodge 服务属于另一个桌面应用，当前 Lodge 不能改它'
   }
   if (/401|unauthorized|invalid api key|not logged in|run \/login/i.test(raw)) {
-    return '模型服务没有登录，先登录再试'
+    return 'Agent 没有登录，先登录再试'
   }
   if (/skills library is not enabled/i.test(raw)) return '这个成员还没有开技能；先把技能留空，或换一个能用技能的成员'
   if (/423|locked/i.test(raw)) return 'Lodge 服务暂时被占用，稍后再试'

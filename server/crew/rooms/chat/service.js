@@ -39,7 +39,7 @@ export const createServiceChat = ({ store, live, emit }) => {
     if (room.roomType !== 'chat') return fail('invalid', '不是聊天室')
     if (room.state !== ROOM_STATE.active) return fail('conflict', '房间已经停了')
     if (room.live !== true || typeof live.continueChat !== 'function' || live.isAttached?.(room.id) !== true) {
-      return fail('conflict', '聊天室还没有连上模型服务')
+      return fail('conflict', '聊天室还没有连上 Agent')
     }
     if (chatBudgetExceeded(room)) {
       return fail('conflict', '这一轮的额度用完了；先停下，等你决定要不要继续。')
@@ -94,7 +94,7 @@ export const createServiceChat = ({ store, live, emit }) => {
     if (room.roomType !== 'chat') return fail('invalid', '不是聊天室')
     if (room.state !== ROOM_STATE.active) return fail('conflict', '房间已经停了')
     if (room.live !== true || typeof live.continueChat !== 'function' || live.isAttached?.(room.id) !== true) {
-      return fail('conflict', '聊天室还没有连上模型服务')
+      return fail('conflict', '聊天室还没有连上 Agent')
     }
     if (chatBudgetExceeded(room)) {
       return fail('conflict', '这一轮的额度用完了；先停下，等你决定要不要继续。')
@@ -143,7 +143,7 @@ export const createServiceChat = ({ store, live, emit }) => {
   const input = async (room, body = {}) => {
     if (room.roomType !== 'chat') return fail('invalid', '不是聊天室')
     if (room.live !== true || typeof live.hostIntent !== 'function' || live.isAttached?.(room.id) !== true) {
-      return fail('conflict', '聊天室还没有连上模型服务')
+      return fail('conflict', '聊天室还没有连上 Agent')
     }
     const text = typeof body.note === 'string' ? body.note.trim().slice(0, 8000) : ''
     if (text === '') return fail('invalid', '消息不能为空')
@@ -207,7 +207,7 @@ export const createServiceChat = ({ store, live, emit }) => {
     if (room.roomType !== 'chat') return fail('invalid', '不是聊天室')
     if (room.state !== ROOM_STATE.active) return fail('conflict', '房间已经停了')
     if (room.live !== true || typeof live.reviewChatConclusion !== 'function' || live.isAttached?.(room.id) !== true) {
-      return fail('conflict', '聊天室还没有连上模型服务')
+      return fail('conflict', '聊天室还没有连上 Agent')
     }
     const messages = readMessages(room.id)
     const conclusion = typeof body.conclusionId === 'string' && body.conclusionId !== ''

@@ -36,7 +36,7 @@ export const createBodySwap = ({ store, engine, emit }) => {
     }
     const engineId = typeof body.engine === 'string' ? body.engine.trim() : ''
     const modelId = typeof body.model === 'string' ? body.model.trim() : ''
-    if (engineId === '') return fail('invalid', '先选一个模型服务')
+    if (engineId === '') return fail('invalid', '先选一个 Agent')
     let instances = []
     try {
       // 换身体是真实需要：要换到的那台引擎没检查过就先检查一次。
@@ -75,14 +75,14 @@ export const createBodySwap = ({ store, engine, emit }) => {
     const requiresGate = resolveRoomType(room.roomType)?.readOnly !== true && member.permissions?.exec === true
     const issue = engineBlockReason(instance, { requireApproval: requiresGate })
     if (issue !== '') {
-      if (issue === '登录失效') return fail('invalid', '这个模型服务还没登录，先登录。')
+      if (issue === '登录失效') return fail('invalid', '这个 Agent 还没登录，先登录。')
       if (issue === '还不能改文件、跑命令') return fail('invalid', '这个模型这一版还不能改文件、跑命令')
       if (issue === '不会先问你外部动作') return fail('invalid', '这个模型不会先问你，不能用来执行')
-      if (issue === '没有这个模型服务') {
+      if (issue === '没有这个 Agent') {
         const available = availableEngines(instances)
-        return fail('invalid', `这个模型服务现在不可用；可用：${available === '' ? '没有' : available}`)
+        return fail('invalid', `这个 Agent 现在不可用；可用：${available === '' ? '没有' : available}`)
       }
-      return fail('invalid', `这个模型服务现在不可用：${issue}`)
+      return fail('invalid', `这个 Agent 现在不可用：${issue}`)
     }
     const modelIssue = modelBlockReason(instance, modelId)
     if (modelIssue !== '') return fail('invalid', modelIssue)

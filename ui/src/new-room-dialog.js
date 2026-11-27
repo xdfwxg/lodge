@@ -3,7 +3,7 @@ import { ROOM_TYPE_MANIFEST } from '../../shared/room-types.js'
 import { ChevronDownIcon } from './goal-island/glyphs.js'
 import { checkEngines, chooseDirectory as pickProjectDirectory } from './system.js'
 import { useEngineLogin } from './engine-login.js'
-import { engineReadiness } from '../../shared/engine-readiness.js'
+import { engineBlockReason, engineReadiness } from '../../shared/engine-readiness.js'
 import { seedGoalText } from './room-seeds.js'
 import { roomNameFromGoal } from './room/name-from-goal.js'
 import { gateCardState, HandoffBriefReview } from './room/handoff-brief-review.js'
@@ -48,6 +48,7 @@ function NewRoomDialog({
   const [handoffBriefReviewed, setHandoffBriefReviewed] = useState(false)
   const [receipt, setReceipt] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [checkingEngines, setCheckingEngines] = useState(false)
   const { busyId: loginBusyId, note: loginNote, login: loginEngineFor, reset: resetLogin, clearNote } = useEngineLogin(onRefresh)
   const [error, setError] = useState(null)
   const goalId = useId()
@@ -66,9 +67,13 @@ function NewRoomDialog({
     checkedOnOpen.current = true
     if (!(engines ?? []).some(item => item.state === 'unknown')) return
     let cancelled = false
+    setCheckingEngines(true)
     void checkEngines()
       .then(() => (cancelled ? null : onRefresh?.()))
       .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCheckingEngines(false)
+      })
     return () => {
       cancelled = true
     }
@@ -230,6 +235,31 @@ function NewRoomDialog({
     onInteraction: clearNote,
   }
 
+  // 一台都不能用时把原因说出来：探针给的理由（没找到、版本缺参数、登录失效）不该只沉在数据里。
+  const engineProblems = (engines ?? [])
+    .map(engine => ({
+      name: engine.name ?? engine.id,
+      reason: engineBlockReason(engine, { requireApproval: !isChat }),
+    }))
+    .filter(item => item.reason !== '')
+  const engineWhy = checkingEngines
+    ? '正在检查这台电脑上的 Agent…'
+    : engineProblems.length === 0
+      ? '这台电脑还没有能用的 Agent。'
+      : `这台电脑还没有能用的 Agent：${engineProblems.map(item => `${item.name}（${item.reason}）`).join('；')}`
+  const recheckEngines = async () => {
+    if (checkingEngines) return
+    setCheckingEngines(true)
+    try {
+      await checkEngines()
+      await onRefresh?.()
+    } catch {
+      // 检查失败不改写原因：还是那句“没有能用的”，下一句由检查结果自己说。
+    } finally {
+      setCheckingEngines(false)
+    }
+  }
+
   const goalField = h('div', { className: 'crew-field' },
     h('label', { className: 'crew-field-label', htmlFor: goalId },
       h(roomKind.goalIcon, { size: 16 }),
@@ -310,16 +340,25 @@ function NewRoomDialog({
     roomKind.primaryFields(setupProps),
     // 只装了一家模型时照样开工，只说清这一轮的复核是模型自查。
     new Set((engines ?? []).filter(item => item.available !== false).map(item => item.engine ?? item.id)).size === 1
-      ? h('p', { className: 'crew-field-hint' }, '这台电脑只装了一家模型：可以开工，复核会是模型自查。')
+      ? h('p', { className: 'crew-field-hint' }, '这台电脑只装了一个 Agent：可以开工，复核会是同一个 Agent 自查。')
       : null,
     isChat ? roomKind.setupFields(setupProps) : null,
     error ? h('p', { className: 'crew-dialog-note', role: 'alert', 'data-tone': 'error' }, error) : null)
 
-  const footHint = studioMissingVerifier
-    ? h('span', { className: 'crew-dialog-foot-hint', role: 'alert' }, '还差一位验收员。')
-    : needRepo
-      ? h('span', { className: 'crew-dialog-foot-hint', role: 'alert' }, '先选工作文件夹')
-      : gatePending === null ? null : h('span', { className: 'crew-dialog-foot-hint' }, gatePending)
+  const footHint = !readiness.canStart
+    ? h('span', { className: 'crew-dialog-foot-hint', role: 'alert' },
+      engineWhy,
+      h('button', {
+        type: 'button',
+        className: 'crew-link',
+        disabled: checkingEngines,
+        onClick: () => void recheckEngines(),
+      }, checkingEngines ? '正在检查…' : '重新检查'))
+    : studioMissingVerifier
+      ? h('span', { className: 'crew-dialog-foot-hint', role: 'alert' }, '还差一位验收员。')
+      : needRepo
+        ? h('span', { className: 'crew-dialog-foot-hint', role: 'alert' }, '先选工作文件夹')
+        : gatePending === null ? null : h('span', { className: 'crew-dialog-foot-hint' }, gatePending)
   const footLead = canSwitchType || footHint !== null
     ? h('div', { className: 'crew-dialog-foot-lead' },
       canSwitchType

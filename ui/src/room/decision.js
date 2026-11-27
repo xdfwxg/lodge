@@ -19,7 +19,7 @@ const MEMBER_FIX_LABEL = {
   auth: '重新登录',
   quota: '换个执行者',
   rate_limit: '换个执行者',
-  engine: '检查模型服务',
+  engine: '检查 Agent',
 }
 
 export const pausedMemberFixOf = room => {

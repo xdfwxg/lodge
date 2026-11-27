@@ -87,7 +87,7 @@ export function BodySwapDialog({
           : null),
       scopeText === '' ? null : h('p', { className: 'crew-field-hint' }, scopeText)),
       available.length === 0
-        ? h('p', { className: 'crew-field-hint', role: 'alert' }, '先安装或登录一个模型服务。')
+        ? h('p', { className: 'crew-field-hint', role: 'alert' }, '先安装或登录一个 Agent。')
         : engine !== undefined && blocked && blockedReason !== '登录失效'
           ? blockedHint(blockedReason)
           : null,

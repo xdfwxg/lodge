@@ -1,21 +1,33 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { onCommand } from './system.js'
+import { checkEngines } from './system.js'
 
-test('desktop commands reach the renderer handler', () => {
+test('the desktop bridge carries the check, so the action token stays in the main process', async () => {
+  const calls = []
   const previous = globalThis.lodge
-  const seen = []
-  let stop = null
   globalThis.lodge = {
-    onCommand: handler => {
-      stop = () => handler('new-room')
-      return () => { stop = null }
+    request: async (path, body) => {
+      calls.push({ path, body })
+      return { ok: true, status: 200, body: { engines: [{ id: 'pi', state: 'available' }] } }
     },
   }
-  const off = onCommand(command => seen.push(command))
-  stop?.()
-  off?.()
-  assert.deepEqual(seen, ['new-room'])
-  assert.equal(stop, null)
-  globalThis.lodge = previous
+  try {
+    const engines = await checkEngines(['pi'])
+    assert.deepEqual(calls, [{ path: '/api/engines/check', body: { kinds: ['pi'] } }])
+    assert.equal(engines[0].id, 'pi')
+  } finally {
+    globalThis.lodge = previous
+  }
+})
+
+test('a refused check says why instead of pretending it ran', async () => {
+  const previous = globalThis.lodge
+  globalThis.lodge = {
+    request: async () => ({ ok: false, status: 403, body: { error: '这个操作只能从 Lodge 窗口发起' } }),
+  }
+  try {
+    await assert.rejects(() => checkEngines(), /只能从 Lodge 窗口发起/)
+  } finally {
+    globalThis.lodge = previous
+  }
 })

@@ -198,6 +198,8 @@ export function App() {
       open: profileOpen,
       profile,
       store,
+      engines: state.engines ?? [],
+      onRefresh: () => store.refresh(),
       onClose: () => setProfileOpen(false),
       onSave: next => {
         setProfile(saveProfile(next))

@@ -91,12 +91,12 @@ pub(crate) async fn run(app: Arc<App>, ctx: DriverContext) {
                 "tool": {
                     "name": "retry",
                     "label": "重试",
-                    "input": format!("模型服务没有响应，重发第 {attempt}/1 次"),
+                    "input": format!("Agent 没有响应，重发第 {attempt}/1 次"),
                     "ok": true,
                 },
             }),
         ));
-        eprintln!("lodge-base-slice: 模型服务没有响应，重发第 {attempt}/1 次：{reason}");
+        eprintln!("lodge-base-slice: Agent 没有响应，重发第 {attempt}/1 次：{reason}");
         let delay = retry_delay_ms(attempt);
         tokio::time::sleep(Duration::from_millis(delay)).await;
     }
@@ -462,7 +462,7 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
             Err(_) => {
                 if tokio::time::Instant::now() < deadline {
                     let reason = format!(
-                        "模型服务 {} 分钟没有动静；这一回合先停。",
+                        "Agent {} 分钟没有动静；这一回合先停。",
                         ctx.budget.idle_ms / 60_000
                     );
                     if nothing_happened(&text, tool_calls) {

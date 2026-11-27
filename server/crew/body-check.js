@@ -15,5 +15,6 @@ export const bodyIssueOf = (instance, member = null) => (
 
 export const bodyIssueText = issues => issues
   .filter(item => item.issue !== '')
-  .map(item => `${item.member.name}${item.issue}`)
+  // 原因里可能有英文（Agent、命令行），冒号把人和原因分开，读起来不黏。
+  .map(item => `${item.member.name}：${item.issue}`)
   .join('；')

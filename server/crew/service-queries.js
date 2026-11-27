@@ -119,13 +119,13 @@ export const createServiceQueries = ({
       try {
         return ok({ engines: await engine.instances() })
       } catch {
-        return fail('upstream', '没能读到这台电脑上的模型服务')
+        return fail('upstream', '没能读到这台电脑上的 Agent')
       }
     }
     try {
       return ok({ engines: await engine.probe(wanted) })
     } catch (error) {
-      return fail('upstream', `没能检查这台电脑上的模型服务：${String(error?.message ?? error)}`)
+      return fail('upstream', `没能检查这台电脑上的 Agent：${String(error?.message ?? error)}`)
     }
   }
 

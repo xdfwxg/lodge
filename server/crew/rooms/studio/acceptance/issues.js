@@ -51,6 +51,19 @@ export const studioRetroOf = (room, messages = []) => {
       suggestion: '给复核留更明确的证据入口，或把阶段拆小。',
     })
   }
+  // 被边界挡下的事不再只写不读：收盘时说清挡了几次、挡在哪一步，放宽要有据可查。
+  const frictions = Array.isArray(room?.frictions) ? room.frictions : []
+  if (frictions.length > 0) {
+    const stages = [...new Set(frictions
+      .map(item => (Number.isInteger(item?.stage) ? item.stage + 1 : null))
+      .filter(step => step !== null))]
+    const where = stages.length === 0 ? '' : `（第 ${stages.join('、')} 步）`
+    items.push({
+      kind: 'friction',
+      text: `被边界挡下 ${frictions.length} 次${where}`,
+      suggestion: '看一眼挡在哪儿；确实挡错了再放宽边界。',
+    })
+  }
   const trimmed = items.slice(0, 3)
   return {
     mode: 'studio',

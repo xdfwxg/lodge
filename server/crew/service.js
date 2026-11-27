@@ -436,7 +436,7 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
           if (continued?.ok === false) {
             store.appendMessage(roomId, {
               kind: 'system',
-              text: `外部事件已经到了，但房间没有接着聊：${continued.error ?? '连不上模型服务'}`,
+              text: `外部事件已经到了，但房间没有接着聊：${continued.error ?? '连不上 Agent'}`,
             })
           }
         } else if (room.chat === undefined) {
