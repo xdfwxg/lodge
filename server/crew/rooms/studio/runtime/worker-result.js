@@ -1,7 +1,7 @@
 // 执行官（worker）回合的落库：证据、写边界、分片、候选提交、送复核。
 // 一次回合的收尾规则都在这一个文件里；编排在 turn-capture.js。
 import { createHash } from 'node:crypto'
-import { memberDisplayName } from '../../../member-labels.js'
+import { memberDisplayName } from '../../../members/labels.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { dispatchOf } from '../../../assignment-projections.js'

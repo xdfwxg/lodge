@@ -1,7 +1,7 @@
 import * as log from '../../log.js'
 import { memberForRef, memberNameOf } from './projection.js'
 import { roomLifecycleOfRoom } from '../../rooms/kinds.js'
-import { failureCopy, isMemberFailureText, memberFailureKind } from '../../member-failure.js'
+import { failureCopy, isMemberFailureText, memberFailureKind } from '../../members/failure.js'
 import { PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 
 const memberFailureOf = message => {

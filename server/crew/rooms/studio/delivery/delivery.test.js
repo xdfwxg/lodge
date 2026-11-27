@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { buildDelivery } from './delivery.js'
+import { presentRoom } from '../../../presentation.js'
+
+const room = (over = {}) => ({
+  id: 'room-1',
+  name: '设置页保存',
+  goal: '保存后刷新仍生效',
+  state: 'idle',
+  activeRoundId: null,
+  workRound: { id: 'round-1', status: 'completed' },
+  completedAt: 100,
+  completedCommit: 'abcdef123456',
+  independence: 'degraded',
+  members: [{ id: 'verifier', name: '复核', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-verifier', name: 'Verifierf0d790' } }],
+  workspace: { provider: 'git', capabilities: { vcs: 'git', commit: true } },
+  stages: [
+    { title: '对齐', kind: 'decision', state: 'passed' },
+    { title: '实现', kind: 'deliverable', state: 'passed', deliverable: '保存后刷新仍生效' },
+  ],
+  ...over,
+})
+
+const messages = [
+  { id: 'e1', kind: 'evidence', seq: 1, ts: 10, meta: { stage: 1, kind: 'result', changedFiles: ['src/a.js'], proof: { entry: 'npm test', status: 'verified', exit: 0 } } },
+  { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 2, ts: 11, text: 'PASS', meta: { stage: 1, pass: true, evidenceId: 'e1' } },
+]
+
+test('the delivery card keeps goal, commands, files, verdicts and commit', () => {
+  const delivery = buildDelivery(room(), messages)
+  assert.equal(delivery.goal, '保存后刷新仍生效')
+  assert.equal(delivery.name, '保存后刷新仍生效')
+  assert.equal(delivery.commit, 'abcdef123456')
+  assert.deepEqual(delivery.stages[1].results[0].changedFiles, ['src/a.js'])
+  assert.deepEqual(delivery.changedFiles, ['src/a.js'])
+  assert.equal(delivery.stages[1].verdicts[0].pass, true)
+  assert.equal(delivery.stages[1].proof.status, 'verified')
+  assert.equal(delivery.evidenceCount, 1)
+  assert.equal(delivery.kind, 'text')
+})
+
+test('a reworked stage keeps only the verdicts on the current result', () => {
+  const reworked = [
+    { id: 'e1', kind: 'evidence', seq: 1, ts: 10, meta: { stage: 1, kind: 'result', changedFiles: ['src/a.js'] } },
+    { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 2, ts: 11, text: 'REJECT', meta: { stage: 1, pass: false, evidenceId: 'e1' } },
+    { id: 'rw', kind: 'rework', seq: 3, ts: 12, meta: { stage: 1 } },
+    { id: 'e2', kind: 'evidence', seq: 4, ts: 13, meta: { stage: 1, kind: 'result', changedFiles: ['src/a.js'] } },
+    { id: 'v2', kind: 'verdict', authorId: 'verifier', seq: 5, ts: 14, text: 'PASS', meta: { stage: 1, pass: true, evidenceId: 'e2' } },
+  ]
+  const delivery = buildDelivery(room(), reworked)
+  assert.deepEqual(delivery.stages[1].verdicts.map(verdict => verdict.id), ['v2'])
+  assert.equal(delivery.stages[1].verdicts[0].pass, true)
+})
+
+test('a promise room titles the card by period instead of the standing goal', () => {
+  const delivery = buildDelivery(room({
+    promise: { text: '每周整理 5 个项目', status: 'active' },
+    completedAt: Date.UTC(2026, 10, 24, 12, 0),
+  }), messages)
+  assert.match(delivery.name, /^本期 · \d+月\d+日$/)
+  assert.equal(delivery.goal, '保存后刷新仍生效')
+})
+
+test('the delivery keeps the room usage and its unknown state', () => {
+  const reported = buildDelivery(room({
+    usage: { turns: 2, tokens: { input: 10, output: 5 }, costMicroUsd: 4200, costStatus: 'reported' },
+  }), messages)
+  assert.equal(reported.usage.costStatus, 'reported')
+  assert.equal(reported.usage.costMicroUsd, 4200)
+  const unknown = buildDelivery(room({ usage: { turns: 1, costMicroUsd: 0, costStatus: 'unknown' } }), messages)
+  assert.equal(unknown.usage.costStatus, 'unknown')
+  assert.equal(buildDelivery(room(), messages).usage, null)
+})
+
+test('a room event only carries a delivery card after completion', () => {
+  assert.equal(presentRoom(room({ state: 'active', workRound: null }), messages).delivery, null)
+  assert.equal(presentRoom(room(), messages).delivery.goal, '保存后刷新仍生效')
+})
+
+test('result evidence stays out of the check list and artifacts stay in the workspace', () => {
+  const delivery = buildDelivery(room({
+    repoPath: '/tmp/room',
+    worktrees: { worker: '/tmp/room/worker' },
+  }), [
+    { id: 'm1', kind: 'evidence', seq: 1, ts: 10, meta: { stage: 1, kind: 'result' } },
+    { id: 'a1', kind: 'activity', seq: 2, ts: 11, meta: { stage: 1, artifacts: [
+      { path: '/tmp/room/worker/logo/logo.svg', bytes: 10 },
+      { path: '/tmp/outside/MEMORY.md', bytes: 20 },
+    ] } },
+  ])
+  assert.equal(delivery.stages[1].results.length, 1)
+  assert.deepEqual(delivery.artifacts.map(artifact => artifact.path), ['/tmp/room/worker/logo/logo.svg'])
+  assert.equal(delivery.artifacts[0].relativePath, 'logo/logo.svg')
+  assert.equal(delivery.artifacts[0].kind, 'image')
+  assert.equal(delivery.kind, 'image')
+  assert.equal(delivery.workspacePath, '/tmp/room')
+})
+
+test('a delivery with different result shapes is mixed', () => {
+  const delivery = buildDelivery(room({ repoPath: '/tmp/room' }), [
+    { id: 'a1', kind: 'activity', ts: 11, meta: { stage: 1, artifacts: [
+      { path: '/tmp/room/report.md', bytes: 10 },
+      { path: '/tmp/room/shot.png', bytes: 20 },
+    ] } },
+  ])
+  assert.equal(delivery.kind, 'mixed')
+  assert.deepEqual(delivery.artifacts.map(artifact => artifact.kind), ['document', 'image'])
+})
+
+test('a demo delivery drops the sample prefix and carries artifact content', () => {
+  const delivery = buildDelivery(room({ demo: true, name: '示例：发布前检查清单' }), [
+    { id: 'a1', kind: 'activity', ts: 11, meta: { stage: 1, artifacts: [
+      { path: 'RELEASE_CHECKLIST.md', bytes: 5, content: '- [ ] 检查' },
+    ] } },
+  ])
+  assert.equal(delivery.name, '发布前检查清单')
+  assert.equal(delivery.sample, true)
+  assert.equal(delivery.artifacts[0].kind, 'document')
+  assert.equal(delivery.kind, 'document')
+  assert.equal(delivery.artifacts[0].content, '- [ ] 检查')
+})
+
+test('a real delivery does not send artifact content to the card', () => {
+  const delivery = buildDelivery(room({ repoPath: '/tmp/room' }), [
+    { id: 'a1', kind: 'activity', ts: 11, meta: { stage: 1, artifacts: [
+      { path: '/tmp/room/RELEASE_CHECKLIST.md', bytes: 5, content: '- [ ] 检查' },
+    ] } },
+  ])
+  assert.equal(delivery.artifacts[0].content, undefined)
+})
+
+test('a result carries its changed files into the delivery card', () => {
+  const delivery = buildDelivery(room(), [
+    { id: 'm1', kind: 'evidence', seq: 1, ts: 10, meta: { stage: 1, kind: 'result', files: ['NOTES.md'], changedFiles: ['NOTES.md'] } },
+  ])
+  assert.deepEqual(delivery.stages[1].results[0].changedFiles, ['NOTES.md'])
+  assert.deepEqual(delivery.changedFiles, ['NOTES.md'])
+})
+
+test('delivery verdicts print roster names, not base names', () => {
+  const withRoster = room({
+    members: [{ id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-verifier', name: 'Verifierf0d790' } }],
+  })
+  const delivery = buildDelivery(withRoster, messages)
+  assert.equal(delivery.memberNames.verifier, '验收员')
+})

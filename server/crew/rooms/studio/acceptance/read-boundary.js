@@ -3,7 +3,7 @@
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { actionForTool } from '../../../../../shared/tool-action.js'
-import { isWithin } from '../../../workspace-paths.js'
+import { isWithin } from '../../../workspace/paths.js'
 
 const textOf = call => [
   call?.step?.target,

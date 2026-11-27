@@ -1,6 +1,6 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../../../internal-prompts.js'
 import { sanitizeUntrusted } from '../../../../../../../shared/untrusted-text.js'
-import { memberDisplayName } from '../../../../../member-labels.js'
+import { memberDisplayName } from '../../../../../members/labels.js'
 import { workspaceOf } from '../../../runtime/workspace.js'
 
 // 每一个 PASS 都要有反例尝试：平台在复核副本和改动前的版本上各跑一次，两次结果都记进证据。

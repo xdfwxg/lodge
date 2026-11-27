@@ -4,7 +4,7 @@ import { deliverToMember } from '../../../surface-delivery.js'
 import { leadMemberOf } from '../../../room-members.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { systemNotice } from '../../../notices.js'
-import { memberDisplayName } from '../../../member-labels.js'
+import { memberDisplayName } from '../../../members/labels.js'
 import { foreignReadsOf } from '../acceptance/read-boundary.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 

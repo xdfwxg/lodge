@@ -6,7 +6,7 @@ export const memberForRef = (room, ref) => {
   return null
 }
 
-import { memberDisplayName, toDisplayText } from '../../member-labels.js'
+import { memberDisplayName, toDisplayText } from '../../members/labels.js'
 import { actionForTool } from '../../../../shared/tool-action.js'
 import { isInternalPrompt } from '../../internal-prompts.js'
 import { roomPresentationOfRoom } from '../../rooms/kinds.js'

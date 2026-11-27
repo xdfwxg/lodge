@@ -1,4 +1,4 @@
-import { deliverToBase } from '../member-delivery.js'
+import { deliverToBase } from '../members/delivery.js'
 import { memberOf } from '../room-members.js'
 
 const chatIdOf = room => {

@@ -1,7 +1,7 @@
 import { buildMemberHandoff } from '../delivery/member-handoff.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { alignmentPrompt, directPrompt } from '../../create/prompts.js'
-import { memberDisplayName } from '../../../member-labels.js'
+import { memberDisplayName } from '../../../members/labels.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { appendHandoffProjection } from '../runtime/projection.js'
 import { historyBriefOf } from '../delivery/history-brief.js'

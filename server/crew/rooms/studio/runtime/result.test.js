@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { registerWorkspaceProvider } from '../../../workspace.js'
+import { registerWorkspaceProvider } from '../../../workspace/index.js'
 import { createResultMarker } from './result.js'
 
 let providerCount = 0

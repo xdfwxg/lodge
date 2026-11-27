@@ -1,5 +1,5 @@
 import { independenceLabel } from '../../../digest.js'
-import { memberLabelMap } from '../../../member-labels.js'
+import { memberLabelMap } from '../../../members/labels.js'
 import { artifactKindOf } from '../../../../../shared/artifact.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { deliveryKindOf } from '../../../../../shared/delivery.js'

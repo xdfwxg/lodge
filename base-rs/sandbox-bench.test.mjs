@@ -267,8 +267,8 @@ const on = await runProbes({ label: 'on', sandboxed: true, basePort: 20500 })
     .map(file => file.slice(repo.length + 1))
   const platformExec = new Map([
     ['server/crew/paths.js', 'git rev-parse，参数由平台给'],
-    ['server/crew/workspace-git.js', '房间仓库的 git 操作，参数由平台给'],
-    ['server/crew/workspace-ports.js', 'lsof 查端口'],
+    ['server/crew/workspace/git.js', '房间仓库的 git 操作，参数由平台给'],
+    ['server/crew/workspace/ports.js', 'lsof 查端口'],
     ['server/crew/screenshot.js', '本机 Chrome 渲染本地 HTML：页面走 data: 来源（读不到 file://）+ 网络 flags，screenshot.test.js 锁住'],
     ['server/crew/visual-audit.js', 'sips 读图片'],
   ])

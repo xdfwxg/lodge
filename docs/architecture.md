@@ -63,7 +63,7 @@ server/app.js                ← 唯一组合根
 service.js                   ← 路由分发与用例组合
 应用层：rooms/*、kernel/live/*
 领域层：room-types、gate、assignments、verifiers、orchestration、presentation
-端口：crew-ports、runtime-port、workspace-ports、surface-port、threads
+端口：crew-ports、runtime-port、workspace/ports、surface-port、threads
 适配器：store、engine、workspace、surfaces/base
 ```
 
@@ -252,7 +252,7 @@ pi 以 `--no-session` 运行，基座的线程仍是唯一历史；驱动每轮�
 Google Antigravity 2.0（2026-05）是同一类机制的另一份实现：桌面编排台 + CLI + SDK，动态子 Agent、`/swarm`、`/teamwork`、每个子 Agent 独立 worktree、审批冒泡到父会话。只取机制做对照，不取分层。
 
 - **它有的，我们已经有**：子 Agent 生命周期（回合终态 `completed/stopped/failed/expired`，中断有终态，重启把 running 补成失败并写原因）、fan-out 汇总（工作室并行工作包用 `allSettled`，失败暂停房间而不是假装完成）、每成员独立工作副本（外加 seatbelt、每回合引擎目录、出口代理）、审批分层（房间三项 + 角色权限 + 外部动作分类器）、逐条工具活动与用量账本。
-- **审批超时不借**：它的模型是“等人审批 / 超时到期”两种终局；我们的超时只暂停房间、卡保持 pending，人回答后原地恢复，先答后超时与先超时后答各只生效一次（`server/crew/approval-bridge.test.js`）。超时替人拒绝等于平台替人做决定，不采纳。
+- **审批超时不借**：它的模型是“等人审批 / 超时到期”两种终局；我们的超时只暂停房间、卡保持 pending，人回答后原地恢复，先答后超时与先超时后答各只生效一次（`server/crew/kernel/live/approval-bridge.test.js`）。超时替人拒绝等于平台替人做决定，不采纳。
 - **唯一待证实的差异**：它的并行项一个失败会取消兄弟；我们是一个失败暂停房间、兄弟把自己那一回合跑完。差别是暂停后是否继续烧 token。按摩擦账本处理：真实房间出现兄弟回合在暂停后继续跑，再改；改之前先把“取消兄弟”的语义定清楚（取不取消、取消写不写失败终态、算不算房间失败），不顺手抄一行 `Promise.race`。
 - **不借的**：产品/harness/编排/模型一体的分层（我们的边界是基座只管会话，编排留在 Lodge）；跑编排脚本前逐份人工批准（我们的契约是人只事后否决）；绑定单一厂商、闭源的 SDK。
 

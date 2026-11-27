@@ -5,7 +5,7 @@ import { dispatchOf } from '../../../assignment-projections.js'
 import { activeStageReadOnly, ASSIGNMENT_LEASE, PARALLEL_TIMEOUT } from '../runtime/turn-utils.js'
 import { renewAssignmentLease } from './assignment-lease.js'
 import { planDispatch } from '../../../orchestration/index.js'
-import { memberDisplayName } from '../../../member-labels.js'
+import { memberDisplayName } from '../../../members/labels.js'
 import { workspaceOf } from '../runtime/workspace.js'
 import { studioWorkerPrompt } from '../runtime/prompts.js'
 import { systemNotice } from '../../../notices.js'
@@ -15,7 +15,7 @@ import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { humanLabelOf } from '../../../human-name.js'
 import { usageBudgetExceeded } from '../../../../../shared/usage.js'
 import { PROOF_FILE, packageProofFile } from '../../../../../shared/proof.js'
-import { beginWriteGuard } from '../../../workspace-guard.js'
+import { beginWriteGuard } from '../../../workspace/guard.js'
 
 // 重做的“这一拍”由最近一条重做消息标识；同一拍重放幂等，新一拍必须重新派发。
 const reworkBeatOf = (store, roomId, stageIndex) => {

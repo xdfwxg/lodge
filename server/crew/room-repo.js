@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { independenceLabel } from './digest.js'
 import { progressMarkdownOf, progressOf } from '../../shared/progress.js'
 import { roomDir, roomRootOf } from './paths.js'
-import { ensureDirInside } from './workspace-paths.js'
+import { ensureDirInside } from './workspace/paths.js'
 import { memberName, workerIds } from './room-members.js'
 
 export { roomDir }

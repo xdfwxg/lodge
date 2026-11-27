@@ -4,7 +4,7 @@ import { presentRoom } from './presentation.js'
 import { listRoomTypes } from './rooms/kinds.js'
 import { roomPresentationOfRoom } from './rooms/kinds.js'
 import { composeRoundView, roundSummaryOf } from './rounds/record.js'
-import { toDisplayText } from './member-labels.js'
+import { toDisplayText } from './members/labels.js'
 import { fail, ok } from './result.js'
 import { messageOrderOf } from '../../shared/message-order.js'
 

@@ -1,7 +1,7 @@
 import { verifierIds } from '../../../room-members.js'
 import { isWorkStage } from '../runtime/turn-utils.js'
 import { vcsOf, workspaceOf } from '../runtime/workspace.js'
-import { memberDisplayName } from '../../../member-labels.js'
+import { memberDisplayName } from '../../../members/labels.js'
 import { systemNotice } from '../../../notices.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'

@@ -1,6 +1,6 @@
 // 工作室这一步下一步该谁做：先人的决定，再这一步的证据，最后复核。
 // 「停没停」的总规则在 crew/stop.js；这里只回答“工作室的阶段此刻缺什么”。
-import { memberDisplayName } from '../../../member-labels.js'
+import { memberDisplayName } from '../../../members/labels.js'
 import { dispatchFrom } from '../../../assignment-projections.js'
 import { recentlyActive } from '../../../in-flight.js'
 import { latestReviewTimeout, reviewState, reworkFloor, verifierIds } from '../acceptance/verifiers.js'

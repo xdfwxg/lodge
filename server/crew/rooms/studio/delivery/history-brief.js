@@ -1,4 +1,4 @@
-import { memberDisplayName } from '../../../member-labels.js'
+import { memberDisplayName } from '../../../members/labels.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 
 const clip = (text, max = 160) => {

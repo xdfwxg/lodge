@@ -30,7 +30,7 @@
   ],
   // workspace provider 的方法通过运行时接口取用，静态分析看不到调用方。
   "ignoreIssues": {
-    "server/crew/workspace-direct.js": ["exports"],
-    "server/crew/workspace-plain.js": ["exports"]
+    "server/crew/workspace/direct.js": ["exports"],
+    "server/crew/workspace/plain.js": ["exports"]
   }
 }

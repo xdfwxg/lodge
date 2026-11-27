@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { judgmentOf, verdictPassed } from '../../shared/judgment.js'
 import { memoryKeyFor } from '../../server/crew/memory.js'
-import { scratchRoot } from '../../server/crew/workspace-git.js'
+import { scratchRoot } from '../../server/crew/workspace/git.js'
 import { isTempDeleteApproval } from './approvals.mjs'
 import { compareRuns } from './compare.mjs'
 

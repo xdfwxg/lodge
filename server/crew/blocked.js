@@ -2,7 +2,7 @@
 // 加一种停因只在 BLOCKED_REASON 里加一个值、在这里加一句话；
 // 写它的地方只写 reason，怎么说、算不算“等人”，都只有这里说了算。
 import { BLOCKED_REASON } from '../../shared/states.js'
-import { memberDisplayName } from './member-labels.js'
+import { memberDisplayName } from './members/labels.js'
 
 const workerNamesOf = (room, blocked) => (
   (Array.isArray(blocked?.workers) ? blocked.workers : []).map(id => memberDisplayName(room, id)).join('、')

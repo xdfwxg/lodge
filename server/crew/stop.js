@@ -11,7 +11,7 @@
 import { failureLabel, failureNextStep } from '../../shared/failure.js'
 import { pendingApprovals } from './external-actions.js'
 import { roomPresentationOfRoom } from './rooms/kinds.js'
-import { memberDisplayName } from './member-labels.js'
+import { memberDisplayName } from './members/labels.js'
 import { blockedSignalOf } from './blocked.js'
 import { answeredCardIds, scopeIsValid } from '../../shared/attempt.js'
 import { PAUSE_REASON, ROOM_STATE } from '../../shared/states.js'

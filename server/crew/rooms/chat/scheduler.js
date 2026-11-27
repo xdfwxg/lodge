@@ -1,5 +1,5 @@
 import { chatTransitionEvent, transitionChat } from './state.js'
-import { memberDisplayName } from '../../member-labels.js'
+import { memberDisplayName } from '../../members/labels.js'
 import { memberOf } from '../../room-members.js'
 import { recentAndOlder } from '../../prompt-context.js'
 import { chatTurnLimitFor, turnLimitOf as chatTurnLimitOf } from '../../room-types/chat.js'

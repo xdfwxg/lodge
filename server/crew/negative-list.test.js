@@ -140,7 +140,7 @@ test('member rules never branch on what the task is about', () => {
     'rooms/studio/runtime/prompts.js',
     'rooms/studio/acceptance/review.js',
     'rooms/create/input.js',
-    'member-delivery.js',
+    'members/delivery.js',
   ]
   for (const file of files) {
     const source = read(file)

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { memberDisplayName } from '../../../member-labels.js'
+import { memberDisplayName } from '../../../members/labels.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { appendHandoffProjection } from './projection.js'

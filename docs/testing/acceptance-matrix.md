@@ -22,48 +22,48 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 
 | 能力 | 自动用例 | 需要 |
 | --- | --- | --- |
-| 建房、成员组合、roster 推荐 | `server/crew/room-create.test.js`、`server/crew/roster.test.js`、`server/crew/member-add.test.js`、`server/crew/member-remove.test.js` | 无 |
-| 聊天室主持、公平顺序、轮次、自然总结/按需结构 | `server/crew/live-chat.test.js`、`server/crew/live-chat-room.test.js`、`server/crew/service-chat.test.js`、`server/crew/live-turns.test.js`、`shared/room-status.test.js` | 真实模型仅整房 dogfood |
-| 聊天结论直接进工作室：共识、分歧、未定和下一步都进交接简报 | `server/crew/live-chat-room.test.js`、`shared/handoff-brief.test.js`、`ui/src/room-seeds.test.js` | 真实模型可选 |
+| 建房、成员组合、roster 推荐 | `server/crew/rooms/create/room-create.test.js`、`server/crew/rooms/create/roster.test.js`、`server/crew/members/add.test.js`、`server/crew/members/remove.test.js` | 无 |
+| 聊天室主持、公平顺序、轮次、自然总结/按需结构 | `server/crew/kernel/live/live-chat.test.js`、`server/crew/rooms/chat/live-chat-room.test.js`、`server/crew/rooms/chat/service-chat.test.js`、`server/crew/rooms/studio/runtime/live-turns.test.js`、`shared/room-status.test.js` | 真实模型仅整房 dogfood |
+| 聊天结论直接进工作室：共识、分歧、未定和下一步都进交接简报 | `server/crew/rooms/chat/live-chat-room.test.js`、`shared/handoff-brief.test.js`、`ui/src/room-seeds.test.js` | 真实模型可选 |
 | 聊天室灵动岛（与工作室同一目标岛） | `ui/src/room/chat/island.test.js`、`ui/src/room/chat/view.test.js` | 无 |
-| 工作室阶段、验收、重做（状态与身份判断统一走命令目录） | `server/crew/service-stages.test.js`、`server/crew/gates.test.js`、`server/crew/verifiers.test.js`、`server/crew/e2e-room.test.js`、`shared/studio-commands.test.js` | 无 |
-| 验收 PASS 逐条覆盖本步契约条款（最后一轮覆盖整轮），且本回合亲手读过文件或跑过检查 | `server/crew/rooms/studio/acceptance/coverage.test.js`、`server/crew/rooms/studio/acceptance/verification-proof.test.js`、`server/crew/live-turn-modules.test.js`、`server/crew/gate/mcp-server.test.js` | 无 |
+| 工作室阶段、验收、重做（状态与身份判断统一走命令目录） | `server/crew/rooms/studio/plan/service-stages.test.js`、`server/crew/rooms/studio/acceptance/gates.test.js`、`server/crew/rooms/studio/runtime/verifier-turns.test.js`、`server/crew/rooms/create/e2e-room.test.js`、`shared/studio-commands.test.js` | 无 |
+| 验收 PASS 逐条覆盖本步契约条款（最后一轮覆盖整轮），且本回合亲手读过文件或跑过检查 | `server/crew/rooms/studio/acceptance/coverage.test.js`、`server/crew/rooms/studio/acceptance/verification-proof.test.js`、`server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`server/crew/gate/mcp-server.test.js` | 无 |
 | 契约是唯一真相：done 由 outcomes 派生，阶段必须引用已有 clause id，且每条 outcome 都落到阶段和工作包 | `shared/crew-proposal.test.js`、`server/crew/rooms/create/input.test.js`、`server/crew/rooms/studio/acceptance/coverage.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js` | 无 |
-| 交付自带可重跑的证明；平台逐条执行 entry 和 clause step，缺一条或跑红不能确认；验收员重跑入口并补反例 | `server/crew/rooms/studio/delivery/proof-runner.test.js`、`server/crew/rooms/studio/runtime/result.test.js`、`server/crew/rooms/studio/runtime/prompts.test.js`、`server/crew/rooms/studio/acceptance/review-prompts.test.js`、`server/crew/gates.test.js`、`server/crew/delivery.test.js` | 无 |
-| 执行官只写自己的工作包：包同时决定写边界和要证明的 clause；越界改动在 git 副本里退回并留证据 | `server/crew/rooms/studio/delivery/write-boundary.test.js`、`server/crew/workspace-guard.test.js` | 无 |
+| 交付自带可重跑的证明；平台逐条执行 entry 和 clause step，缺一条或跑红不能确认；验收员重跑入口并补反例 | `server/crew/rooms/studio/delivery/proof-runner.test.js`、`server/crew/rooms/studio/runtime/result.test.js`、`server/crew/rooms/studio/runtime/prompts.test.js`、`server/crew/rooms/studio/acceptance/review-prompts.test.js`、`server/crew/rooms/studio/acceptance/gates.test.js`、`server/crew/rooms/studio/delivery/delivery.test.js` | 无 |
+| 执行官只写自己的工作包：包同时决定写边界和要证明的 clause；越界改动在 git 副本里退回并留证据 | `server/crew/rooms/studio/delivery/write-boundary.test.js`、`server/crew/workspace/guard.test.js` | 无 |
 | 验收员 PASS 只能引用自己复核副本里的证据 | `server/crew/rooms/studio/acceptance/read-boundary.test.js` | 无 |
 | 验收模型按探针实测分池，误放率过高的模型被平台拒绝 | `shared/verifier-pool.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js`、`evals/verifier-probe/run.mjs` | 真实模型（不进 `check:done`） |
 | 规划师与执行官有真实模型探针，按模型记录成绩 | `evals/planning-probe/run.mjs`、`evals/execution-probe/run.mjs` | 真实模型（不进 `check:done`） |
 | 规划师组队：执行官按工作包定数，验收员 1–3 位，平台校验模型/厂商/合并 | `shared/crew-proposal.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js`、`server/crew/gate/mcp-server.test.js` | 无 |
 | 投递失败重试沿用同一拍，不新建 Assignment | `server/crew/rooms/studio/delivery/handoff.test.js`、`server/crew/assignments.test.js`、`shared/states.test.js` | 无 |
 | 退回必须挂到一条会失败的检查；只挑小毛病不阻塞 | `shared/gate.test.js`、`shared/judgment.test.js`、`server/crew/gate/mcp-server.test.js` | 无 |
-| 成员回合后对账：写到别人工作树的改动被退回 | `server/crew/workspace-guard.test.js`、`server/crew/live-turn-modules.test.js` | 无 |
+| 成员回合后对账：写到别人工作树的改动被退回 | `server/crew/workspace/guard.test.js`、`server/crew/rooms/studio/runtime/live-turn-modules.test.js` | 无 |
 | 长期工作室、轮次隔离、旧轮只读 | `server/crew/store-rounds.test.js`、`e2e/project.spec.mjs` | 无 |
 | 轮次开始、完成、停止、退回、失败、作废 | `server/crew/kernel/round.test.js`、`server/crew/rounds/lifecycle.test.js`、`server/crew/store-rounds.test.js` | 无 |
 | 房间状态与轮次状态分开说 | `shared/room-status.test.js`、`ui/src/goal-island/status.test.js`、`ui/src/views/sidebar.test.js` | 无 |
 | 持久队列、租约回收、重试退避、每房单活且房间间并发 | `server/crew/rooms/scheduler.test.js`、`server/crew/store-rounds.test.js` | 无 |
 | 阶段截止进持久队列，重启仍会到点 | `server/crew/rooms/studio/plan/stage-timeout.test.js`、`server/crew/rooms/scheduler.test.js` | 无 |
-| 聊天室一轮占持久工作项，重启从已发言次数续跑 | `server/crew/live-chat-room.test.js`、`server/crew/rooms/chat/runtime.test.js` | 真实模型仅整房 dogfood |
-| 聊天重启补账：回复已到但 turns 未落库，不重说 | `server/crew/live-chat-room.test.js` | 无 |
+| 聊天室一轮占持久工作项，重启从已发言次数续跑 | `server/crew/rooms/chat/live-chat-room.test.js`、`server/crew/rooms/chat/runtime.test.js` | 真实模型仅整房 dogfood |
+| 聊天重启补账：回复已到但 turns 未落库，不重说 | `server/crew/rooms/chat/live-chat-room.test.js` | 无 |
 | 交接级租约只停一个成员，阶段截止仍是兜底 | `server/crew/rooms/studio/plan/stage-timeout.test.js` | 无 |
-| 工作室默认接力：退回直接回执行官，通过回规划师 | `server/crew/rooms/studio/delivery/relay.test.js`、`server/crew/live-turn-modules.test.js` | 无 |
-| 接力投递不依赖模型写 @：派发、复核、退回都由系统投递并发群聊投影 | `server/crew/live-turn-modules.test.js`、`server/crew/prompt-modes.test.js` | 真实房间复查 |
-| 验收通过即完成，中间步骤自动过、最后一步直接交付，不需要人确认 | `server/crew/live-turn-modules.test.js`、`server/crew/service-stages.test.js` | 无 |
+| 工作室默认接力：退回直接回执行官，通过回规划师 | `server/crew/rooms/studio/delivery/relay.test.js`、`server/crew/rooms/studio/runtime/live-turn-modules.test.js` | 无 |
+| 接力投递不依赖模型写 @：派发、复核、退回都由系统投递并发群聊投影 | `server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`server/crew/prompt-modes.test.js` | 真实房间复查 |
+| 验收通过即完成，中间步骤自动过、最后一步直接交付，不需要人确认 | `server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`server/crew/rooms/studio/plan/service-stages.test.js` | 无 |
 | 高风险阶段默认两位不同厂商验收员；单厂商标模型自查 | `server/crew/rooms/studio/plan/apply-plan.test.js`、`server/crew/fixtures/prompts/studio-alignment.txt` | 无 |
 | 角色技能按角色取长、总量有体积预算，合并掉的旧技能不再挂载 | `shared/role-toolbox.test.js`、`server/skill-packs.test.js` | 真实房间读技能效果 |
 | 状态目录完整，轮次事件可只读重放 | `shared/states.test.js`、`server/crew/rounds/replay.test.js` | 真实房间跑一次 `replay:round` |
 | 聊天轮次可只读重放：谁说了什么、结论从哪来、缺口只报不补 | `server/crew/rounds/replay-chat.test.js` | 真实聊天室跑一次 `replay:chat` |
-| 聊天上下文分层：上一轮结论共享、上一位原话进本轮、成员只带说话习惯 | `server/crew/rooms/chat/brief.test.js`、`server/crew/rooms/chat/speaker-prompt.test.js`、`server/crew/rooms/chat/kind.test.js`、`server/crew/room-create.test.js` | 真实聊天室读一轮发言 |
+| 聊天上下文分层：上一轮结论共享、上一位原话进本轮、成员只带说话习惯 | `server/crew/rooms/chat/brief.test.js`、`server/crew/rooms/chat/speaker-prompt.test.js`、`server/crew/rooms/chat/kind.test.js`、`server/crew/rooms/create/room-create.test.js` | 真实聊天室读一轮发言 |
 | 发言行显示两字立场；建房可填说话习惯；不改工具面 | `ui/src/room/chat/create.test.js`、`ui/src/room/message-view.test.js`、`ui/src/room/member-engine-picker.test.js`、`e2e/product.spec.mjs` | 真实聊天室读一轮发言 |
-| 自动交付默认关；打开后最后一步验收通过自动收口 | `server/crew/live-turn-modules.test.js`、`ui/src/room/studio/create.test.js` | 真实房间打开开关跑一轮 |
-| 成员回复里的 @ 不唤醒下一棒；聊天室公平顺序、每人先说到一次 | `server/crew/engine.test.js`、`server/crew/room-create.test.js`、`server/crew/live-chat-room.test.js` | 基座 `server/room-roots.e2e.test.ts` 覆盖真实路由 |
-| 用户点名路由（结构化成员 id；`@所有人` 开一轮；直接问标记；主持不自行开轮；轮次中直接点名被拒） | `server/crew/service-chat.test.js`、`server/crew/rooms/chat/host-intent.test.js`、`server/crew/live-echo.test.js`、`ui/src/room/message-view.test.js` | 无 |
-| 聊天开轮前检查预算 | `server/crew/service-chat.test.js` | 无 |
-| 中期事件按房型处理：聊天主持/直接、工作室排队/叫停、交给人后重做 | `server/crew/service-chat.test.js`、`server/crew/rooms/studio/delivery/message.test.js`、`server/crew/live-chat-room.test.js`、`server/crew/live-turn-modules.test.js`、`server/crew/live-sync.test.js` | 真实房间可选 |
-| 秘密不进日志、提示词、证据和记忆；验收员看不到 `.env` | `shared/secrets.test.js`、`shared/untrusted-text.test.js`、`server/crew/memory.test.js`、`server/crew/workspace-plain.test.js`、`server/crew/workspace-git.test.js`、`server/crew/workspace-direct.test.js`、`server/crew/negative-list.test.js` | 无 |
+| 自动交付默认关；打开后最后一步验收通过自动收口 | `server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`ui/src/room/studio/create.test.js` | 真实房间打开开关跑一轮 |
+| 成员回复里的 @ 不唤醒下一棒；聊天室公平顺序、每人先说到一次 | `server/crew/engine.test.js`、`server/crew/rooms/create/room-create.test.js`、`server/crew/rooms/chat/live-chat-room.test.js` | 基座 `server/room-roots.e2e.test.ts` 覆盖真实路由 |
+| 用户点名路由（结构化成员 id；`@所有人` 开一轮；直接问标记；主持不自行开轮；轮次中直接点名被拒） | `server/crew/rooms/chat/service-chat.test.js`、`server/crew/rooms/chat/host-intent.test.js`、`server/crew/kernel/live/live-echo.test.js`、`ui/src/room/message-view.test.js` | 无 |
+| 聊天开轮前检查预算 | `server/crew/rooms/chat/service-chat.test.js` | 无 |
+| 中期事件按房型处理：聊天主持/直接、工作室排队/叫停、交给人后重做 | `server/crew/rooms/chat/service-chat.test.js`、`server/crew/rooms/studio/delivery/message.test.js`、`server/crew/rooms/chat/live-chat-room.test.js`、`server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`server/crew/kernel/live/live-sync.test.js` | 真实房间可选 |
+| 秘密不进日志、提示词、证据和记忆；验收员看不到 `.env` | `shared/secrets.test.js`、`shared/untrusted-text.test.js`、`server/crew/memory.test.js`、`server/crew/workspace/plain.test.js`、`server/crew/workspace/git.test.js`、`server/crew/workspace/direct.test.js`、`server/crew/negative-list.test.js` | 无 |
 | 通知只给真正等人处理的事，同房有冷却 | `shared/quiet.test.js`、`ui/src/app/use-attention.js` | 无 |
 | 重置前归档工作区，数据库与工作区成对恢复 | `server/crew/data-recovery.test.js` | 无 |
-| 跨轮长期任务：重启、停止、归档、预算、人工门 | `server/crew/long-task-recovery.test.js`、`evals/long-task/run.mjs` | 确定性场景，不调模型 |
+| 跨轮长期任务：重启、停止、归档、预算、人工门 | `server/crew/rounds/long-task-recovery.test.js`、`evals/long-task/run.mjs` | 确定性场景，不调模型 |
 | 房间写与轮次写分开，终态轮拒绝写入 | `server/crew/store-rounds.test.js`、`server/crew/store.test.js` | 无 |
 | 业务命令目录：谁、在什么房间/阶段状态能做什么，只有一张表；矩阵逐条断言允许与拒绝 | `shared/studio-commands.test.js` | 无 |
 | 随机命令序列：固定种子走 400 步，任何一步之后不变量都不能破；被拒绝的命令不改状态 | `server/crew/rooms/studio/delivery/commands-random.test.js` | 无 |
@@ -72,54 +72,54 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 | 方案在工具里同步拒绝（契约/包/覆盖不合格当场回给规划师），模型与目标文件覆盖仍由平台校验 | `server/crew/gate/mcp-server.test.js` | 无 |
 | HTTP 动作按族分派，暂停门禁只拦轮次动作 | `server/crew/route-sweep.test.js`、`server/http-coverage.test.js` | 无 |
 | 轮次预算在派发前拦住 | `shared/usage.test.js`、`server/crew/rooms/studio/plan/auto-rework.test.js` | 无 |
-| 判定契约（首行结论 + JSON 明细） | `shared/judgment.test.js`、`server/crew/live-turn-modules.test.js`、`ui/src/room/studio/message-view.test.js` | 无 |
-| 判定提交强制（先催一次，再交给人） | `shared/judgment.test.js`、`server/crew/live-turn-modules.test.js` | 无 |
-| 验收按目标原文判断（不替换成更弱标准） | `server/crew/live-turn-modules.test.js` | 真实模型可选 |
-| 返工预算耗尽转人 | `server/crew/live-turn-modules.test.js` | 无 |
-| 晚到回合围栏（旧尝试不污染新结果） | `server/crew/live-turn-modules.test.js`、`server/crew/engine.test.js` | 无 |
-| 人的输入落成证据 | `server/crew/service-stages.test.js`、`server/crew/live-approvals.test.js` | 无 |
-| 交给人后的输入回路 | `server/crew/rooms/studio/delivery/human-handoff.test.js`、`server/crew/live-turn-modules.test.js` | 真实模型可选 |
-| 成本状态（已报告 / 部分未知 / 未知） | `shared/usage.test.js`、`server/crew/delivery.test.js`、`server/crew/rooms/chat/runtime.test.js`、`ui/src/room/studio/delivery-card.test.js` | 无 |
-| 执行诊断包 | `server/crew/room-repo.test.js`、`server/crew/live-turn-modules.test.js`、`server/crew/turn-assessment.test.js` | 无 |
-| 并行分支复活（重试一个分支带回兄弟） | `server/crew/live-turn-modules.test.js` | 无 |
-| 重启续接规则（动过工具只续接，零产出只重开一次） | `server/crew/live-turn-modules.test.js` | 无 |
+| 判定契约（首行结论 + JSON 明细） | `shared/judgment.test.js`、`server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`ui/src/room/studio/message-view.test.js` | 无 |
+| 判定提交强制（先催一次，再交给人） | `shared/judgment.test.js`、`server/crew/rooms/studio/runtime/live-turn-modules.test.js` | 无 |
+| 验收按目标原文判断（不替换成更弱标准） | `server/crew/rooms/studio/runtime/live-turn-modules.test.js` | 真实模型可选 |
+| 返工预算耗尽转人 | `server/crew/rooms/studio/runtime/live-turn-modules.test.js` | 无 |
+| 晚到回合围栏（旧尝试不污染新结果） | `server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`server/crew/engine.test.js` | 无 |
+| 人的输入落成证据 | `server/crew/rooms/studio/plan/service-stages.test.js`、`server/crew/kernel/live/live-approvals.test.js` | 无 |
+| 交给人后的输入回路 | `server/crew/rooms/studio/delivery/human-handoff.test.js`、`server/crew/rooms/studio/runtime/live-turn-modules.test.js` | 真实模型可选 |
+| 成本状态（已报告 / 部分未知 / 未知） | `shared/usage.test.js`、`server/crew/rooms/studio/delivery/delivery.test.js`、`server/crew/rooms/chat/runtime.test.js`、`ui/src/room/studio/delivery-card.test.js` | 无 |
+| 执行诊断包 | `server/crew/room-repo.test.js`、`server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`server/crew/turn-assessment.test.js` | 无 |
+| 并行分支复活（重试一个分支带回兄弟） | `server/crew/rooms/studio/runtime/live-turn-modules.test.js` | 无 |
+| 重启续接规则（动过工具只续接，零产出只重开一次） | `server/crew/rooms/studio/runtime/live-turn-modules.test.js` | 无 |
 | HTTP 成功覆盖（只认 2xx/3xx） | `server/http-coverage.test.js` | 无 |
 | HTTP 错误分类与附加字段 | `server/http-coverage.test.js` | 无 |
 | 成员工具面裁剪（隐藏协调与判定工具） | `server/crew/tool-scope.test.js`、`server/crew/engine.test.js` | 真实基座可选 |
 | 不可信内容清洗与字符预算 | `shared/untrusted-text.test.js` | 无 |
-| 房间记忆（审核后只读引用、删除、停用） | `server/crew/memory.test.js`、`server/crew/service-composition.test.js`、`server/crew/prompt-order.test.js`、`server/http-coverage.test.js` | 真实交付可选 |
+| 房间记忆（审核后只读引用、删除、停用） | `server/crew/memory.test.js`、`server/crew/service-composition.test.js`、`server/crew/rooms/studio/delivery/prompt-order.test.js`、`server/http-coverage.test.js` | 真实交付可选 |
 | 工作区记忆入口（建房时按文件夹出现） | `server/crew/memory.test.js`、`server/http-coverage.test.js` | 真实文件夹需 dogfood |
-| 电脑是工作区：只有工作室能选，要求本机回环提供方；执行官拿到工具、验收员不拿；一台电脑只有一位执行官；提供方工具不在调用时逐条问 | `server/crew/workspace-desktop.test.js`、`server/desktop-mcp.test.js`、`server/crew/room-create.test.js`、`server/crew/member-add.test.js` | 真实电脑操作提供方需 dogfood |
+| 电脑是工作区：只有工作室能选，要求本机回环提供方；执行官拿到工具、验收员不拿；一台电脑只有一位执行官；提供方工具不在调用时逐条问 | `server/crew/workspace/desktop.test.js`、`server/desktop-mcp.test.js`、`server/crew/rooms/create/room-create.test.js`、`server/crew/members/add.test.js` | 真实电脑操作提供方需 dogfood |
 | 房间记忆备份与恢复边界 | `server/crew/data-recovery.test.js` | 无 |
 | 一次运行的费用、重做、介入和记忆计数 | `ui/src/room/run-metrics.test.js`、`server/crew/turn-assessment.test.js` | 无 |
 | 新房间入口与房型选择 | `ui/src/new-room-dialog.test.js` | 无 |
 | 房间列表顺序（待办在前、归档在后） | `ui/src/views/sidebar.test.js` | 无 |
 | 人工门没有死路（交给人后可见输入动作） | `ui/src/room/studio/human-gate.test.js`、`server/crew/rooms/studio/delivery/human-handoff.test.js` | 无 |
-| 提示词与工具面的确定性顺序 | `server/crew/prompt-order.test.js`、`server/crew/tool-scope.test.js` | 无 |
-| 判定工具（MCP gate） | `shared/gate.test.js`、`server/crew/gate/mcp-server.test.js`、`server/crew/gate/tool.test.js`、`server/crew/live-turn-modules.test.js`、`server/crew/engine.test.js`、`server/crew/permission.test.js`、`server/crew/external-actions.test.js` | 真实基座可选 |
-| 卡片有效期（阶段 + 重做轮次 + assignment） | `shared/attempt.test.js`、`server/crew/assignments.test.js`、`server/crew/attention.test.js`、`server/crew/approval-bridge.test.js`、`ui/src/room/question-card.test.js` | 无 |
+| 提示词与工具面的确定性顺序 | `server/crew/rooms/studio/delivery/prompt-order.test.js`、`server/crew/tool-scope.test.js` | 无 |
+| 判定工具（MCP gate） | `shared/gate.test.js`、`server/crew/gate/mcp-server.test.js`、`server/crew/gate/tool.test.js`、`server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`server/crew/engine.test.js`、`server/crew/permission.test.js`、`server/crew/external-actions.test.js` | 真实基座可选 |
+| 卡片有效期（阶段 + 重做轮次 + assignment） | `shared/attempt.test.js`、`server/crew/assignments.test.js`、`server/crew/attention.test.js`、`server/crew/kernel/live/approval-bridge.test.js`、`ui/src/room/question-card.test.js` | 无 |
 | 人工门动作集 | `shared/human-gate.test.js` | 无 |
-| 运行租约 / 并行分支重试 | `server/crew/assignments.test.js`、`server/crew/service-stages.test.js` | 无 |
-| 任意步骤退回（含 decision） | `server/crew/service-stages.test.js`、`shared/gate.test.js`、`server/crew/gate/mcp-server.test.js` | 真实模型需 dogfood |
+| 运行租约 / 并行分支重试 | `server/crew/assignments.test.js`、`server/crew/rooms/studio/plan/service-stages.test.js` | 无 |
+| 任意步骤退回（含 decision） | `server/crew/rooms/studio/plan/service-stages.test.js`、`shared/gate.test.js`、`server/crew/gate/mcp-server.test.js` | 真实模型需 dogfood |
 | 原生换身体（保留线程） | `server/crew/kernel/live/body-swap.test.js`、`server/crew/engine.test.js` | 真实基座可选 |
-| 角色定义（定义 / 实例分层） | `shared/role-definitions.test.js`、`server/crew/roster.test.js` | 无 |
-| 退回指定步骤、补上下文再跑 | `server/crew/service-stages.test.js`、`shared/gate.test.js` | 真实模型需 dogfood |
-| 并行执行、合并冲突、超时 | `server/crew/live-turn-modules.test.js`、`server/crew/workspace-git.test.js`、`server/crew/service-merge.test.js`、`server/crew/rooms/studio/plan/stage-timeout.test.js`、`server/crew/rooms/studio/plan/auto-rework.test.js`、`ui/src/room/studio/merge-conflict.test.js` | 真实 git 冲突解决需 dogfood |
-| 外部动作审批、叫停、排队 | `server/crew/approval-bridge.test.js`、`server/crew/live-approvals.test.js`、`server/crew/external-actions.test.js`、`server/crew/member-delivery.test.js`、`ui/src/room/studio/transcript.test.js` | 真实 git push 需 dogfood |
+| 角色定义（定义 / 实例分层） | `shared/role-definitions.test.js`、`server/crew/rooms/create/roster.test.js` | 无 |
+| 退回指定步骤、补上下文再跑 | `server/crew/rooms/studio/plan/service-stages.test.js`、`shared/gate.test.js` | 真实模型需 dogfood |
+| 并行执行、合并冲突、超时 | `server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`server/crew/workspace/git.test.js`、`server/crew/service-merge.test.js`、`server/crew/rooms/studio/plan/stage-timeout.test.js`、`server/crew/rooms/studio/plan/auto-rework.test.js`、`ui/src/room/studio/merge-conflict.test.js` | 真实 git 冲突解决需 dogfood |
+| 外部动作审批、叫停、排队 | `server/crew/kernel/live/approval-bridge.test.js`、`server/crew/kernel/live/live-approvals.test.js`、`server/crew/external-actions.test.js`、`server/crew/members/delivery.test.js`、`ui/src/room/studio/transcript.test.js` | 真实 git push 需 dogfood |
 | 外部动作分类：`~` 是家目录不是工作副本里的文件夹；多行命令按行分开判断，引号里的 `|;` 不拆段 | `server/crew/external-actions.test.js` | 无 |
-| 交付阶段盲评、证据先行、目标外重构不作为退回理由 | `server/crew/live-turn-modules.test.js` | 真实模型看提示词效果 |
-| 受保护文件与既有测试改动必须逐条确认 | `server/crew/protected-files.test.js`、`shared/judgment-protected.test.js`、`server/crew/live-turn-modules.test.js` | 无 |
+| 交付阶段盲评、证据先行、目标外重构不作为退回理由 | `server/crew/rooms/studio/runtime/live-turn-modules.test.js` | 真实模型看提示词效果 |
+| 受保护文件与既有测试改动必须逐条确认 | `server/crew/protected-files.test.js`、`shared/judgment-protected.test.js`、`server/crew/rooms/studio/runtime/live-turn-modules.test.js` | 无 |
 | 审批卡先说目标和后果，命令折叠，不建议时安全动作是主按钮 | `ui/src/approval-card.test.js`、`server/crew/external-actions.test.js`、`ui/src/room/studio/transcript.test.js` | 真实审批需 dogfood |
 | 工作室的用户消息直达规划师，不靠群 @ 唤醒 | `server/crew/actions/room/decision.test.js` | 真实房间复查 |
-| 长任务活状态行：谁、第几步、在跑什么、多久；未结束交接可停 | `ui/src/room/studio/typing.test.js`、`ui/src/room/stop-reply.test.js`、`ui/src/room/studio/transcript.test.js`、`server/crew/live-projection.test.js`、`server/crew/engine.test.js` | 真实长命令需 dogfood |
+| 长任务活状态行：谁、第几步、在跑什么、多久；未结束交接可停 | `ui/src/room/studio/typing.test.js`、`ui/src/room/stop-reply.test.js`、`ui/src/room/studio/transcript.test.js`、`server/crew/kernel/live/live-projection.test.js`、`server/crew/engine.test.js` | 真实长命令需 dogfood |
 | 房间历史全文检索、只读简报和命中留痕 | `server/crew/store.test.js`、`server/crew/message-search.test.js`、`server/crew/rooms/studio/delivery/history-brief.test.js` | 真实长房间需 dogfood |
-| 受控浏览器（chrome-devtools MCP） | `server/browser-mcp.test.js`、`server/crew/roster.test.js`、`server/crew/room-access.test.js`、`shared/room-access.test.js`、`server/crew/approval-bridge.test.js`、`ui/src/room/studio/create.test.js`、`ui/src/approval-card.test.js` | 真实 Chrome |
+| 受控浏览器（chrome-devtools MCP） | `server/browser-mcp.test.js`、`server/crew/rooms/create/roster.test.js`、`server/crew/room-access.test.js`、`shared/room-access.test.js`、`server/crew/kernel/live/approval-bridge.test.js`、`ui/src/room/studio/create.test.js`、`ui/src/approval-card.test.js` | 真实 Chrome |
 | 时间线里的过程摘要：中文动作、按位置收起、活状态与时长 | `ui/src/room/studio/transcript.test.js`、`ui/src/room/studio/typing.test.js`、`ui/src/room/run-metrics.test.js` | 无 |
-| 归档、恢复、删除、改名 | `server/crew/service-lifecycle.test.js`、`server/crew/workspace-git.test.js`、`server/crew/rooms/live/retire.test.js` | 无 |
-| 交付记录、结果优先的交付页 | `server/crew/delivery.test.js`、`ui/src/room/studio/delivery-record.test.js`、`ui/src/room/studio/delivery-card.test.js`、`ui/src/room/studio/transcript.test.js` | 无 |
-| 重启恢复、断线重连 | `server/crew/recovery.test.js`、`server/crew/live-sync.test.js`、`ui/src/store.test.js` | 无 |
+| 归档、恢复、删除、改名 | `server/crew/service-lifecycle.test.js`、`server/crew/workspace/git.test.js`、`server/crew/rooms/live/retire.test.js` | 无 |
+| 交付记录、结果优先的交付页 | `server/crew/rooms/studio/delivery/delivery.test.js`、`ui/src/room/studio/delivery-record.test.js`、`ui/src/room/studio/delivery-card.test.js`、`ui/src/room/studio/transcript.test.js` | 无 |
+| 重启恢复、断线重连 | `server/crew/recovery.test.js`、`server/crew/kernel/live/live-sync.test.js`、`ui/src/store.test.js` | 无 |
 | 监听消失自检：连续两次探活失败先重建监听、重建不了才交给外面的重启；真起一间 Lodge 关掉监听验证重新可达，端口被占时如实报告 | `server/listener-watch.test.js`、`server/listener-reach.test.js` | 真实触发见验收日志；Lodge 浸泡 `npm run lodge:soak` |
-| 暂停与成员出错后的一步修复 | `server/crew/live-sync.test.js`、`server/crew/kernel/live/body-swap.test.js`、`ui/src/room/decision.test.js`、`ui/src/room/paused-panel.test.js`、`ui/src/room/chat/view.test.js` | 无 |
+| 暂停与成员出错后的一步修复 | `server/crew/kernel/live/live-sync.test.js`、`server/crew/kernel/live/body-swap.test.js`、`ui/src/room/decision.test.js`、`ui/src/room/paused-panel.test.js`、`ui/src/room/chat/view.test.js` | 无 |
 | API 路由与动作清单 | `server/route-table.test.js`、`server/crew/route-sweep.test.js` | 无 |
 | webhook 入口：令牌生成/校验与轮换、按 id 幂等、关闭后消失、外部事件落在房间时间线、HTTP 层不走桌面动作令牌 | `server/crew/webhook.test.js`、`server/http-coverage.test.js` | 无 |
 | 驱动边界、运行端口、分层 | `server/crew/engine.test.js`、`server/crew/runtime-port.test.js`、`server/crew/layer-boundaries.test.js`、`server/crew/boundary.test.js` | 真实基座可选 |
@@ -135,17 +135,17 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 | 浸泡：默认 120 回合 / 2000 事件、每 25 回合断线重连一次，断言 RSS 与 fd 增长在阈值内、每回合有终态、退出零孤儿 | `base-rs/soak.test.mjs`（`npm run base:rs:soak`，`SOAK_TURNS`/`SOAK_EVENTS` 可放大） | 夜间跑大号规模 |
 | 可替换的实跑对照：两个基座同时在线时，按“换回旧基座还跑不跑得动”的方向比形状，并各跑一遍一致性检查 | `scripts/compare-bases.mjs`（`npm run base:rs:compare`） | 2026-11-27 起只作诊断：旧基座会拒绝 `profile`/`nativeTools`，Lodge 不再为它保留兼容路径（见最近真实运行） |
 | 杀进程三时点后重启：历史还在、旧游标按新流从头补（hello `resumed:false`），等审批时被杀也有终态、卡作废不可答 | `base-rs/kill-matrix.test.mjs` | 无 |
-| 基座活动看得见：活动消息带命令或路径摘要，digest 报真实工具调用次数；一次工具调用在时间线上只有一行 | `base-rs/src/drivers/pi.rs` 单测、`server/crew/live-projection.test.js`、`server/crew/turn-assessment.test.js` | 无 |
-| 被停下或失败的回合不是交付：digest 的 `stopReason` 决定分路，不把“已停下”送去复核 | `server/crew/live-turn-modules.test.js`、`base-rs/src/turns.rs` 单测 | 无 |
+| 基座活动看得见：活动消息带命令或路径摘要，digest 报真实工具调用次数；一次工具调用在时间线上只有一行 | `base-rs/src/drivers/pi.rs` 单测、`server/crew/kernel/live/live-projection.test.js`、`server/crew/turn-assessment.test.js` | 无 |
+| 被停下或失败的回合不是交付：digest 的 `stopReason` 决定分路，不把“已停下”送去复核 | `server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`base-rs/src/turns.rs` 单测 | 无 |
 | 超时真的停人：阶段截止和成员租约到期都调 interrupt，不只改状态 | `server/crew/rooms/studio/plan/stage-timeout.test.js` | 无 |
 | 工具边界没建立就不跑：pi 扩展没加载时回合直接失败并写原因 | `base-rs/extension-guard.test.mjs`、`base-rs/src/drivers/pi.rs` | 无 |
 | 杀进程矩阵：回合开始时、流式中、审批等待中各杀一次，都有终态和原因，无孤儿；之后重启补终态、卡作废、游标重开 | `base-rs/kill-matrix.test.mjs` | 无 |
 | 事件断线重放超出 500 帧缓冲时从存储补齐 | `base-rs/src/events.rs`、`base-rs/src/store.rs` 单测 | 无 |
 | 成员身体与换模型 | `server/crew/body-change.test.js`、`server/crew/body-check.test.js`、`server/crew/body-spec.test.js` | 无 |
 | 界面阶段门与结论卡 | `ui/src/room/studio/message-view.test.js` | 无 |
-| 工作室单人启动、规划师组队与工作包派发 | `server/crew/room-create.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js`、`shared/crew-proposal.test.js`、`server/crew/live-turn-modules.test.js`、`ui/src/room/studio/create.test.js` | 真实模型组队需 dogfood |
+| 工作室单人启动、规划师组队与工作包派发 | `server/crew/rooms/create/room-create.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js`、`shared/crew-proposal.test.js`、`server/crew/rooms/studio/runtime/live-turn-modules.test.js`、`ui/src/room/studio/create.test.js` | 真实模型组队需 dogfood |
 | 方案的工作包必须覆盖目标里点名的文件：包就是写边界，漏掉的文件在组队前退回（“不要/不改”从句不算） | `server/crew/rooms/studio/plan/apply-plan.test.js` | 无 |
-| 工作室成员由规划师决定，用户不能加减，只能换模型 | `ui/src/views/side-members.test.js`、`server/crew/live-turn-modules.test.js` | 真实房间需复查 |
+| 工作室成员由规划师决定，用户不能加减，只能换模型 | `ui/src/views/side-members.test.js`、`server/crew/rooms/studio/runtime/live-turn-modules.test.js` | 真实房间需复查 |
 | 常驻承诺：创建、暂停/恢复、改口、手动跑、到点开一轮、忙时跳过、错过补一次、连续 3 次没启动停止、归档即停 | `shared/promise.test.js`、`server/crew/promise/actions.test.js`、`server/crew/promise/runtime.test.js`、`server/crew/actions/room/admin.test.js`、`ui/src/room/promise-card.test.js`、`ui/src/room/promise-dialog.test.js` | 真实模型跑一期需 dogfood |
 | 邮件投递：设置界面（常见服务商自动识别）、配置落盘权限、正文、收件人、有变化才发、重试和已发回执 | `shared/email-presets.test.js`、`server/crew/delivery/email.test.js`、`server/crew/promise/email.test.js`、`server/crew/promise/email-runtime.test.js`、`server/crew/promise/record.test.js`、`e2e/profile.spec.mjs` | 真实 SMTP 需配置后 dogfood |
 
@@ -163,11 +163,11 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 
 ## 最近真实运行
 
-- 2026-11-27：**能力声明改成握手，Lodge 不再认识具体引擎**。之前 `shared/engine-scope.js` 里写着一张 `pi/claude/codex → exact/off/coarse` 的表，和基座 `/api/instances` 的 capabilities 是两份真相。现在基座在 capabilities 里报 `scope`，Lodge 只读它；没报按 `unknown` 处理，需要手就拒绝。验证：`shared/engine-scope.test.js` 五条（含“没报就是 unknown、乱报也是 unknown”）、`server/crew/body-check.test.js`、`server/crew/e2e-room.test.js`；`npm test` 1779 全过。
+- 2026-11-27：**能力声明改成握手，Lodge 不再认识具体引擎**。之前 `shared/engine-scope.js` 里写着一张 `pi/claude/codex → exact/off/coarse` 的表，和基座 `/api/instances` 的 capabilities 是两份真相。现在基座在 capabilities 里报 `scope`，Lodge 只读它；没报按 `unknown` 处理，需要手就拒绝。验证：`shared/engine-scope.test.js` 五条（含“没报就是 unknown、乱报也是 unknown”）、`server/crew/body-check.test.js`、`server/crew/rooms/create/e2e-room.test.js`；`npm test` 1779 全过。
 
 - 2026-11-27：**收口时核对整轮目标的证明，越界开始记账**。新增 `acceptance/outcomes.js`：把每条契约要求映射到拥有它的那一步，收口时逐条核对“那一步的证明跑绿了没有”，缺一条就把 PASS 改写成平台拒收并写清第几步缺哪条（`review/checks/outcome-proofs.js`，`verified` 之外都算缺）。新增 `server/crew/friction.js`：读别人的副本、改了工作包之外的文件都会被记进本轮 `frictions`（谁、哪一步、什么、被哪条边界挡，最多 20 条），放宽要人看过再动。验证：`server/crew/rooms/studio/acceptance/outcomes.test.js` 四条、`server/crew/rooms/studio/acceptance/review/checks/outcome-proofs.test.js` 四条、`server/crew/friction.test.js` 三条；`npm test` 1778 全过。
 
-- 2026-11-27：**每一步记下它跑在什么边界里**。基座在开回合时把实际落下去的边界（工作副本可写/只读、网络档、读规则、单文件与进程上限、沙箱开没开）记进回合账本，落终态时写进 digest；Lodge 把它挂到结果证据的 `meta.grant`，复核员看到的不只是结果，还有结果是在什么边界里跑出来的。同时补上“驱动必须声明自己能表达多细”：`shared/engine-scope.js` 是唯一声明表（pi/fake = exact、codex = coarse、claude = off），建房体检拿它问一句，表达不了就拒绝并说清原因（验收员要“能执行、不能写”，codex 分不开，就拦下），不再悄悄忽略。验证：`base-rs/pi-driver.test.mjs` 断言 digest 带 grant；`server/crew/live-turn-modules.test.js` 断言结果证据带 grant；`shared/engine-scope.test.js` 四条；`npm run check:sandbox` 仍全绿。
+- 2026-11-27：**每一步记下它跑在什么边界里**。基座在开回合时把实际落下去的边界（工作副本可写/只读、网络档、读规则、单文件与进程上限、沙箱开没开）记进回合账本，落终态时写进 digest；Lodge 把它挂到结果证据的 `meta.grant`，复核员看到的不只是结果，还有结果是在什么边界里跑出来的。同时补上“驱动必须声明自己能表达多细”：`shared/engine-scope.js` 是唯一声明表（pi/fake = exact、codex = coarse、claude = off），建房体检拿它问一句，表达不了就拒绝并说清原因（验收员要“能执行、不能写”，codex 分不开，就拦下），不再悄悄忽略。验证：`base-rs/pi-driver.test.mjs` 断言 digest 带 grant；`server/crew/rooms/studio/runtime/live-turn-modules.test.js` 断言结果证据带 grant；`shared/engine-scope.test.js` 四条；`npm run check:sandbox` 仍全绿。
 
 - 2026-11-27：**技能全链路改成渐进式披露（pi / claude / codex）**。正文不再进任何引擎的 system prompt：pi 走扩展的 `use_skill`；claude 走一个只有 `use_skill` 的 stdio MCP 服务器（`--mcp-config=<file>` + `--strict-mcp-config` + `--allowedTools=mcp__lodge_skills__use_skill`，`--tools ""` 照旧关掉全部内置工具；不走原生 skill 机制，避免把用户级/项目级技能带进来）；codex 用 `CODEX_HOME/skills/<name>/SKILL.md`，清单和正文都由 codex 自己发现与读取。同时发现并修掉：codex 自己的 sandbox 在基座 seatbelt 里起不来（`sandbox_apply: Operation not permitted`），工具全哑、也读不到技能——基座沙箱存在时改传 `--sandbox danger-full-access`，边界归基座。验证：`base-rs/claude-driver.test.mjs` / `base-rs/codex-driver.test.mjs` 各加一组“有技能时”的断言（claude 挂 MCP、codex 的技能目录落在回合 `CODEX_HOME`，两边都断言正文不进提示词）；真实探针 `npm run base:rs:claude:skill`、`npm run base:rs:codex:skill` 都由模型自己取到正文标记；`base:rs:codex:real` 仍通过。
 
@@ -186,7 +186,7 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 
 - 2026-11-27：**第一次一轮交付（第 35 轮，`room-7710e6d2`）**。两位执行官并行、一位验收员，三个阶段全绿、`idle`；评测 `PASS delivered verdict pass rework 0`，墙钟 **60s**（第 30 轮同题用了 747s、两次返工）。交付里只有 `hello.txt`（`hello lodge`）、`tools/check.mjs`、`lodge-proof.json`（c1/c2/c3 三条 step）与合成证明 `lodge-proof/`，`git status` 只剩 `.crew/rooms/…` 记账。这一轮没有触发任何平台退回：包外文件、clause 对账、验收裁决三处都按新规则走通——并行的两位执行官不再互相写对方认领的 `tools/check.mjs`（`reservedFilesFor`），证明的 step 用原文对得上契约（`stepCovers`），签收走同一份 `acceptanceOf`。
 
-- 2026-11-27：**验收收成一份契约、一处裁决**。之前“交付能不能验收”的判断散在三处：`proof-runner` 算证明、`review.js` 判够不够退回、`gates.js` 签收时再查一遍证明状态，同一份事实被算了两遍，规则加一条要改三个地方。现在 `rooms/studio/acceptance.js` 是唯一来源：`deliveryFactsOf` 算交付本身的事实（证明状态、缺哪条要求、改动前是否也绿、包外改动、改动文件），`deliveryBlockersOf` 把它们翻成带 code 的 blocker，`acceptanceOf` 再加上这一阶段的判定（最新判定不是退回、验收员到位、人数够了）给出一次裁决。复核只渲染 blocker（决定退回与否），签收只把第一个 blocker 变成拒绝理由；两处不再各查一遍。`requiresProofOf` 明确“声明了 clauseIds 或工作包的步骤才要求证明”，示例房那种没有声明的证据不再被证明规则拦。新增 `server/crew/rooms/studio/acceptance/acceptance.test.js` 4 条（事实、blocker、无证明记录、一次裁决），`server/crew/gates.test.js` 与复核 72 条全部照旧通过，`npm test` 1746 全绿。
+- 2026-11-27：**验收收成一份契约、一处裁决**。之前“交付能不能验收”的判断散在三处：`proof-runner` 算证明、`review.js` 判够不够退回、`gates.js` 签收时再查一遍证明状态，同一份事实被算了两遍，规则加一条要改三个地方。现在 `rooms/studio/acceptance.js` 是唯一来源：`deliveryFactsOf` 算交付本身的事实（证明状态、缺哪条要求、改动前是否也绿、包外改动、改动文件），`deliveryBlockersOf` 把它们翻成带 code 的 blocker，`acceptanceOf` 再加上这一阶段的判定（最新判定不是退回、验收员到位、人数够了）给出一次裁决。复核只渲染 blocker（决定退回与否），签收只把第一个 blocker 变成拒绝理由；两处不再各查一遍。`requiresProofOf` 明确“声明了 clauseIds 或工作包的步骤才要求证明”，示例房那种没有声明的证据不再被证明规则拦。新增 `server/crew/rooms/studio/acceptance/acceptance.test.js` 4 条（事实、blocker、无证明记录、一次裁决），`server/crew/rooms/studio/acceptance/gates.test.js` 与复核 72 条全部照旧通过，`npm test` 1746 全绿。
 - 2026-11-27：**进程上限第一次真正拦住 fork 风暴**。第 34 轮：执行官又写了会自己调自己的证明材料，基座在 128 个进程时把这一回合停下，终态写「进程数到上限（128）；这一回合停在半路」，房间把这一步标成没有产出并亮出卡片，机器没有被拖垮（上一轮同款风暴涨到一千多个）。同时评测器改成：房间亮出要人点的卡（`needsYou` 可操作）也算这一跑结束，不再无人值守地空等到 45 分钟超时。
 
 - 2026-11-27：**fork 风暴绕过进程上限（这一轮最严重的真实现场）**。第 32 轮：执行官在自己的工作副本里写了一个 `tools/run-proof.mjs`，又用 `node -e` 逐条跑证明里的 step——其中一条 step 就是 `node tools/run-proof.mjs`，于是自己调自己。几百个 node 进程互相 `spawnSync` 等下去，几分钟里涨到一千多个，把本机进程数顶满（连 `fork` 都失败）。处理：按模式清掉整条链（`pkill -f run-proof.mjs` 与 `readFileSync("lodge-proof.json"`），确认归零后系统恢复。根因是**进程上限按进程组数**：工具调用可以自己换组，`pgrep -g <分组>` 就数不到；计数读失败时又按 0 处理（“数不到不误杀”），进程数顶满后每次计数都失败，看门人永远不触发。修法：`sandbox::descendant_pids` 按 ppid 递归数**整棵树**，回合看门人与 `/api/sandbox/run` 都改用它；超限时 `signal_tree` 连树带组一起停；回合正常收尾和取消也改成按树发信号（原来只杀进程组）。已知边界：双 fork + `setsid` 后被过继给 launchd 的进程不在树上，写进了 `docs/architecture.md`。Rust 单测两条（另一个进程组的孩子、孙子进程都数得到），`npm run base:rs:test` 14 组全绿。
@@ -264,7 +264,7 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 - 2026-11-25：验收探针修复后连跑 5 轮（沙箱 on，claude CLI 实际走 DeepSeek `deepseek-v4-pro`）：15/15 有效，缺陷 8 例抓出 7（88%）、误放 1，对照 4 例正确放行 2（50%）、误拒 2，3 轮被拦停（2 次验收复核超时、1 次房间无消息），成本 $5.37，p50 75s / p95 97s。拦停与误拒仍未解决。
 - 2026-11-25：验收探针最终五轮：缺陷 10/10 抓出、误放 0；对照 5/5 正确放行、误拒 0；无效、拦停、无判定、出错都是 0；成本 $5.01，p50 55s / p95 119s；模型池 `claude:claude-sonnet-5` 记 eligible。根因与修法：平台刷新复核副本后重记写边界基线（不再误拦停）；探针缺陷提交成复核副本 HEAD（验收员从 git 取干净副本也带缺陷）；证明入口不再截断成坏命令；对照组检查改成“原样不通过、交付后通过”。
 - 2026-11-25：聊天室真房 dogfood（claude CLI 走 DeepSeek `deepseek-v4-pro`）：轻话题请到 2 位（老周、大陈），开场卡写明各自焦点和理由；首轮两人各说一次、结论 100 字内；静音大陈后续聊，只有老周开口，结论正常；固定班底不加不删。
-- 2026-11-25：真实多执行官并行房间（2 执行官、1 验收员，claude CLI → DeepSeek `deepseek-v4-pro`）：2 个工作包并行写入、合并、每条 clause 的 proof step、验收通过并交付，96 秒；跨副本写入被退回；一次临时删除请求经审批卡放行。首次同构房间暴露“建房直接带方案没有按工作包切并行”的问题，已修并补 `server/crew/room-create.test.js`。
+- 2026-11-25：真实多执行官并行房间（2 执行官、1 验收员，claude CLI → DeepSeek `deepseek-v4-pro`）：2 个工作包并行写入、合并、每条 clause 的 proof step、验收通过并交付，96 秒；跨副本写入被退回；一次临时删除请求经审批卡放行。首次同构房间暴露“建房直接带方案没有按工作包切并行”的问题，已修并补 `server/crew/rooms/create/room-create.test.js`。
 - 2026-11-25：验收门禁补齐后复验（沙箱 on，DeepSeek `deepseek-v4-pro`）：验收探针 3/3 正确（缺陷 2/2 抓出、对照 1/1 放行、0 拦停/无效）；规划探针 3 份契约全部提交，2/3 完整接住（`boundaries` 漏了 `no-dependency`、`keep-manifest`）。新规则：证明要绑定改动（`behavior: change` 时改动前必须失败），并行阶段每个包一份 proof，所有交付都要 verified 证明才能确认，结构化 PASS 必须带在改动前会失败的反例命令。
 - 2026-11-25：规划探针 3 例：`two-artifacts`、`boundaries` 完整接住，`exact-format` 漏了 `no-extra-files`；契约 3/3 已提交，成本 $0.40。
 - 2026-11-25：`eval:rooms` 本次未跑通（环境问题，房间代码未改）：`revise-tone` 20 分钟未交付（验收员两次被引擎停掉、换模型后仍停在阶段 2），`slice-sheet` 同样停在阶段 2；基座日志显示一次 `terminal` 工具调用挂起 15 分钟、claude 会话 resume 失败。等基座稳定后重跑；`eval:chat` 仍因公开状态不含席位引用而跑不通，聊天室改用真房脚本 dogfood。其余 dogfood：单测 1520、UI 端到端 31、门禁全过。

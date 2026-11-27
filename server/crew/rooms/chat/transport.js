@@ -1,4 +1,4 @@
-import { hostAddress } from '../../member-labels.js'
+import { hostAddress } from '../../members/labels.js'
 import { memberOf } from '../../room-members.js'
 import { createThreadPort } from '../../ports/threads.js'
 

@@ -26,9 +26,9 @@ import { createServiceQueries } from './service-queries.js'
 import { createServiceChat } from './rooms/chat/service.js'
 import { createServiceStages } from './rooms/studio/plan/service-stages.js'
 import { humanHandoffStageOf } from './rooms/studio/delivery/human-handoff.js'
-import { createMemberAdd } from './member-add.js'
+import { createMemberAdd } from './members/add.js'
 import { createPlanApplier } from './rooms/studio/plan/apply-plan.js'
-import { createMemberRemove } from './member-remove.js'
+import { createMemberRemove } from './members/remove.js'
 import {
   SAMPLE_CHAT_ROOM_ID,
   SAMPLE_ROOM_ID,

@@ -2,9 +2,9 @@ import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs
 import { join } from 'node:path'
 import { roomDir, roomRootOf, workspaceRoot } from './paths.js'
 import { writeConclusion, writeDiagnostic, writeGoal, writeProgress } from './room-repo.js'
-import { writeMemberEnv } from './member-env.js'
+import { writeMemberEnv } from './members/env.js'
 import { createRoomMemory } from './memory.js'
-import { defaultWorkspace, workspaceById, workspaceProvider } from './workspace.js'
+import { defaultWorkspace, workspaceById, workspaceProvider } from './workspace/index.js'
 import { captureHtml } from './screenshot.js'
 import { setCommandRunner } from './command-runner.js'
 

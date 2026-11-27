@@ -1,5 +1,5 @@
 import { createBaseSurface } from './surfaces/base.js'
-import { envelopeFor } from './member-delivery.js'
+import { envelopeFor } from './members/delivery.js'
 import { createSurfaceRegistry } from './surface-port.js'
 
 export const createSurfaces = ({ engine, store, extra = [] }) => createSurfaceRegistry({

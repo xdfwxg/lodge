@@ -2,7 +2,7 @@
 // 首次组队的催问、目标对齐自动通过、验收通过后的系统收口。
 // 只回答一件事：这个回合被它处理掉了吗？其余情况交回编排继续。
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
-import { memberDisplayName } from '../../../member-labels.js'
+import { memberDisplayName } from '../../../members/labels.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { OPEN_ROUND_STATUSES, STAGE_STATE } from '../../../../../shared/states.js'

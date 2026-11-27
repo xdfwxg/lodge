@@ -7,7 +7,7 @@
     },
     {
       "id": "unknown-skill-workspace-leak",
-      "test": "server/crew/room-create.test.js",
+      "test": "server/crew/rooms/create/room-create.test.js",
       "note": "技能校验必须在准备工作区之前失败，避免留下半建 worktree"
     }
   ]

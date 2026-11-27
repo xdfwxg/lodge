@@ -4,7 +4,7 @@ import {
   restoreBackup, restoreWorkspaceArchive,
 } from '../server/crew/data-recovery.js'
 import { workspaceRoot } from '../server/crew/paths.js'
-import { scratchRoot } from '../server/crew/workspace-git.js'
+import { scratchRoot } from '../server/crew/workspace/git.js'
 import { resolve } from 'node:path'
 
 const args = process.argv.slice(2)

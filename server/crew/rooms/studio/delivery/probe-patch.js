@@ -2,7 +2,7 @@
 // 只有设置 LODGE_PROBE_REVIEW_PATCH_DIR 时才生效；正常房间没有这个目录，什么也不做。
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { isWithin } from '../../../workspace-paths.js'
+import { isWithin } from '../../../workspace/paths.js'
 
 const patchOf = (dir, roomId) => {
   try {

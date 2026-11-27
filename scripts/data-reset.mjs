@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { acquireDataLock } from '../server/crew/lock.js'
 import { archiveWorkspaces, databaseFile, memoryDir, snapshotDatabase } from '../server/crew/data-recovery.js'
 import { workspaceRoot } from '../server/crew/paths.js'
-import { scratchRoot } from '../server/crew/workspace-git.js'
+import { scratchRoot } from '../server/crew/workspace/git.js'
 
 const args = process.argv.slice(2)
 const option = name => {

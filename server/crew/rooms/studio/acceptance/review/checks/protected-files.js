@@ -1,6 +1,6 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../../../internal-prompts.js'
 import { sanitizeUntrusted } from '../../../../../../../shared/untrusted-text.js'
-import { memberDisplayName } from '../../../../../member-labels.js'
+import { memberDisplayName } from '../../../../../members/labels.js'
 
 // 受保护文件必须逐条确认：锁文件、包清单、CI/配置、.env 不能靠一句“通过”放行。
 // 两条通道都要过这一关；确认可以写在工具参数里，也可以写在文本的 json 里。

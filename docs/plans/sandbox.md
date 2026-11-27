@@ -6,7 +6,7 @@
 
 ## 现在的位置
 
-- Lodge 侧已有两层软约束：回合结束后把 git 工作副本里工作包之外的改动退回（[`workspace-guard.js`](../../server/crew/workspace-guard.js)、[`write-boundary.js`](../../server/crew/rooms/studio/write-boundary.js)）；验收员 PASS 时若工具调用引用了别人工作树或集成目录，判定会被退回（[`read-boundary.js`](../../server/crew/rooms/studio/read-boundary.js)）。
+- Lodge 侧已有两层软约束：回合结束后把 git 工作副本里工作包之外的改动退回（[`workspace-guard.js`](../../server/crew/workspace/guard.js)、[`write-boundary.js`](../../server/crew/rooms/studio/write-boundary.js)）；验收员 PASS 时若工具调用引用了别人工作树或集成目录，判定会被退回（[`read-boundary.js`](../../server/crew/rooms/studio/read-boundary.js)）。
 - 这两层本身不是沙箱：复制目录和原地目录没有可靠的 diff，写入工作区之外（家目录、`/tmp`、别的绝对路径）也不在退回范围。读取边界现在有三道：工具调用一出现房型守卫就核对并叫停越界的成员（`engine.interruptBot`），回合结束再对账一次，PASS 时再核对证据来源；这些是平台层拦截，不是 OS 隔离。macOS Seatbelt 打开后，写边界由 OS 强制，这三层保留为纵深防御；复制目录和原地目录仍只有对账。
 - 基座 OpenMausBot 已有 bot-box：Linux 上用 bubblewrap（user/pid/net/ipc/uts 命名空间）+ seccomp，外加 egress 与 harness 两个 unix socket 门。macOS 现在有 Seatbelt 后端（`server/bot-box/seatbelt.ts`），由 `OMB_BOT_BOX=1` 打开；`OMB_BOT_BOX_HOME_READONLY=1` 让 HOME 只读。基座 `/api/health` 的 `box` 字段回报 `on/off`。
 

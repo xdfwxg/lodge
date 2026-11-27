@@ -119,7 +119,7 @@ module.exports = {
       severity: 'error',
       comment: '应用层依赖端口，不直接 import 存储、引擎、基座或具体工作区。',
       from: { path: '^server/crew/(rooms|kernel|service|service-queries)/', pathNot: '\\.test\\.js$' },
-      to: { path: '^server/crew/(store|engine|base|crew-ports|paths|room-repo|member-env|workspace-git|workspace-direct|workspace-plain)\\.js$' },
+      to: { path: '^server/crew/(store|engine|base|crew-ports|paths|room-repo|members/env|workspace/git|workspace/direct|workspace/plain)\\.js$' },
     },
   ],
   options: {

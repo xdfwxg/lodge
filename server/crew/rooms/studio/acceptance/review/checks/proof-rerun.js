@@ -1,5 +1,5 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../../../internal-prompts.js'
-import { memberDisplayName } from '../../../../../member-labels.js'
+import { memberDisplayName } from '../../../../../members/labels.js'
 import { verificationProofOf } from '../../verification-proof.js'
 
 // 两种情况，分开处理：
