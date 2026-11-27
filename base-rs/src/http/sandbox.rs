@@ -106,6 +106,8 @@ pub async fn run(
         file_bytes: None,
         processes: body.max_processes,
         strict: false,
+        // 平台自己重跑证明/反例：在一次性的副本里跑，可写的是这份副本。
+        allow_work_write: true,
         engine_binary: None,
         local_ports: Vec::new(),
     })

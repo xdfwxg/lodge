@@ -73,6 +73,8 @@ pub struct TurnInputs {
     pub processes: Option<u32>,
     /// 严格档：假 HOME + 读白名单（系统、工作副本、临时目录、钥匙串）。
     pub strict: bool,
+    /// 工作副本可写；没有写/执行权限的成员只能在回合目录里写。
+    pub allow_work_write: bool,
     /// 引擎入口；严格档要放行它的安装目录，否则引擎起不来。
     pub engine_binary: Option<PathBuf>,
     /// 这回合要连的本机端口（MCP 提供方，比如电脑操作桥）；只在这些端口上放行回环。
@@ -123,7 +125,7 @@ impl TurnSandbox {
         };
         let scratch_root = std::env::temp_dir().join("lodge-turns");
         let scratch = Scratch::create(scratch_root.join(&inputs.turn_id))?;
-        let writable = writable_roots(&work, scratch.path());
+        let writable = writable_roots(&work, scratch.path(), inputs.allow_work_write);
         let mut candidates: Vec<PathBuf> = inputs.other_worktrees.iter().map(PathBuf::from).collect();
         if !inputs.base_dir.trim().is_empty() {
             candidates.push(PathBuf::from(&inputs.base_dir));
@@ -324,14 +326,12 @@ impl Drop for Scratch {
 
 /// 可写：工作副本、回合临时目录、系统临时目录和用户临时根（钥匙串的模块缓存写在上一级）。
 /// Seatbelt 按打开时的路径匹配，软链两边各算一次，所以每条根都收原样和 realpath。
-fn writable_roots(work: &Path, scratch: &Path) -> Vec<PathBuf> {
+fn writable_roots(work: &Path, scratch: &Path, allow_work_write: bool) -> Vec<PathBuf> {
     let temp = std::env::temp_dir();
-    let mut roots = vec![
-        work.to_path_buf(),
-        scratch.to_path_buf(),
-        temp.clone(),
-        PathBuf::from("/tmp"),
-    ];
+    let mut roots = vec![scratch.to_path_buf(), temp.clone(), PathBuf::from("/tmp")];
+    if allow_work_write {
+        roots.push(work.to_path_buf());
+    }
     if let Some(parent) = temp.parent() {
         roots.push(parent.to_path_buf());
     }
@@ -496,7 +496,7 @@ mod tests {
         let work = root.join("work");
         std::fs::create_dir_all(&work).unwrap();
         let scratch = root.join("scratch");
-        let roots = writable_roots(&work, &scratch);
+        let roots = writable_roots(&work, &scratch, true);
         assert!(roots.contains(&work), "the work copy is writable");
         assert!(roots.contains(&scratch), "the turn scratch is writable");
         assert!(
@@ -568,13 +568,26 @@ mod tests {
     }
 
     #[test]
+    fn a_member_without_write_or_exec_only_writes_the_turn_scratch() {
+        let root = temp_root("read-only-work");
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let scratch = root.join("scratch");
+        let roots = writable_roots(&work, &scratch, false);
+        assert!(!roots.contains(&work), "the work copy stays read-only");
+        assert!(!roots.contains(&std::fs::canonicalize(&work).unwrap()));
+        assert!(roots.contains(&scratch), "the turn scratch is still writable");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn a_deny_rule_is_dropped_when_only_the_realpath_form_contains_the_work_copy() {
         // 工作目录以 realpath 给进来，基座目录是 /var 字面路径：不能把自己挡死。
         let root = temp_root("deny-forms");
         let work = root.join("work");
         std::fs::create_dir_all(&work).unwrap();
         let real_work = std::fs::canonicalize(&work).unwrap();
-        let writable = writable_roots(&real_work, &root.join("scratch"));
+        let writable = writable_roots(&real_work, &root.join("scratch"), true);
         let denied = deny_roots(vec![root.clone()], &real_work, &writable);
         assert!(denied.is_empty(), "an ancestor of the real work copy must not be denied");
         std::fs::remove_dir_all(&root).ok();
@@ -608,6 +621,7 @@ mod tests {
             file_bytes: None,
             processes: None,
             strict: false,
+            allow_work_write: true,
             engine_binary: None,
             local_ports: Vec::new(),
         })
@@ -635,6 +649,7 @@ mod tests {
             file_bytes: None,
             processes: None,
             strict: false,
+            allow_work_write: true,
             engine_binary: None,
             local_ports: Vec::new(),
         })
