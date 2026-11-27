@@ -369,6 +369,10 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             .collect::<serde_json::Map<String, Value>>();
         Some(json!({ "mcpServers": wrapped }).to_string())
     };
+    // 边界是这一回合的事实，先记进回合账本；落终态时随 digest 进证据。
+    if let Some(grant) = sandbox.as_ref().map(|sandbox| sandbox.grant()) {
+        app.turns.record_grant(&turn_id, grant);
+    }
     drivers::spawn(
         app.clone(),
         kind,

@@ -163,6 +163,8 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 
 ## 最近真实运行
 
+- 2026-11-27：**每一步记下它跑在什么边界里**。基座在开回合时把实际落下去的边界（工作副本可写/只读、网络档、读规则、单文件与进程上限、沙箱开没开）记进回合账本，落终态时写进 digest；Lodge 把它挂到结果证据的 `meta.grant`，复核员看到的不只是结果，还有结果是在什么边界里跑出来的。同时补上“驱动必须声明自己能表达多细”：`shared/engine-scope.js` 是唯一声明表（pi/fake = exact、codex = coarse、claude = off），建房体检拿它问一句，表达不了就拒绝并说清原因（验收员要“能执行、不能写”，codex 分不开，就拦下），不再悄悄忽略。验证：`base-rs/pi-driver.test.mjs` 断言 digest 带 grant；`server/crew/live-turn-modules.test.js` 断言结果证据带 grant；`shared/engine-scope.test.js` 四条；`npm run check:sandbox` 仍全绿。
+
 - 2026-11-27：**技能全链路改成渐进式披露（pi / claude / codex）**。正文不再进任何引擎的 system prompt：pi 走扩展的 `use_skill`；claude 走一个只有 `use_skill` 的 stdio MCP 服务器（`--mcp-config=<file>` + `--strict-mcp-config` + `--allowedTools=mcp__lodge_skills__use_skill`，`--tools ""` 照旧关掉全部内置工具；不走原生 skill 机制，避免把用户级/项目级技能带进来）；codex 用 `CODEX_HOME/skills/<name>/SKILL.md`，清单和正文都由 codex 自己发现与读取。同时发现并修掉：codex 自己的 sandbox 在基座 seatbelt 里起不来（`sandbox_apply: Operation not permitted`），工具全哑、也读不到技能——基座沙箱存在时改传 `--sandbox danger-full-access`，边界归基座。验证：`base-rs/claude-driver.test.mjs` / `base-rs/codex-driver.test.mjs` 各加一组“有技能时”的断言（claude 挂 MCP、codex 的技能目录落在回合 `CODEX_HOME`，两边都断言正文不进提示词）；真实探针 `npm run base:rs:claude:skill`、`npm run base:rs:codex:skill` 都由模型自己取到正文标记；`base:rs:codex:real` 仍通过。
 
 - 2026-11-27：**技能按需加载（pi）**。之前每个成员分到的技能正文整段拼进 system prompt，角色技能包一多，token 就随技能数乘成员数线性上涨。现在系统提示只有清单（`- <名字>：<正文第一行>`，frontmatter 和空行跳过），正文写进回合目录、由扩展注册的 `use_skill` 工具现取，且只能读这个成员分到的技能（路径限定在回合目录内）。claude/codex 没有工具面，正文照旧整段给——差异写在架构文档里，不假装一致。验证：`base-rs/pi-extension.test.mjs` 三条（取到正文、没分到的技能读不到、路径穿越读不到、没有技能目录时不注册）；`base-rs/pi-driver.test.mjs` 断言系统提示里有名字、没有正文；真实 pi 探针 `npm run base:rs:skill:real` 里模型自己调用 `use_skill` 并回出正文里的标记。

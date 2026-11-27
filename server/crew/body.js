@@ -17,7 +17,7 @@ export const createBodyFactory = ({ engine }) => {
     }
   }
 
-  const healthOf = (engineId, list) => bodyIssueOf(list.find(item => item.id === engineId))
+  const healthOf = (engineId, list, member = null) => bodyIssueOf(list.find(item => item.id === engineId), member)
 
   const incarnate = async ({ member, config, thread }) => {
     const spec = config.spec ?? {}

@@ -114,6 +114,8 @@ pub struct Decision {
 pub struct TurnRegistry {
     turns: Mutex<HashMap<String, TurnHandle>>,
     waiters: Mutex<HashMap<String, oneshot::Sender<Decision>>>,
+    /// 每回合真正落下去的边界；回合开跑时记下，落终态时写进 digest。
+    grants: Mutex<HashMap<String, serde_json::Value>>,
 }
 
 impl TurnRegistry {
@@ -159,6 +161,17 @@ impl TurnRegistry {
                 .map(|(thread, _)| thread.clone())?
         };
         self.cancel(&thread)
+    }
+
+    /// 记下这一回合的边界事实；没记就是没有沙箱（或还没落）。
+    pub fn record_grant(&self, turn_id: &str, grant: serde_json::Value) {
+        if let Ok(mut grants) = self.grants.lock() {
+            grants.insert(turn_id.to_string(), grant);
+        }
+    }
+
+    fn take_grant(&self, turn_id: &str) -> Option<serde_json::Value> {
+        self.grants.lock().ok()?.remove(turn_id)
     }
 
     /// 只有当前回合能声明终态；第二次调用返回 false。
@@ -209,7 +222,8 @@ pub fn settle(
     if !registry.claim(thread_id, turn_id) {
         return;
     }
-    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage);
+    let grant = registry.take_grant(turn_id);
+    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, grant);
 }
 
 /// 中断/恢复时回合句柄已经被移除，直接落终态；驱动自己的 settle 会被 claim 挡住。
@@ -223,7 +237,7 @@ pub fn settle_forced(
     text: &str,
     usage: &TurnUsage,
 ) {
-    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage);
+    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, None);
 }
 
 fn finish(
@@ -235,6 +249,7 @@ fn finish(
     outcome: TurnOutcome,
     text: &str,
     usage: &TurnUsage,
+    grant: Option<serde_json::Value>,
 ) {
     let at = now();
     // 耗时从回合账本的起点算起；读不到起点才记 0（例如恢复时行已不在），不猜。
@@ -275,6 +290,25 @@ fn finish(
         }),
     };
     events.emit(message_frame(thread_id, body));
+    let mut digest = json!({
+        "botId": bot_id,
+        "turnId": turn_id,
+        "at": at,
+        "durationMs": duration_ms,
+        "reply": text,
+        // 终态投影：房间靠它区分“做完”和“被停下 / 失败”，不再只看有没有文字。
+        "stopReason": outcome.as_str(),
+        "toolCalls": usage.tool_calls,
+        "usage": {
+            "input": usage.input,
+            "output": usage.output,
+            "cacheRead": usage.cache_read,
+        },
+    });
+    // 边界事实随终态一起走：这是平台实际落下去的，不是谁声明的。
+    if let Some(grant) = grant {
+        digest["grant"] = grant;
+    }
     events.emit(message_frame(
         thread_id,
         json!({
@@ -282,21 +316,7 @@ fn finish(
             "at": at,
             "role": "agent",
             "kind": "digest",
-            "digest": {
-                "botId": bot_id,
-                "turnId": turn_id,
-                "at": at,
-                "durationMs": duration_ms,
-                "reply": text,
-                // 终态投影：房间靠它区分“做完”和“被停下 / 失败”，不再只看有没有文字。
-                "stopReason": outcome.as_str(),
-                "toolCalls": usage.tool_calls,
-                "usage": {
-                    "input": usage.input,
-                    "output": usage.output,
-                    "cacheRead": usage.cache_read,
-                },
-            }
+            "digest": digest,
         }),
     ));
     events.emit(runtime_frame(
@@ -533,6 +553,7 @@ pub fn recover(
                 TurnOutcome::Failed,
                 "基座重启：这一回合没有完成。",
                 &TurnUsage::default(),
+                None,
             ),
             Err(error) => {
                 eprintln!("lodge-base-slice: 读回合账本失败: {error}");
@@ -545,6 +566,7 @@ pub fn recover(
                     TurnOutcome::Failed,
                     "基座重启：这一回合没有完成。",
                     &TurnUsage::default(),
+                    None,
                 );
             }
         }

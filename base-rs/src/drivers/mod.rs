@@ -91,28 +91,12 @@ pub fn spawn(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
 /// 卡先落库再发事件：断线重连能看到同一张卡。落库失败返回 false，回合不能假装在等人。
 /// 技能清单：名字 + 一句话。正文永远不进提示词，按需读由各引擎自己的机制负责。
 pub fn skill_catalog(skills: &[(String, String)]) -> String {
-    skill_catalog_in(skills, None)
-}
-
-/// 有目录时把正文文件也写进清单：没有 use_skill 工具的引擎自己读这份文件。
-pub fn skill_catalog_in(skills: &[(String, String)], dir: Option<&std::path::Path>) -> String {
     if skills.is_empty() {
         return String::new();
     }
-    let mut out = match dir {
-        Some(_) => "可用的技能（需要时读对应的正文文件）：".to_string(),
-        None => "可用的技能（需要时用 use_skill 读全文）：".to_string(),
-    };
+    let mut out = String::from("可用的技能（需要时用 use_skill 读全文）：");
     for (name, text) in skills {
-        match dir {
-            Some(dir) => out.push_str(&format!(
-                "\n- {}：{}（正文：{}）",
-                name,
-                skill_summary(text),
-                dir.join(format!("{name}.md")).display()
-            )),
-            None => out.push_str(&format!("\n- {}：{}", name, skill_summary(text))),
-        }
+        out.push_str(&format!("\n- {}：{}", name, skill_summary(text)));
     }
     out
 }

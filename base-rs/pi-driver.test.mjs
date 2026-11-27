@@ -94,6 +94,10 @@ try {
     'pi text',
   )
   await waitFor(() => events.some(event => event.type === 'message' && event.message?.kind === 'turn'), 'pi digest')
+  // 边界是平台的事实：digest 里带的是实际应用的那份，不是谁声明的。
+  const piTurn = events.find(event => event.type === 'message' && event.message?.kind === 'turn')
+  assert.equal(piTurn.message.turn?.grant?.scratch, 'read-write', 'the turn carries the applied grant')
+  assert.ok(['read-only', 'read-write'].includes(piTurn.message.turn?.grant?.work))
   assert.ok(events.some(event => event.type === 'delta' && event.delta === 'fake pi: hello'))
 
   // 声明优先：`network: none` 的成员拿不到代理；没声明的成员照常走代理。

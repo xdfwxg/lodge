@@ -485,18 +485,6 @@ mod tests {
     }
 
     #[test]
-    fn the_catalog_can_carry_the_body_file_path() {
-        let skills = vec![("lodge-build".to_string(), "# Build\n先跑最小切片。".to_string())];
-        let dir = std::path::Path::new("/tmp/turn/skills");
-        let catalog = crate::drivers::skill_catalog_in(&skills, Some(dir));
-        assert!(catalog.contains("正文：/tmp/turn/skills/lodge-build.md"));
-        assert!(!catalog.contains("先跑最小切片"), "正文不进提示词");
-        let plain = crate::drivers::skill_catalog(&skills);
-        assert!(plain.contains("use_skill"));
-        assert!(!plain.contains("正文："));
-    }
-
-    #[test]
     fn failure_reasons_are_prefixed_and_bounded() {
         let reason = failure_reason(&"x".repeat(400));
         assert!(reason.starts_with("codex 报告失败："));

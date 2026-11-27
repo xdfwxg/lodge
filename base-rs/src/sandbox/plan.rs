@@ -108,6 +108,8 @@ pub struct TurnSandbox {
     #[cfg_attr(windows, allow(dead_code))]
     read_ancestors: Vec<PathBuf>,
     strict: bool,
+    /// 工作副本可写；不是所有成员都拿到可写副本。
+    work_writable: bool,
     engine_home: Option<PathBuf>,
     /// 引擎入口：Windows 沙箱要按它授权读，专用账户才找得到引擎。
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -211,6 +213,7 @@ impl TurnSandbox {
             read_allow,
             read_ancestors,
             strict: inputs.strict,
+            work_writable: inputs.allow_work_write,
             engine_home,
             engine_binary: inputs.engine_binary.clone(),
             local_ports,
@@ -275,6 +278,23 @@ impl TurnSandbox {
     /// 严格档：有读白名单，HOME 指向一次性目录。
     pub fn is_strict(&self) -> bool {
         self.strict
+    }
+
+    /// 这一回合真正落下去的边界：不是请求，是事实。随终态记进证据，复核员能看见。
+    pub fn grant(&self) -> serde_json::Value {
+        let network = match &self.network {
+            Network::Proxy { .. } => "proxy",
+            Network::None => "none",
+            Network::Open => "open",
+        };
+        serde_json::json!({
+            "work": if self.work_writable { "read-write" } else { "read-only" },
+            "scratch": "read-write",
+            "network": network,
+            "read": if self.strict { "allowlist" } else { "deny-list" },
+            "limits": { "fileBytes": self.file_bytes, "processes": self.processes },
+            "sandbox": if crate::sandbox::enabled() { "on" } else { "off" },
+        })
     }
 
     #[cfg_attr(windows, allow(dead_code))]

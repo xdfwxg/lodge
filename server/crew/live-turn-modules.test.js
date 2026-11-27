@@ -1652,6 +1652,33 @@ test('result evidence comes from the acting member worktree, not the room integr
   assert.deepEqual(evidence.meta.files, ['worker.txt'])
 })
 
+test('the applied boundary rides with the result evidence', async () => {
+  registerWorkspaceProvider('test-grant-evidence', {
+    capabilities: () => ({ candidate: false }),
+    changes: async () => ({ files: [], diff: '', status: '' }),
+    head: () => 'grant-head',
+  })
+  const room = makeRoom({
+    workspace: { provider: 'test-grant-evidence' },
+    repoPath: '/grant',
+    worktrees: { executor: '/grant/worker' },
+  })
+  const store = fakeStore(room)
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  const grant = { work: 'read-write', scratch: 'read-write', network: 'proxy', read: 'deny-list' }
+  await turns.captureTurn({ turnId: 't-grant', reply: '做完了', toolCalls: 1, grant }, 'bot-exec')
+  const evidence = store.messages.find(message => message.kind === 'evidence' && message.meta?.kind === 'result')
+  assert.ok(evidence)
+  assert.deepEqual(evidence.meta.grant, grant, 'the boundary the platform applied is recorded with the result')
+})
+
 test('a room without a workspace path never runs workspace commands in the process directory', async () => {
   let workspaceCalls = 0
   registerWorkspaceProvider('test-no-repo-path', {

@@ -18,12 +18,14 @@ const READ_ONLY = new Set(
     .map(name => name.trim())
     .filter(Boolean),
 )
-// 只问外部和不可逆的动作：联网、装包、发布、提权。git 的远端动作不在这里问：
-// 出网本来就由基座代理按主机放行，仓库域名进不去；本机 clone/worktree 是正常复核动作。
-// 本机的读写和执行由沙箱兜底（写只落在成员副本），不再逐条问——
-// 否则验收员跑一条 `ls` 也要等人，没人看着的房间一定停住。
-const RISKY_COMMAND = /(^|[\s;&|(`])(curl|wget|nc|ncat|telnet|ssh|scp|sftp|rsync|ftp|dig|nslookup|sudo|su|chmod|chown|launchctl|defaults|crontab|shutdown|reboot|killall)\b|(^|[\s;&|(`])(npm|pnpm|yarn|bun)\s+(i|install|add|update|upgrade|ci|publish)\b|(^|[\s;&|(`])(pip|pip3|gem|cargo|brew)\s+(install|add|upgrade)\b|(^|[\s;&|(`])(docker|kubectl|helm|terraform|gh)\s+\w+|https?:\/\//i
-const riskyCommand = input => RISKY_COMMAND.test(String(input?.command ?? ''))
+// 这里只回答一个问题：这条命令会不会**越过沙箱边界**（联网、装包、发布、提权）。
+// 它不问“这个人该不该做”——那是 Lodge 的 external-actions / action-gate 的事：
+// 卡一旦开出来，kind、风险和建议都由业务判。边界问题归基座，因为沙箱和出口代理在这里；
+// 而且它必须当场、同步地决定要不要打断这一回合，绕一圈问 Lodge 会让每条 `ls` 都等人。
+// 本机读写和执行由沙箱兜底（写只落在成员副本），不逐条问——否则没人看着的房间一定停住。
+// 规则有测试（`base-rs/pi-extension.test.mjs`）：本地命令不问，联网/装包/提权/push 都问。
+const BOUNDARY_CROSSING = /(^|[\s;&|(`])(curl|wget|nc|ncat|telnet|ssh|scp|sftp|rsync|ftp|dig|nslookup|sudo|su|chmod|chown|launchctl|defaults|crontab|shutdown|reboot|killall)\b|(^|[\s;&|(`])(npm|pnpm|yarn|bun)\s+(i|install|add|update|upgrade|ci|publish)\b|(^|[\s;&|(`])(pip|pip3|gem|cargo|brew)\s+(install|add|upgrade)\b|(^|[\s;&|(`])(docker|kubectl|helm|terraform|gh)\s+\w+|https?:\/\//i
+const crossesBoundary = input => BOUNDARY_CROSSING.test(String(input?.command ?? ''))
 // 写在自己工作副本里的文件不问人：副本就是这次交付的现场，边界由沙箱和写包对账兜底。
 // 从进程自己的工作目录算，所以相对路径和绝对路径都按同一条规则判断。
 const insideWorkspace = input => {
@@ -135,7 +137,7 @@ export default function registerBaseExtension(pi) {
     }
     if (READ_ONLY.has(name) || autoServer(name)) return
     // 本机的读和跑不问人；只有会打出去或不可逆的命令才停下来问。
-    if (name === 'bash' && !riskyCommand(event.input)) return
+    if (name === 'bash' && !crossesBoundary(event.input)) return
     if ((name === 'write' || name === 'edit') && insideWorkspace(event.input)) return
     if (!ASK) return
     // 标题是驱动认的工具名格式，不是界面文案：基座按它把真实工具写进审批卡，

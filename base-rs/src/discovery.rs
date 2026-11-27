@@ -64,8 +64,11 @@ impl Discovered {
             // `tools: false` 是给 Lodge 看的：没有工具就没有“先问你”的问题，聊天成员可以直接用。
             "capabilities": if self.state != "available" {
                 json!({})
-            } else if self.kind == "claude" || self.kind == "codex" {
+            } else if self.kind == "claude" {
                 json!({ "approvalReview": false, "streaming": false, "tools": false })
+            } else if self.kind == "codex" {
+                // codex 有自己的 shell（基座沙箱兜底），但没有审批卡，工具面只能按沙箱粗分。
+                json!({ "approvalReview": false, "streaming": false, "tools": true })
             } else {
                 json!({ "approvalReview": true, "streaming": true, "tools": true })
             },

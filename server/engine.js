@@ -124,6 +124,8 @@ const normalizeMessage = (raw, responderName) => {
         tools: digest.tools ?? [],
         usage: digest.usage,
         hookCoverage: digest.hookCoverage,
+        // 平台实际落下去的边界：随回合事实一起进房间，复核员能看到它。
+        ...(digest.grant === undefined ? {} : { grant: digest.grant }),
       },
     }
   }

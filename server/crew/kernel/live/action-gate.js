@@ -2,19 +2,11 @@ import { memberOf } from '../../room-members.js'
 
 // 独立守门检查：只看动作、成员角色与房间约束，不看执行官的对话。
 // 它给建议，不替人做最终决定；审批权仍在人手里。
-const DENY_PATTERNS = [
-  { pattern: /(?:^|[;&|]\s*)(?:sudo|doas|su|runas)\s|\bStart-Process\b[^\n]*-Verb\s+RunAs\b/i, reason: '提权命令' },
-  { pattern: /\brm\s+-[a-z]*[rf]|\bgit\s+clean\b|\bfind\b[^\n]*-delete\b|\bRemove-Item\b/i, reason: '删除文件或清理工作区' },
-  { pattern: /\bgit\s+push\b[^\n]*(?:--force|-f\b)|\bgit\s+reset\s+--hard\b/i, reason: '强制改写远端或本地历史' },
-  { pattern: /\bdrop\s+(?:table|database)\b|\btruncate\s+table\b/i, reason: '销毁数据库对象' },
-]
-
-const REVIEW_PATTERNS = [
-  { pattern: /\bgit\s+push\b|\bnpm\s+publish\b|\b(?:pnpm|yarn|cargo)\s+publish\b|\bgh\s+release\b/i, reason: '发布或推送远端' },
-  { pattern: /\b(?:npm|pnpm|yarn)\s+(?:i|install|add|ci)\b|\bpip3?\s+install\b|\bbrew\s+install\b/i, reason: '安装依赖' },
-  { pattern: /\b(?:curl|wget|ssh|scp|sftp|rsync|nc|netcat|telnet)\b|\bgh\s+/i, reason: '网络或远端访问' },
-  { pattern: /\b(?:sendmail|mail|slack|twilio|telegram|discord)\b|\bgh\s+(?:pr|issue)\s+comment\b/i, reason: '对外发送消息' },
-]
+//
+// 动作分类只有一份：`external-actions.js` 的 RULES 在开卡之前已经给出 kind 与 label，
+// 这里不再重认一遍命令——两张表一旦各自演化，同一张卡就会有两个说法。
+const DENY_KINDS = new Set(['privilege', 'delete'])
+const REVIEW_KINDS = new Set(['push', 'install', 'network', 'message'])
 
 const constrains = (room, kind) => {
   const text = [
@@ -27,7 +19,8 @@ const constrains = (room, kind) => {
 }
 
 export const reviewExternalAction = ({ approval, room }) => {
-  const command = typeof approval?.command === 'string' && approval.command !== '' ? approval.command : (typeof approval?.summary === 'string' ? approval.summary : '')
+  const kind = typeof approval?.kind === 'string' ? approval.kind : ''
+  const label = typeof approval?.label === 'string' && approval.label !== '' ? approval.label : ''
   const role = memberOf(room, approval?.memberId)?.role
   const reasons = []
   let risk = 'low'
@@ -38,21 +31,16 @@ export const reviewExternalAction = ({ approval, room }) => {
     risk = 'high'
     reasons.push(`${role === 'lead' ? '规划师' : '验收员'}不能产生外部写入`)
   }
-  for (const rule of DENY_PATTERNS) {
-    if (rule.pattern.test(command)) {
-      decision = 'deny'
-      risk = 'high'
-      reasons.push(rule.reason)
-    }
+  if (DENY_KINDS.has(kind)) {
+    decision = 'deny'
+    risk = 'high'
+    reasons.push(label === '' ? '会改动不可逆的东西' : label)
+  } else if (REVIEW_KINDS.has(kind) && decision !== 'deny') {
+    decision = 'review'
+    if (risk === 'low') risk = 'medium'
+    if (label !== '') reasons.push(label)
   }
-  for (const rule of REVIEW_PATTERNS) {
-    if (rule.pattern.test(command)) {
-      if (decision !== 'deny') decision = 'review'
-      if (risk === 'low') risk = 'medium'
-      reasons.push(rule.reason)
-    }
-  }
-  const constraint = constrains(room, approval?.kind)
+  const constraint = constrains(room, kind)
   if (constraint !== null) {
     decision = 'deny'
     risk = 'high'
@@ -63,7 +51,7 @@ export const reviewExternalAction = ({ approval, room }) => {
     risk,
     reasons: [...new Set(reasons)],
     context: 'independent',
-    basis: '命令语义 + 成员角色 + 房间约束，不读执行官对话',
+    basis: '动作分类 + 成员角色 + 房间约束，不读执行官对话',
     at: Date.now(),
   }
 }

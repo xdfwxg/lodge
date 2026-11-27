@@ -531,9 +531,10 @@ test('chat speakers can pin their own engine and model', async () => {
 
 test('a single-vendor studio records the downgrade', async () => {
   const { store } = completedRoom(temp('lodge-independence-prefer-'))
-  const engine = fakeEngine({ available: ['claude'] })
+  // 一家厂商也能组队：这里要的是“只有一家”的降级，不是某一家引擎的工具面。
+  const engine = fakeEngine({ available: ['pi'] })
   engine.capabilities = () => ({ provisioning: true, mentions: true, mcp: false })
-  engine.instances = async () => [{ id: 'claude', engine: 'claude', available: true, capabilities: { approvalReview: true } }]
+  engine.instances = async () => [{ id: 'pi', engine: 'pi', available: true, capabilities: { approvalReview: true, tools: true } }]
   const result = await run(store, {
     goal: '默认允许同厂商但标注降级',
     roomType: 'studio',

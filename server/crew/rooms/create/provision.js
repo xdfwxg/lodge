@@ -99,7 +99,7 @@ export const createProvisioner = ({ engine }) => {
     // 身体体检：只读基座表示的可用性，建房前就把没装好或没登录的身体拦下来。
     const bodyIssues = created.map(({ member, body }) => ({
       member,
-      issue: bodies.healthOf(body.engine, instances),
+      issue: bodies.healthOf(body.engine, instances, member),
     }))
     const engineFallbacks = Object.fromEntries(created
       .filter(({ memberRef }) => memberRef.fallback === true)

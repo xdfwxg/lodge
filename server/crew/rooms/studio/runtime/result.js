@@ -128,7 +128,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     return { files, diff, status }
   }
 
-  const markResultReady = async (room, stageIndex, turnId, worked, resultText = '', memberId = '') => {
+  const markResultReady = async (room, stageIndex, turnId, worked, resultText = '', memberId = '', grant = null) => {
     // 被写/读边界拦停的回合不算交付结果：平台没有接受它，也不能把它送去复核。
     if (room.blocked?.stage === stageIndex
       && (room.blocked.reason === 'boundary' || room.blocked.reason === 'read-boundary')) return
@@ -210,6 +210,8 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         repoPath,
         simulated: false,
         capturedAt: new Date().toISOString(),
+        // 这一步实际跑在什么边界里：平台自己的事实，复核员看得到。
+        ...(grant === null || grant === undefined ? {} : { grant }),
       },
     })
     markProgress()
