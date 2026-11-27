@@ -161,6 +161,11 @@ const HANDLERS = {
 
   'GET /api/state': async ({ res, service }) => json(res, 200, await service.state()),
 
+  'POST /api/engines/check': async ({ req, res, service }) => {
+    const body = await readJson(req)
+    return respond(res, await service.checkEngines(body?.kinds))
+  },
+
   'GET /api/health': async ({ res, service }) => respond(res, await service.health()),
 
   // 监听自检只问“这个端口后面是不是 Lodge 自己”，不碰基座：基座慢不等于监听没了，

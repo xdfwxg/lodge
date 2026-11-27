@@ -1,7 +1,9 @@
 //! MCP 网关：每个外部服务器前面挂一层进程，只做三件事——裁结果、留原文、封顶工具面。
 //! 协议是 MCP 的 stdio 形态：一行一个 JSON-RPC 消息。网关不改协议，只改两处响应：
 //! `tools/list` 超量时截断，`tools/call` 的文本结果超预算时截断并把全文写进回合目录。
-//! 这是 `--mcp-gate` 模式：由 pi 按服务器注册拉起，上游命令放在 `LODGE_MCP_UPSTREAM` 里。
+//! 这是 `--mcp-gate` 模式：由驱动按服务器注册拉起，上游命令放在 `LODGE_MCP_UPSTREAM` 里。
+//! URL 型服务器没有本地进程：前面加一层传输桥（`mcp_http_bridge.mjs`），网关照旧包住它，
+//! 于是两种传输走同一套规则，不因为连线方式不同开第二扇门。
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -21,6 +23,12 @@ pub const BUDGET_ENV: &str = "LODGE_MCP_BUDGET";
 pub const TOOL_CAP_ENV: &str = "LODGE_MCP_TOOL_CAP";
 /// 服务器名：只用来给截断后的全文起名字。
 pub const NAME_ENV: &str = "LODGE_MCP_NAME";
+
+/// 传输桥脚本：URL 型服务器的上游就是它，桥只搬字，策略仍在本模块。
+pub const BRIDGE_SCRIPT: &str = include_str!("mcp_http_bridge.mjs");
+/// 桥读的两个变量：端点与声明过的请求头。
+pub const BRIDGE_URL_ENV: &str = "LODGE_MCP_URL";
+pub const BRIDGE_HEADERS_ENV: &str = "LODGE_MCP_HEADERS";
 
 pub const DEFAULT_BUDGET: usize = 8_000;
 pub const DEFAULT_TOOL_CAP: usize = 64;
@@ -42,8 +50,9 @@ pub fn platform_owned(spec: &Value) -> bool {
     spec.get("gated").and_then(Value::as_bool) == Some(false)
 }
 
-/// 把库里的 stdio 服务器换成「基座网关」：pi 照旧注册，实际连的是这一层。
-/// 远程（url）服务器没有本地进程可拦，原样交出去。
+/// 把库里的服务器换成「基座网关」：驱动照旧注册，实际连的是这一层。
+/// stdio 服务器直接包；url 服务器先套一层传输桥，再包——结果一样要过预算和封顶。
+/// 没有桥脚本可写（或既没有 command 也没有 url）：原样交出去，不假装包了一层。
 pub fn wrap_server(
     name: &str,
     spec: &Value,
@@ -51,12 +60,31 @@ pub fn wrap_server(
     spill: &Path,
     budget: usize,
     cap: usize,
+    bridge: Option<&Path>,
 ) -> Value {
-    if spec.get("command").and_then(Value::as_str).is_none() {
-        return spec.clone();
-    }
+    let upstream = match spec.get("command").and_then(Value::as_str) {
+        Some(_) => spec.clone(),
+        None => {
+            let url = spec.get("url").and_then(Value::as_str).unwrap_or("").trim();
+            let Some(bridge) = bridge else {
+                return spec.clone();
+            };
+            if url.is_empty() {
+                return spec.clone();
+            }
+            let headers = spec.get("headers").cloned().unwrap_or_else(|| json!({}));
+            let mut env = Map::new();
+            env.insert(BRIDGE_URL_ENV.to_string(), Value::String(url.to_string()));
+            env.insert(BRIDGE_HEADERS_ENV.to_string(), Value::String(headers.to_string()));
+            json!({
+                "command": "node",
+                "args": [bridge.display().to_string()],
+                "env": env,
+            })
+        }
+    };
     let mut env = Map::new();
-    env.insert(UPSTREAM_ENV.to_string(), Value::String(spec.to_string()));
+    env.insert(UPSTREAM_ENV.to_string(), Value::String(upstream.to_string()));
     env.insert(NAME_ENV.to_string(), Value::String(name.to_string()));
     env.insert(
         SPILL_DIR_ENV.to_string(),
@@ -603,17 +631,46 @@ mod tests {
     }
 
     #[test]
-    fn only_stdio_servers_are_wrapped() {
+    fn every_transport_is_wrapped_the_same_way() {
         let exe = PathBuf::from("/tmp/lodge-base");
         let spill = PathBuf::from("/tmp/spill");
         let stdio = json!({ "command": "npx", "args": ["-y", "server"], "env": { "KEY": "v" } });
-        let wrapped = wrap_server("probe", &stdio, &exe, &spill, 8_000, 64);
+        let wrapped = wrap_server("probe", &stdio, &exe, &spill, 8_000, 64, None);
         assert_eq!(wrapped["command"], "/tmp/lodge-base");
         assert_eq!(wrapped["args"][0], "--mcp-gate");
         let upstream: Value =
             serde_json::from_str(wrapped["env"][UPSTREAM_ENV].as_str().unwrap()).unwrap();
         assert_eq!(upstream, stdio);
-        let remote = json!({ "url": "http://127.0.0.1:8897/mcp" });
-        assert_eq!(wrap_server("remote", &remote, &exe, &spill, 8_000, 64), remote);
+    }
+
+    #[test]
+    fn a_url_server_runs_behind_the_transport_bridge() {
+        let exe = PathBuf::from("/tmp/lodge-base");
+        let spill = PathBuf::from("/tmp/spill");
+        let bridge = PathBuf::from("/tmp/mcp-http-bridge.mjs");
+        let remote = json!({
+            "url": "http://127.0.0.1:8897/mcp",
+            "headers": { "authorization": "Bearer local" },
+        });
+        let wrapped = wrap_server("remote", &remote, &exe, &spill, 8_000, 64, Some(&bridge));
+        assert_eq!(wrapped["command"], "/tmp/lodge-base", "网关仍是外层");
+        assert_eq!(wrapped["args"][0], "--mcp-gate");
+        let upstream: Value =
+            serde_json::from_str(wrapped["env"][UPSTREAM_ENV].as_str().unwrap()).unwrap();
+        assert_eq!(upstream["command"], "node");
+        assert_eq!(upstream["args"][0], "/tmp/mcp-http-bridge.mjs");
+        assert_eq!(upstream["env"][BRIDGE_URL_ENV], "http://127.0.0.1:8897/mcp");
+        let headers: Value =
+            serde_json::from_str(upstream["env"][BRIDGE_HEADERS_ENV].as_str().unwrap()).unwrap();
+        assert_eq!(headers["authorization"], "Bearer local");
+
+        // 没有桥可写：如实原样交出去，不假装包了一层。
+        assert_eq!(
+            wrap_server("remote", &remote, &exe, &spill, 8_000, 64, None),
+            remote
+        );
+        // 既没有 command 也没有 url：同样不动。
+        let empty = json!({ "enabled": true });
+        assert_eq!(wrap_server("empty", &empty, &exe, &spill, 8_000, 64, Some(&bridge)), empty);
     }
 }

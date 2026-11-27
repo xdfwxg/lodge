@@ -4,6 +4,29 @@
 //! 只用于聊天成员；工作室仍用 pi。没有工具审批卡，也不发内容增量帧。
 //! 驱动只做协议转换与终态结算，不替 Lodge 判断房间、阶段或证据。
 
+/// 这台引擎自己的声明：没有工具面、没有审批、不发增量帧，能力面如实写。
+pub const SPEC: super::DriverSpec = super::DriverSpec {
+    kind: "claude",
+    display: "Claude Code",
+    binary_env: "LODGE_CLAUDE_BIN",
+    binaries: &["claude"],
+    help_args: &["--help"],
+    required_flags: &[
+        "--output-format",
+        "--tools",
+        "--append-system-prompt",
+        "--mcp-config",
+        "--strict-mcp-config",
+        "--allowedTools",
+    ],
+    capabilities: super::Capabilities {
+        approval_review: false,
+        streaming: false,
+        tools: false,
+        scope: "off",
+    },
+};
+
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;

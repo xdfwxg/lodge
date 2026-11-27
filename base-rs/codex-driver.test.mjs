@@ -83,9 +83,11 @@ try {
 
   const client = createBaseClient({ baseUrl })
 
-  // 发现：有二进制就 available，driverKind 是 codex，模型报 DeepSeek Chat。
-  const instance = (await client.instances()).instances.find(item => item.instanceId === 'codex')
-  assert.ok(instance, 'codex is discovered')
+  // 列表只读记录：没检查过不冒充可用；检查通过后模型报 DeepSeek Chat。
+  const before = (await client.instances()).instances.find(item => item.instanceId === 'codex')
+  assert.ok(before, 'codex is discovered')
+  assert.equal(before.snapshot.state, 'unknown')
+  const instance = (await client.probeInstances(['codex'])).instances.find(item => item.instanceId === 'codex')
   assert.equal(instance.snapshot.state, 'available')
   assert.equal(instance.driverKind, 'codex')
   assert.equal(instance.models.default, 'deepseek-chat')

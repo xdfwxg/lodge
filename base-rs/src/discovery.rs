@@ -1,23 +1,25 @@
-//! 本机 agent 自动发现：只认命令行入口与版本，不猜模型能力。
+//! 本机 agent 发现：驱动自己的声明就是发现表，列表只读记录，探针按需跑。
 //! 发现是基座的执行能力；用哪个 agent 仍是 Lodge 的决定。
+//!
+//! 三条规矩：
+//! 1. 列表（`/api/instances`）只读已记录的事实，不启动用户机器上的任何程序；
+//! 2. 探针只在真的要用这台引擎时跑（建房、换身体、用户点检查），结果按二进制指纹落盘；
+//! 3. 能力是验证过的主张：驱动依赖的参数缺一个，就如实说这个版本驱动不了。
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
-/// 主流 agent：找到就列出；没有驱动的诚实标 unsupported，不冒充可用。
-const AGENTS: &[(&str, &str, bool)] = &[
-    ("pi", "Pi", true),
-    ("claude", "Claude Code", true),
-    ("codex", "Codex CLI", true),
-    ("gemini", "Gemini CLI", false),
-    ("opencode", "OpenCode", false),
-    ("cursor-agent", "Cursor Agent", false),
-    ("aider", "Aider", false),
-];
+use crate::drivers::{Capabilities, DriverSpec, SPECS};
+use crate::model::TurnOutcome;
+use crate::store::Store;
+
+pub const STATE_AVAILABLE: &str = "available";
+pub const STATE_UNAVAILABLE: &str = "unavailable";
+/// 有了命令，但还没检查过：列表如实说不知道，不拿“命令存在”冒充可用。
+pub const STATE_UNKNOWN: &str = "unknown";
 
 #[derive(Clone, Debug)]
 pub struct Discovered {
@@ -29,6 +31,10 @@ pub struct Discovered {
     pub authenticated: Option<bool>,
     pub state: String,
     pub reason: Option<String>,
+    /// 只有检查过、且能驱动时才给能力面；没验证过就不声明。
+    pub capabilities: Option<Capabilities>,
+    pub checked_at: Option<i64>,
+    pub last_turn: Option<Value>,
 }
 
 impl Discovered {
@@ -52,6 +58,12 @@ impl Discovered {
         if let Some(authenticated) = self.authenticated {
             snapshot["authenticated"] = json!(authenticated);
         }
+        if let Some(checked_at) = self.checked_at {
+            snapshot["checkedAt"] = json!(checked_at);
+        }
+        if let Some(last_turn) = &self.last_turn {
+            snapshot["lastTurn"] = last_turn.clone();
+        }
         json!({
             "instanceId": self.kind,
             "driverKind": self.kind,
@@ -60,112 +72,272 @@ impl Discovered {
             "version": self.version,
             "snapshot": snapshot,
             "models": models,
-            // claude / codex v1 不带工具面、没有审批卡，也不发内容增量帧：能力面如实标出来。
-            // `tools: false` 是给 Lodge 看的：没有工具就没有“先问你”的问题，聊天成员可以直接用。
-            "capabilities": if self.state != "available" {
-                json!({})
-            } else if self.kind == "claude" {
-                json!({ "approvalReview": false, "streaming": false, "tools": false, "scope": "off" })
-            } else if self.kind == "codex" {
-                // codex 有自己的 shell（基座沙箱兜底），但没有审批卡，工具面只能按沙箱粗分。
-                json!({ "approvalReview": false, "streaming": false, "tools": true, "scope": "coarse" })
-            } else {
-                // 能按工具收窄：exact 是给 Lodge 看的“这具身体能表达多细”。
-                json!({ "approvalReview": true, "streaming": true, "tools": true, "scope": "exact" })
+            // 能力面只在这台引擎真的能驱动时才声明；没验证过就给空对象。
+            "capabilities": match &self.capabilities {
+                Some(capabilities) if self.state == STATE_AVAILABLE => json!({
+                    "approvalReview": capabilities.approval_review,
+                    "streaming": capabilities.streaming,
+                    "tools": capabilities.tools,
+                    "scope": capabilities.scope,
+                }),
+                _ => json!({}),
             },
         })
     }
 }
 
-pub struct Discovery {
-    cache: Mutex<Option<(Instant, Vec<Discovered>)>>,
+/// 列表只读记录：磁盘上的命令在不在是廉价事实，探针结果按指纹复用。
+pub fn list(store: &Store) -> Vec<Discovered> {
+    SPECS.iter().map(|spec| describe(spec, store)).collect()
 }
 
-impl Default for Discovery {
-    fn default() -> Self {
-        Self { cache: Mutex::new(None) }
+fn describe(spec: &DriverSpec, store: &Store) -> Discovered {
+    let Some(binary) = locate(spec) else {
+        return Discovered {
+            kind: spec.kind.to_string(),
+            name: spec.display.to_string(),
+            binary: None,
+            version: None,
+            authenticated: None,
+            state: STATE_UNAVAILABLE.to_string(),
+            reason: Some(format!("没找到 {} 命令", spec.kind)),
+            capabilities: None,
+            checked_at: None,
+            last_turn: None,
+        };
+    };
+    let fingerprint = fingerprint_of(&binary);
+    let fact = store.engine_fact(spec.kind).ok().flatten();
+    let recorded = fact
+        .as_ref()
+        .filter(|fact| fact.get("fingerprint").and_then(Value::as_str) == fingerprint.as_deref());
+    let Some(recorded) = recorded else {
+        return Discovered {
+            kind: spec.kind.to_string(),
+            name: spec.display.to_string(),
+            binary: Some(binary),
+            version: None,
+            authenticated: None,
+            state: STATE_UNKNOWN.to_string(),
+            reason: Some("还没有检查过这台引擎".to_string()),
+            capabilities: None,
+            checked_at: None,
+            last_turn: None,
+        };
+    };
+    from_fact(spec, binary, recorded)
+}
+
+fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
+    let state = fact
+        .get("state")
+        .and_then(Value::as_str)
+        .unwrap_or(STATE_UNKNOWN)
+        .to_string();
+    let capabilities = fact.get("capabilities").and_then(|value| {
+        Some(Capabilities {
+            approval_review: value.get("approvalReview").and_then(Value::as_bool)?,
+            streaming: value.get("streaming").and_then(Value::as_bool)?,
+            tools: value.get("tools").and_then(Value::as_bool)?,
+            scope: match value.get("scope").and_then(Value::as_str)? {
+                "exact" => "exact",
+                "coarse" => "coarse",
+                _ => "off",
+            },
+        })
+    });
+    Discovered {
+        kind: spec.kind.to_string(),
+        name: spec.display.to_string(),
+        binary: Some(binary),
+        version: fact.get("version").and_then(Value::as_str).map(str::to_string),
+        authenticated: fact.get("authenticated").and_then(Value::as_bool),
+        state,
+        reason: fact.get("reason").and_then(Value::as_str).map(str::to_string),
+        capabilities,
+        checked_at: fact.get("checkedAt").and_then(Value::as_i64),
+        last_turn: fact.get("lastTurn").cloned(),
     }
 }
 
-impl Discovery {
-    pub fn new() -> Self {
-        Self::default()
+/// 探针：跑一次版本与帮助，验证驱动依赖的参数，能力只在都成立时才声明。
+/// 结果按指纹写进数据目录；同一份二进制不会被反复询问。
+pub async fn probe(store: &Store, kinds: &[String]) -> Vec<Discovered> {
+    let wanted: Vec<&DriverSpec> = SPECS
+        .iter()
+        .filter(|spec| kinds.is_empty() || kinds.iter().any(|kind| kind == spec.kind))
+        .collect();
+    for spec in &wanted {
+        let Some(binary) = locate(spec) else {
+            continue;
+        };
+        let Some(fingerprint) = fingerprint_of(&binary) else {
+            continue;
+        };
+        let fact = probe_one(spec, &binary, &fingerprint, store).await;
+        let _ = store.put_engine_fact(spec.kind, &fingerprint, &fact);
     }
+    list(store)
+}
 
-    pub async fn list(&self) -> Vec<Discovered> {
-        if let Ok(cache) = self.cache.lock() {
-            if let Some((at, list)) = cache.as_ref() {
-                if at.elapsed() < Duration::from_secs(60) {
-                    return list.clone();
+async fn probe_one(spec: &DriverSpec, binary: &Path, fingerprint: &str, store: &Store) -> Value {
+    let previous = store.engine_fact(spec.kind).ok().flatten();
+    let last_turn = previous
+        .as_ref()
+        .filter(|fact| fact.get("fingerprint").and_then(Value::as_str) == Some(fingerprint))
+        .and_then(|fact| fact.get("lastTurn").cloned());
+    let mut fact = json!({
+        "fingerprint": fingerprint,
+        "checkedAt": crate::store::now(),
+        "state": STATE_UNAVAILABLE,
+    });
+    if let Some(last_turn) = last_turn {
+        fact["lastTurn"] = last_turn;
+    }
+    // 版本只是诊断信息：有就记，没有不影响“能不能驱动”。
+    if let Some(version) = version_of(binary).await {
+        fact["version"] = json!(version);
+    }
+    // 帮助里找不到我们依赖的参数：这一版驱动不了，不靠“命令在”冒充可用。
+    if !spec.required_flags.is_empty() {
+        match help_of(binary, spec.help_args).await {
+            Some(help) => {
+                if let Some(missing) = spec.required_flags.iter().find(|flag| !help.contains(**flag)) {
+                    fact["reason"] = json!(format!(
+                        "这个版本的 {} 缺 {}：先升级再用。",
+                        spec.kind, missing
+                    ));
+                    return fact;
                 }
             }
+            None => {
+                fact["reason"] = json!(format!(
+                    "读不到 {} 的帮助：这个版本不认 {}，先升级。",
+                    spec.kind,
+                    spec.help_args.join(" ")
+                ));
+                return fact;
+            }
         }
-        let list = discover().await;
-        if let Ok(mut cache) = self.cache.lock() {
-            *cache = Some((Instant::now(), list.clone()));
-        }
-        list
     }
+    if spec.kind == "pi" {
+        let model = pi_models().0;
+        fact["authenticated"] = match auth_of(binary, &model).await {
+            Some(authenticated) => json!(authenticated),
+            None => Value::Null,
+        };
+    }
+    fact["state"] = json!(STATE_AVAILABLE);
+    fact["capabilities"] = json!({
+        "approvalReview": spec.capabilities.approval_review,
+        "streaming": spec.capabilities.streaming,
+        "tools": spec.capabilities.tools,
+        "scope": spec.capabilities.scope,
+    });
+    fact
 }
 
-pub async fn discover() -> Vec<Discovered> {
+/// 一回合跑通是比任何探针都硬的证据：记下来，列表跟着更新。
+/// 失败不记成引擎事实——失败原因可能出在房间、任务或网络，不该让一台引擎背。
+pub fn note_turn(store: &Store, bot_id: &str, outcome: TurnOutcome) {
+    if outcome != TurnOutcome::Completed {
+        return;
+    }
+    let Ok(Some(bot)) = store.bot(bot_id) else {
+        return;
+    };
+    let kind = bot
+        .get("settings")
+        .and_then(|settings| settings.get("engine"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let Some(spec) = SPECS.iter().find(|spec| spec.kind == kind) else {
+        return;
+    };
+    let Some(binary) = locate(spec) else {
+        return;
+    };
+    let Some(fingerprint) = fingerprint_of(&binary) else {
+        return;
+    };
+    let previous = store.engine_fact(spec.kind).ok().flatten();
+    let mut fact = previous
+        .filter(|fact| fact.get("fingerprint").and_then(Value::as_str) == Some(fingerprint.as_str()))
+        .unwrap_or_else(|| json!({
+            "fingerprint": fingerprint,
+            "version": Value::Null,
+            "authenticated": Value::Null,
+            "checkedAt": Value::Null,
+        }));
+    fact["state"] = json!(STATE_AVAILABLE);
+    fact["reason"] = Value::Null;
+    fact["lastTurn"] = json!({ "outcome": "completed", "at": crate::store::now() });
+    // 没检查过就先用驱动声明的能力：这一回合是我们自己的驱动跑通的。
+    if fact.get("capabilities").is_none() {
+        fact["capabilities"] = json!({
+            "approvalReview": spec.capabilities.approval_review,
+            "streaming": spec.capabilities.streaming,
+            "tools": spec.capabilities.tools,
+            "scope": spec.capabilities.scope,
+        });
+    }
+    let fingerprint = fact
+        .get("fingerprint")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let _ = store.put_engine_fact(spec.kind, &fingerprint, &fact);
+}
+
+/// 二进制指纹：路径 + 修改时间 + 大小。CLI 升级或换安装位置都会让它失效，记录跟着重探。
+pub fn fingerprint_of(binary: &Path) -> Option<String> {
+    let meta = std::fs::metadata(binary).ok()?;
+    let modified = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis();
+    Some(format!("{}:{}:{}", binary.display(), modified, meta.len()))
+}
+
+fn locate(spec: &DriverSpec) -> Option<PathBuf> {
+    if let Ok(configured) = std::env::var(spec.binary_env) {
+        if !configured.trim().is_empty() {
+            let path = PathBuf::from(configured);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
     let dirs = search_dirs();
-    let pi_default = pi_models().0;
-    // 版本与登录状态并发探测：一个慢 CLI 不能把 /api/instances 拖成二十秒。
-    let mut found: Vec<(&str, &str, bool, Option<PathBuf>)> = Vec::new();
-    let mut tasks = Vec::new();
-    for (kind, name, supported) in AGENTS {
-        // claude / codex 有显式的 LODGE_*_BIN 时以它为准：驱动和发现必须是同一个入口。
-        let binary = match *kind {
-            "claude" => claude_binary(),
-            "codex" => codex_binary(),
-            _ => find_in(&dirs, kind),
-        };
-        if let Some(path) = &binary {
-            let path = path.clone();
-            let is_pi = *kind == "pi";
-            let model = if is_pi { pi_default.clone() } else { String::new() };
-            tasks.push((
-                found.len(),
-                tokio::spawn(async move {
-                    let version = version_of(&path).await;
-                    let authenticated = if is_pi { auth_of(&path, &model).await } else { None };
-                    (version, authenticated)
-                }),
-            ));
-        }
-        found.push((kind, name, *supported, binary));
+    spec.binaries.iter().find_map(|name| find_in(&dirs, name))
+}
+
+async fn help_of(binary: &Path, args: &[&str]) -> Option<String> {
+    let mut command = crate::platform::command_for(binary);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    command.process_group(0);
+    crate::platform::hide_window(&mut command);
+    let child = command.spawn().ok()?;
+    let output = tokio::time::timeout(Duration::from_secs(4), child.wait_with_output())
+        .await
+        .ok()?
+        .ok()?;
+    // 帮助可能写在 stdout 也可能写在 stderr；两边都看。
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    if text.trim().is_empty() {
+        None
+    } else {
+        Some(text)
     }
-    let mut probes: Vec<(Option<String>, Option<bool>)> = vec![(None, None); found.len()];
-    for (index, task) in tasks {
-        if let Ok(result) = task.await {
-            probes[index] = result;
-        }
-    }
-    found
-        .into_iter()
-        .enumerate()
-        .map(|(index, (kind, name, supported, binary))| match binary {
-            None => Discovered {
-                kind: kind.to_string(),
-                name: name.to_string(),
-                binary: None,
-                version: None,
-                authenticated: None,
-                state: "unavailable".to_string(),
-                reason: Some(format!("没找到 {kind} 命令")),
-            },
-            Some(binary) => Discovered {
-                kind: kind.to_string(),
-                name: name.to_string(),
-                binary: Some(binary),
-                version: probes[index].0.take(),
-                authenticated: probes[index].1,
-                state: if supported { "available" } else { "unsupported" }.to_string(),
-                reason: if supported { None } else { Some("驱动还没接入".to_string()) },
-            },
-        })
-        .collect()
 }
 
 /// pi 能自己回答登录状态；其他家还没有统一的探测命令，保持 None。
@@ -206,23 +378,21 @@ pub fn search_dirs() -> Vec<PathBuf> {
 
 /// pi 的实际入口：显式 `LODGE_PI_BIN` 优先，否则按 PATH 找。驱动和严格档的读白名单共用这一份。
 pub fn pi_binary() -> Option<PathBuf> {
-    std::env::var_os("LODGE_PI_BIN")
-        .map(PathBuf::from)
-        .or_else(|| find_in(&search_dirs(), "pi"))
+    locate_spec("pi")
 }
 
 /// claude 的实际入口：显式 `LODGE_CLAUDE_BIN` 优先（契约测试用），否则按 PATH 找。
 pub fn claude_binary() -> Option<PathBuf> {
-    std::env::var_os("LODGE_CLAUDE_BIN")
-        .map(PathBuf::from)
-        .or_else(|| find_in(&search_dirs(), "claude"))
+    locate_spec("claude")
 }
 
 /// codex 的实际入口：显式 `LODGE_CODEX_BIN` 优先（契约测试用），否则按 PATH 找。
 pub fn codex_binary() -> Option<PathBuf> {
-    std::env::var_os("LODGE_CODEX_BIN")
-        .map(PathBuf::from)
-        .or_else(|| find_in(&search_dirs(), "codex"))
+    locate_spec("codex")
+}
+
+fn locate_spec(kind: &str) -> Option<PathBuf> {
+    SPECS.iter().find(|spec| spec.kind == kind).and_then(locate)
 }
 
 pub fn find_in(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
@@ -269,7 +439,6 @@ mod tests {
         let file = dir.join("my-agent");
         let mut handle = std::fs::File::create(&file).unwrap();
         handle.write_all(b"#!/bin/sh\n").unwrap();
-        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let mut permissions = std::fs::metadata(&file).unwrap().permissions();
@@ -278,6 +447,19 @@ mod tests {
         }
         assert_eq!(find_in(&[dir.clone()], "my-agent"), Some(file));
         assert_eq!(find_in(&[dir.clone()], "missing"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fingerprint_changes_when_the_binary_changes() {
+        let dir = std::env::temp_dir().join(format!("lodge-fingerprint-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("engine");
+        std::fs::write(&file, b"one").unwrap();
+        let first = fingerprint_of(&file).expect("指纹");
+        std::fs::write(&file, b"a longer body").unwrap();
+        let second = fingerprint_of(&file).expect("指纹");
+        assert_ne!(first, second, "内容与大小变了，旧结论不能再信");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

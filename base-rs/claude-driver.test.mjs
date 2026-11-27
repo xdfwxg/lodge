@@ -77,9 +77,13 @@ try {
 
   const client = createBaseClient({ baseUrl })
 
-  // 发现：有二进制就 available，driverKind 是 claude，模型列表留空让 CLI 用自己配置。
-  const instance = (await client.instances()).instances.find(item => item.instanceId === 'claude')
-  assert.ok(instance, 'claude is discovered')
+  // 列表只读记录，不为填表去执行用户的程序：没检查过就说不知道。
+  const before = (await client.instances()).instances.find(item => item.instanceId === 'claude')
+  assert.ok(before, 'claude is discovered')
+  assert.equal(before.snapshot.state, 'unknown')
+  assert.deepEqual(before.capabilities, {}, '没检查过就不声明能力')
+  // 显式检查之后才声明可用与能力面：模型列表留空让 CLI 用自己配置。
+  const instance = (await client.probeInstances(['claude'])).instances.find(item => item.instanceId === 'claude')
   assert.equal(instance.snapshot.state, 'available')
   assert.equal(instance.driverKind, 'claude')
   assert.deepEqual(instance.models, { default: '', options: [] })

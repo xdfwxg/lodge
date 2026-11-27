@@ -41,8 +41,8 @@ try {
 
   const client = createBaseClient({ baseUrl })
   const engine = createEngine({ client })
-  const instances = await client.instances()
-  const pi = instances.instances.find(instance => instance.instanceId === 'pi')
+  // 列表本身不执行程序；真实回合之外，显式检查一次才声明可用。
+  const pi = (await client.probeInstances(['pi'])).instances.find(instance => instance.instanceId === 'pi')
   assert.ok(pi, 'pi is discovered')
   assert.equal(pi.snapshot.state, 'available', 'pi is available')
   console.log(`pi real: ${pi.version ?? 'version unknown'} ${pi.models?.default ?? ''}`)

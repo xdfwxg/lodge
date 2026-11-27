@@ -58,8 +58,7 @@ try {
   }, 'health')
 
   client = createBaseClient({ baseUrl })
-  const instances = await client.instances()
-  const pi = instances.instances.find(instance => instance.instanceId === 'pi')
+  const pi = (await client.probeInstances(['pi'])).instances.find(instance => instance.instanceId === 'pi')
   assert.ok(pi, 'pi is discovered')
   assert.equal(pi.snapshot.state, 'available', 'pi is available')
   const model = pi.models?.default ?? ''

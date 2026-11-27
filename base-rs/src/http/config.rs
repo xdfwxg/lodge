@@ -30,22 +30,48 @@ pub async fn health(State(app): State<Arc<App>>) -> Json<Value> {
 pub async fn instances(State(app): State<Arc<App>>) -> Json<Value> {
     let mut list = Vec::new();
     if app.fake {
-        list.push(json!({
-            "instanceId": "fake",
-            "driverKind": "fake",
-            "displayName": "Fake",
-            "snapshot": { "state": "available" },
-            "models": {
-                "default": "fake/echo",
-                "options": [{ "id": "fake/echo", "label": "Echo" }]
-            },
-            "capabilities": { "approvalReview": true, "streaming": true }
-        }));
+        list.push(fake_instance());
     }
-    for discovered in app.discovery.list().await {
+    for discovered in crate::discovery::list(&app.store) {
         list.push(discovered.to_instance());
     }
     Json(json!({ "instances": list }))
+}
+
+/// 按需检查：只在该问的时候跑用户的程序（建房、换身体、用户点检查）。
+/// `kinds` 为空表示检查全部；结果同时返回并落盘，下一次列表直接读。
+pub async fn probe(
+    State(app): State<Arc<App>>,
+    body: Option<Json<Value>>,
+) -> Json<Value> {
+    let kinds: Vec<String> = body
+        .as_ref()
+        .and_then(|Json(value)| value.get("kinds"))
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
+    let mut list = Vec::new();
+    for discovered in crate::discovery::probe(&app.store, &kinds).await {
+        list.push(discovered.to_instance());
+    }
+    if app.fake {
+        list.insert(0, fake_instance());
+    }
+    Json(json!({ "instances": list }))
+}
+
+fn fake_instance() -> Value {
+    json!({
+        "instanceId": "fake",
+        "driverKind": "fake",
+        "displayName": "Fake",
+        "snapshot": { "state": "available" },
+        "models": {
+            "default": "fake/echo",
+            "options": [{ "id": "fake/echo", "label": "Echo" }]
+        },
+        "capabilities": { "approvalReview": true, "streaming": true }
+    })
 }
 
 pub async fn get_config() -> Json<Value> {

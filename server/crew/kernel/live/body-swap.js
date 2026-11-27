@@ -11,6 +11,7 @@ import { isBrowserGrant } from '../../../../shared/room-access.js'
 import { plainRuntimeError } from '../../base-error.js'
 import { independenceOf } from '../../independence.js'
 import { roomToolsFor } from '../../gate/tool.js'
+import { instancesAtNeed } from '../../instances.js'
 import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor, workCopyFor } from '../../tool-scope.js'
 import { TURN_BUDGET } from '../../../../shared/turn-budget.js'
 import { approvalOf, networkModeOf, roomPolicyOf } from '../../../../shared/room-policy.js'
@@ -38,7 +39,8 @@ export const createBodySwap = ({ store, engine, emit }) => {
     if (engineId === '') return fail('invalid', '先选一个模型服务')
     let instances = []
     try {
-      instances = await engine.instances()
+      // 换身体是真实需要：要换到的那台引擎没检查过就先检查一次。
+      instances = await instancesAtNeed(engine)
     } catch {
       instances = []
     }

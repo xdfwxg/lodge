@@ -11,7 +11,27 @@ import { createInterface } from 'node:readline'
 // 假 pi 也要能回答 `--help`：启动自检会先问它认不认扩展入口。
 const argv = process.argv.slice(2)
 if (argv.includes('--help') || argv.includes('-h')) {
-  process.stdout.write('usage: pi [options]\n  -e, --extension <file>  load an extension\n  --mode <mode>  rpc|interactive\n')
+  process.stdout.write([
+    'usage: pi [options]',
+    '  -e, --extension <file>  load an extension',
+    '  --mode <mode>  rpc|interactive',
+    '  --no-session  ephemeral',
+    '  --no-context-files  skip AGENTS.md',
+    '  --tools <names>  allowlist',
+    '  --exclude-tools <names>  denylist',
+    '',
+  ].join('\n'))
+  process.exit(0)
+}
+
+if (argv.includes('--version') || argv.includes('-v')) {
+  process.stdout.write('pi 0.0.0-fake\n')
+  process.exit(0)
+}
+
+// 探针会问一次登录状态：假 pi 直接回答，不装成“超时”。
+if (argv[0] === 'auth' && argv[1] === 'check') {
+  process.stdout.write(`${JSON.stringify({ loggedIn: true })}\n`)
   process.exit(0)
 }
 

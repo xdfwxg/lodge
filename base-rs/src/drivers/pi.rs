@@ -1,6 +1,29 @@
 //! 真实 pi 驱动：外部 CLI + NDJSON 事件 + JSON-RPC 写入。
 //! 只实现最小 runtime 契约；不认识房型，也不替 Lodge 做判定。
 
+/// 这台引擎自己的声明：发现表、探针和能力都从这里来。
+pub const SPEC: super::DriverSpec = super::DriverSpec {
+    kind: "pi",
+    display: "Pi",
+    binary_env: "LODGE_PI_BIN",
+    binaries: &["pi"],
+    help_args: &["--help"],
+    required_flags: &[
+        "--mode",
+        "--no-session",
+        "--no-context-files",
+        "--extension",
+        "--tools",
+        "--exclude-tools",
+    ],
+    capabilities: super::Capabilities {
+        approval_review: true,
+        streaming: true,
+        tools: true,
+        scope: "exact",
+    },
+};
+
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

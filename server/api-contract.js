@@ -14,6 +14,8 @@ export const API_ROUTES = Object.freeze([
 
   { method: 'GET', path: '/api/state', kind: 'json', auth: 'none' },
   { method: 'GET', path: '/api/health', kind: 'json', auth: 'none' },
+  // 检查本机引擎会执行用户机器上的命令：只在真实需要（建房、换身体、点检查）时调。
+  { method: 'POST', path: '/api/engines/check', kind: 'json', auth: 'token' },
   // 监听自检只问“这个端口后面是不是 Lodge 自己”，不碰基座。
   { method: 'GET', path: '/api/ping', kind: 'json', auth: 'none' },
   { method: 'POST', path: '/api/system/choose-directory', kind: 'json', auth: 'token' },

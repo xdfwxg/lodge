@@ -340,7 +340,8 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         None
     };
     // 外部服务器一律走基座网关：结果按预算裁、全文落在回合目录、工具面封顶。
-    // 网关是基座自己的可执行文件，沙箱里由 pi 拉起；远程（url）服务器没有本地进程可拦，原样交出去。
+    // 网关是基座自己的可执行文件，沙箱里由驱动拉起；URL 型服务器前面再加一层传输桥，
+    // 两种传输走同一套规则（桥只搬字，策略在网关里）。桥脚本按需落到回合目录，不留在用户目录。
     // 平台自己的判定工具由 Lodge 声明 `gated: false`，不过外部网关：它有回执握手，也不该多出一只手。
     let mcp_json = if servers.is_empty() {
         None
@@ -350,6 +351,28 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             .as_ref()
             .map(|sandbox| sandbox.scratch().join("mcp"))
             .unwrap_or_else(|| std::env::temp_dir().join("lodge-mcp"));
+        let needs_bridge = servers.values().any(|server| {
+            server.get("command").and_then(Value::as_str).is_none()
+                && server.get("url").and_then(Value::as_str).is_some_and(|url| !url.trim().is_empty())
+        });
+        let bridge = if needs_bridge {
+            let root = sandbox
+                .as_ref()
+                .map(|sandbox| sandbox.scratch().to_path_buf())
+                .unwrap_or_else(std::env::temp_dir);
+            let path = root.join("mcp-http-bridge.mjs");
+            match std::fs::create_dir_all(&root)
+                .and_then(|_| std::fs::write(&path, crate::mcp_gate::BRIDGE_SCRIPT))
+            {
+                Ok(()) => Some(path),
+                Err(error) => {
+                    eprintln!("lodge-base-slice: 传输桥写不出来，URL 型 MCP 服务器这一回合不挂：{error}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let wrapped = servers
             .into_iter()
             .map(|(name, mut server)| {
@@ -368,6 +391,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
                         &spill,
                         crate::mcp_gate::DEFAULT_BUDGET,
                         crate::mcp_gate::DEFAULT_TOOL_CAP,
+                        bridge.as_deref(),
                     )
                 };
                 (name, spec)

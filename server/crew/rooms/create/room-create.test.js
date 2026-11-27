@@ -155,6 +155,46 @@ test('a new studio applies its room policy to the member bodies', async () => {
   assert.equal(lead.network, 'model')
 })
 
+test('a new studio picks bodies by itself and keeps review cross-vendor', async () => {
+  const { store } = completedRoom(temp('lodge-auto-bodies-'))
+  const engine = fakeEngine({ available: ['pi', 'claude'] })
+  engine.instances = async () => [
+    { id: 'pi', engine: 'pi', state: 'available', available: true, models: { default: 'pi/x', options: [] }, capabilities: { approvalReview: true, tools: true, scope: 'exact' } },
+    { id: 'claude', engine: 'claude', state: 'available', available: true, models: { default: 'claude/y', options: [] }, capabilities: { approvalReview: true, tools: true, scope: 'exact' } },
+  ]
+  // 用户没有点名引擎：平台自己选，执行官和验收员落到不同厂商。
+  const result = await run(store, {
+    goal: '把启动说明写清楚',
+    verify: 'manual',
+    members: [{ role: 'lead', name: '规划' }, { role: 'worker', name: '执行' }, { role: 'verifier', name: '验收' }],
+  }, engine)
+  assert.equal(result.ok, true)
+  const bodyOf = role => result.body.room.members.find(member => member.role === role)?.body?.engine
+  assert.ok(bodyOf('worker'), '执行官自动选到一台引擎')
+  assert.ok(bodyOf('verifier'), '验收员自动选到一台引擎')
+  assert.notEqual(bodyOf('worker'), bodyOf('verifier'), '没人点名时复核仍是跨厂商')
+})
+
+test('creation checks an unchecked engine before choosing bodies', async () => {
+  const { store } = completedRoom(temp('lodge-instances-need-'))
+  const engine = fakeEngine({ available: ['pi'] })
+  const calls = []
+  const unknown = { id: 'pi', engine: 'pi', state: 'unknown', available: false, reason: '还没有检查过这台引擎', models: { default: 'pi/x', options: [] }, capabilities: {} }
+  const known = { id: 'pi', engine: 'pi', state: 'available', available: true, models: { default: 'pi/x', options: [] }, capabilities: { approvalReview: true, tools: true, scope: 'exact' } }
+  engine.instances = async () => [unknown]
+  engine.probe = async kinds => {
+    calls.push(kinds)
+    return [known]
+  }
+  const result = await run(store, {
+    goal: '把启动说明写清楚',
+    verify: 'manual',
+    members: [{ role: 'lead', name: '规划' }, { role: 'worker', name: '执行' }, { role: 'verifier', name: '验收' }],
+  }, engine)
+  assert.equal(result.ok, true)
+  assert.deepEqual(calls, [['pi']], '建房是真实需要：检查一次再选身体')
+})
+
 test('every seat declares whether its work copy is writable', async () => {
   const { store } = completedRoom(temp('lodge-workcopy-data-'))
   const engine = fakeEngine()

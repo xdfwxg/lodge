@@ -24,6 +24,13 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
     baseUrl,
     bootstrap: () => json('/api/bots?messages=0'),
     health: () => json('/api/health'),
+    // 发现只读记录；要跑探针必须显式开口——列表不会替用户执行程序。
+    probeInstances: (kinds = []) => json('/api/instances/probe', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kinds }),
+      timeout: 30_000,
+    }),
 
     // 基座自己的附件库：图片走原生视觉输入，文件按路径交给能读文件的人。
     uploadImage: (bytes, mime) => json('/api/attachments', {

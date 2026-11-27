@@ -40,6 +40,7 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/api/health", get(config::health))
         .route("/api/instances", get(config::instances))
+        .route("/api/instances/probe", post(config::probe))
         .route("/api/config", get(config::get_config).patch(config::patch_config))
         .route("/api/bots", get(bots::list).post(bots::create))
         .route("/api/bots/:id", patch(bots::patch).delete(bots::delete))

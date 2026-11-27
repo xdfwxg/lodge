@@ -1,5 +1,5 @@
 import { createElement as h, useEffect, useRef, useState } from 'react'
-import { loginRuntime } from './system.js'
+import { checkEngines, loginRuntime } from './system.js'
 import { humanErrorText } from './error-text.js'
 
 // 登录入口只有这一份：打开终端、等基座刷新、手动登录后的“刷新”都在这里。
@@ -27,6 +27,10 @@ export const useEngineLogin = onRefresh => {
         clearInterval(timer.current)
         timer.current = setInterval(async () => {
           tries += 1
+          // 列表只读记录：登录完要重新检查这一台，记录才会更新。
+          try {
+            await checkEngines([engine.id])
+          } catch {}
           await onRefresh()
           if (tries >= 45) {
             clearInterval(timer.current)

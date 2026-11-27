@@ -1,3 +1,4 @@
+import { instancesAtNeed } from '../instances.js'
 import { availableEngines, engineBlockReason, engineReady, modelBlockReason, resolveEngine } from '../../../shared/engine-readiness.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../shared/desktop-mcp.js'
 import { desktopGrant } from '../../desktop-mcp.js'
@@ -53,7 +54,8 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
     const provider = workspace.provider(room)
     if (typeof provider.addMember !== 'function') return fail('conflict', '这个工作文件夹还不支持添加成员')
 
-    const instances = await bodies.instances()
+    // 加成员是真实需要：没检查过的引擎先检查一次，再决定谁来干。
+    const instances = await instancesAtNeed(engine)
     const requested = typeof body.engine === 'string' ? body.engine.trim() : ''
     const requestedModel = typeof body.model === 'string' ? body.model.trim() : ''
     const instance = requested !== '' || requestedModel !== ''

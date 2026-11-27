@@ -1,6 +1,7 @@
 import { engineReady } from '../../../../shared/engine-readiness.js'
 import { ROOM_CHAT_BULLETIN, roomChatName } from '../../room-chat.js'
 import { createBodyFactory } from '../../body.js'
+import { instancesAtNeed } from '../../instances.js'
 import { roomBulletin, roomModeForType } from '../kinds.js'
 import { roleKindOf } from '../../roster.js'
 import { approvalOf } from '../../../../shared/room-policy.js'
@@ -29,7 +30,8 @@ export const createProvisioner = ({ engine }) => {
 
   const provision = async ({ roster, short, title, goal, handoffBrief = null, workspaces, roomType = 'studio', align = false, policy = null, desktop = false }) => {
     const mode = roomModeForType(roomType)
-    const instances = await bodies.instances()
+    // 建房是真实需要：先检查一次，才谈谁能在这一回合干活。
+    const instances = await instancesAtNeed(engine)
     const engineKind = id => instances.find(item => item.id === id)?.engine ?? id
     // 基座只有在驱动支持权限复核时才会把外部动作停下来问人；不支持就不能假装会问。
     const approvalGateOf = id => {

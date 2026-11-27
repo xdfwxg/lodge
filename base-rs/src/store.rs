@@ -134,6 +134,13 @@ impl Store {
                 payload TEXT NOT NULL,
                 at INTEGER NOT NULL
             );
+            -- 引擎探针的结果：按二进制指纹落盘。列表只读它，不为了填表去执行程序。
+            CREATE TABLE IF NOT EXISTS engine_facts (
+                kind TEXT PRIMARY KEY,
+                fingerprint TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                at INTEGER NOT NULL
+            );
             "#,
         )?;
         Ok(Self {
@@ -642,6 +649,31 @@ impl Store {
         let mut stmt = db(conn.prepare("SELECT name FROM bot_skills WHERE bot_id = ?1 ORDER BY name"))?;
         let rows = db(stmt.query_map(params![bot_id], |row| row.get::<_, String>(0)))?;
         Ok(db(rows.collect::<rusqlite::Result<Vec<_>>>())?)
+    }
+
+    // ---- 引擎事实 ----
+
+    /// 上次检查到的这台引擎：版本、能力、登录状态，以及指纹。
+    pub fn engine_fact(&self, kind: &str) -> StoreResult<Option<Value>> {
+        let conn = self.conn();
+        let row = db(conn
+            .query_row(
+                "SELECT payload FROM engine_facts WHERE kind = ?1",
+                params![kind],
+                |row| row.get::<_, String>(0),
+            )
+            .optional())?;
+        row.map(parse_json).transpose()
+    }
+
+    pub fn put_engine_fact(&self, kind: &str, fingerprint: &str, fact: &Value) -> StoreResult<()> {
+        let text = serde_json::to_string(fact).map_err(|error| error.to_string())?;
+        let conn = self.conn();
+        db(conn.execute(
+            "INSERT OR REPLACE INTO engine_facts (kind, fingerprint, payload, at) VALUES (?1, ?2, ?3, ?4)",
+            params![kind, fingerprint, text, now()],
+        ))?;
+        Ok(())
     }
 
     // ---- MCP servers ----

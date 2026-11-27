@@ -1,4 +1,5 @@
-// 给不会按需读技能的引擎（codex）用的最小 MCP 服务器：只提供一个 use_skill。
+// 给不会按需读技能的引擎（claude）用的最小 MCP 服务器：只提供一个 use_skill。
+// codex 走它自己的技能目录（$CODEX_HOME/skills），不需要这一层。
 // 技能正文落在本回合临时目录里（argv[2]），系统提示只有名字和一句话。
 import { createInterface } from 'node:readline'
 import { readFileSync } from 'node:fs'

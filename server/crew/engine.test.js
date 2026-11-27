@@ -93,6 +93,34 @@ test('a pi member carries the tool grant and the workspace-consented servers', a
   assert.deepEqual(client.captured.bot.settings.nativeTools, ['read', 'bash'])
 })
 
+test('instances say whether they were checked, and a check happens only on request', async () => {
+  const client = fakeClient()
+  const probes = []
+  const record = (state, extra = {}) => ({
+    instanceId: 'pi',
+    driverKind: 'pi',
+    displayName: 'Pi',
+    snapshot: { state, ...extra },
+    models: { default: 'pi/x', options: [] },
+    capabilities: state === 'available' ? { approvalReview: true, tools: true, scope: 'exact' } : {},
+  })
+  client.instances = async () => ({ instances: [record('unknown', { reason: '还没有检查过这台引擎' })] })
+  client.probeInstances = async kinds => {
+    probes.push(kinds)
+    return { instances: [record('available', { authenticated: true, checkedAt: 1 })] }
+  }
+  const engine = createEngine({ client })
+  const listed = await engine.instances()
+  assert.equal(listed[0].state, 'unknown', 'the list never runs anything')
+  assert.equal(listed[0].available, false)
+  assert.equal(probes.length, 0)
+  const probed = await engine.probe(['pi'])
+  assert.deepEqual(probes, [['pi']])
+  assert.equal(probed[0].state, 'available')
+  assert.equal(probed[0].capabilities.scope, 'exact')
+  assert.equal(probed[0].checkedAt, 1)
+})
+
 test('private member threads deliver messages but carry the private flag', () => {
   let onFrame = null
   const client = { ...fakeClient(), watchEvents: ({ onFrame: receive }) => { onFrame = receive } }

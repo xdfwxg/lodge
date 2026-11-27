@@ -7,6 +7,23 @@
 //! 凭据：`~/.codex/deepseek.key`（0600，纯 key）由基座读出，只给 codex 子进程
 //! 注入 `DEEPSEEK_API_KEY`；文件不存在也照常 spawn，让 CLI 自己的错误成为失败原因。
 
+/// 这台引擎自己的声明：有自己的 shell（基座沙箱兜底），但没有审批卡，工具面只能粗分。
+pub const SPEC: super::DriverSpec = super::DriverSpec {
+    kind: "codex",
+    display: "Codex CLI",
+    binary_env: "LODGE_CODEX_BIN",
+    binaries: &["codex"],
+    // 依赖的参数属于 `exec` 子命令，顶层帮助里没有。
+    help_args: &["exec", "--help"],
+    required_flags: &["--json", "--skip-git-repo-check", "--sandbox"],
+    capabilities: super::Capabilities {
+        approval_review: false,
+        streaming: false,
+        tools: true,
+        scope: "coarse",
+    },
+};
+
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;

@@ -1,7 +1,7 @@
 import { createElement as h, useEffect, useId, useRef, useState } from 'react'
 import { ROOM_TYPE_MANIFEST } from '../../shared/room-types.js'
 import { ChevronDownIcon } from './goal-island/glyphs.js'
-import { chooseDirectory as pickProjectDirectory } from './system.js'
+import { checkEngines, chooseDirectory as pickProjectDirectory } from './system.js'
 import { useEngineLogin } from './engine-login.js'
 import { engineReadiness } from '../../shared/engine-readiness.js'
 import { seedGoalText } from './room-seeds.js'
@@ -54,6 +54,25 @@ function NewRoomDialog({
   const nameId = useId()
   const closeRef = useRef(null)
   const overlayProps = useOverlay({ label: '新房间', onClose, active: open })
+
+  // 打开建房流程就是真实需要：还没检查过的引擎检查一次；列表本身从不执行程序。
+  const checkedOnOpen = useRef(false)
+  useEffect(() => {
+    if (!open) {
+      checkedOnOpen.current = false
+      return
+    }
+    if (checkedOnOpen.current) return
+    checkedOnOpen.current = true
+    if (!(engines ?? []).some(item => item.state === 'unknown')) return
+    let cancelled = false
+    void checkEngines()
+      .then(() => (cancelled ? null : onRefresh?.()))
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [open, engines, onRefresh])
 
   useEffect(() => {
     if (!open) return

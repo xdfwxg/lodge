@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use crate::discovery::Discovery;
 use crate::drivers::DriverKind;
 use crate::events::EventBus;
 use crate::selfcheck::SelfCheck;
@@ -14,7 +13,6 @@ pub struct App {
     pub store: Arc<Store>,
     pub events: Arc<EventBus>,
     pub turns: Arc<TurnRegistry>,
-    pub discovery: Arc<Discovery>,
     /// 群/成员的生命周期与开局互斥：删除和开始不能同时穿过。
     pub lifecycle: std::sync::Mutex<()>,
     /// 出口代理：None 表示显式关闭（LODGE_EGRESS=off）。
@@ -46,7 +44,6 @@ impl App {
             store,
             events,
             turns,
-            discovery: Arc::new(Discovery::new()),
             lifecycle: std::sync::Mutex::new(()),
             egress,
             egress_model,

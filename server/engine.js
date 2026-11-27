@@ -322,25 +322,38 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
   const CLI_TOKEN_ENGINES = new Set(['claudeAgent', 'claude'])
   const acceptCliToken = process.env.LODGE_ACCEPT_CLI_TOKEN === '1'
 
+  // 基座的一份实例记录映射成 Lodge 的形状；列表和检查共用这一份。
+  const toInstance = item => ({
+    id: item.instanceId,
+    engine: item.driverKind,
+    name: item.displayName ?? item.instanceId,
+    available: item.snapshot?.state === 'available',
+    // unknown：找到了命令但还没检查过。列表不替用户执行程序，也不把没验过的东西说成可用。
+    state: item.snapshot?.state ?? 'unknown',
+    reason: item.snapshot?.reason ?? '',
+    // 基座已经探测过登录；undefined 表示这个驱动没有这项信息。
+    authenticated: item.snapshot?.authenticated === true
+      ? true
+      : acceptCliToken && CLI_TOKEN_ENGINES.has(item.driverKind) ? true : item.snapshot?.authenticated,
+    ...(acceptCliToken && CLI_TOKEN_ENGINES.has(item.driverKind) && item.snapshot?.authenticated !== true
+      ? { authSource: 'cli-token' }
+      : {}),
+    models: item.models ?? { default: '', options: [] },
+    capabilities: item.capabilities ?? {},
+    login: item.login ?? null,
+    ...(item.snapshot?.checkedAt === undefined ? {} : { checkedAt: item.snapshot.checkedAt }),
+  })
+
   const instances = async () => {
     const page = await client.instances()
-    return (page?.instances ?? []).map(item => ({
-      id: item.instanceId,
-      engine: item.driverKind,
-      name: item.displayName ?? item.instanceId,
-      available: item.snapshot?.state === 'available',
-      reason: item.snapshot?.reason ?? '',
-      // 基座已经探测过登录；undefined 表示这个驱动没有这项信息。
-      authenticated: item.snapshot?.authenticated === true
-        ? true
-        : acceptCliToken && CLI_TOKEN_ENGINES.has(item.driverKind) ? true : item.snapshot?.authenticated,
-      ...(acceptCliToken && CLI_TOKEN_ENGINES.has(item.driverKind) && item.snapshot?.authenticated !== true
-        ? { authSource: 'cli-token' }
-        : {}),
-      models: item.models ?? { default: '', options: [] },
-      capabilities: item.capabilities ?? {},
-      login: item.login ?? null,
-    }))
+    return (page?.instances ?? []).map(toInstance)
+  }
+
+  // 只在真的要用某台引擎时开口检查：探针会执行用户机器上的命令，不能拿列表触发。
+  const probe = async (kinds = []) => {
+    if (typeof client.probeInstances !== 'function') return instances()
+    const page = await client.probeInstances(kinds)
+    return (page?.instances ?? []).map(toInstance)
   }
 
   // 成员声明的是引擎类别；绑定到基座可用的具体 instance/model，找不到才显式降级。
@@ -609,6 +622,7 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
     rooms,
     history,
     instances,
+    probe,
     sendTurn,
     steerRoomQueue,
     cancelRoomQueue,

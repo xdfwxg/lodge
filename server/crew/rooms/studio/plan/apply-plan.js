@@ -10,6 +10,7 @@ import { isProtectedPath } from '../../../protected-files.js'
 import { verifierPoolIssue } from '../../../../../shared/verifier-pool.js'
 import { readVerifierPool } from '../../../verifier-pool.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
+import { instancesAtNeed } from '../../../instances.js'
 
 // 退回是平台在教规划师改：给三次机会再停下来问人。三次都改不对，说明不是措辞问题。
 const rejectionLimit = 3
@@ -97,7 +98,8 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     await reject(`目标里点名的文件没有落进任何工作包：${missingFiles.join('、')}；包就是写边界，漏掉的文件写不进去。`)
     return
   }
-  const instances = await engine.instances()
+  // 给规划师列可选模型之前先检查一遍：不检查就没有模型可选。
+  const instances = await instancesAtNeed(engine)
   const byId = new Map(instances.map(item => [item.id, item]))
   // 退回时说清这台机器上能用什么：只说“找不到”会让同一个错再犯一次。
   const offered = () => instances

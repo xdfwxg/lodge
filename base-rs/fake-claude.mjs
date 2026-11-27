@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 
 const argv = process.argv.slice(2)
 if (argv.includes('--help') || argv.includes('-h')) {
-  process.stdout.write('usage: claude -p --output-format stream-json --verbose --tools "" [--model <model>] [prompt]\n')
+  process.stdout.write('usage: claude -p --output-format stream-json --verbose --tools "" --append-system-prompt <text> --mcp-config <json> --strict-mcp-config --allowedTools <tools> [--model <model>] [prompt]\n')
   process.exit(0)
 }
 if (argv.includes('--version') || argv.includes('-v')) {

@@ -224,6 +224,8 @@ pub fn settle(
     }
     let grant = registry.take_grant(turn_id);
     finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, grant);
+    // 跑通的一回合是这台引擎能用的最硬证据；失败不归到引擎头上。
+    crate::discovery::note_turn(store, bot_id, outcome);
 }
 
 /// 中断/恢复时回合句柄已经被移除，直接落终态；驱动自己的 settle 会被 claim 挡住。

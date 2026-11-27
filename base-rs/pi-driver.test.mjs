@@ -1,7 +1,7 @@
 // pi 驱动映射：用 fake-pi 说同一套 RPC 帧，确定性地验证 delta、审批卡、中断。
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -203,6 +203,39 @@ try {
     () => events.some(event => event.type === 'message' && event.message?.text === 'exclude:bash,mcp__gate__hidden'),
     'deny selectors reach pi',
   )
+
+  // URL 型服务器：外面是基座网关，里面是传输桥——换一种接法也走同一套规则。
+  await client.createMcpServer({
+    name: 'remote',
+    url: 'http://127.0.0.1:8897/mcp',
+    headers: { authorization: 'Bearer local' },
+    enabled: true,
+  })
+  const urlBot = (await client.createBot({
+    name: '远端成员',
+    modelSelection: { instanceId: 'pi', model: '' },
+    settings: { nativeTools: ['read'], mcpServers: ['remote'] },
+  })).bot
+  await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, urlBot.id] })
+  await client.sendGroupMessage(group.id, '挂载', { mentions: [urlBot.id] })
+  await waitFor(
+    () => events.some(event => event.type === 'message'
+      && String(event.message?.text ?? '').startsWith('mcp:')
+      && String(event.message?.text ?? '').includes('"remote"')),
+    'a URL MCP server reaches pi as a gated stdio entry',
+  )
+  const remoteMount = events.find(event => event.type === 'message'
+    && String(event.message?.text ?? '').startsWith('mcp:')
+    && String(event.message?.text ?? '').includes('"remote"'))
+  const remoteConfig = JSON.parse(remoteMount.message.text.slice('mcp:'.length)).mcpServers.remote
+  assert.match(String(remoteConfig.command), /lodge-base-slice/, 'URL 服务器也要过网关')
+  assert.equal(remoteConfig.args?.[0], '--mcp-gate')
+  const bridgeUpstream = JSON.parse(remoteConfig.env.LODGE_MCP_UPSTREAM)
+  assert.equal(bridgeUpstream.command, 'node')
+  assert.ok(String(bridgeUpstream.args?.[0]).endsWith('mcp-http-bridge.mjs'), '上游是传输桥')
+  assert.equal(bridgeUpstream.env.LODGE_MCP_URL, 'http://127.0.0.1:8897/mcp')
+  assert.equal(JSON.parse(bridgeUpstream.env.LODGE_MCP_HEADERS).authorization, 'Bearer local')
+  assert.ok(existsSync(bridgeUpstream.args[0]), '传输桥脚本按需落到回合目录')
 
   // 工具活动：开始时给入参，结束时给回执；房间靠回执里的 submissionId 取完整提交。
   await client.sendGroupMessage(group.id, '活动')

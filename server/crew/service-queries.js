@@ -110,6 +110,25 @@ export const createServiceQueries = ({
     })
   }
 
+  // 显式检查：只有这里会执行用户机器上的引擎命令；列表永远只读记录。
+  const checkEngines = async (kinds = []) => {
+    const wanted = Array.isArray(kinds)
+      ? kinds.filter(kind => typeof kind === 'string' && kind.trim() !== '')
+      : []
+    if (typeof engine.probe !== 'function') {
+      try {
+        return ok({ engines: await engine.instances() })
+      } catch {
+        return fail('upstream', '没能读到这台电脑上的模型服务')
+      }
+    }
+    try {
+      return ok({ engines: await engine.probe(wanted) })
+    } catch (error) {
+      return fail('upstream', `没能检查这台电脑上的模型服务：${String(error?.message ?? error)}`)
+    }
+  }
+
   const messagesSince = since => readMessagesSince(since).map(publicMessage)
 
   const evidence = (roomId, messageId) => {
@@ -120,5 +139,5 @@ export const createServiceQueries = ({
     return { ok: true, bytes: files.read(file) }
   }
 
-  return { health, state, roundDetail, messagesSince, evidence }
+  return { health, state, checkEngines, roundDetail, messagesSince, evidence }
 }

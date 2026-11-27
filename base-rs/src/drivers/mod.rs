@@ -31,6 +31,34 @@ pub enum DriverKind {
     Unsupported,
 }
 
+/// 一台引擎能表达多细、能做哪些事；由驱动声明，发现时验证过才对外生效。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Capabilities {
+    pub approval_review: bool,
+    pub streaming: bool,
+    pub tools: bool,
+    /// "exact" | "coarse" | "off"：这具身体能多准地表达一个角色面。
+    pub scope: &'static str,
+}
+
+/// 一台引擎的全部事实，只写一次：怎么找、怎么验、能表达什么。
+/// 发现层只把这份声明跑一遍；加一家新引擎 = 加一个模块和一行注册。
+pub struct DriverSpec {
+    pub kind: &'static str,
+    pub display: &'static str,
+    /// 显式指定入口的环境变量（驱动和发现共用同一个入口）。
+    pub binary_env: &'static str,
+    pub binaries: &'static [&'static str],
+    /// 查参数时先跑哪个帮助：子命令形态（codex exec）与顶层不同。
+    pub help_args: &'static [&'static str],
+    /// 驱动真的依赖的长参数；缺一个就说明这个版本驱动不了。
+    pub required_flags: &'static [&'static str],
+    pub capabilities: Capabilities,
+}
+
+/// 能驱动、且参与发现的引擎。fake 只用于契约测试，不在这张表里。
+pub const SPECS: &[DriverSpec] = &[pi::SPEC, claude::SPEC, codex::SPEC];
+
 pub struct DriverContext {
     pub thread_id: String,
     pub bot_id: String,
@@ -122,7 +150,8 @@ pub fn write_skill_dirs(root: &std::path::Path, skills: &[(String, String)]) -> 
     Ok(())
 }
 
-/// 不会自己读技能的引擎（claude、codex）用它：一个只暴露 use_skill 的 stdio MCP 服务器。
+/// 不会自己读技能的引擎（claude）用它：一个只暴露 use_skill 的 stdio MCP 服务器。
+/// codex 有原生技能目录，不用这一层。
 pub const SKILL_MCP_SCRIPT: &str = include_str!("skill-mcp.mjs");
 
 /// 给引擎的 MCP 配置：只有这一个服务器，正文从本回合的技能目录读。
