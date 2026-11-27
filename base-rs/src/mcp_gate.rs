@@ -27,8 +27,6 @@ pub const DEFAULT_TOOL_CAP: usize = 64;
 const DESCRIPTION_LIMIT: usize = 600;
 /// 截断后的全文靠它分段读回来：不依赖成员有没有原生读文件工具。
 pub const READ_TOOL: &str = "lodge_mcp_read";
-/// 房间契约工具：平台自己的服务器，不过外部网关（它有回执握手，也不该多出一只手）。
-pub const CONTRACT_SERVER: &str = "lodge_gate";
 const READ_DEFAULT: usize = 4_000;
 const READ_MAX: usize = 8_000;
 
@@ -37,6 +35,11 @@ enum Kind {
     Call,
     List,
     Other,
+}
+
+/// 服务器自己声明“平台所有、不过网关”：基座只认这个字段，不认产品名。
+pub fn platform_owned(spec: &Value) -> bool {
+    spec.get("gated").and_then(Value::as_bool) == Some(false)
 }
 
 /// 把库里的 stdio 服务器换成「基座网关」：pi 照旧注册，实际连的是这一层。
@@ -590,6 +593,13 @@ mod tests {
         assert_eq!(missing["isError"], true);
         let _ = std::fs::remove_file(&outside);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_server_can_declare_itself_platform_owned() {
+        assert!(platform_owned(&json!({ "command": "node", "gated": false })));
+        assert!(!platform_owned(&json!({ "command": "node" })));
+        assert!(!platform_owned(&json!({ "command": "node", "gated": true })));
     }
 
     #[test]

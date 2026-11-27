@@ -290,6 +290,8 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     local_ports.sort();
     local_ports.dedup();
 
+    // 契约工具由 Lodge 声明前缀；基座只做透传，不认“哪个服务器是判定工具”。
+    let contract_tools = crate::model::string_list(settings.get("contractTools"));
     let kind = driver_kind_of(&bot);
     // 严格档的读白名单要知道引擎装在哪：pi / claude / codex 各用各的入口。
     let engine_binary = match kind {
@@ -340,7 +342,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     };
     // 外部服务器一律走基座网关：结果按预算裁、全文落在回合目录、工具面封顶。
     // 网关是基座自己的可执行文件，沙箱里由 pi 拉起；远程（url）服务器没有本地进程可拦，原样交出去。
-    // 房间契约工具（lodge_gate）是平台自己的，不过外部网关：它有回执握手，也不该多出一只手。
+    // 平台自己的判定工具由 Lodge 声明 `gated: false`，不过外部网关：它有回执握手，也不该多出一只手。
     let mcp_json = if servers.is_empty() {
         None
     } else {
@@ -351,8 +353,13 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             .unwrap_or_else(|| std::env::temp_dir().join("lodge-mcp"));
         let wrapped = servers
             .into_iter()
-            .map(|(name, server)| {
-                let spec = if name == crate::mcp_gate::CONTRACT_SERVER {
+            .map(|(name, mut server)| {
+                // 服务器自己声明不过网关（平台自己的判定工具）；基座只认这个字段，不认名字。
+                let platform_owned = crate::mcp_gate::platform_owned(&server);
+                if let Some(object) = server.as_object_mut() {
+                    object.remove("gated");
+                }
+                let spec = if platform_owned {
                     server
                 } else {
                     crate::mcp_gate::wrap_server(
@@ -387,6 +394,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             sandbox,
             native_tools,
             mcp_tools,
+            contract_tools,
             auto_mcp_servers,
             mcp_json,
             exclude_tools,

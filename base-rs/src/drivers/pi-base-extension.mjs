@@ -1,7 +1,7 @@
 // 基座注入给 pi 的扩展，只做两件宿主该管的事：
 // 1) 把本回合的 MCP 服务器注册进来（定义来自 LODGE_MCP_CONFIG）；
 // 2) 按成员的审批级别拦工具调用：只读直接放行，会改东西或打到外部的一律先问人。
-// 房间判定工具（lodge_gate）是契约的一部分，不算外部动作。
+// 房间契约工具（前缀由 Lodge 声明）是契约的一部分，不算外部动作。
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 
@@ -51,7 +51,12 @@ const DENIED = String(process.env.LODGE_DENIED_TOOLS ?? '')
   .map(name => name.trim())
   .filter(Boolean)
 const denied = name => DENIED.some(pattern => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name))
-const CONTRACT_TOOL = 'mcp__lodge_gate__'
+// 契约工具的前缀由 Lodge 声明（LODGE_CONTRACT_TOOLS）；基座不认具体产品名。
+const CONTRACT_TOOLS = String(process.env.LODGE_CONTRACT_TOOLS ?? '')
+  .split(',')
+  .map(name => name.trim())
+  .filter(Boolean)
+const isContractTool = name => CONTRACT_TOOLS.some(prefix => name.startsWith(prefix))
 const SKILL_TOOL = 'use_skill'
 // 基座网关的读回工具：读的是这一回合自己落盘的结果，不是外部动作，不问人。
 const GATE_READ_TOOL = 'lodge_mcp_read'
@@ -127,7 +132,7 @@ export default function registerBaseExtension(pi) {
       return { block: true, reason: '这间房禁止使用这项工具；换一种做法，或先让房间放开。' }
     }
     // 房间契约工具是房间的一部分，不属于成员的能力授权。
-    if (name.startsWith(CONTRACT_TOOL)) return
+    if (isContractTool(name)) return
     // 平台给的“按需读技能”工具：读的是这个成员已经分到的技能，不是外部动作。
     if (name === SKILL_TOOL) return
     // 网关的读回工具可能带服务器前缀：mcp__<server>__lodge_mcp_read。

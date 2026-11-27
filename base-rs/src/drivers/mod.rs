@@ -46,8 +46,10 @@ pub struct DriverContext {
     pub sandbox: Option<crate::sandbox::TurnSandbox>,
     /// bot 设置里声明的原生工具（read/write/edit/bash…）；空就是不给工具。
     pub native_tools: Vec<String>,
-    /// 这回合挂上的 MCP 工具（按真名写的模式，如 `mcp__lodge_gate__*`）。
+    /// 这回合挂上的 MCP 工具（按真名写的模式，如 `mcp__server__*`）。
     pub mcp_tools: Vec<String>,
+    /// 平台契约工具的前缀（由 Lodge 声明）；基座不认具体产品名。
+    pub contract_tools: Vec<String>,
     /// 工作区已经同意的 MCP 提供方：这些服务器的工具不再逐条问。
     pub auto_mcp_servers: Vec<String>,
     /// 这次回合要挂的 MCP 服务器（mcp.json 结构）；None 表示不挂。

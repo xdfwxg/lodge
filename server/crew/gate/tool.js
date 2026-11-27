@@ -17,12 +17,15 @@ export const ensureGateServer = async engine => {
       const commandChanged = typeof existing.command === 'string' &&
         (existing.command !== process.execPath ||
           (Array.isArray(existing.args) ? existing.args[0] : undefined) !== SERVER_FILE)
+      const unmarked = existing.gated !== false
       try {
-        if (commandChanged && typeof engine.mcp.update === 'function') {
+        if ((commandChanged || unmarked) && typeof engine.mcp.update === 'function') {
           await engine.mcp.update(GATE_SERVER_NAME, {
             command: process.execPath,
             args: [SERVER_FILE],
             enabled: true,
+            // 平台自己的服务器：不过外部 MCP 网关（基座按这个字段决定，不认名字）。
+            gated: false,
           })
         } else if (existing.enabled === false && typeof engine.mcp.patch === 'function') {
           await engine.mcp.patch(GATE_SERVER_NAME, { enabled: true })
@@ -37,6 +40,7 @@ export const ensureGateServer = async engine => {
       command: process.execPath,
       args: [SERVER_FILE],
       enabled: true,
+      gated: false,
     })
     const added = Array.isArray(created) ? created : created?.servers ?? []
     const server = added.find(item => item?.name === GATE_SERVER_NAME)

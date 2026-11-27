@@ -232,14 +232,14 @@ mod tests {
     #[test]
     fn denied_tools_are_translated_for_pi() {
         let settings = json!({
-            "toolScope": { "deny": ["mcp:agents:*", "mcp:lodge_gate:submit_verdict", "native:bash"] }
+            "toolScope": { "deny": ["mcp:agents:*", "mcp:probe:submit_verdict", "native:bash"] }
         });
         assert_eq!(
             exclude_tools_of(&settings),
             vec![
                 "bash".to_string(),
                 "mcp__agents__*".to_string(),
-                "mcp__lodge_gate__submit_verdict".to_string(),
+                "mcp__probe__submit_verdict".to_string(),
             ]
         );
         assert!(exclude_tools_of(&json!({})).is_empty());

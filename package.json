@@ -30,7 +30,7 @@
     "check:deps": "depcruise . --config .dependency-cruiser.cjs --output-type err",
     "check:acceptance": "node scripts/check-acceptance.mjs",
     "check:regressions": "node scripts/check-regressions.mjs",
-    "check:done": "npm test && npm run check:unused && npm run check:deps && npm run check:skills && npm run check:prompts && npm run test:ui && npm run smoke:electron && npm run check:docs && npm run check:acceptance && npm run check:regressions && npm run check:sandbox && npm run eval:rooms -- --validate && npm run eval:long-task && npm run eval:history-bench",
+    "check:done": "npm test && npm run check:unused && npm run check:deps && npm run check:base-vocab && npm run check:skills && npm run check:prompts && npm run test:ui && npm run smoke:electron && npm run check:docs && npm run check:acceptance && npm run check:regressions && npm run check:sandbox && npm run eval:rooms -- --validate && npm run eval:long-task && npm run eval:history-bench",
     "check:ci": "npm test && npm run check:unused && npm run check:deps && npm run check:skills && npm run check:prompts && npm run test:ui && npm run check:docs && npm run check:acceptance && npm run check:regressions && npm run check:sandbox && npm run eval:rooms -- --validate && npm run eval:long-task && npm run eval:history-bench",
     "setup:hooks": "node scripts/setup-hooks.mjs",
     "gc:base": "node scripts/base-gc.mjs",
@@ -80,7 +80,8 @@
     "lodge:soak": "npm run base:rs:build && node scripts/lodge-soak.mjs",
     "base:rs:pi:faults": "npm run base:rs:build && node base-rs/pi-faults.test.mjs",
     "check:prompts": "node scripts/check-prompt-budget.mjs",
-    "base:rs:codex:skill": "npm run base:rs:build && node base-rs/codex-skill.test.mjs"
+    "base:rs:codex:skill": "npm run base:rs:build && node base-rs/codex-skill.test.mjs",
+    "check:base-vocab": "node scripts/check-base-vocabulary.mjs"
   },
   "dependencies": {
     "chrome-devtools-mcp": "1.13.0",

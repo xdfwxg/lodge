@@ -10,7 +10,7 @@ const modulePath = new URL('./src/drivers/pi-base-extension.mjs', import.meta.ur
 // 扩展在加载时读环境变量，所以每次用不同的查询串强制重新求值。
 let loads = 0
 const load = async (env = {}) => {
-  const saved = { LODGE_APPROVAL: process.env.LODGE_APPROVAL, LODGE_READ_TOOLS: process.env.LODGE_READ_TOOLS, LODGE_MCP_CONFIG: process.env.LODGE_MCP_CONFIG, LODGE_GRANTED_TOOLS: process.env.LODGE_GRANTED_TOOLS, LODGE_AUTO_SERVERS: process.env.LODGE_AUTO_SERVERS, LODGE_SKILLS_DIR: process.env.LODGE_SKILLS_DIR }
+  const saved = { LODGE_APPROVAL: process.env.LODGE_APPROVAL, LODGE_READ_TOOLS: process.env.LODGE_READ_TOOLS, LODGE_MCP_CONFIG: process.env.LODGE_MCP_CONFIG, LODGE_GRANTED_TOOLS: process.env.LODGE_GRANTED_TOOLS, LODGE_AUTO_SERVERS: process.env.LODGE_AUTO_SERVERS, LODGE_SKILLS_DIR: process.env.LODGE_SKILLS_DIR, LODGE_CONTRACT_TOOLS: process.env.LODGE_CONTRACT_TOOLS }
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete process.env[key]
     else process.env[key] = value
@@ -82,7 +82,8 @@ test('a local shell command runs without a human; external or install commands a
 })
 
 test('room contract tools and auto mode never ask', async () => {
-  const { handlers } = await load({ LODGE_APPROVAL: 'ask' })
+  // 契约工具的前缀由 Lodge 声明；基座不认具体产品名。
+  const { handlers } = await load({ LODGE_APPROVAL: 'ask', LODGE_CONTRACT_TOOLS: 'mcp__lodge_gate__' })
   const gate = await call(handlers.tool_call, 'mcp__lodge_gate__submit_plan', {})
   assert.equal(gate.asks.length, 0)
   const auto = await load({ LODGE_APPROVAL: 'auto' })
@@ -105,7 +106,7 @@ test('mcp servers from the config are registered for this session', async () => 
 
 
 test('the tool grant is enforced even in auto mode, and contract tools stay open', async () => {
-  const { handlers } = await load({ LODGE_APPROVAL: 'auto', LODGE_GRANTED_TOOLS: 'read,mcp__gate__*' })
+  const { handlers } = await load({ LODGE_APPROVAL: 'auto', LODGE_GRANTED_TOOLS: 'read,mcp__gate__*', LODGE_CONTRACT_TOOLS: 'mcp__lodge_gate__' })
   const blocked = await call(handlers.tool_call, 'bash', { command: 'rm -rf x' })
   assert.equal(blocked.result?.block, true)
   assert.match(blocked.result?.reason ?? '', /没有这项工具/)
@@ -150,6 +151,12 @@ test('the room can deny a contract tool for a role', async () => {
   assert.equal(blocked.result?.block, true, 'a verifier must not submit a plan or a verdict it was denied')
   const plan = await call(handlers.tool_call, 'mcp__lodge_gate__submit_plan', {})
   assert.equal(plan.result, undefined)
+})
+
+test('without a declared prefix no tool is treated as a contract tool', async () => {
+  const { handlers } = await load({ LODGE_APPROVAL: 'ask', LODGE_GRANTED_TOOLS: 'read' })
+  const gate = await call(handlers.tool_call, 'mcp__lodge_gate__submit_plan', {}, true)
+  assert.equal(gate.result?.block, true, 'the grant decides, not a hardcoded product name')
 })
 
 test('writing inside the workspace copy needs no approval; outside does', async () => {

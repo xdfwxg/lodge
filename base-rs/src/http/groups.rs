@@ -22,7 +22,7 @@ pub async fn create(
     group["id"] = json!(Uuid::new_v4().to_string());
     group["threadId"] = json!(Uuid::new_v4().to_string());
     if group.get("name").and_then(Value::as_str).is_none() {
-        group["name"] = json!("room");
+        group["name"] = json!("group");
     }
     if group.get("memberIds").is_none() {
         group["memberIds"] = json!([]);

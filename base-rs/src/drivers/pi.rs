@@ -204,6 +204,9 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
     }
     // 扩展每回合都挂：MCP 注册和工具审批都在里面；没有 MCP 时只做审批。
     // 写进回合自己的临时目录，沙箱把它算作可写根。
+    if !ctx.contract_tools.is_empty() {
+        command.env("LODGE_CONTRACT_TOOLS", ctx.contract_tools.join(","));
+    }
     let (config_path, extension_path) =
         match write_extension(sandbox.scratch(), ctx.mcp_json.as_deref()) {
             Ok(paths) => paths,
@@ -913,8 +916,8 @@ mod tests {
     fn a_confirm_title_carries_the_tool_not_the_copy() {
         assert_eq!(tool_from_title("Allow bash?"), "bash");
         assert_eq!(
-            tool_from_title("Allow mcp__lodge_gate__submit_plan?"),
-            "mcp__lodge_gate__submit_plan"
+            tool_from_title("Allow mcp__probe__submit_plan?"),
+            "mcp__probe__submit_plan"
         );
         // 翻译过的标题不是机器数据：解析不出来就留空，绝不拿一个猜出来的名字去判权限。
         assert_eq!(tool_from_title("允许 bash 吗？"), "");

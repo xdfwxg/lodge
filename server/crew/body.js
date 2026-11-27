@@ -55,6 +55,8 @@ export const createBodyFactory = ({ engine }) => {
       autoMcpServers: mcp.filter(grant => grant?.approval === 'auto' && typeof grant?.server === 'string').map(grant => grant.server),
       roomTools,
       toolScope: toolScopeFor(member),
+      // 平台自己的判定工具：免审批，也不该被当成外部工具。
+      contractTools: ['mcp__lodge_gate__'],
       nativeTools: nativeToolsFor(member),
       budget: TURN_BUDGET,
       profile: executionProfileFor(member, config.engine),

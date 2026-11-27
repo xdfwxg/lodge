@@ -99,7 +99,7 @@ mod tests {
     fn work() -> (PathBuf, PathBuf) {
         let root = std::env::temp_dir().join("lodge-win-plan");
         (
-            root.join("CrewWorktrees").join("room").join("worker"),
+            root.join("CrewWorktrees").join("work").join("worker"),
             root.join("turns").join("t1"),
         )
     }
