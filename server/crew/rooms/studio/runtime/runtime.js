@@ -1,4 +1,5 @@
 import { createLiveTurns } from './turns.js'
+import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.js'
 import { deliverToMember } from '../../../surface-delivery.js'
 import { leadMemberOf } from '../../../room-members.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
@@ -131,9 +132,20 @@ export const createStudioRuntime = ({
       if (actor === undefined) return
       const foreign = foreignReadsOf({ calls: [call], room, memberId: actor.id, membersOnly: true })
       if (foreign.length === 0) return
+      const detail = foreign.slice(0, 3).map(item => `${item.path}（${item.root}）`).join('、')
       store.appendMessage(entry.roomId, {
         kind: 'system',
-        text: `${memberDisplayName(room, actor.id)} 读了别人的工作副本：${foreign.slice(0, 3).map(item => `${item.path}（${item.root}）`).join('、')}；已经停下它，这一轮用其余人的结果继续。`,
+        text: `${memberDisplayName(room, actor.id)} 读了别人的工作副本：${detail}；已经停下它，这一轮用其余人的结果继续。`,
+      })
+      // 摩擦账本：被边界拦下的事留一条，放宽要有据可查。
+      store.updateRound?.(entry.roomId, current => {
+        current.frictions = appendFriction(current.frictions, frictionEntry({
+          stage: deliverableStageIndex(room),
+          memberId: actor.id,
+          kind: FRICTION_KIND.readBoundary,
+          detail,
+        }))
+        return { events: [] }
       })
       // 约束落在副作用上：停的是这位成员这一次回合，不是整步。整步是否真的停住，由后面没有可用结果时自己说话。
       if (typeof engine.interruptBot === 'function' && typeof actor.body?.ref === 'string' && actor.body.ref !== '') {

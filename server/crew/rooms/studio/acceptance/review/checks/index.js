@@ -9,6 +9,7 @@ import { proofFactsCheck } from './proof-facts.js'
 import { proofRerunCheck } from './proof-rerun.js'
 import { foreignReadsCheck } from './foreign-reads.js'
 import { falsifyCheck } from './falsify.js'
+import { outcomeProofsCheck } from './outcome-proofs.js'
 
 export const REVIEW_CHECKS = Object.freeze([
   protectedFilesCheck,
@@ -17,4 +18,5 @@ export const REVIEW_CHECKS = Object.freeze([
   proofRerunCheck,
   foreignReadsCheck,
   falsifyCheck,
+  outcomeProofsCheck,
 ])

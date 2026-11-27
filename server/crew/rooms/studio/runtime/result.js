@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { systemNotice } from '../../../notices.js'
+import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.js'
 import { verifierIds } from '../../../room-members.js'
 import { workspaceOf } from './workspace.js'
 import { runProof } from '../delivery/proof-runner.js'
@@ -140,6 +141,18 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     const stage = room.stages?.[stageIndex] ?? null
     // 回合结束后先退回工作包之外的改动，再做候选提交：越界内容不能混进这次交付。
     const outOfBounds = await enforceWriteBoundary({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort })
+    if (Array.isArray(outOfBounds) && outOfBounds.length > 0) {
+      // 写边界也被记进摩擦账本：谁、哪一步、改了哪些包外的文件。
+      store.updateRound?.(roomId, current => {
+        current.frictions = appendFriction(current.frictions, frictionEntry({
+          stage: stageIndex,
+          memberId: memberId ?? '',
+          kind: FRICTION_KIND.writeBoundary,
+          detail: outOfBounds.join('、'),
+        }))
+        return { events: [] }
+      })
+    }
     let candidate = null
     try {
       if (repoPath !== null && provider.capabilities().candidate === true) {

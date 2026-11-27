@@ -154,13 +154,13 @@ export const consumeVerdict = async ({
   const verdictMessage = store.appendMessage(roomId, {
     kind: 'verdict',
     authorId: pending.verifier,
-    text: judgment.platformRejected === 'proof'
+    text: judgment.platformRejected
       ? judgment.reason
       : gate === null ? (turn.reply || '复核回合没有给出文字结论。') : (judgment.reason || '验收员通过工具提交了判定。'),
     meta: {
       pass,
       judgment,
-      reason: judgment.platformRejected === 'proof' ? judgment.reason : gate === null ? (turn.reply ?? '') : judgment.reason,
+      reason: judgment.platformRejected ? judgment.reason : gate === null ? (turn.reply ?? '') : judgment.reason,
       roleKind: 'verifier',
       verifierProfile: spec?.roleProfile ?? name,
       mode: 'bot',

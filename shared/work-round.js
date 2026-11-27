@@ -19,6 +19,7 @@ export const ROUND_FIELDS = Object.freeze([
   'previews',
   'reviewRetriedAt',
   'stageDiagnostics',
+  'frictions',
   'stageBases',
   'stageBaseManifests',
   'startHead',
