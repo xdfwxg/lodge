@@ -1,9 +1,11 @@
+import { evidenceView } from '../../../evidence.js'
 // 工作室这一步下一步该谁做：先人的决定，再这一步的证据，最后复核。
 // 「停没停」的总规则在 crew/stop.js；这里只回答“工作室的阶段此刻缺什么”。
 import { memberDisplayName } from '../../../members/labels.js'
 import { dispatchFrom } from '../../../assignment-projections.js'
 import { recentlyActive } from '../../../in-flight.js'
 import { latestReviewTimeout, reviewState, reworkFloor, verifierIds } from '../acceptance/verifiers.js'
+import { REVIEW_START_TIMEOUT } from './turn-utils.js'
 import { DECISION_STATUS } from '../../../../../shared/decision.js'
 import { PLANNER_DECISION_KIND, REVIEW_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 
@@ -108,9 +110,7 @@ export const studioStop = (room, messages = []) => {
     .filter(item => item.stageIndex === index && item.status === 'failed' &&
       ['dispatch', 'rework', 'retry'].includes(item.reason))
     .at(-1)
-  const hasResult = (Array.isArray(messages) ? messages : []).some(message => (
-    message.kind === 'evidence' && (message.meta?.stage ?? 0) === index && (message.seq ?? 0) > floor
-  ))
+  const hasResult = evidenceView(messages).forStage(index, { after: floor }) !== undefined
   if (failed !== undefined && !hasResult) {
     const name = memberDisplayName(room, failed.toMemberId)
     return {
@@ -134,11 +134,15 @@ export const studioStop = (room, messages = []) => {
   if (outcome.state === 'pass') return { kind: 'signoff', stage: index, label: '', actionable: false }
   if (outcome.state === REVIEW_STATE.pending) {
     if (active) return null
-    // 结果刚落地、复核请求还在路上的那一两秒不算“没开始”：给一个宽限窗，别制造假停。
-    const latestResult = [...messages].reverse().find(message => (
-      message.kind === 'evidence' && (message.meta?.stage ?? 0) === index
-    ))
-    if (Number.isFinite(latestResult?.ts) && Date.now() - latestResult.ts < 10_000) return null
+    // 复核待启动是平台自己记下的事实：证据落地时打标，复核开始时清除。
+    // 还没超过等待上限就不算“没开始”，超过才算——不再拿证据时间戳猜。
+    const due = room.reviewDue
+    if (
+      due !== null && typeof due === 'object' &&
+      due.stage === index &&
+      Number.isFinite(due.at) &&
+      Date.now() - due.at < REVIEW_START_TIMEOUT
+    ) return null
     // 没有任何复核交接在外面：这不是“验收员在看”，是“复核没开始”。
     // 说成前者会让人一直等一个不会发生的结论（真房：第 3 步这样停了半小时）。
     const reviewing = (room.assignments ?? []).some(item => (

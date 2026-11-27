@@ -155,6 +155,22 @@ test('a new studio applies its room policy to the member bodies', async () => {
   assert.equal(lead.network, 'model')
 })
 
+test('every seat declares whether its work copy is writable', async () => {
+  const { store } = completedRoom(temp('lodge-workcopy-data-'))
+  const engine = fakeEngine()
+  const result = await run(store, {
+    goal: '把启动说明写清楚',
+    verify: 'manual',
+    members: [{ role: 'lead', name: '规划' }, { role: 'worker', name: '执行' }, { role: 'verifier', name: '验收' }],
+  }, engine)
+  assert.equal(result.ok, true)
+  const seat = name => engine.seatSettings.find(item => item.name === name)
+  // 副本的读写跟着成员权限走：规划师只读；执行官写、验收员跑命令，都拿可写副本。
+  assert.equal(seat('规划').workCopy, 'read-only')
+  assert.equal(seat('执行').workCopy, 'read-write')
+  assert.equal(seat('验收').workCopy, 'read-write')
+})
+
 test('model-only is refused when a member engine cannot enforce it', async () => {
   const { store } = completedRoom(temp('lodge-policy-model-data-'))
   const engine = fakeEngine()

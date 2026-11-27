@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { executionProfileFor, nativeToolsFor, toolScopeFor } from './tool-scope.js'
+import { executionProfileFor, nativeToolsFor, toolScopeFor, workCopyFor } from './tool-scope.js'
 
 test('every member hides the base agents surface', () => {
   for (const roleKind of ['planner', 'executor', 'verifier', 'participant']) {
@@ -43,6 +43,12 @@ test('native tools follow the member permissions', () => {
   )
   assert.deepEqual(nativeToolsFor({ permissions: { read: false, write: false, exec: false } }), [])
   assert.deepEqual(nativeToolsFor({}), [], 'no declaration means no tools')
+
+  // 工作副本的读写只认权限声明：有写或有执行权才可写，没声明就是不可写。
+  assert.equal(workCopyFor({ permissions: { read: true, write: true } }), 'read-write')
+  assert.equal(workCopyFor({ permissions: { exec: true } }), 'read-write')
+  assert.equal(workCopyFor({ permissions: { read: true } }), 'read-only')
+  assert.equal(workCopyFor({}), 'read-only', 'no declaration means a read-only copy')
 })
 
 test('members without native tools get the strict profile; tool users get the standard one', () => {

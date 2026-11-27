@@ -1,3 +1,4 @@
+import { evidenceStageOf, evidenceView } from '../../../evidence.js'
 // 执行官（worker）回合的落库：证据、写边界、分片、候选提交、送复核。
 // 一次回合的收尾规则都在这一个文件里；编排在 turn-capture.js。
 import { createHash } from 'node:crypto'
@@ -26,17 +27,13 @@ export const captureWorkerResult = async (deps) => {
 
     const stage = stageIndex
 
-    // 同一个回合可能同时从群聊和成员自己的线程各重放一次，turnId 不同但内容相同；
-    // 同一步同一位成员在两分钟内说过完全相同的话，只留第一条证据。
+    // 同一个回合可能从群聊和成员线程各重放一次：和这位成员在这一步的最后一条证据比，
+    // 不看时间窗——事实是“同一段话已经记过”，不是“两分钟内”。
     const replyText = String(turn.reply ?? '').trim()
-    const duplicated = replyText !== '' && memberId !== null && store.readMessages(roomId).some(message => (
-      message.kind === 'evidence' &&
-      message.authorId === memberId &&
-      (message.meta?.stage ?? 0) === stage &&
-      String(message.text ?? '').trim() === replyText &&
-      typeof message.ts === 'number' &&
-      Math.abs(Date.now() - message.ts) <= 120_000
-    ))
+    const lastByMember = evidenceView(store.readMessages(roomId))
+      .latest(message => message.authorId === memberId && evidenceStageOf(message) === stage)
+    const duplicated = replyText !== '' && memberId !== null &&
+      lastByMember !== undefined && String(lastByMember.text ?? '').trim() === replyText
     if (duplicated) {
       state.capturedTurns.add(turnId)
       writeTurn('duplicate')

@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::drivers::{self, DriverContext, DriverKind};
 use crate::events::{group_frame, runtime_frame};
-use crate::model::{native_tools_of, Lease, TurnOutcome, TurnUsage};
+use crate::model::{native_tools_of, work_copy_writable, Lease, TurnOutcome, TurnUsage};
 use crate::sandbox::{Network, TurnInputs, TurnSandbox};
 use crate::state::{driver_kind_of, App};
 use crate::turns::{settle, CancelToken, TurnHandle};
@@ -311,9 +311,8 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             file_bytes,
             processes,
             strict,
-            // 没有写、也没有执行权限的成员（聊天参与者）不许改工作副本：
-            // pi 由工具面挡，codex 这类自带 shell 的引擎只能靠边界挡。
-            allow_work_write: native_tools.iter().any(|tool| tool == "write" || tool == "edit" || tool == "bash"),
+            // 副本能不能写由调用方声明（`workCopy`）；基座不从工具名单里猜。
+            allow_work_write: work_copy_writable(&settings),
             engine_binary: engine_binary.clone(),
             local_ports,
         }) {

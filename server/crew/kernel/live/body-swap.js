@@ -11,7 +11,7 @@ import { isBrowserGrant } from '../../../../shared/room-access.js'
 import { plainRuntimeError } from '../../base-error.js'
 import { independenceOf } from '../../independence.js'
 import { roomToolsFor } from '../../gate/tool.js'
-import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor } from '../../tool-scope.js'
+import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor, workCopyFor } from '../../tool-scope.js'
 import { TURN_BUDGET } from '../../../../shared/turn-budget.js'
 import { approvalOf, networkModeOf, roomPolicyOf } from '../../../../shared/room-policy.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../../shared/desktop-mcp.js'
@@ -125,6 +125,7 @@ export const createBodySwap = ({ store, engine, emit }) => {
         roomTools: roomToolsFor(member),
         toolScope: toolScopeFor(member),
         nativeTools: nativeToolsFor(member),
+        workCopy: workCopyFor(member),
         budget: TURN_BUDGET,
         profile: executionProfileFor(member, instance.id),
         limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },

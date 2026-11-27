@@ -214,9 +214,10 @@ test('a result that just landed does not flash "review never started"', () => {
     assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', status: 'reported', reason: 'dispatch' }],
   }
   const fresh = { id: 'e1', kind: 'evidence', seq: 1, ts: Date.now(), meta: { stage: 0, kind: 'result' } }
-  // 结果刚落地、复核请求还在路上：宽限窗内不制造假停。
-  assert.equal(stopOf(room, [fresh]), null)
-  // 过了宽限窗还没人接手，才如实说“复核没开始”。
-  const stale = { ...fresh, ts: Date.now() - 30_000 }
-  assert.equal(stopOf(room, [stale])?.label, '复核没有开始')
+  // 证据落地时平台记下“复核待启动”：等待期内不制造假停。
+  assert.equal(stopOf({ ...room, reviewDue: { stage: 0, at: Date.now() } }, [fresh]), null)
+  // 待启动超过等待上限还没人接手，才如实说“复核没开始”。
+  assert.equal(stopOf({ ...room, reviewDue: { stage: 0, at: Date.now() - 90_000 } }, [fresh])?.label, '复核没有开始')
+  // 没有任何待启动标记：平台本来就没打算开复核，直接说清楚。
+  assert.equal(stopOf(room, [fresh])?.label, '复核没有开始')
 })

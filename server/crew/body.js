@@ -1,7 +1,7 @@
 import * as log from './log.js'
 import { bodyIssueOf } from './body-check.js'
 import { ensureGateServer, roomToolsFor } from './gate/tool.js'
-import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor } from './tool-scope.js'
+import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor, workCopyFor } from './tool-scope.js'
 import { mergeRoleSkills } from '../../shared/role-toolbox.js'
 import { TURN_BUDGET } from '../../shared/turn-budget.js'
 import { approvalOf, networkModeOf } from '../../shared/room-policy.js'
@@ -58,6 +58,8 @@ export const createBodyFactory = ({ engine }) => {
       // 平台自己的判定工具：免审批，也不该被当成外部工具。
       contractTools: ['mcp__lodge_gate__'],
       nativeTools: nativeToolsFor(member),
+      // 副本能不能写，由成员权限直接声明；基座不再从工具名单里猜。
+      workCopy: workCopyFor(member),
       budget: TURN_BUDGET,
       profile: executionProfileFor(member, config.engine),
       limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },

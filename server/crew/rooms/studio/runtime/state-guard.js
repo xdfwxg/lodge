@@ -1,3 +1,4 @@
+import { evidenceView } from '../../../evidence.js'
 // 工作室的状态守卫：状态是事实的投影，写入前对照事实和结构。
 // 现在是影子模式（只记诊断，不拦）；影子一段都干净后，再把 strict 打开。
 
@@ -67,9 +68,8 @@ export const projectionDrift = (room, messages = []) => {
   const drift = []
   const stages = Array.isArray(room?.stages) ? room.stages : []
   const facts = Array.isArray(messages) ? messages : []
-  const hasEvidence = index => facts.some(message => (
-    message?.kind === 'evidence' && Number(message?.meta?.stage) === index
-  ))
+  const view = evidenceView(facts)
+  const hasEvidence = index => view.forStage(index) !== undefined
   for (const [index, stage] of stages.entries()) {
     if (stage?.kind !== 'deliverable' || stage?.state !== STAGE_STATE.passed) continue
     if (!hasEvidence(index)) {

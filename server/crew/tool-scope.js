@@ -69,6 +69,13 @@ export const nativeToolsFor = member => {
   ]
 }
 
+// 工作副本能不能写也从成员权限派生：有写或执行权的成员拿可写副本。
+// 放进身体设置的 workCopy，基座只按这个声明定边界，不从工具名单里猜。
+export const workCopyFor = member => {
+  const permissions = member?.permissions ?? {}
+  return permissions.write === true || permissions.exec === true ? 'read-write' : 'read-only'
+}
+
 // 没有原生工具的成员（聊天参与者、主持人）走严格档：读只给白名单，HOME 是一次性的。
 // 有工具的成员（规划/执行/验收）需要工具链，走标准档。边界跟着权限走，不另设开关。
 // 例外只有一种：引擎在一次性 HOME 里起不来（codex 读真实 ~/.codex），那就只能标准档。

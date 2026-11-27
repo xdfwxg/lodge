@@ -119,6 +119,12 @@ pub fn native_tools_of(settings: &Value) -> Vec<String> {
     tools
 }
 
+/// 工作副本能不能写，只看调用方声明的 `workCopy`。
+/// 不从 `nativeTools` 推导：同一件事两个来源，改一处就会漏。缺声明按不可写（未知不等于允许）。
+pub fn work_copy_writable(settings: &Value) -> bool {
+    settings.get("workCopy").and_then(Value::as_str) == Some("read-write")
+}
+
 /// Lodge 的工具选择是 `native:<name>` / `mcp:<server>:<name>`；pi 认的是 `name` / `mcp__server__name`。
 /// 只翻译 deny 清单：allow 清单是基座自己的工具面前提，不在这里二次解释。
 pub fn exclude_tools_of(settings: &Value) -> Vec<String> {
@@ -217,6 +223,17 @@ mod tests {
         assert_eq!(nonsense.tool_calls, DEFAULT_TOOL_CALLS);
         assert_eq!(nonsense.max_ms, DEFAULT_MAX_MS);
         assert_eq!(nonsense.idle_ms, DEFAULT_IDLE_MS);
+    }
+
+    #[test]
+    fn work_copy_writability_is_declared_not_guessed_from_tools() {
+        assert!(work_copy_writable(&json!({ "workCopy": "read-write" })));
+        assert!(!work_copy_writable(&json!({ "workCopy": "read-only" })));
+        assert!(!work_copy_writable(&json!({})), "没声明就是不可写");
+        assert!(
+            !work_copy_writable(&json!({ "nativeTools": ["bash", "write", "edit"] })),
+            "工具名单不是写权限的声明"
+        );
     }
 
     #[test]

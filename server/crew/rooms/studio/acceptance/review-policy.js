@@ -1,3 +1,4 @@
+import { evidenceView } from '../../../evidence.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 import { FINAL_TITLE } from '../plan/stage-plan.js'
@@ -13,11 +14,7 @@ export const lateReviewStillValid = ({ room, messages, pending }) => {
   const active = (room.stages ?? []).findIndex(stage => stage.state === STAGE_STATE.active)
   if (active !== pending.stage) return false
   const floor = reworkFloor(messages, pending.stage)
-  const latestEvidence = [...messages].reverse().find(message => (
-    message.kind === 'evidence' &&
-    (message.meta?.stage ?? 0) === pending.stage &&
-    (message.seq ?? 0) > floor
-  ))
+  const latestEvidence = evidenceView(messages).forStage(pending.stage, { after: floor })
   if (latestEvidence?.id !== pending.evidenceId) return false
   return !messages.some(message => (
     (message.kind === 'rework' || message.kind === 'rewind') &&

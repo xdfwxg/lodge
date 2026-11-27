@@ -1,3 +1,4 @@
+import { evidenceView } from '../../../evidence.js'
 import { reviewState, reworkFloor } from '../acceptance/verifiers.js'
 import { isWorkStage } from './turn-utils.js'
 import {
@@ -36,12 +37,10 @@ export const createResume = ({
     const messages = store.readMessages(roomId)
     // 重做之后只认这一拍的结果；上一拍的回合不能把重做直接判成完成。
     const floor = reworkFloor(messages, stageIndex)
-    const evidence = messages.filter(message => (
-      message.kind === 'evidence' &&
-      (message.meta?.stage ?? 0) === stageIndex &&
-      (room.demo === true || message.meta?.simulated !== true) &&
-      (message.seq ?? 0) > floor
-    ))
+    const evidence = evidenceView(messages).forStageAll(stageIndex, {
+      after: floor,
+      where: message => room.demo === true || message.meta?.simulated !== true,
+    })
     const latestTurn = [...evidence].reverse().find(message => message.meta?.kind === 'turn')
     const latestResult = [...evidence].reverse().find(message => message.meta?.kind === 'result')
     const dispatch = dispatchOf(store, roomId, stageIndex)

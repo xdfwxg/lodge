@@ -4,6 +4,7 @@ import { artifactKindOf } from '../../../../../shared/artifact.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { deliveryKindOf } from '../../../../../shared/delivery.js'
 import { judgmentOf, verdictPassed } from '../../../../../shared/judgment.js'
+import { evidenceView } from '../../../evidence.js'
 
 const unique = values => [...new Set(values.filter(value => typeof value === 'string' && value !== ''))]
 
@@ -67,10 +68,10 @@ const previewArtifacts = room => {
 
 // 完成态交付卡只读投影：目标、阶段、结果证据、改动文件、结论与 commit。
 export const buildDelivery = (room, messages = []) => {
+  const view = evidenceView(messages)
   const stages = room.stages.map((stage, index) => {
     const stageMessages = messages.filter(message => (message.meta?.stage ?? 0) === index)
-    const results = stageMessages
-      .filter(message => message.kind === 'evidence' && message.meta?.kind === 'result')
+    const results = view.forStageAll(index, { result: true })
       .map(message => ({
         id: message.id,
         evidenceId: message.id,
@@ -81,9 +82,7 @@ export const buildDelivery = (room, messages = []) => {
       }))
     // 交付卡只认这一段最后一次交付的判定：重做前的退回和更早的 PASS 不进结论。
     const floor = reworkFloor(messages, index)
-    const latestResult = [...stageMessages].reverse().find(message => (
-      message.kind === 'evidence' && message.meta?.kind === 'result'
-    ))
+    const latestResult = view.resultForStage(index)
     const verdicts = stageMessages
       .filter(message => (
         message.kind === 'verdict' &&

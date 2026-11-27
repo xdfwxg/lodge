@@ -1,3 +1,4 @@
+import { evidenceView } from './evidence.js'
 // 上下文装配：事实优先（BRIEF/阶段/证据），聊天只补还没进记录的新信息。
 // 三问自检：现在做什么、为什么这么做、怎么算完成；答不出的事实不能裁。
 import { verdictPassed } from '../../shared/judgment.js'
@@ -52,8 +53,7 @@ export const stageDigest = (room, messages, { budget = 300 } = {}) => {
 }
 
 export const evidenceDigest = (messages, { budget = CONTEXT_BUDGET.evidence } = {}) => {
-  const lines = (Array.isArray(messages) ? messages : [])
-    .filter(message => message.kind === 'evidence')
+  const lines = evidenceView(messages).all
     .map(message => {
       const meta = message.meta ?? {}
       const stage = Number.isInteger(meta.stage) ? `阶段 ${meta.stage + 1} · ` : ''

@@ -1,3 +1,4 @@
+import { evidenceView } from '../../../evidence.js'
 import { verifierIds } from '../../../room-members.js'
 import { isWorkStage } from '../runtime/turn-utils.js'
 import { vcsOf, workspaceOf } from '../runtime/workspace.js'
@@ -60,11 +61,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
     }
     // 单个执行官的结果已经由回合采集写成证据；这里再写一份同一个 head 的证据，
     // 会让验收员收到两次复核请求。多人并行才需要集成后的新证据。
-    const alreadyCaptured = workers.length === 1 && (store.readMessages(roomId) ?? []).some(message => (
-      message.kind === 'evidence' &&
-      message.meta?.kind === 'result' &&
-      (message.meta?.stage ?? 0) === stageIndex
-    ))
+    const alreadyCaptured = workers.length === 1 && evidenceView(store.readMessages(roomId)).resultForStage(stageIndex) !== undefined
     if (alreadyCaptured) {
       clearBlocked(stageIndex)
       markProgress()

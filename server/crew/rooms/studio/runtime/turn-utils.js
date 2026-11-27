@@ -39,4 +39,6 @@ export const tail = (text, limit) => {
 export const PARALLEL_TIMEOUT = 15 * 60_000
 export const ASSIGNMENT_LEASE = 8 * 60_000
 export const REVIEW_TIMEOUT = 10 * 60_000
+// 证据落地到复核真正开始之间的等待上限：超过它才算“复核没有开始”。
+export const REVIEW_START_TIMEOUT = 60_000
 export const REVIEW_REMINDER = 2 * 60_000

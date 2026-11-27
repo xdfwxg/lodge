@@ -1,3 +1,4 @@
+import { evidenceStageOf, evidenceView } from '../../../evidence.js'
 // 验收员只看“当前这轮结果证据”上的结论；旧轮的 PASS/REJECT 不参与本轮判定。
 import { verifierIds } from '../../../room-members.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
@@ -47,10 +48,9 @@ const turnDidWork = message => {
 }
 
 const turnFloor = (messages, stageIndex) => (
-  messages.reduce((floor, message) => (
-    message.kind === 'evidence' &&
+  evidenceView(messages).all.reduce((floor, message) => (
     message.meta?.kind === 'turn' &&
-    (message.meta?.stage ?? 0) === stageIndex &&
+    evidenceStageOf(message) === stageIndex &&
     turnDidWork(message)
       ? Math.max(floor, message.seq ?? 0)
       : floor
@@ -60,17 +60,12 @@ const turnFloor = (messages, stageIndex) => (
 const evidenceFloor = (messages, stageIndex) => Math.max(reworkFloor(messages, stageIndex), turnFloor(messages, stageIndex))
 
 const ledgerOf = (evidence, messages) => {
-  const fromMessages = messages.filter(message => (
-    message.kind === 'evidence' && message.meta?.kind === 'result'
-  ))
+  const view = evidenceView(messages)
+  const fromMessages = view.results
   // 没有独立 ledger 时沿用消息账本（测试和旧调用都走这里）。
   if (!Array.isArray(evidence)) return fromMessages
   // 有 ledger 时以 ledger 为准；只补系统刚写入、ledger 还没带上的结果凭证。
-  const fromSystem = messages.filter(message => (
-    message.kind === 'evidence' &&
-    message.meta?.kind === 'result' &&
-    message.authorId === 'system'
-  ))
+  const fromSystem = view.results.filter(message => message.authorId === 'system')
   const byId = new Map()
   for (const item of [...evidence, ...fromSystem]) {
     const key = item?.id ?? `${item?.seq ?? ''}:${item?.meta?.stage ?? ''}`

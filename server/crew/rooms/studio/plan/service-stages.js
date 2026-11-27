@@ -1,3 +1,4 @@
+import { evidenceView } from '../../../evidence.js'
 import { activeDispatchAssignments, transitionAssignment } from '../../../assignments.js'
 import { compactRoom } from '../../../assignment-history.js'
 import { gateFor } from '../acceptance/gates.js'
@@ -57,12 +58,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
   const stageConclusion = (room, stage, index, next) => {
     const messages = readMessages(room.id)
     const floor = reworkFloor(messages, index)
-    const evidence = [...messages].reverse().find(message => (
-      message.kind === 'evidence' &&
-      (message.seq ?? 0) > floor &&
-      message.meta?.kind === 'result' &&
-      (message.meta?.stage ?? 0) === index
-    ))
+    const evidence = evidenceView(messages).resultForStage(index, { after: floor })
     const verdicts = messages
       .filter(message => (
         message.kind === 'verdict' &&

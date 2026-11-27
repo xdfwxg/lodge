@@ -1,3 +1,4 @@
+import { evidenceView } from '../../../evidence.js'
 import { join } from 'node:path'
 import { systemNotice } from '../../../notices.js'
 import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.js'
@@ -186,13 +187,14 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     })
 
     // 同一 HEAD 上没有新结果时不重复送审；重做后的同一结果仍要重新送审。
+    // 复核待启动是一条事实：证据落地就打标，复核真正开始时清掉。
+    store.updateRound?.(roomId, current => {
+      current.reviewDue = { stage: stageIndex, at: Date.now() }
+      return { events: [] }
+    })
     const messages = store.readMessages(roomId)
     const floor = reworkFloor(messages, stageIndex)
-    const prior = [...messages].reverse().find(message => (
-      message.kind === 'evidence' &&
-      message.meta?.kind === 'result' &&
-      (message.meta?.stage ?? 0) === stageIndex
-    ))
+    const prior = evidenceView(messages).resultForStage(stageIndex)
     const afterRework = prior !== undefined && (prior.seq ?? 0) > floor
     const covered = afterRework ? (prior?.meta?.candidate ?? prior?.meta?.head ?? null) : null
     if (afterRework) {

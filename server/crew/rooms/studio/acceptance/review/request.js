@@ -1,3 +1,4 @@
+import { evidenceView } from '../../../../evidence.js'
 import * as log from '../../../../log.js'
 import { randomUUID } from 'node:crypto'
 import { appendHandoffProjection } from '../../runtime/projection.js'
@@ -82,6 +83,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   session.begin(nextRound)
   store.updateRound(roomId, current => {
     current.reviewRetriedAt = Date.now()
+    // 复核真的开始了：待启动的标记到此为止。
+    current.reviewDue = null
     // 本轮复核的验收员在发起时固定；之后加成员只影响下一轮，不回头改这一轮的结论。
     if (Array.isArray(current.stages) && current.stages[stageIndex] !== undefined) {
       current.stages[stageIndex].reviewers = [...targets]
@@ -242,11 +245,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       request.timer.unref?.()
     }
     armTimer()
-    const source = [...messages].reverse().find(message => (
-      message.kind === 'evidence' &&
-      message.meta?.kind === 'turn' &&
-      (message.meta?.stage ?? 0) === stageIndex
-    ))?.authorId
+    const source = evidenceView(messages).forStage(stageIndex, { kind: 'turn' })?.authorId
     const parent = activeDispatchAssignments(store, roomId, stageIndex)
       .filter(item => item.toMemberId === (source ?? evidence.authorId))
       .at(-1)
