@@ -299,7 +299,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'ask_question',
-    description: '缺少无法从目标、证据或仓库推断出的事实时，只问用户一个核心问题。它会让房间暂停等回答；不要用它代替决策卡，也不要在聊天里只问一句。',
+    description: '缺少无法从目标、证据或仓库推断出的事实时，只问用户一个核心问题。它会让房间暂停等回答；不要用它代替决策卡，也不要在聊天里只问一句。方案怎么拆、要几位执行官、平台会怎么校验这类事自己定，不要问用户。',
     inputSchema: {
       type: 'object',
       properties: {

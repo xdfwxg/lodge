@@ -102,3 +102,10 @@ test('the engine line keeps engine and model apart when the model id has a slash
   // 没有可用引擎时不写这一行，不留一句空话。
   assert.doesNotMatch(alignmentPrompt('写 hello.txt', null, []), /可用引擎/)
 })
+
+
+test('the team rule tells the planner to fix its own plan instead of asking the user', () => {
+  const prompt = alignmentPrompt('ship it', null, [])
+  assert.match(prompt, /两个包改同一批文件、或互相依赖，就并成一个包、一位执行官/)
+  assert.match(prompt, /不要拿包怎么拆、要几位执行官去问用户/)
+})

@@ -23,6 +23,8 @@ test('each role prompt carries its own speech habit', () => {
   assert.match(roleDefinitionOf('lead').prompt, /lodge_gate_ask_question/)
   assert.match(roleDefinitionOf('lead').prompt, /lodge_gate_submit_plan/)
   assert.match(roleDefinitionOf('lead').prompt, /不编造证据/)
+  // 平台自己的组队规则不是问用户的事：包里怎么拆、要几位执行官，自己改到合规。
+  assert.match(roleDefinitionOf('lead').prompt, /平台校验退回的问题.*不要拿这些问用户/)
   assert.match(roleDefinitionOf('worker').prompt, /完成状态 \+ 证据/)
   assert.match(roleDefinitionOf('worker').prompt, /不自评“合格”/)
   assert.match(roleDefinitionOf('verifier').prompt, /第一行只写 通过 或 不通过/)
