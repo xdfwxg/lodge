@@ -13,6 +13,7 @@ const fakeAgent = join(dir, 'fake-unknown-agent.mjs')
 const fakeMcpAgent = join(dir, 'fake-mcp-agent.mjs')
 const fakeAcpAgent = join(dir, 'fake-acp-agent.mjs')
 const fakeSilent = join(dir, 'fake-silent-agent.mjs')
+const fakeEnv = join(dir, 'fake-env-agent.mjs')
 const port = 20500 + Math.floor(Math.random() * 300)
 const baseUrl = `http://127.0.0.1:${port}`
 const dataDir = mkdtempSync(join(tmpdir(), 'lodge-register-'))
@@ -32,7 +33,8 @@ const child = spawn(
   ['--port', String(port), '--db', join(dataDir, 'base.db')],
   {
     stdio: ['ignore', 'inherit', 'inherit'],
-    env: { ...process.env, HOME: homeDir },
+    // 故意带一个宿主变量：注册冒烟要把它挡在外面，和真实回合同一套边界。
+    env: { ...process.env, HOME: homeDir, LODGE_SMOKE_LEAK: 'host-secret' },
   },
 )
 
@@ -65,6 +67,17 @@ try {
   assert.equal(profile.dialect, 'plain-text')
   assert.deepEqual(profile.args, ['--message', '{prompt}'], '认出能用的调用形状')
   assert.equal(profile.capabilities.contracts, false)
+
+  // 1b. 宿主的环境变量不进冒烟：这台假 CLI 看见 LODGE_SMOKE_LEAK 就不回应。
+  const envCard = await (await fetch(`${baseUrl}/api/instances/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'env-agent', path: fakeEnv }),
+  })).json()
+  assert.equal(envCard?.error, undefined, `registration leaked host env: ${envCard?.error}`)
+  assert.equal(envCard.instance.snapshot.state, 'available')
+  const envProfile = JSON.parse(readFileSync(join(homeDir, '.lodge', 'agents', 'env-agent.json'), 'utf8'))
+  assert.equal(envProfile.dialect, 'plain-text')
 
   // 2. 立刻可用：注册完的一回合走通用驱动，正文原样进房间。
   const bot = (await client.createBot({

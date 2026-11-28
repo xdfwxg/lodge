@@ -258,6 +258,9 @@ async fn mcp_smoke(binary: &Path, work: &Path, dialect: &str) -> bool {
         .kill_on_drop(true);
     #[cfg(unix)]
     command.process_group(0);
+    // 冒烟要像一次真实回合：宿主进程里的凭据和模型变量一概不交给它，
+    // 否则注册看到的是被宿主污染的行为（本机 ANTHROPIC_* 会让 claude 直接拒答）。
+    crate::sandbox::scrub_env(&mut command);
     let output = match tokio::time::timeout(SMOKE_TIMEOUT, {
         let child = match command.spawn() {
             Ok(child) => child,
@@ -317,6 +320,7 @@ async fn acp_handshake(binary: &Path, work: &Path) -> Option<&'static [&'static 
             .kill_on_drop(true);
         #[cfg(unix)]
         command.process_group(0);
+        crate::sandbox::scrub_env(&mut command);
         let Ok(mut child) = command.spawn() else { continue };
         let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill().await;
@@ -440,6 +444,9 @@ async fn smoke(binary: &Path, work: &Path, args: &[&str]) -> Result<Option<Value
         .kill_on_drop(true);
     #[cfg(unix)]
     command.process_group(0);
+    // 与真实回合同一套边界：宿主的环境变量（凭据、模型、代理）都不进来，
+    // 只按引擎自己的配置说话。探针标记在清空之后再加。
+    crate::sandbox::scrub_env(&mut command);
     command.env("LODGE_REGISTRATION_PROBE", "1");
 
     let child = command.spawn().map_err(|error| format!("起不来：{error}"))?;
