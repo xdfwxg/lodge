@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agentEmptyTextOf, agentRowOf, agentRowsOf, agentStateLabel, versionLabelOf } from './engine-settings.js'
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { EngineSettings, agentEmptyTextOf, agentRowOf, agentRowsOf, agentStateLabel, versionLabelOf } from './engine-settings.js'
 
 test('the version line leaves out the name it sits next to', () => {
   assert.equal(versionLabelOf('2.1.311 (Claude Code)', 'Claude Code'), '2.1.311')
@@ -72,4 +74,29 @@ test('an installed but undriven agent is listed as “还不能用”, not hidde
   assert.deepEqual(rows.map(row => row.id), ['pi', 'gemini'], '能用的排前面')
   assert.equal(rows[1].state, '还不能用')
   assert.match(rows[1].reason, /检查并登记/)
+})
+
+test('the desktop app offers to run the install in a terminal, the browser only copies', () => {
+  const engines = [{ id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true }]
+  const web = renderToStaticMarkup(h(EngineSettings, { open: false, engines }))
+  assert.doesNotMatch(web, /在终端运行/)
+  const previous = globalThis.lodge
+  globalThis.lodge = { installAgent: () => {} }
+  try {
+    const desktop = renderToStaticMarkup(h(EngineSettings, { open: false, engines }))
+    assert.match(desktop, /在终端运行/)
+  } finally {
+    globalThis.lodge = previous
+  }
+})
+
+test('missing agents are offered with their install command, without pretending they are installed', () => {
+  const html = renderToStaticMarkup(h(EngineSettings, {
+    open: false,
+    engines: [{ id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true }],
+  }))
+  assert.match(html, /还可以接入/)
+  assert.match(html, /Gemini CLI/)
+  assert.match(html, /npm install -g @google\/gemini-cli/)
+  assert.match(html, /官方安装文档/)
 })

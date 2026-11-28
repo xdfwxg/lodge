@@ -219,6 +219,8 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 - 成员 shell 的 OS 级读写边界：macOS 已有 Seatbelt 写边界（HOME 只读、数据目录不可读、自己的副本可写）；读取其他目录、网络隔离和包级文件边界还没进沙箱，包级仍靠回合后对账。设计见 `docs/plans/sandbox.md`。
 
 ## 最近真实运行
+- 2026-11-28：**修复助手接上终端执行（桌面版）**。主进程 `lodge:install-agent` 只接受目录里的 id，弹确认卡写明命令原文，确认后在用户 Terminal 里执行；网页版只给复制。验证：`electron/install.test.js`（目录校验、AppleScript 转义、非 macOS 拒绝）、`ui/src/system.test.js`（桥调用、取消与拒绝原因）、`ui/src/engine-settings.test.js`（桌面有按钮、网页没有）。
+- 2026-11-28：**设置里给出安装指引**。新增 `shared/agent-catalog.js`（gemini / opencode / cursor-agent / aider 的官方入口与文档）；设置底部「还可以接入」列出没装的 Agent，展示安装命令、复制按钮和官方文档，不冒充已安装。验证：`ui/src/engine-settings.test.js` 渲染断言包含命令与文档。
 - 2026-11-28：**注册失败给下一步**。叫不动的程序返回“没有给出可用的回应 + 先确认能非交互运行 + 装好并登录后再点一次 + 这一版支持一次性 CLI 与 ACP”；找不到路径时给安装与指定路径两条路。设置里的动作改名为「检查并登记」。验证：`base-rs/register.test.mjs` 增加不回应程序的失败提示断言；`ui/src/engine-settings.test.js` 同步。
 - 2026-11-28：**ACP 驱动落地**。`drivers/acp.rs` 实现握手、`session/new`（把房间 MCP 交给 agent）、`session/prompt`、`session/update`（正文 + 工具调用进活动与回执）和 `session/request_permission`（auto 放行，ask 走审批卡）；注册先用 `--experimental-acp` / `--acp` 握手认领 ACP Agent，写成 `driver: acp` 画像。验证：`base-rs/acp-driver.test.mjs`（`base:rs:test` 里，`fake-acp-agent.mjs` 覆盖普通回合、回执 `sub-acp-1`、auto 权限请求）与 `base-rs/register.test.mjs` 的 ACP 注册用例；`cargo test` 78 条、基座词汇门禁通过。真实 Gemini CLI 未在本机安装，未验。
 - 2026-11-28：**设置里能登记 Agent**。`POST /api/engines/register`（Lodge）→ 基座 `/api/instances/register`；「本机的 Agent」里装了但没接入的行多一个「登记」按钮，结果回报“能进工作室 / 只会说话”。客户端走桌面桥（动作令牌留在主进程），`ui/src/system.test.js` 覆盖调用与拒绝原因，设置行逻辑由 `ui/src/engine-settings.test.js` 覆盖。

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkEngines, registerEngine } from './system.js'
+import { checkEngines, installAgentCommand, registerEngine } from './system.js'
 
 test('the desktop bridge carries the check, so the action token stays in the main process', async () => {
   const calls = []
@@ -57,6 +57,32 @@ test('a refused registration keeps the base reason', async () => {
   }
   try {
     await assert.rejects(() => registerEngine({ id: 'x' }), /没有给出可用的回应/)
+  } finally {
+    globalThis.lodge = previous
+  }
+})
+
+test('running the install goes through the desktop shell with the agent id', async () => {
+  const calls = []
+  const previous = globalThis.lodge
+  globalThis.lodge = { installAgent: async id => { calls.push(id); return { ok: true } } }
+  try {
+    assert.deepEqual(await installAgentCommand('gemini'), { ok: true })
+    assert.deepEqual(calls, ['gemini'])
+  } finally {
+    globalThis.lodge = previous
+  }
+})
+
+test('cancelling or refusing an install keeps the reason', async () => {
+  const previous = globalThis.lodge
+  globalThis.lodge = { installAgent: async () => ({ ok: false, cancelled: true }) }
+  try {
+    assert.deepEqual(await installAgentCommand('gemini'), { ok: false, cancelled: true })
+    globalThis.lodge = { installAgent: async () => ({ ok: false, error: '这台 Agent 没有可靠的安装命令' }) }
+    await assert.rejects(() => installAgentCommand('cursor-agent'), /没有可靠的安装命令/)
+    globalThis.lodge = {}
+    await assert.rejects(() => installAgentCommand('gemini'), /桌面版/)
   } finally {
     globalThis.lodge = previous
   }

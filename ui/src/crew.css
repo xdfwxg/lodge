@@ -1072,3 +1072,15 @@ body[data-side=rail] .crew-side-me{justify-content:center;padding:8px 0}
 .crew-agent-state[data-state=bad]{color:var(--bt-danger-text)}
 .crew-agent-reason{margin:0;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-2)}
 .crew-agent-actions{display:flex;gap:16px;padding-top:3px}
+.crew-agent-catalog{margin-top:14px;border-top:1px solid var(--bt-line-2);padding-top:10px}
+.crew-agent-catalog>summary{cursor:pointer;font-size:var(--bt-text-helper);color:var(--bt-ink-3);list-style:none}
+.crew-agent-catalog>summary::-webkit-details-marker{display:none}
+.crew-agent-catalog[open]>summary{color:var(--bt-ink-2);margin-bottom:6px}
+.crew-agent-catalog-list{display:flex;flex-direction:column;gap:10px;margin:0;padding:0;list-style:none}
+.crew-agent-catalog-row{display:flex;flex-direction:column;gap:3px}
+.crew-agent-catalog-head{display:flex;align-items:baseline;gap:8px}
+.crew-agent-catalog-docs{margin-left:auto;font-size:var(--bt-text-helper);color:var(--bt-ink-3);text-decoration:none}
+.crew-agent-catalog-docs:hover{color:var(--bt-ink);text-decoration:underline;text-underline-offset:2px}
+.crew-agent-install{display:flex;align-items:center;gap:8px;margin-top:2px}
+.crew-agent-install code{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--bt-text-helper);color:var(--bt-ink-2);background:var(--bt-shade-1);border-radius:6px;padding:4px 8px}
+.crew-agent-install .crew-agent-action{flex:none}

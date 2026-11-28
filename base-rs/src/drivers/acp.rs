@@ -301,8 +301,19 @@ async fn turn(
                 .and_then(|call| call.get("title"))
                 .and_then(Value::as_str)
                 .unwrap_or("工具");
+            // 放行用协议里的 kind（allow_once / allow_always），不去猜界面文案：
+            // 选项名会被翻译，机器决定不能建立在一句话上。
+            let allow_option = options
+                .iter()
+                .find(|option| {
+                    option
+                        .get("kind")
+                        .and_then(Value::as_str)
+                        .is_some_and(|kind| kind.starts_with("allow"))
+                })
+                .or_else(|| options.first());
             let option_id = if ctx.approval_mode == "auto" {
-                options.first().and_then(|option| option.get("optionId")).cloned()
+                allow_option.and_then(|option| option.get("optionId")).cloned()
             } else {
                 // 卡上的选择用选项名匹配；deny 或没人回答就是取消这一次调用。
                 let key = format!("acp-{request_id}");
@@ -314,12 +325,9 @@ async fn turn(
                     None
                 } else {
                     match wait_ask(app, ctx, &key, rx, Some(&mut child)).await {
+                        // 人点了允许：用选项自己的 kind 选放行的那条，不看它叫什么。
                         AskOutcome::Decision(decision) if decision.behavior != "deny" => {
-                            let wanted = decision.message.clone().unwrap_or_default();
-                            let index = labels.iter().position(|label| label == &wanted)
-                                .or_else(|| labels.iter().position(|label| label.contains(&wanted) && !wanted.is_empty()))
-                                .unwrap_or(0);
-                            options.get(index).and_then(|option| option.get("optionId")).cloned()
+                            allow_option.and_then(|option| option.get("optionId")).cloned()
                         }
                         _ => None,
                     }

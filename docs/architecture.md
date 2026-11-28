@@ -203,7 +203,9 @@ pi 以 `--no-session` 运行，基座的线程仍是唯一历史；驱动每轮�
 
 **自动注册（`registration.rs`）**：`POST /api/instances/register {id | path}` 对一台还没接驱动的本机 CLI 跑一次冒烟回合——按 `-p`、`--print`、`--message`、位置参数、stdin 的顺序试调用形状，用一句“跑 `echo lodge-ok` 再回 lodge-ok”同时认方言（codex 事件流 / claude 事件流 / 纯文本）和工具事件。认出来的形状写成画像（带显式路径），顺手跑一次探针标成可用；认不出来就登记成 `plain-text` 最低档——**发现即可用，能力分级，不因为“我们还没支持”而排除**。
 
-注册的入口有两个：`POST /api/instances/register`（基座）和设置里的「本机的 Agent」——装了但没接入的那一行会多一个「检查并登记」按钮，Lodge 转发到基座，成功后按冒烟结果说清它是“能进工作室”还是“只会说话”；失败时把下一步（装好、登录、确认能非交互运行、这一版支持的协议）写进原因里。驱动随 Lodge 发版，不在运行时下载代码。
+注册的入口有两个：`POST /api/instances/register`（基座）和设置里的「本机的 Agent」——装了但没接入的那一行会多一个「检查并登记」按钮，Lodge 转发到基座，成功后按冒烟结果说清它是“能进工作室”还是“只会说话”；失败时把下一步（装好、登录、确认能非交互运行、这一版支持的协议）写进原因里。驱动随 Lodge 发版，不在运行时下载代码。还没装的 Agent 在设置里另有一栏「还可以接入」（`shared/agent-catalog.js`）：官方安装命令、文档链接、装完回来点“检查并登记”。桌面版的这一行还有「在终端运行」：主进程弹一张确认卡（写明命令原文与来源），确认后才在用户的 Terminal 里执行，输出用户看得见；装完回到设置点“检查并登记”。网页版只给复制——点击直接跑安装属于外部动作，不藏在一次点击里。命令只来自 `shared/agent-catalog.js`，渲染层传什么都不会变成任意命令。
+
+边界要说清：注册的冒烟回合**不套基座的回合沙箱**——它要读这台 CLI 自己的登录信息与配置，套进去就跑不起来。它只在用户点「检查并登记」时执行、工作目录是 `.data/registration/` 下的临时目录、有超时；真正的回合仍然走沙箱与租约。
 
 **ACP 先试**：如果这台 CLI 说 ACP（用 `--experimental-acp` / `--acp` 握手，收到带 `protocolVersion` 的回应），注册直接写成 `driver: acp` 的画像——工具、MCP（`session/new` 里交过去）、权限请求（`session/request_permission` 走审批卡）都是协议自带的，能力面 `tools + contracts + approvalReview` 一次到位。Gemini CLI 与 Zed 系 Agent 走这条路。
 

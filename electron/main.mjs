@@ -1,4 +1,6 @@
 import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, session, shell } from 'electron'
+import { execFile } from 'node:child_process'
+import { installCommandOf, installEntryOf, runInTerminal } from './install.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
@@ -473,6 +475,41 @@ const boot = async () => {
       return { ok: false, status: 502, body: { error: `没能连上 Lodge 服务：${error?.message ?? error}` } }
     }
   })
+  // 安装一台还没装的 Agent：命令来自目录，确认卡写明原文，执行开在用户终端里。
+  ipcMain.handle('lodge:install-agent', async (event, id) => {
+    if (!fromAppWindow(event)) return { ok: false, error: '只接受 Lodge 窗口的请求' }
+    const command = installCommandOf(id)
+    const entry = installEntryOf(id)
+    if (command === null) {
+      return {
+        ok: false,
+        error: entry === null
+          ? '这台 Agent 不在已知目录里'
+          : '这台 Agent 没有可靠的安装命令；按官方文档安装后再回来检查',
+      }
+    }
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const answer = await dialog.showMessageBox(window ?? undefined, {
+      type: 'question',
+      title: `安装 ${entry.name}`,
+      message: `在终端里运行这条安装命令？`,
+      detail: `${command}\n\n命令来自 Lodge 的已知 Agent 列表；安装过程在终端里运行，你看得见输出。装好后回到设置点“检查并登记”。`,
+      buttons: ['在终端运行', '取消'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    })
+    if (answer.response !== 0) return { ok: false, cancelled: true }
+    return runInTerminal({
+      command,
+      exec: (file, args) => execFile(file, args, error => {
+        if (error !== null && error !== undefined) {
+          console.error(`[lodge] 打开终端失败：${String(error?.message ?? error)}`)
+        }
+      }),
+    })
+  })
+
   ipcMain.handle('lodge:choose-directory', async () => {
     const options = {
       title: '选择 Lodge 的项目目录',

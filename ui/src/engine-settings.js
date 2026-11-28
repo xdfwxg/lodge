@@ -1,6 +1,7 @@
 import { createElement as h, useEffect, useRef, useState } from 'react'
 import { engineBlockLabel, engineBlockReason } from '../../shared/engine-readiness.js'
-import { checkEngines, registerEngine } from './system.js'
+import { canInstallInTerminal, checkEngines, installAgentCommand, registerEngine } from './system.js'
+import { missingAgentsOf } from '../../shared/agent-catalog.js'
 import { useEngineLogin } from './engine-login.js'
 
 // 一台 Agent 在人眼里只有三种状态：能用、不能用、还没检查过。
@@ -68,6 +69,8 @@ export function EngineSettings({ open = false, engines = [], issue = '', onRefre
   const [checking, setChecking] = useState(false)
   const [registering, setRegistering] = useState('')
   const [registerNote, setRegisterNote] = useState('')
+  const [copied, setCopied] = useState('')
+  const [installNote, setInstallNote] = useState('')
   const checkedOnOpen = useRef(false)
   const { busyId, note, login, reset } = useEngineLogin(onRefresh)
   const list = Array.isArray(engines) ? engines : []
@@ -123,6 +126,32 @@ export function EngineSettings({ open = false, engines = [], issue = '', onRefre
     }
   }
 
+  // 还没装的：给出装什么、去哪看文档；装完回来点“检查并登记”。只展示，不替用户执行。
+  const missing = missingAgentsOf(list)
+  const copyCommand = async id => {
+    const item = missing.find(entry => entry.id === id)
+    if (item?.install === undefined) return
+    try {
+      await globalThis.navigator?.clipboard?.writeText(item.install)
+      setCopied(id)
+      setTimeout(() => setCopied(''), 1500)
+    } catch {
+      setCopied('')
+    }
+  }
+
+  // 桌面版能在终端里直接装（主进程弹确认卡）；网页版只给复制。
+  const canRunInTerminal = canInstallInTerminal()
+  const runInstall = async id => {
+    setInstallNote('')
+    try {
+      const result = await installAgentCommand(id)
+      if (result.ok === true) setInstallNote('已在终端里开始安装；装好后回来点“检查并登记”。')
+    } catch (error) {
+      setInstallNote(String(error?.message ?? error))
+    }
+  }
+
   const rows = agentRowsOf(list)
   // 空列表有两种：真的没装，和读不到。后者必须说清，并给它一个重连的动作。
   const emptyText = agentEmptyTextOf(issue)
@@ -169,6 +198,38 @@ export function EngineSettings({ open = false, engines = [], issue = '', onRefre
                 }, registering === row.id ? '正在检查…' : '检查并登记')
                 : null)
             : null))),
+    missing.length === 0
+      ? null
+      : h('details', { className: 'crew-agent-catalog' },
+        h('summary', null, `还可以接入（${missing.length}）`),
+        h('ul', { className: 'crew-agent-catalog-list' },
+          missing.map(item => h('li', { key: item.id, className: 'crew-agent-catalog-row' },
+            h('div', { className: 'crew-agent-catalog-head' },
+              h('span', { className: 'crew-agent-name' }, item.name),
+              h('a', {
+                className: 'crew-agent-catalog-docs',
+                href: item.docs,
+                target: '_blank',
+                rel: 'noreferrer',
+              }, '官方安装文档')),
+            h('p', { className: 'crew-agent-reason' }, item.note),
+            item.install === undefined
+              ? null
+              : h('div', { className: 'crew-agent-install' },
+                h('code', null, item.install),
+                h('button', {
+                  type: 'button',
+                  className: 'crew-agent-action',
+                  onClick: () => void copyCommand(item.id),
+                }, copied === item.id ? '已复制' : '复制命令'),
+                canRunInTerminal
+                  ? h('button', {
+                    type: 'button',
+                    className: 'crew-agent-action',
+                    onClick: () => void runInstall(item.id),
+                  }, '在终端运行')
+                  : null))))),
     note === '' ? null : h('p', { className: 'crew-field-hint', role: 'status' }, note),
-    registerNote === '' ? null : h('p', { className: 'crew-field-hint', role: 'status' }, registerNote))
+    registerNote === '' ? null : h('p', { className: 'crew-field-hint', role: 'status' }, registerNote),
+    installNote === '' ? null : h('p', { className: 'crew-field-hint', role: 'status' }, installNote))
 }

@@ -67,6 +67,23 @@ export const registerEngine = async ({ id = '', path = '' } = {}) => {
   return Array.isArray(response.body.engines) ? response.body.engines : []
 }
 
+// 桌面版能在终端里装（主进程弹确认卡）；网页版只给复制。判断留在适配层。
+export const canInstallInTerminal = () => typeof globalThis.lodge?.installAgent === 'function'
+
+// 在桌面版的终端里安装一台 Agent：主进程弹确认卡，命令来自已知目录。
+export const installAgentCommand = async id => {
+  const install = globalThis.lodge?.installAgent
+  if (typeof install !== 'function') {
+    throw new Error('只有桌面版能直接在终端里安装；先把命令复制到终端运行')
+  }
+  const result = await install(id)
+  if (result?.ok === false) {
+    if (result.cancelled === true) return { ok: false, cancelled: true }
+    throw new Error(result.error ?? '没能打开安装')
+  }
+  return { ok: true }
+}
+
 export const loginRuntime = async id => {
   const login = globalThis.lodge?.loginRuntime
   if (typeof login !== 'function') throw new Error('内置 Agent 登录只支持 Lodge 桌面版')
