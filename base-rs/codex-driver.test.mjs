@@ -98,6 +98,8 @@ try {
   assert.equal(instance.capabilities?.contracts, true, '房间的 gate 能挂进回合并交回结果')
 
   const baseSettings = { lease: { read: [], write: [], exec: false, network: [] } }
+  // 一个真实的 MCP 服务器声明：命令形状里要能看见“自动批准”这条配置。
+  await client.createMcpServer({ name: 'probe', command: 'node', args: ['/tmp/probe.js'], enabled: true })
   const bot = async (name, settings = {}) => (await client.createBot({
     name,
     modelSelection: { instanceId: 'codex', model: 'deepseek-chat' },
@@ -120,10 +122,13 @@ try {
       closure: { mode: 'required', tools: ['submit_plan'] },
     },
   })
+  const mcpBot = await bot('MCP 成员', {
+    lease: { ...baseSettings.lease, mcp: { servers: ['probe'] } },
+  })
 
   const group = (await client.createGroup({
     name: 'codex 契约房',
-    memberIds: [echoBot.id, errorBot.id, noResultBot.id, errorItemBot.id, budgetBot.id, keyBot.id, skillBot.id, toolBot.id],
+    memberIds: [echoBot.id, errorBot.id, noResultBot.id, errorItemBot.id, budgetBot.id, keyBot.id, skillBot.id, toolBot.id, mcpBot.id],
   })).group
   await client.setupGroup(group.id, {
     action: 'complete',
@@ -179,6 +184,7 @@ try {
   const args = JSON.parse(String((await messages()).slice(from).find(message => String(message.text ?? '').startsWith('args:')).text).slice(5))
   assert.equal(args.model, 'deepseek-chat')
   assert.equal(args.sandbox, 'danger-full-access', 'the base sandbox is the boundary; codex must not nest its own')
+
   assert.equal(args.json, true, 'events are JSONL')
   assert.equal(args.skipGitRepoCheck, true)
   assert.equal(args.provider, 'deepseek')
@@ -188,6 +194,13 @@ try {
   assert.equal(args.providerWireApi, 'responses', 'this codex version only accepts responses')
   assert.match(String(args.codexHome), /codex$/, 'every turn gets its own CODEX_HOME')
   assert.equal(args.skillFile, false, 'no skills means no skill directory')
+
+  // 2a. MCP：exec 里没人能批工具调用，交给 codex 的服务器必须声明自动批准。
+  from = (await messages()).length
+  await send('参数', mcpBot)
+  await waitSince(from, list => list.some(message => message.kind === 'text' && String(message.text).startsWith('args:')), 'mcp args')
+  const mcpArgs = JSON.parse(String((await messages()).slice(from).find(message => String(message.text ?? '').startsWith('args:')).text).slice(5))
+  assert.equal(mcpArgs.mcpApprovalApprove, 'approve', 'exec 里没人能批 MCP；交给 codex 的服务器要声明自动批准')
 
   // 2b. 有技能时：每回合一个隔离的 CODEX_HOME，技能按目录放进去，清单和正文都由 codex 自己管。
   from = (await messages()).length

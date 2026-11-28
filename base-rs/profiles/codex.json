@@ -28,6 +28,7 @@
     "scope": "coarse"
   },
   "dialect": "codex-exec-json",
+  "mcp": "codex-config",
   "args": [
     "exec",
     "--json",

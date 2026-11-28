@@ -169,6 +169,7 @@ const run = () => {
       providerWireApi: configValue('model_providers.deepseek.wire_api') ?? null,
       codexHome: process.env.CODEX_HOME ?? null,
       skillFile: skillFilePresent(),
+      mcpApprovalApprove: configValue('mcp_servers.probe.default_tools_approval_mode') ?? null,
     })}`)
   } else if (body.includes('系统')) {
     reply(`system:${prompt}`)

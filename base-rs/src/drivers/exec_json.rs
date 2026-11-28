@@ -382,6 +382,10 @@ pub(crate) fn codex_mcp_settings(mcp_json: &str) -> Vec<String> {
     for (name, server) in servers {
         let Some(server) = server.as_object() else { continue };
         let base = format!("mcp_servers.{}", key(name));
+        // exec 模式没有人在场，审批策略恒为 never；不声明“自动批准”的话，MCP 工具一律被拒
+        // （MCP tool call requires approval）。服务器是我们自己交给这一回合的，按可信处理。
+        settings.push("-c".to_string());
+        settings.push(format!("{base}.default_tools_approval_mode=\"approve\""));
         if let Some(command) = server.get("command").and_then(Value::as_str) {
             settings.push("-c".to_string());
             settings.push(format!("{base}.command={}", toml_string(command)));

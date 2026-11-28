@@ -81,7 +81,8 @@
     "base:rs:pi:faults": "npm run base:rs:build && node base-rs/pi-faults.test.mjs",
     "check:prompts": "node scripts/check-prompt-budget.mjs",
     "base:rs:codex:skill": "npm run base:rs:build && node base-rs/codex-skill.test.mjs",
-    "check:base-vocab": "node scripts/check-base-vocabulary.mjs"
+    "check:base-vocab": "node scripts/check-base-vocabulary.mjs",
+    "base:rs:codex:mcp": "npm run base:rs:build && node base-rs/codex-mcp-real.test.mjs"
   },
   "dependencies": {
     "chrome-devtools-mcp": "1.13.0",
