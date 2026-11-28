@@ -9,8 +9,9 @@ import { redactSecrets } from '../../../../../shared/secrets.js'
 import { activeDispatchAssignments, transitionAssignment, updateAssignment } from '../../../assignments.js'
 import { dispatchOf } from '../../../assignment-projections.js'
 import { runProof } from './proof-runner.js'
+import { CONFLICT_REPAIR_LIMIT } from './conflict-repair.js'
 
-export const createStageIntegrator = ({ store, roomId, emit, markProgress, requestReview }) => {
+export const createStageIntegrator = ({ store, roomId, emit, markProgress, requestReview, repair = null }) => {
   let chain = Promise.resolve()
 
   // 合并、集成验收都串行执行，避免多个回合同时动集成 worktree。
@@ -139,26 +140,61 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
         base: Array.isArray(room.stageBaseManifests?.[stageIndex])
           ? room.stageBaseManifests[stageIndex]
           : null,
-        // 冲突留在工作目录里，等人解决并提交；不要 abort 把现场清掉。
-        keepConflict: true,
+        // 冲突不留在集成目录里：修复回合在成员自己的副本里进行，下一次合并要从干净状态开始。
+        keepConflict: false,
       })
       if (!result.ok) {
         const name = memberDisplayName(room, worker)
         const label = typeof branch === 'string' && branch !== '' ? branch : '工作副本'
         const files = result.files.length > 0 ? result.files.join('、') : '未知文件'
+        const filesList = Array.isArray(result.files) ? result.files : []
+        const attempts = Number(room.stageRepairs?.[stageIndex]?.attempts) || 0
+        store.appendEvent(roomId, 'stage.merge_conflict', { stage: stageIndex, worker, branch: branch ?? '', files: filesList, attempts: attempts + 1 })
+        // 还有次数：派给负责这一包的执行官自己修，平台把集成分支交给他，冲突现场不落回人手里。
+        if (repair !== null && attempts < CONFLICT_REPAIR_LIMIT) {
+          const updated = store.updateRound(roomId, current => {
+            current.stageRepairs = {
+              ...(current.stageRepairs ?? {}),
+              [stageIndex]: { attempts: attempts + 1, at: Date.now(), worker, files: filesList },
+            }
+            delete current.mergeConflict
+            if (current.blocked?.stage === stageIndex) current.blocked = null
+            return { events: [] }
+          })
+          if (updated === null) return
+          store.appendMessage(roomId, {
+            kind: 'system',
+            text: `第 ${stageIndex + 1} 步合并时 ${name} 的改动和房间里撞了（${files}）；正在让 ${name} 在自己的副本里解决（第 ${attempts + 1} 次）。`,
+          })
+          emit?.('room', updated)
+          try {
+            await repair({
+              room: updated,
+              stage,
+              stageIndex,
+              worker,
+              conflict: { files: filesList, versions: Array.isArray(result.versions) ? result.versions : [], attempts: attempts + 1 },
+            })
+          } catch (error) {
+            store.appendMessage(roomId, { kind: 'system', text: `没能把冲突交给 ${name} 处理；待处理。` })
+            store.appendEvent(roomId, 'stage.merge_repair_failed', { stage: stageIndex, worker, error: String(error?.message ?? error) })
+          }
+          return
+        }
+        // 次数用完：只留一个选择，不再让人打开文件夹。
         store.appendMessage(roomId, {
           kind: 'system',
-          text: `${name} 的 ${label} 和房间里的文件冲突（${files}）；冲突留在房间工作目录里，解决并提交后点继续。`,
+          text: `${name} 的 ${label} 和房间里的文件冲突（${files}），自动解决没有成功。可以再试一次，或先停下这一步。`,
         })
-        store.appendEvent(roomId, 'stage.merge_conflict', { stage: stageIndex, worker, branch: branch ?? '', files: result.files })
         const updated = store.updateRound(roomId, current => {
           const conflict = {
             stage: stageIndex,
             worker,
             branch,
-            files: result.files,
+            files: filesList,
             versions: Array.isArray(result.versions) ? result.versions : [],
             path: integration,
+            attempts,
           }
           current.mergeConflict = conflict
           if (current.blocked?.stage === stageIndex) current.blocked = null
@@ -170,6 +206,14 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
       merged.push({ worker, branch })
     }
 
+    if (room.stageRepairs?.[stageIndex] !== undefined) {
+      const cleared = store.updateRound(roomId, current => {
+        if (current.stageRepairs === undefined) return null
+        delete current.stageRepairs[stageIndex]
+        return { events: [] }
+      })
+      if (cleared !== null) emit?.('room', cleared)
+    }
     // 合并结果先落成候选提交：验收副本必须能看见两份改动，不能只 checkout 到旧 HEAD。
     let candidate = null
     try {

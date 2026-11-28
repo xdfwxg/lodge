@@ -12,6 +12,8 @@ import { createTurnCapture } from './turn-capture.js'
 import { createResume } from './resume.js'
 import { stopAdviceReady } from '../plan/stop-advice.js'
 import { systemNotice } from '../../../notices.js'
+import { leadMemberOf } from '../../../room-members.js'
+import { conflictRepairPrompt } from '../delivery/conflict-repair.js'
 
 // 实时房间的回合副作用：证据捕获、验收命令、复核请求。
 export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMember, askPlanner = null, files, expireCards = null, writeDiagnostic = null, confirmStage = null, applyPlan = null, adjustModel = null, rewindStage = null, stopRound = null, resumeRound = null, screenshots = null, attachments = null, setMembers = null, runCommand = null }) => {
@@ -77,6 +79,18 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     emit,
     markProgress: state.markProgress,
     requestReview: review.request,
+    // 合并冲突先派给负责这一包的执行官：他在自己的副本里合并集成分支、解开、提交。
+    repair: async ({ room, stage, stageIndex, worker, conflict }) => handoff.trigger({
+      room,
+      stage,
+      index: stageIndex,
+      from: leadMemberOf(room)?.id ?? 'you',
+      to: worker,
+      reason: 'rework',
+      prompt: conflictRepairPrompt({ room, stage, stageIndex, conflict }),
+      rework: true,
+      nonce: `conflict-${stageIndex}-${conflict.attempts}`,
+    }),
   })
   const stageStarter = createStageStarter({
     store,

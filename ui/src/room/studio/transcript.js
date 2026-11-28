@@ -49,7 +49,7 @@ export function StudioTranscript({
   onChoose = null,
   onReadArtifact = null,
   onOpenRoom = null,
-  onResolveMerge = null,
+  onReworkStage = null,
   onApproval = null,
   onForgetMemory = null,
   hideKinds = [],
@@ -204,5 +204,5 @@ export function StudioTranscript({
       : null,
     h(PendingDecisionCard, { key: 'pending-decision', room, onAnswer: onDecision }),
     h(HumanGateCard, { key: `human-gate-${activeIndex}`, room, onChoose, onRework }),
-    h(MergeConflictCard, { key: `merge-${activeIndex}`, room, onResolve: onResolveMerge }))
+    h(MergeConflictCard, { key: `merge-${activeIndex}`, room, onRework: onReworkStage }))
 }

@@ -16,6 +16,11 @@ export const studioView = {
   id: 'studio',
   className: 'crew-room-studio',
   header: ({ room, actions }) => {
+    // 重派人扣下去以后要能看到结果：被拒绝时把原因放回房间，不让按钮变成没反应。
+    const retryStage = async stage => {
+      const result = await actions.retry(stage, '')
+      if (result?.ok === false) actions.notice?.(result?.error ?? '这一步没能重新派出去')
+    }
     const nav = [
       room.sourceRoomId && room.sourceName
         ? h('button', {
@@ -41,12 +46,14 @@ export const studioView = {
             actions.resume()
             return true
           }
-          if (signal?.needs === 'blocked' && Number.isInteger(signal.stage)) {
+          if ((signal?.needs === 'blocked' || signal?.needs === 'parallel') && Number.isInteger(signal.stage)) {
             // 交付型的一步能真的重跑；还没开工的一步（等方案）只能把话带到规划师那儿。
-            if (signal.stageKind === 'deliverable') actions.retry(signal.stage, '')
+            if (signal.stageKind === 'deliverable' || signal.needs === 'parallel') void retryStage(signal.stage)
             else void actions.send('继续')
             return true
           }
+          // 合并冲突有自己的卡片：交回去，让「去处理」滚到那张卡上。
+          if (signal?.needs === 'merge') return false
           if (signal?.needs !== 'review-timeout' || !Number.isInteger(signal.stage)) return false
           if (action === 'rework') actions.rework(signal.stage, '')
           else actions.verify(signal.stage)
@@ -80,7 +87,7 @@ export const studioView = {
       onRework: actions.rework,
       onChoose: actions.chooseHuman,
       onReadArtifact: actions.readArtifact,
-      onResolveMerge: actions.resolveMerge,
+      onReworkStage: (stage) => actions.rework(stage, ''),
       onApproval: actions.approval,
       onForgetMemory: actions.forgetMemory,
       onAnswerCard: actions.answerCard,

@@ -66,7 +66,7 @@ export function RoundView({ room, roundId, store, onBack }) {
           onRework: null,
           onChoose: null,
           onReadArtifact: null,
-          onResolveMerge: null,
+          onReworkStage: null,
           onApproval: null,
           onAnswerCard: null,
           onCancelQueue: null,

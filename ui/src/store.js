@@ -332,6 +332,8 @@ export function createStore() {
       seen.clear()
     },
     select: activeId => (rememberRoom(activeId), patch({ activeId })),
+    // 一次动作失败要让人看见，不能点了没反应；下一条成功加载会把它清掉。
+    notice: text => patch({ error: String(text ?? '') === '' ? null : String(text) }),
     send: async (text, options = {}) => {
       // 所有房间都走同一条入口；主持决定开房时，响应里带着新房间，界面跟着进去。
       const data = await post(`/api/rooms/${state.activeId}/messages`, {
@@ -422,12 +424,6 @@ export function createStore() {
     },
     humanChoice: (stage, choice, note = '') => post(`/api/rooms/${state.activeId}/human-choice`, { stage, choice, note }),
     rework: (stage, note) => post(`/api/rooms/${state.activeId}/rework`, { stage, note }),
-    resolveMerge: async () => {
-      const data = await post(`/api/rooms/${state.activeId}/resolve-merge`, {})
-      if (data?.room === undefined) return { ok: false, error: failureText('冲突还没解决完') }
-      acceptRoom(data.room)
-      return { ok: true }
-    },
     retry: (stage, note) => post(`/api/rooms/${state.activeId}/retry`, { stage, note }),
     continueChat: note => post(`/api/rooms/${state.activeId}/chat-continue`, { note }),
     resumeChat: () => post(`/api/rooms/${state.activeId}/chat-resume`, {}),

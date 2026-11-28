@@ -229,6 +229,9 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       if (target === undefined || target.state !== STAGE_STATE.active) return null
       // 人的补充已经进入这次重跑；旧的“交给人”收口不能再拦住下一次输入。
       current.lastPlannerDecision = null
+      // 重做会重新合并：上一次没解开的冲突和自动修复次数都从头算。
+      current.mergeConflict = null
+      if (current.stageRepairs !== undefined) delete current.stageRepairs[index]
       return { events: [{ type: 'stage.rework', payload: { stage: index, note } }] }
     })
     if (updated === null) return fail('conflict', '这一步的状态变了，再试一次')

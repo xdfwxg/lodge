@@ -259,3 +259,48 @@ test('retrying one branch revives the cancelled sibling on the same stage', asyn
   await starter.startStage(room, 0, { only: ['executor'], rework: true })
   assert.deepEqual(prompts.map(item => item.memberId).sort(), ['executor', 'executor-2'])
 })
+
+
+test('a merge conflict goes back to the owning executor before it reaches the human', async () => {
+  registerWorkspaceProvider('test-conflict-repair', {
+    capabilities: () => ({ candidate: false, merge: true, isolation: 'worktree' }),
+    integrate: () => ({ ok: false, files: ['shared.txt'], versions: [] }),
+    head: () => 'base',
+  })
+  const room = makeRoom({
+    repoPath: '/repo',
+    primaryBranch: 'crew/abc/integration',
+    branches: { executor: 'crew/abc/executor' },
+    worktrees: { executor: '/repo-executor' },
+    workspace: { provider: 'test-conflict-repair' },
+  })
+  const store = fakeStore(room)
+  const repairs = []
+  const integrator = createStageIntegrator({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    markProgress: () => {},
+    requestReview: async () => {},
+    repair: async args => { repairs.push(args) },
+  })
+  const run = () => integrator.integrate({ stageIndex: 0, workers: ['executor'], base: 'base', turnId: 't1' })
+
+  await run()
+  assert.equal(repairs.length, 1, '第一次冲突派给执行官，不交给人')
+  assert.deepEqual(repairs[0].conflict.files, ['shared.txt'])
+  assert.equal(room.mergeConflict, undefined, '修复期间不挂“等人”的冲突')
+  assert.equal(room.stageRepairs[0].attempts, 1)
+  assert.match(store.messages.at(-1).text, /正在让/)
+
+  await run()
+  assert.equal(repairs.length, 2)
+  assert.equal(room.stageRepairs[0].attempts, 2)
+
+  await run()
+  assert.equal(repairs.length, 2, '次数用完不再派')
+  assert.equal(room.mergeConflict.stage, 0)
+  assert.equal(room.mergeConflict.attempts, 2)
+  assert.match(store.messages.at(-1).text, /自动解决没有成功/)
+  assert.match(store.messages.at(-1).text, /再试一次/)
+})

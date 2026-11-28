@@ -4,7 +4,7 @@ import { studioView } from './view.js'
 
 const actions = {
   send: () => {},
-  retry: () => {},
+  retry: async () => ({ ok: true }),
   verify: () => {},
   rework: () => {},
   selectRoom: () => {},
@@ -58,4 +58,31 @@ test('a blocked step asks for the action its stage can take', () => {
   // 有交付的一步：真的重做这一步。
   assert.equal(island.props.onSignalAction({ needs: 'blocked', stage: 1, stageKind: 'deliverable' }), true)
   assert.deepEqual(calls[1], ['retry', 1, ''])
+})
+
+test('a stalled parallel stage retries when 去处理 is clicked, and a refusal is shown', async () => {
+  const calls = []
+  const notices = []
+  const tree = studioView.header({
+    room: { id: 'room-studio', name: '写欢迎语', state: 'active', live: true, stages: [], messages: [] },
+    actions: {
+      ...actions,
+      retry: async (stage, note) => { calls.push(['retry', stage, note]); return { ok: false, error: '这一步不能重做' } },
+      notice: text => notices.push(text),
+    },
+  })
+  const island = tree.props.children.find(node => typeof node?.props?.onSignalAction === 'function')
+  assert.equal(island.props.onSignalAction({ needs: 'parallel', stage: 2, stageKind: 'deliverable' }), true)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(calls, [['retry', 2, '']])
+  assert.deepEqual(notices, ['这一步不能重做'])
+})
+
+test('a merge conflict signal hands back to the panel so it scrolls to its card', () => {
+  const tree = studioView.header({
+    room: { id: 'room-studio', name: '写欢迎语', state: 'active', live: true, stages: [], messages: [] },
+    actions,
+  })
+  const island = tree.props.children.find(node => typeof node?.props?.onSignalAction === 'function')
+  assert.equal(island.props.onSignalAction({ needs: 'merge', stage: 1 }, {}), false)
 })
