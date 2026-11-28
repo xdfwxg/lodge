@@ -29,7 +29,7 @@ import { chooseDirectory } from './system-dialog.js'
 import { recoverMessages } from './crew/recovery.js'
 import { pruneBackups, snapshotDatabase, snapshotMemory } from './crew/data-recovery.js'
 import { createStudioAutoAcceptor } from './crew/rooms/studio/plan/auto-accept.js'
-import { createListenerWatch, rebindOnce } from './listener-watch.js'
+import { createListenerWatch, rebuildOnce } from './listener-watch.js'
 import { captureListenerReport } from './listener-report.js'
 import { createStuckAudit } from './crew/rooms/studio/plan/stuck-audit.js'
 
@@ -241,7 +241,7 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   const stuckTimer = setInterval(() => { stuckAudit.audit() }, 60_000)
   stuckTimer.unref?.()
 
-  const server = http.createServer(createHttpHandler({
+  const handler = createHttpHandler({
     root,
     service,
     store,
@@ -250,12 +250,44 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     chooseDirectory,
     openPath,
     actionToken,
-  }))
+  })
+  // 监听器有一个明确的所有者：这里的 server 变量。重建时换一个新对象，
+  // 不在已经坏掉的句柄上再 listen 一次。
+  let server = http.createServer(handler)
+  const currentServer = () => server
   const port = Number(env.CREW_PORT ?? 8787)
   // 监听消失时进程往往还活着：房间照跑、界面全白。自检发现连续连不上时，先拍现场、再重建；
   // 重建也起不来就交回入口退出——不留下一个不响应的进程。
   let rebinding = false
-  const rebind = () => rebindOnce(server, { port })
+  // 重建的自证用一次真实 HTTP：能连上、并且答“我是 Lodge”。
+  const verifyPing = async () => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/api/ping`, { signal: AbortSignal.timeout(2_000) })
+      if (!response.ok) return false
+      const body = await response.json().catch(() => null)
+      return body?.server === 'lodge'
+    } catch {
+      return false
+    }
+  }
+  const rebuild = async () => {
+    // 旧 server 先拆干净：长连接不会自己结束，先断开再关，否则 close 永远等不到回调。
+    const old = currentServer()
+    try { old.closeAllConnections?.() } catch {}
+    await new Promise(resolveClose => {
+      let done = false
+      const finish = () => { if (!done) { done = true; resolveClose() } }
+      try { old.close(finish) } catch { finish() }
+    })
+    const rebuilt = await rebuildOnce({ createServer: () => http.createServer(handler), port, verify: verifyPing })
+    if (rebuilt.ok !== true) return { ok: false, error: rebuilt.error ?? '重建失败' }
+    server = rebuilt.server
+    // 新的 server 也要留下关闭现场的调用栈，方便下一次继续查。
+    server.on('close', () => {
+      console.error(`[lodge] 监听已关闭（重建后的 server）\n${new Error('server.close').stack ?? ''}`)
+    })
+    return { ok: true }
+  }
   const listenerWatch = createListenerWatch({
     port,
     onLost: () => {
@@ -263,14 +295,16 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
       rebinding = true
       void (async () => {
         // 先拍现场再重建：重建会把监听状态抹掉，事后就查不出是谁关的。
-        await captureListenerReport({ dataDir, port, server }).catch(() => {})
-        const ok = await rebind().catch(() => false)
+        await captureListenerReport({ dataDir, port, server: currentServer() }).catch(() => {})
+        const rebuilt = await rebuild().catch(error => ({ ok: false, error: String(error?.message ?? error) }))
+        const ok = rebuilt.ok === true
         rebinding = false
         if (ok) {
-          console.error('[lodge] 监听已重建')
+          console.error('[lodge] 监听已重建（换了新的 server 对象）')
           listenerWatch.reset()
           return
         }
+        console.error(`[lodge] 监听重建失败：${rebuilt.error ?? '没有原因'}`)
         onListenerLost?.()
       })()
     },
@@ -282,7 +316,7 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   let fdSuspect = 0
   let fdChecking = false
   const fdWatch = setInterval(() => {
-    const handle = server._handle
+    const handle = currentServer()._handle
     const fd = handle?.fd
     if (!Number.isInteger(fd) || fd < 0) return
     let broken = false
@@ -344,12 +378,17 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     }
     clients.clear()
     await new Promise(resolve => {
-      if (!server.listening) return resolve()
-      server.close(() => resolve())
-      server.closeAllConnections?.()
+      const closing = currentServer()
+      if (!closing.listening) return resolve()
+      closing.close(() => resolve())
+      closing.closeAllConnections?.()
     })
     releaseLock()
   }
 
-  return { server, store, service, dataDir, port, actionToken, start, stop, listenerWatch }
+  return {
+    // 入口在启动时拿一次 listen、之后只用它做诊断；重建后这里读到的是当前那个。
+    get server() { return server },
+    store, service, dataDir, port, actionToken, start, stop, listenerWatch,
+  }
 }

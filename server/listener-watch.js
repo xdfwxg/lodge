@@ -19,48 +19,44 @@ const tcpProbe = (host, port, timeoutMs) => new Promise(resolve => {
 })
 
 // 监听消失的自检：出现过多次「进程还在、端口已经不接连接」——界面全白，房间照跑。
-// 判据只看“连上去还是被拒”：被拒才是端口没了；连上了但没回答，是循环忙，不判死。
-// 关掉旧监听再在原端口重开一次，**重开之后必须自连一次确认**——listen 回调只说明绑上了，
-// 不说明这个端口真的能接连接（现场见过回调成功、socket 却是 CLOSED 的僵尸）。
-// 起不来或自证失败就如实返回 false，让外面决定退出。
-// 端口被占用时 listen 不抛错，而是异步发 'error'：不接住它既等不到超时，
-// 又会把错误交给入口的 handler 走成整进程退出，所以这里自己接一次。
-export const rebindOnce = (server, {
+// 判据只看「连上去还是被拒」：被拒才是端口没了；连上了但没回答，是循环忙，不判死。
+// 监听丢失时**换一个 server 对象**，而不是在同一具尸体上再 listen 一次：
+// 现场里 socket 已经在内核侧 CLOSED，Node 的句柄却还在、listening 仍是 true；
+// 这种 handle 复用只会得到“回调成功、实际不能接连接”的僵尸。
+// 这里只负责造新的、绑上、自证；旧 server 的拆除和连接清理由调用方做。
+export const rebuildOnce = ({
+  createServer,
   host = '127.0.0.1',
   port,
-  timeoutMs = 5_000,
+  timeoutMs = 8_000,
   verify = () => tcpProbe(host, port, 1_500).then(state => state === 'open'),
-} = {}) => new Promise(resolve => {
+}) => new Promise(resolve => {
   let settled = false
   let timer = null
+  const next = createServer()
   const finish = value => {
     if (settled) return
     settled = true
     if (timer !== null) clearTimeout(timer)
-    server.off('error', onError)
+    next.off('error', onError)
+    if (value.ok !== true) {
+      try { next.close() } catch {}
+    }
     resolve(value)
   }
-  const onError = () => finish(false)
-  timer = setTimeout(() => finish(false), timeoutMs)
+  const onError = error => finish({ ok: false, error: String(error?.message ?? error) })
+  timer = setTimeout(() => finish({ ok: false, error: 'listen 超时' }), timeoutMs)
   timer.unref?.()
-  server.on('error', onError)
+  next.once('error', onError)
   try {
-    server.close(() => {
-      if (settled) return
-      try {
-        server.listen(port, host, () => {
-          // 回调只说明绑上了：再自己连一次。现场见过回调成功、socket 却是 CLOSED 的僵尸。
-          void verify().then(ok => finish(ok === true)).catch(() => finish(false))
-        })
-      } catch {
-        finish(false)
-      }
+    next.listen(port, host, () => {
+      // 绑上了不等于能服务：再自连一次，确认端口真的在接连接。
+      void verify()
+        .then(ok => finish(ok === true ? { ok: true, server: next } : { ok: false, error: '自连没有通过' }))
+        .catch(error => finish({ ok: false, error: String(error?.message ?? error) }))
     })
-    // 事件流是长连接，close() 会一直等它们自己结束——真出故障时它们永远不结束，
-    // 回调不来，端口就停在“关了还没开”的半死状态。重建必须主动断掉旧连接。
-    server.closeAllConnections?.()
-  } catch {
-    finish(false)
+  } catch (error) {
+    finish({ ok: false, error: String(error?.message ?? error) })
   }
 })
 

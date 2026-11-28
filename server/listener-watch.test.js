@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
-import { createListenerWatch, rebindOnce } from './listener-watch.js'
+import { createListenerWatch, rebuildOnce } from './listener-watch.js'
 
 test('a listener that stops accepting connections is reported once, not on every tick', async () => {
   const logs = []
@@ -72,7 +72,7 @@ test('stop ends the watch: no more checks after shutdown', async () => {
 })
 
 
-test('after a successful rebind the watcher starts counting from zero again', async () => {
+test('after a successful rebuild the watcher starts counting from zero again', async () => {
   let probes = 0
   let lost = 0
   const watch = createListenerWatch({
@@ -91,70 +91,89 @@ test('after a successful rebind the watcher starts counting from zero again', as
 })
 
 
-test('rebind closes the old listener and listens again; a listener that will not come back is honest about it', async () => {
-  const calls = []
-  const healthy = Object.assign(new EventEmitter(), {
-    close: callback => { calls.push('close'); callback() },
-    listen: (port, host, callback) => { calls.push(`listen:${port}:${host}`); callback() },
-  })
-  assert.equal(await rebindOnce(healthy, { port: 8788, verify: async () => true }), true)
-  assert.deepEqual(calls, ['close', 'listen:8788:127.0.0.1'])
-
-  // listen 回调只说明绑上了：自连不通就不算重建成功（现场见过回调成功、socket 是 CLOSED）。
-  const zombie = Object.assign(new EventEmitter(), {
-    close: callback => { callback() },
-    listen: (port, host, callback) => { callback() },
-  })
-  assert.equal(await rebindOnce(zombie, { port: 8788, verify: async () => false }), false)
-
-  const broken = Object.assign(new EventEmitter(), {
-    close: callback => { callback() },
-    listen: () => { throw new Error('EADDRINUSE') },
-  })
-  assert.equal(await rebindOnce(broken, { port: 8788 }), false)
-
-  const silent = Object.assign(new EventEmitter(), {
-    close: callback => { callback() },
-    listen: () => {},
-  })
-  assert.equal(await rebindOnce(silent, { port: 8788, timeoutMs: 50 }), false)
-
-  const throwing = Object.assign(new EventEmitter(), {
-    close: () => { throw new Error('not running') },
-    listen: () => {},
-  })
-  assert.equal(await rebindOnce(throwing, { port: 8788 }), false)
-})
-
-test('a port already taken is reported as a failed rebind, not an uncaught server error', async () => {
+test('a port already taken is reported at once, not as an uncaught server error', async () => {
   // 端口被占用时 listen 不抛错，而是异步发 'error'；不接住它就会等到超时，
   // 或者把错误交给入口的 handler 走成整进程退出。
   const taken = Object.assign(new EventEmitter(), {
-    close: callback => callback(),
+    close: () => {},
     listen: () => { setImmediate(() => taken.emit('error', new Error('EADDRINUSE'))) },
   })
   const startedAt = Date.now()
-  assert.equal(await rebindOnce(taken, { port: 8788, timeoutMs: 5_000 }), false)
-  assert.ok(Date.now() - startedAt < 2_000, '端口占用要马上报 false，不靠超时')
+  const built = await rebuildOnce({ createServer: () => taken, port: 8788, timeoutMs: 5_000 })
+  assert.equal(built.ok, false)
+  assert.match(built.error, /EADDRINUSE/)
+  assert.ok(Date.now() - startedAt < 2_000, '端口占用要马上报出来，不靠超时')
 })
 
-test('rebind drops live event streams so the new listener actually comes up', async () => {
+test('live event streams do not block the rebuild, and the new port takes requests', async () => {
   // 真故障现场：Node 说自己在听，内核里已经没有 LISTEN，旧的 SSE 连接还挂着。
-  // close() 等连接自己结束永远等不到，重建就会卡在“关了还没开”。
+  // 调用方的顺序是先断旧连接、关旧 server，再造一个新的；这里锁住这条真实路径。
   const http = await import('node:http')
-  const { createServer } = http
-  const server = createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('retry: 2000\n\n') })
+  const handler = (_req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('retry: 2000\n\n') }
   const port = 23000 + Math.floor(Math.random() * 200)
-  await new Promise(resolve => server.listen(port, '127.0.0.1', resolve))
+  const first = http.createServer(handler)
+  await new Promise(resolve => first.listen(port, '127.0.0.1', resolve))
   const stream = await new Promise((resolve, reject) => {
     const request = http.get({ host: '127.0.0.1', port, path: '/api/events' }, resolve)
     request.on('error', reject)
   })
-  const listening = await rebindOnce(server, { port, timeoutMs: 1_000 })
-  assert.equal(listening, true, '挂着的连接不能挡住重建')
-  const response = await fetch(`http://127.0.0.1:${port}/api/ping`).catch(() => null)
-  assert.equal(response !== null, true, '重建后端口要能接新请求')
+  first.closeAllConnections?.()
+  await new Promise(resolve => first.close(resolve))
   stream.destroy()
-  server.closeAllConnections?.()
-  await new Promise(resolve => server.close(resolve))
+
+  const built = await rebuildOnce({ createServer: () => http.createServer(handler), port, timeoutMs: 2_000 })
+  assert.equal(built.ok, true, '挂着的旧连接不能挡住换一个新的 server')
+  const response = await fetch(`http://127.0.0.1:${port}/api/events`).catch(() => null)
+  assert.ok(response !== null, '重建后端口要能接新请求')
+  response.destroy?.()
+  const rebuilt = built.server
+  rebuilt.closeAllConnections?.()
+  await new Promise(resolve => rebuilt.close(resolve))
+})
+
+test('rebuild makes a fresh server instead of reusing the broken handle', async () => {
+  const calls = []
+  const made = []
+  const factory = () => {
+    const next = Object.assign(new EventEmitter(), {
+      close: () => { calls.push('close') },
+      listen: (port, host, callback) => {
+        calls.push(`listen:${port}:${host}`)
+        callback()
+      },
+    })
+    made.push(next)
+    return next
+  }
+  const built = await rebuildOnce({ createServer: factory, port: 8788, verify: async () => true })
+  assert.equal(built.ok, true)
+  assert.equal(built.server, made[0], '成功时交回新的 server 对象')
+  assert.deepEqual(calls, ['listen:8788:127.0.0.1'])
+
+  // 自连不通：不算成功，新 server 立刻关掉，交给调用方决定退出。
+  const failedCalls = []
+  const failed = await rebuildOnce({
+    createServer: () => Object.assign(new EventEmitter(), {
+      close: () => { failedCalls.push('close') },
+      listen: (_port, _host, callback) => { callback() },
+    }),
+    port: 8788,
+    verify: async () => false,
+  })
+  assert.equal(failed.ok, false)
+  assert.match(failed.error, /自连/)
+  assert.deepEqual(failedCalls, ['close'])
+})
+
+test('a rebuild that cannot listen reports the reason instead of throwing', async () => {
+  const built = await rebuildOnce({
+    createServer: () => Object.assign(new EventEmitter(), {
+      close: () => {},
+      listen: () => { throw Object.assign(new Error('listen EADDRINUSE'), { code: 'EADDRINUSE' }) },
+    }),
+    port: 8788,
+    verify: async () => true,
+  })
+  assert.equal(built.ok, false)
+  assert.match(built.error, /EADDRINUSE/)
 })

@@ -219,6 +219,7 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 - 成员 shell 的 OS 级读写边界：macOS 已有 Seatbelt 写边界（HOME 只读、数据目录不可读、自己的副本可写）；读取其他目录、网络隔离和包级文件边界还没进沙箱，包级仍靠回合后对账。设计见 `docs/plans/sandbox.md`。
 
 ## 最近真实运行
+- 2026-11-28：**监听重建换一个新的 server 对象**。现场反复出现「进程还在、socket 在内核侧 CLOSED、Node 的 `listening` 仍为 true」；在这种句柄上再 `listen` 只会得到回调成功但接不了连接的僵尸。现在 `rebuildOnce` 用同一个 handler 造一个新 server、绑上、用 `GET /api/ping`（答 `server: lodge`）自证，成功才替换所有者；旧 server 由调用方先断连接再关闭。`rebindOnce` 删除（生产已无调用方）。验证：`server/listener-watch.test.js` 锁住新对象、自连失败、端口占用立即报错、挂着的 SSE 不挡重建；`server/listener-reach.test.js` 真起一间 Lodge、关掉监听、两拍后重建、端口重新可达，端口被占时如实交回入口。另：新增回放夹具 `scripts/sse-fixture.mjs`（capture / serve）与 `e2e/sse-replay.spec.mjs`（有夹具才跑）：回放 626 帧、13 个房间没有复现间歇的 React「Maximum update depth exceeded」，该问题仍未定位。
 - 2026-11-28：**修复助手接上终端执行（桌面版）**。主进程 `lodge:install-agent` 只接受目录里的 id，弹确认卡写明命令原文，确认后在用户 Terminal 里执行；网页版只给复制。验证：`electron/install.test.js`（目录校验、AppleScript 转义、非 macOS 拒绝）、`ui/src/system.test.js`（桥调用、取消与拒绝原因）、`ui/src/engine-settings.test.js`（桌面有按钮、网页没有）。
 - 2026-11-28：**设置里给出安装指引**。新增 `shared/agent-catalog.js`（gemini / opencode / cursor-agent / aider 的官方入口与文档）；设置底部「还可以接入」列出没装的 Agent，展示安装命令、复制按钮和官方文档，不冒充已安装。验证：`ui/src/engine-settings.test.js` 渲染断言包含命令与文档。
 - 2026-11-28：**注册失败给下一步**。叫不动的程序返回“没有给出可用的回应 + 先确认能非交互运行 + 装好并登录后再点一次 + 这一版支持一次性 CLI 与 ACP”；找不到路径时给安装与指定路径两条路。设置里的动作改名为「检查并登记」。验证：`base-rs/register.test.mjs` 增加不回应程序的失败提示断言；`ui/src/engine-settings.test.js` 同步。
