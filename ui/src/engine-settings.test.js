@@ -71,5 +71,5 @@ test('an installed but undriven agent is listed as “还不能用”, not hidde
   ])
   assert.deepEqual(rows.map(row => row.id), ['pi', 'gemini'], '能用的排前面')
   assert.equal(rows[1].state, '还不能用')
-  assert.match(rows[1].reason, /登记/)
+  assert.match(rows[1].reason, /检查并登记/)
 })

@@ -11,6 +11,8 @@ const dir = dirname(fileURLToPath(import.meta.url))
 const bin = process.env.LODGE_BASE_RS_BIN ?? join(dir, 'target', 'debug', process.platform === 'win32' ? 'lodge-base-slice.exe' : 'lodge-base-slice')
 const fakeAgent = join(dir, 'fake-unknown-agent.mjs')
 const fakeMcpAgent = join(dir, 'fake-mcp-agent.mjs')
+const fakeAcpAgent = join(dir, 'fake-acp-agent.mjs')
+const fakeSilent = join(dir, 'fake-silent-agent.mjs')
 const port = 20500 + Math.floor(Math.random() * 300)
 const baseUrl = `http://127.0.0.1:${port}`
 const dataDir = mkdtempSync(join(tmpdir(), 'lodge-register-'))
@@ -125,6 +127,52 @@ try {
   const mcpMessages = (await client.threadMessages(mcpGroup.threadId)).messages.slice(mcpBefore)
   assert.match(String(mcpMessages.find(message => message.kind === 'text')?.text ?? ''), /lodge-ok/)
   assert.equal(mcpMessages.find(message => message.kind === 'digest').digest.stopReason, 'completed')
+
+  // 2c0. 叫不动的程序：失败原因要带下一步，用户自己修完再来点一次。
+  const silentCard = await (await fetch(`${baseUrl}/api/instances/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'fake-silent', path: fakeSilent }),
+  })).json()
+  assert.match(String(silentCard?.error ?? ''), /没有给出可用的回应/)
+  assert.match(String(silentCard?.error ?? ''), /装好并登录后再点一次/)
+
+  // 2d. 说 ACP 的陌生 CLI：握手成功就登记成完整的 ACP 成员（工具、MCP、权限请求都在协议里）。
+  const acpCard = await (await fetch(`${baseUrl}/api/instances/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'fake-acp', path: fakeAcpAgent }),
+  })).json()
+  assert.equal(acpCard?.error, undefined, `acp registration failed: ${acpCard?.error}`)
+  assert.equal(acpCard.instance.capabilities?.tools, true)
+  assert.equal(acpCard.instance.capabilities?.contracts, true)
+  assert.equal(acpCard.instance.capabilities?.approvalReview, true, 'ACP 的权限请求可以走审批卡')
+  const acpProfile = JSON.parse(readFileSync(join(homeDir, '.lodge', 'agents', 'fake-acp.json'), 'utf8'))
+  assert.equal(acpProfile.driver, 'acp')
+  assert.deepEqual(acpProfile.args, ['--experimental-acp'])
+
+  const acpBot = (await client.createBot({
+    name: 'ACP 注册成员',
+    modelSelection: { instanceId: 'fake-acp', model: '' },
+    settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
+  })).bot
+  const acpGroup = (await client.createGroup({ name: 'ACP 注册房', memberIds: [acpBot.id] })).group
+  await client.setupGroup(acpGroup.id, {
+    action: 'complete',
+    cwd: dataDir,
+    bulletin: 'register acp',
+    defaultResponder: { kind: 'member', botId: acpBot.id },
+    followMentions: false,
+  })
+  const acpBefore = (await client.threadMessages(acpGroup.threadId)).messages.length
+  await client.sendGroupMessage(acpGroup.id, 'say lodge-ok')
+  await waitFor(async () => {
+    const messages = (await client.threadMessages(acpGroup.threadId)).messages.slice(acpBefore)
+    return messages.some(message => message.kind === 'digest')
+  }, 'registered acp turn digest')
+  const acpMessages = (await client.threadMessages(acpGroup.threadId)).messages.slice(acpBefore)
+  assert.match(String(acpMessages.find(message => message.kind === 'text')?.text ?? ''), /lodge-ok/)
+  assert.equal(acpMessages.find(message => message.kind === 'digest').digest.stopReason, 'completed')
 
   // 3. 同一台程序不会因为“没有专用驱动”被挡住：它已经在列表里。
   const instances = (await client.instances()).instances

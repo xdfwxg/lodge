@@ -185,7 +185,7 @@ pi、claude 这类引擎是可替换的子进程：`scripts/prepare-runtimes.mjs
 2. **探针只在真实需要时跑。** `POST /api/instances/probe` 由 Lodge 在真要用某台引擎时调：建房、加成员、换身体、规划师选模型，以及用户打开建房流程或登录后。结果按**二进制指纹**（路径 + 修改时间 + 大小）落盘：CLI 升级或换安装位置会让记录失效并重探。
 3. **能力是验证过的主张。** 探针跑一次版本和帮助，核对驱动依赖的参数（例如 pi 的 `--extension`、claude 的 `--strict-mcp-config`、codex 的 `--skip-git-repo-check`）；缺一个就标 `unavailable` 并写清缺哪个，不声明任何能力面。跑通的一回合是同样硬的证据：它把这台引擎记成可用。
 
-今天能驱动的引擎全部来自同一张注册表（`base-rs/profiles/*.json` + `~/.lodge/agents/*.json`）：pi（`pi-rpc` 协议模块，自带审批扩展；`scope: exact`）、claude 与 codex（`exec-json` 通用驱动）、以及任何注册或手写的画像。规则是**一台引擎一份声明（数据），一种协议一个驱动（代码）**——外部引擎永远不需要代码，只有出现新协议（常驻 RPC、ACP）才有模块。装了但还没接驱动的 Agent **仍然列出**（`unsupported`，界面写“还不能用”，只报装没装、不执行、不声明能力）：用户装了什么必须查得到，能不能用另说；选择器仍然只认 `available`。目前这份“已知 Agent”名单是 pi / claude / codex / gemini / opencode / cursor-agent / aider，任意未知 CLI 不猜。**设置里的「本机的 Agent」读的是同一份记录**：可用、没检查过、不可用以及原因（缺参数、没找到命令、登录失效），每台可以单独重新检查或登录，全部检查一次也只走同一个探针端点。
+今天能驱动的引擎全部来自同一张注册表（`base-rs/profiles/*.json` + `~/.lodge/agents/*.json`）：pi（`pi-rpc` 协议模块，自带审批扩展；`scope: exact`）、claude 与 codex（`exec-json` 通用驱动）、以及任何注册或手写的画像。规则是**一台引擎一份声明（数据），一种协议一个驱动（代码）**——外部引擎永远不需要代码，只有出现新协议才有模块。今天有三套协议：`exec-json`（一次性 CLI 画像）、`pi-rpc`（pi 常驻会话 + 审批扩展）、`acp`（Agent Client Protocol：握手 → 开会话 → 推正文/工具调用/权限请求）。装了但还没接驱动的 Agent **仍然列出**（`unsupported`，界面写“还不能用”，只报装没装、不执行、不声明能力）：用户装了什么必须查得到，能不能用另说；选择器仍然只认 `available`。目前这份“已知 Agent”名单是 pi / claude / codex / gemini / opencode / cursor-agent / aider，任意未知 CLI 不猜。**设置里的「本机的 Agent」读的是同一份记录**：可用、没检查过、不可用以及原因（缺参数、没找到命令、登录失效），每台可以单独重新检查或登录，全部检查一次也只走同一个探针端点。
 
 pi 以 `--no-session` 运行，基座的线程仍是唯一历史；驱动每轮把线程最近的消息和成员的 soul 一起交给它，所以模型换代或会话结束都不影响房间记忆。**技能按需读**：提示词里只列“名字 + 一句话”的清单，正文写进回合目录，由扩展注册的 `use_skill` 工具现取（读到的只能是这个成员分到的技能），真实探针 `npm run base:rs:skill:real`。claude 拿同一份清单，正文由一个只有 `use_skill` 的 stdio MCP 服务器现取：`--mcp-config` + `--strict-mcp-config`，只放行 `mcp__lodge_skills__use_skill` 这一个工具；不走原生 skill 机制，那会把用户级和项目级技能也带进来，成员看到的会比房间给的多。真实探针 `npm run base:rs:claude:skill`。claude 仍是每回合新进程；工具面按租约的 `nativeTools` 打开（read/grep/find/ls → Read/Grep/Glob，write/edit → Write/Edit，bash → Bash），没声明的回合仍然 `--tools ""`。非交互回合用 `--permission-mode bypassPermissions`：租约里给过的工具直接放行，边界由基座沙箱保证；审核卡这一档 claude 没有，房间里会记下“不会先问你”。房间声明的 MCP 服务器（含 gate）与技能服务器合成一份 `--mcp-config`，工具调用和结果落成活动、提交号进回执——工作室能判断它交没交回。codex 的 MCP 服务器按 `-c mcp_servers.<name>.command/args/env` 挂进回合（房间的 `mcpServers` 翻译成 codex 配置），工具 item 落成活动和回执；codex 用自己的技能目录：每回合一个隔离的 `CODEX_HOME`（回合临时目录），技能按 `<name>/SKILL.md` 写进 `$CODEX_HOME/skills`，清单和正文都由 codex 自己发现与读取，提示词里什么都不加；真实探针 `npm run base:rs:codex:skill`。codex 的 `--sandbox` 在基座沙箱存在时用 `danger-full-access`——外面已经有 seatbelt / Job Object，它再套一层自己的沙箱会在里面起不来（`sandbox_apply: Operation not permitted`），工具全哑；没有基座边界时才退回它自己的只读沙箱。
 
@@ -203,7 +203,9 @@ pi 以 `--no-session` 运行，基座的线程仍是唯一历史；驱动每轮�
 
 **自动注册（`registration.rs`）**：`POST /api/instances/register {id | path}` 对一台还没接驱动的本机 CLI 跑一次冒烟回合——按 `-p`、`--print`、`--message`、位置参数、stdin 的顺序试调用形状，用一句“跑 `echo lodge-ok` 再回 lodge-ok”同时认方言（codex 事件流 / claude 事件流 / 纯文本）和工具事件。认出来的形状写成画像（带显式路径），顺手跑一次探针标成可用；认不出来就登记成 `plain-text` 最低档——**发现即可用，能力分级，不因为“我们还没支持”而排除**。
 
-注册的入口有两个：`POST /api/instances/register`（基座）和设置里的「本机的 Agent」——装了但没接入的那一行会多一个「登记」按钮，Lodge 转发到基座，成功后按冒烟结果说清它是“能进工作室”还是“只会说话”。
+注册的入口有两个：`POST /api/instances/register`（基座）和设置里的「本机的 Agent」——装了但没接入的那一行会多一个「检查并登记」按钮，Lodge 转发到基座，成功后按冒烟结果说清它是“能进工作室”还是“只会说话”；失败时把下一步（装好、登录、确认能非交互运行、这一版支持的协议）写进原因里。驱动随 Lodge 发版，不在运行时下载代码。
+
+**ACP 先试**：如果这台 CLI 说 ACP（用 `--experimental-acp` / `--acp` 握手，收到带 `protocolVersion` 的回应），注册直接写成 `driver: acp` 的画像——工具、MCP（`session/new` 里交过去）、权限请求（`session/request_permission` 走审批卡）都是协议自带的，能力面 `tools + contracts + approvalReview` 一次到位。Gemini CLI 与 Zed 系 Agent 走这条路。
 
 **能不能进工作室看第二次冒烟**：认出方言后，注册会挂一个只有 `ping` 的 MCP 服务器（`probe-mcp.mjs`），让这台引擎真的调用一次；事件流里出现这次工具调用，才写 `tools: true` + `contracts: true`，之后它能被自动分进工作室。挂不上 MCP 或调不动的，`contracts: false`，留在聊天档，界面会说“只会说话”。
 

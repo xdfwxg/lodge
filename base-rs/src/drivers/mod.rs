@@ -5,6 +5,7 @@
 //! codex 用基座沙箱当边界（`--sandbox danger-full-access`），技能写进每回合的 `CODEX_HOME/skills`。
 //! 两者都只用于聊天成员；工作室请用 pi。
 
+pub mod acp;
 pub mod exec_json;
 pub mod fake;
 pub mod pi;
@@ -132,6 +133,8 @@ pub enum DriverKind {
     Pi,
     /// 画像驱动的一次性 CLI：参数、方言、MCP、技能都写在画像里。
     ExecJson(&'static str),
+    /// 画像驱动的 ACP Agent：常驻会话、工具调用与权限请求走协议本身。
+    Acp(&'static str),
     Unsupported,
 }
 
@@ -215,6 +218,20 @@ pub fn spawn(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
         match kind {
             DriverKind::Fake => fake::run(app, ctx).await,
             DriverKind::Pi => pi::run(app, ctx).await,
+            DriverKind::Acp(id) => match profiles::find(id) {
+                Some(profile) => acp::run(app, ctx, profile).await,
+                None => settle(
+                    &app.turns,
+                    &app.store,
+                    &app.events,
+                    &ctx.thread_id,
+                    &ctx.bot_id,
+                    &ctx.turn_id,
+                    TurnOutcome::Failed,
+                    "这个引擎的画像不在了；重新检查这台机器上的 Agent。",
+                    &TurnUsage::default(),
+                ),
+            },
             DriverKind::ExecJson(id) => match profiles::find(id) {
                 Some(profile) => exec_json::run(app, ctx, profile).await,
                 None => settle(

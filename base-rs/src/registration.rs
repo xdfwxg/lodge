@@ -30,6 +30,9 @@ const TRANSPORTS: &[&[&str]] = &[
 
 const SMOKE_TIMEOUT: Duration = Duration::from_secs(25);
 
+/// ACP 的启动参数：不同实现叫法不同，按最可能的顺序试一遍（握手成功才算数）。
+const ACP_ARGS: &[&[&str]] = &[&["--experimental-acp"], &["--acp"], &["acp"]];
+
 pub struct Registration {
     pub instance: Value,
 }
@@ -47,6 +50,19 @@ pub async fn register(
         .join(format!("{kind}-{}", crate::store::now()));
     std::fs::create_dir_all(&work).map_err(|error| format!("临时目录建不起来：{error}"))?;
 
+    // ACP 先试：它不说“一次调用”，而是握手后常驻会话；用 initialize 的回应来认。
+    if let Some(args) = acp_handshake(&binary, &work).await {
+        let profile = acp_profile(&kind, &display, &binary, args);
+        profiles::register(&profile)?;
+        crate::discovery::probe(store, &[kind.to_string()]).await;
+        let _ = std::fs::remove_dir_all(&work);
+        let discovered = crate::discovery::list(store)
+            .into_iter()
+            .find(|item| item.kind == kind)
+            .ok_or_else(|| "画像写好了，但发现层还没有看到它".to_string())?;
+        return Ok(Registration { instance: discovered.to_instance() });
+    }
+
     let mut attempts = Vec::new();
     let mut chosen: Option<(&[&str], Value)> = None;
     for args in TRANSPORTS {
@@ -62,7 +78,9 @@ pub async fn register(
     let Some((args, found)) = chosen else {
         let _ = std::fs::remove_dir_all(&work);
         return Err(format!(
-            "这台程序没有给出可用的回应（{}）；先用 {} --help 看看它怎么运行",
+            "这台程序没有给出可用的回应（{}）。先确认它能非交互运行（例如 `{} -p \"hi\"`）；\
+             装好并登录后再点一次“检查并登记”。\n提示：Lodge 目前能接一次性 CLI 和 ACP；\
+             如果它只支持别的协议，这一版还用不了。",
             attempts.join("；"),
             binary.display()
         ));
@@ -283,6 +301,94 @@ fn probe_call_seen(stdout: &str) -> bool {
     })
 }
 
+/// 试 ACP 握手：起进程、发 initialize、等一个带 protocolVersion 的回应。
+async fn acp_handshake(binary: &Path, work: &Path) -> Option<&'static [&'static str]> {
+    for args in ACP_ARGS {
+        #[cfg(unix)]
+        let mut command = tokio::process::Command::new(binary);
+        #[cfg(windows)]
+        let mut command = crate::platform::command_for(binary);
+        command
+            .args(*args)
+            .current_dir(work)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        command.process_group(0);
+        let Ok(mut child) = command.spawn() else { continue };
+        let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            let _ = child.kill().await;
+            continue;
+        };
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let _ = stdin
+            .write_all(
+                format!(
+                    "{}\n",
+                    serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "initialize",
+                        "params": { "protocolVersion": 1, "clientCapabilities": {} }
+                    })
+                )
+                .as_bytes(),
+            )
+            .await;
+        let _ = stdin.flush().await;
+        let mut lines = tokio::io::BufReader::new(stdout).lines();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+        let mut ok = false;
+        while let Ok(Ok(Some(line))) = tokio::time::timeout_at(deadline, lines.next_line()).await {
+            let Ok(frame) = serde_json::from_str::<Value>(&line) else { continue };
+            if frame.get("id").and_then(Value::as_u64) == Some(1)
+                && frame
+                    .get("result")
+                    .and_then(|result| result.get("protocolVersion"))
+                    .is_some()
+            {
+                ok = true;
+                break;
+            }
+        }
+        let _ = child.kill().await;
+        if ok {
+            return Some(args);
+        }
+    }
+    None
+}
+
+/// ACP 画像：握手已经证明协议可用；工具、MCP、权限请求都是协议自带的。
+fn acp_profile(kind: &str, display: &str, binary: &Path, args: &'static [&'static str]) -> Value {
+    serde_json::json!({
+        "id": kind,
+        "display": display,
+        "driver": "acp",
+        "binary": {
+            "env": "",
+            "path": binary.display().to_string(),
+            "names": [binary.file_name().and_then(|name| name.to_str()).unwrap_or(kind)]
+        },
+        "helpArgs": ["--help"],
+        "requiredFlags": [],
+        "models": { "source": "cli" },
+        "capabilities": {
+            "approvalReview": true,
+            "streaming": true,
+            "tools": true,
+            "contracts": true,
+            "scope": "coarse"
+        },
+        "args": args,
+        "env": {},
+        "skills": "catalog-only",
+        "system": "prompt-prefix"
+    })
+}
+
 fn candidate(id: &str, path: Option<&str>) -> Result<(String, String, PathBuf), String> {
     if let Some(path) = path {
         let binary = PathBuf::from(path);
@@ -300,7 +406,10 @@ fn candidate(id: &str, path: Option<&str>) -> Result<(String, String, PathBuf), 
         let display = crate::discovery::known_agent_display(id).unwrap_or(id).to_string();
         return Ok((id.to_string(), display, found));
     }
-    Err(format!("没有在 PATH 里找到 {id}；先安装，或用 path 指定入口"))
+    Err(format!(
+        "没有在 PATH 里找到 {id}。先按官方文档安装它；装好后再点一次“检查并登记”。\
+         也可以指定可执行文件的完整路径。"
+    ))
 }
 
 fn render_args(args: &[&str]) -> String {

@@ -39,7 +39,7 @@ export const agentRowOf = engine => {
   const name = engine.name ?? engine.id
   // 原因只从这一份规则来：能用的不给原因，不能用的说清楚为什么。
   const reason = engine?.state === 'unsupported'
-    ? '装了，但还没接入；点“登记”试一次，它自己会说明能做什么。'
+    ? '装了，但还没接入；点“检查并登记”，它自己会说明能做什么。'
     : engineBlockReason(engine)
   return {
     id: engine.id,
@@ -166,7 +166,7 @@ export function EngineSettings({ open = false, engines = [], issue = '', onRefre
                   className: 'crew-agent-action',
                   disabled: registering !== '',
                   onClick: () => void runRegister(row.id),
-                }, registering === row.id ? '正在登记…' : '登记')
+                }, registering === row.id ? '正在检查…' : '检查并登记')
                 : null)
             : null))),
     note === '' ? null : h('p', { className: 'crew-field-hint', role: 'status' }, note),

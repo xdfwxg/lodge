@@ -28,6 +28,7 @@ pub enum Dialect {
 pub enum ProfileDriver {
     ExecJson,
     PiRpc,
+    Acp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,6 +246,7 @@ fn parse(text: &str) -> Option<&'static Profile> {
     };
     let driver = match value.get("driver").and_then(Value::as_str).unwrap_or("exec-json") {
         "pi-rpc" => ProfileDriver::PiRpc,
+        "acp" => ProfileDriver::Acp,
         _ => ProfileDriver::ExecJson,
     };
     let models = value.get("models");

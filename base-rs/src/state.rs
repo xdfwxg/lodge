@@ -68,6 +68,9 @@ pub fn driver_kind_of(bot: &serde_json::Value) -> DriverKind {
             Some(profile) if profile.driver == crate::drivers::profiles::ProfileDriver::PiRpc => {
                 DriverKind::Pi
             }
+            Some(profile) if profile.driver == crate::drivers::profiles::ProfileDriver::Acp => {
+                DriverKind::Acp(profile.id)
+            }
             Some(profile) => DriverKind::ExecJson(profile.id),
             None => DriverKind::Unsupported,
         },
