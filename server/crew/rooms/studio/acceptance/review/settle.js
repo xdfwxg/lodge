@@ -135,6 +135,19 @@ export const settleReview = ({
       })
     }
   } else {
+    // 没有一位验收员真的判了“不通过”：这一轮只是没凑齐（超时、判定无效）。
+    // 这不是把执行官的工作退回——退回会让它按一条并不存在的意见重做。
+    // 让房间停在“复核没拿到结论”，人可以再叫一次复核，或自己决定退回重做。
+    const rejectedByVerifier = (round.rejects ?? 0) > 0
+    if (!rejectedByVerifier) {
+      store.appendEvent(roomId, 'review.incomplete', {
+        stage: pending.stage,
+        passed,
+        total,
+        reason: round.finishReason ?? 'timeout',
+      })
+      return true
+    }
     const stage = room.stages?.[pending.stage]
     const stageTitle = stage?.title ?? ''
     const reason = String(

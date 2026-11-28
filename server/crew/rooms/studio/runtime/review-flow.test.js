@@ -542,7 +542,7 @@ test('a PASS must cover the stage deliverable before it counts', async () => {
   store.appendMessage('room-1', {
     kind: 'evidence',
     authorId: 'executor',
-    meta: { stage: 0, kind: 'result', diff: '', changedFiles: ['README.md'] },
+    meta: { stage: 0, kind: 'result', resultText: '', diff: '', changedFiles: ['README.md'] },
   })
   const sent = []
   const review = createReviewCoordinator({
@@ -1262,4 +1262,55 @@ test('a parallel stage reduced to one worker still asks for a review', async () 
     2,
     '集成后的结果写第二份证据',
   )
+})
+
+
+test('one valid PASS and one invalid verdict is not a rejection of the work', async () => {
+  const room = makeRoom({
+    verifiers: ['verifier', 'verifier-2'],
+    members: [
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+      { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
+      { id: 'verifier-2', name: '验收员乙', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver-2', name: 'Verifier 2' } },
+    ],
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    authorId: 'executor',
+    meta: { stage: 0, kind: 'result', diff: '', changedFiles: ['README.md'] },
+  })
+  const sent = []
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    updateTasks: () => {},
+  })
+  await review.request(0)
+  const call = { name: 'mcp__lodge_gate__submit_verdict', input: JSON.stringify({ decision: 'PASS', reason: '好了', outsideDiff: '无', coverage: [{ item: '别的要求', evidence: '读了 README.md' }] }) }
+  // 甲 交了一个没覆盖要求的 PASS：会被催一次，再犯就作废。
+  await review.consume({ turn: { reply: '' }, memberId: 'verifier', turnId: 't1', room, calls: [call, proofCall] })
+  await review.consume({ turn: { reply: '' }, memberId: 'verifier', turnId: 't2', room, calls: [call, proofCall] })
+  // 甲 这一票已经被作废：说清是“没拿到有效结论”，不是退回。
+  // 乙 这次给了有效的 PASS，但只有一票；这一轮没有“不通过”，不能把工作退回。
+  const okCoverage = [{ item: 'ship it', evidence: '读了 README.md' }]
+  await review.consume({
+    turn: { reply: '' },
+    memberId: 'verifier-2',
+    turnId: 't3',
+    room,
+    calls: [{
+      name: 'mcp__lodge_gate__submit_verdict',
+      input: JSON.stringify({ decision: 'PASS', reason: '好了', outsideDiff: '无', coverage: okCoverage, falsify: [{ command: 'node --test' }] }),
+    }, proofCall],
+  })
+  assert.ok(!store.messages.some(message => /验收退回了第/.test(message.text ?? '')), '没有人判不通过，就不该说退回')
+  assert.ok(!store.messages.some(message => message.kind === 'rework'))
+  assert.ok(store.events.some(event => event.type === 'review.incomplete'))
 })
