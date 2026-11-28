@@ -15,7 +15,8 @@ export function Segmented({ label, options = [], value, onChange = () => {}, dis
     type: 'button',
     className: 'crew-seg-item',
     'aria-pressed': item.value === value,
-    disabled,
+    disabled: disabled || item.disabled === true,
+    title: item.title,
     onClick: () => onChange(item.value),
   }, item.label)))
 }

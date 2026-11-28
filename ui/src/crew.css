@@ -1036,15 +1036,13 @@ body[data-side=rail] .crew-side-me{justify-content:center;padding:8px 0}
 /* The only new-room entry: a small popover, not another full surface. */
 
 /* 房间权限：一屏三组单选，选中态靠描边和底色，不靠放大字号。 */
-.crew-permission{width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto}
-.crew-permission-groups{display:flex;flex-direction:column;gap:16px;padding:4px 2px 8px}
-.crew-permission-group{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;border:0}
-.crew-permission-group legend{padding:0;font-weight:600;font-size:var(--bt-text-label)}
-.crew-permission-hint{margin:0;color:var(--bt-ink-3);font-size:var(--bt-text-helper)}
-.crew-permission-options{display:flex;flex-wrap:wrap;gap:8px}
-.crew-permission-option{display:flex;align-items:center;gap:7px;padding:7px 11px;border:1px solid var(--bt-line-2);border-radius:9px;cursor:pointer;font-size:var(--bt-text-label)}
-.crew-permission-option[data-checked=true]{border-color:var(--bt-accent);background:var(--bt-accent-wash);font-weight:600}
-.crew-permission-option input{margin:0}
+/* 一行一个决定：左边是这项管什么，右边一条滑块；不再为大按钮留边框和单选圆点。 */
+.crew-permission{width:min(460px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto}
+.crew-permission-groups{display:flex;flex-direction:column;padding:2px 2px 10px}
+.crew-permission-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 2px;border-top:1px solid var(--bt-line)}
+.crew-permission-row:first-child{border-top:0}
+.crew-permission-row-label{flex:none;font-size:var(--bt-text-label);color:var(--bt-ink)}
+.crew-permission .crew-seg{flex:none}
 .crew-side-members-policy{margin:6px 2px 0;color:var(--bt-ink-3);font-size:var(--bt-text-helper)}
 
 .crew-desktop-option {

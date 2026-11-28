@@ -12,16 +12,19 @@ test('the room permission dialog shows the three choices and their defaults', as
 
   const dialog = page.getByRole('dialog', { name: '房间权限' })
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('heading', { name: '这间房能做什么' })).toBeVisible()
-  await expect(dialog.getByRole('radio', { name: '直接改工作副本' })).toBeChecked()
-  await expect(dialog.getByRole('radio', { name: '模型 + 允许的网站' })).toBeChecked()
-  await expect(dialog.getByRole('radio', { name: '高风险动作先问我' })).toBeChecked()
+  await expect(dialog.getByRole('heading', { name: '权限' })).toBeVisible()
+  // 一行一个决定：每行左边是这项管什么，右边一条两档滑块。
+  const files = dialog.getByRole('group', { name: '改文件' })
+  const external = dialog.getByRole('group', { name: '外部动作' })
+  await expect(files.getByRole('button', { name: '允许' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(dialog.getByRole('button', { name: '允许上网' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(external.getByRole('button', { name: '每次询问' })).toHaveAttribute('aria-pressed', 'true')
 
   // 示例房的成员不是 pi，“只连模型”落不下去，所以必须禁用而不是假装可选。
-  await expect(dialog.getByRole('radio', { name: '只连模型' })).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: '只连模型' })).toBeDisabled()
   // 换一档后取消，不改房间。
-  await dialog.getByRole('radio', { name: '每一步都问我（改文件、跑命令）' }).check()
-  await expect(dialog.getByRole('radio', { name: '每一步都问我（改文件、跑命令）' })).toBeChecked()
+  await files.getByRole('button', { name: '每次询问' }).click()
+  await expect(files.getByRole('button', { name: '每次询问' })).toHaveAttribute('aria-pressed', 'true')
   await dialog.getByRole('button', { name: '取消' }).click()
   await expect(dialog).toHaveCount(0)
 })

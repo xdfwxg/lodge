@@ -16,16 +16,16 @@ const KEYS = Object.freeze({
 // 界面用同一份词；短标签放状态行，长标签放设置项。
 export const ROOM_POLICY_OPTIONS = Object.freeze({
   files: Object.freeze([
-    Object.freeze({ value: 'direct', label: '直接改工作副本', short: '改文件直接做' }),
-    Object.freeze({ value: 'confirm', label: '每一步都问我（改文件、跑命令）', short: '每步先问' }),
+    Object.freeze({ value: 'direct', label: '直接改工作副本', short: '改文件直接做', seg: '允许' }),
+    Object.freeze({ value: 'confirm', label: '每一步都问我（改文件、跑命令）', short: '每步先问', seg: '每次询问' }),
   ]),
   network: Object.freeze([
-    Object.freeze({ value: 'proxy', label: '模型 + 允许的网站', short: '模型 + 允许的网站' }),
-    Object.freeze({ value: 'model', label: '只连模型', short: '只连模型' }),
+    Object.freeze({ value: 'proxy', label: '模型 + 允许的网站', short: '模型 + 允许的网站', seg: '允许上网' }),
+    Object.freeze({ value: 'model', label: '只连模型', short: '只连模型', seg: '只连模型' }),
   ]),
   external: Object.freeze([
-    Object.freeze({ value: 'ask', label: '高风险动作先问我', short: '外部动作先问' }),
-    Object.freeze({ value: 'auto', label: '直接做，不问我', short: '外部动作直接做' }),
+    Object.freeze({ value: 'auto', label: '直接做，不问我', short: '外部动作直接做', seg: '允许' }),
+    Object.freeze({ value: 'ask', label: '高风险动作先问我', short: '外部动作先问', seg: '每次询问' }),
   ]),
 })
 
