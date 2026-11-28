@@ -1,19 +1,17 @@
 import { useEffect, useState } from 'react'
-import { loadProfile } from '../profile.js'
 
-// 服务端资料是全局真相；本地只负责首屏。
+// 服务端资料是全局唯一一份：这里只做“首屏还没有资料”到“拿到了”的过渡。
 export const useProfileSync = serverProfile => {
-  const [profile, setProfile] = useState(loadProfile)
+  const [profile, setProfile] = useState(() => serverProfile ?? null)
 
   useEffect(() => {
-    const next = serverProfile
-    if (next === undefined || next === null) return
-    const name = typeof next.name === 'string' && next.name !== '' ? next.name : '你'
-    const avatar = next.avatar ?? null
+    if (serverProfile === undefined || serverProfile === null) return
+    const name = typeof serverProfile.name === 'string' ? serverProfile.name : ''
+    const avatar = serverProfile.avatar ?? null
     setProfile(current => (
-      current.name === name && current.avatar === avatar ? current : { name, avatar }
+      current !== null && current.name === name && current.avatar === avatar ? current : { name, avatar }
     ))
   }, [serverProfile?.name, serverProfile?.avatar])
 
-  return [profile, setProfile]
+  return profile
 }

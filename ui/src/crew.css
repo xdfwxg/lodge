@@ -983,7 +983,8 @@ details[open]>summary::before{transform:rotate(90deg)}
 .crew-side-me-avatar img{width:100%;height:100%;object-fit:cover}
 .crew-side-me-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:500;color:var(--bt-ink)}
 .crew-side-me:hover .crew-side-me-name{color:var(--bt-ink)}
-.crew-side-me-more{margin-left:auto;flex:none;font-size:14px;line-height:1;color:var(--bt-ink-4)}
+.crew-side-me-more{margin-left:auto;flex:none;display:flex;align-items:center;color:var(--bt-ink-4)}
+.crew-side-me-more::before{content:'';width:5px;height:5px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg)}
 .crew-side-me:hover .crew-side-me-more{color:var(--bt-ink-3)}
 body[data-side=rail] .crew-side-me{justify-content:center;padding:8px 0}
 
@@ -1017,6 +1018,12 @@ body[data-side=rail] .crew-side-me{justify-content:center;padding:8px 0}
 .crew-settings-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .crew-settings-actions .crew-ghost{height:34px;padding:0 14px;font-size:var(--bt-text-label)}
 .crew-settings-actions .crew-link{font-size:var(--bt-text-helper)}
+.crew-email-pill{display:inline-flex;align-items:center;gap:6px;max-width:100%;height:24px;padding:0 10px;border-radius:999px;background:var(--bt-shade-2);color:var(--bt-ink-2);font-size:var(--bt-text-helper);line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crew-email-pill-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--bt-ink-4)}
+.crew-email-pill[data-tone=ok]{background:var(--bt-success-wash);color:var(--bt-success-text)}
+.crew-email-pill[data-tone=ok] .crew-email-pill-dot{background:var(--bt-green)}
+.crew-email-pill[data-tone=dirty]{background:var(--bt-warning-wash);color:var(--bt-warning-text)}
+.crew-email-pill[data-tone=dirty] .crew-email-pill-dot{background:var(--bt-warning-text)}
 .crew-email-known{display:flex;align-items:center;gap:6px;min-width:0;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-2)}
 .crew-email-known-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--bt-green)}
 .crew-email-status{margin:0;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-3)}

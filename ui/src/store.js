@@ -41,8 +41,11 @@ export function createStore() {
   const seen = new Set()
   const listeners = new Set()
 
-  const emit = next => {
-    state = next
+  // 一条 SSE patch 一次通知会把整个界面在同一次渲染里推进几十次；加载时消息成串到达，
+  // React 的嵌套更新上限就是这么撞到的。状态照旧立即更新，通知合并到下一帧发一次。
+  let notified = null
+  const flush = () => {
+    notified = null
     for (const listener of listeners) {
       // 一个界面订阅者抛错，不能把已经成功的建房/改名动作倒过来说成失败。
       try {
@@ -51,6 +54,14 @@ export function createStore() {
         console.error('[lodge] store listener failed', error)
       }
     }
+  }
+  const emit = next => {
+    state = next
+    if (notified !== null) return
+    // 窗口在后台时 rAF 不跑；通知（桌面的未读/提醒）不能跟着停，就退回定时器。
+    notified = typeof globalThis.requestAnimationFrame === 'function' && globalThis.document?.hidden !== true
+      ? globalThis.requestAnimationFrame(flush)
+      : setTimeout(flush, 0)
   }
   const patch = next => emit({ ...state, ...next })
   const lastSeq = () => Math.max(0, ...state.rooms.flatMap(room => room.messages.map(message => message.seq ?? 0)))

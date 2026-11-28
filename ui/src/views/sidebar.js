@@ -299,17 +299,16 @@ function Sidebar({ state, onSelect, onNew, onRename, onArchive, onDelete, onRoun
         : h('button', {
           type: 'button',
           className: 'crew-side-me',
-          'aria-label': profile.name,
           onClick: onProfile,
         },
         h('span', { className: 'crew-side-me-avatar', 'aria-hidden': 'true' },
           h(ProfileMark, { profile })),
         collapsed
-          ? null
+          ? h('span', { className: 'visually-hidden' }, profile.name)
           : h('span', { className: 'crew-side-me-name' }, profile.name),
         collapsed
           ? null
-          : h('span', { className: 'crew-side-me-more', 'aria-hidden': 'true' }, '›'))))
+          : h('span', { className: 'crew-side-me-more', 'aria-hidden': 'true' }))))
 }
 
 export { Sidebar }

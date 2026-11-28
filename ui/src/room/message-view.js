@@ -6,6 +6,7 @@ import { QuestionCard } from './question-card.js'
 import { hostLabelOf } from './host.js'
 import { cardStateOf } from '../../../shared/attempt.js'
 import { formatAttachmentBytes, splitAttachmentTags } from '../../../shared/attachments.js'
+import { DEFAULT_HUMAN_NAME } from '../../../shared/human-profile.js'
 
 // 共享层只处理两种房型都存在的消息；专属类型由各自的渲染器先接管。
 
@@ -91,7 +92,7 @@ export const renderSharedMessage = ({
         : h('span', { className: 'crew-human-label' }, `直接问 ${direct.join('、')}`),
       message.kind === 'human-context'
         ? h('span', { className: 'crew-human-label' }, '补充上下文')
-        : direct.length > 0 || humanName === '' || humanName === '你'
+        : direct.length > 0 || humanName === '' || humanName === DEFAULT_HUMAN_NAME
           ? null
           : h('span', { className: 'crew-human-name' }, humanName),
       h('div', { className: 'bt-ububble' },

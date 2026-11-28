@@ -14,6 +14,7 @@ export const createServiceQueries = ({
   roles,
   roomFiles,
   files,
+  profileOf = null,
 }) => {
   const {
     readRoom,
@@ -61,9 +62,11 @@ export const createServiceQueries = ({
       roles,
       features,
       roomTypes: listRoomTypes(),
-      profile: typeof store.readProfile === 'function'
-        ? store.readProfile()
-        : { name: '', avatar: null, updatedAt: null },
+      profile: typeof profileOf === 'function'
+        ? profileOf()
+        : typeof store.readProfile === 'function'
+          ? store.readProfile()
+          : { name: '', avatar: null, updatedAt: null },
       rooms: rooms.map(room => {
         const presentation = roomPresentationOfRoom(room)
         const ordered = readRecentMessages(room.id)

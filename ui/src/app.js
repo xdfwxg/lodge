@@ -6,7 +6,6 @@ import { RoundView } from './views/round-view.js'
 import { RoomRoundsView } from './views/rounds-view.js'
 import { LODGE_ROOM_ID } from '../../shared/lodge.js'
 import { ProfileDialog } from './profile-dialog.js'
-import { saveProfile } from './profile.js'
 import { useProfileSync } from './app/use-profile-sync.js'
 import { useAttention } from './app/use-attention.js'
 import { onCommand, onOpenRoom } from './system.js'
@@ -17,7 +16,7 @@ import { startupNoticeOf } from './app/startup.js'
 export function App() {
   const store = useMemo(createStore, [])
   const state = useStore(store)
-  const [profile, setProfile] = useProfileSync(state.profile)
+  const profile = useProfileSync(state.profile)
   const [profileOpen, setProfileOpen] = useState(false)
   // 定时目标的 run 房是历史，不占侧栏和菜单；目标本身仍是同一行。
   const { orderedRooms, sidebarRooms, needsText } = useAttention(state.rooms)
@@ -196,15 +195,13 @@ export function App() {
     dialogNode,
     h(ProfileDialog, {
       open: profileOpen,
-      profile,
+      profile: profile ?? { name: '', avatar: null },
       store,
       engines: state.engines ?? [],
       enginesIssue: state.enginesIssue ?? '',
       onRefresh: () => store.refresh(),
       onClose: () => setProfileOpen(false),
-      onSave: next => {
-        setProfile(saveProfile(next))
-        void store.saveProfile(next)
-      },
+      // 保存后由服务端返回的资料更新这一屏；本地不再存第二份昵称。
+      onSave: next => { void store.saveProfile(next) },
     }))
 }

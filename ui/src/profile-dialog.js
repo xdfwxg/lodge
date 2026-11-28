@@ -28,7 +28,7 @@ export function ProfileDialog({ open, profile, store = null, engines = [], engin
   // 最近一次读回或保存成功的邮箱草稿；「完成」会先保存这份改动，避免填完直接关掉时丢掉。
   const [emailSaved, setEmailSaved] = useState(null)
   const fileRef = useRef(null)
-  const overlay = useOverlay({ label: '你', onClose, active: open })
+  const overlay = useOverlay({ label: '个人资料', onClose, active: open })
 
   useEffect(() => {
     if (!open) return
@@ -146,7 +146,7 @@ export function ProfileDialog({ open, profile, store = null, engines = [], engin
       className: 'crew-dialog crew-profile',
       role: 'dialog',
       'aria-modal': 'true',
-      'aria-label': '你',
+      'aria-label': '个人资料',
       onClick: event => event.stopPropagation(),
     },
     h('div', { className: 'crew-profile-body' },
@@ -200,7 +200,16 @@ export function ProfileDialog({ open, profile, store = null, engines = [], engin
       h('div', { className: 'crew-profile-section' },
         h('div', { className: 'crew-profile-row crew-profile-row-flat' },
           h('span', { className: 'crew-profile-label' }, '邮箱'),
-          h('span', { className: 'crew-profile-value' }, emailStatus),
+          email === null
+            ? h('span', { className: 'crew-profile-value' }, emailStatus)
+            : h('span', { className: 'crew-profile-value' },
+              h('span', {
+                className: 'crew-email-pill',
+                'data-tone': emailDirty ? 'dirty' : (email.configured === true ? 'ok' : 'off'),
+                title: emailDirty ? '还没保存' : (email.configured === true ? email.from : ''),
+              },
+              h('span', { className: 'crew-email-pill-dot', 'aria-hidden': 'true' }),
+              emailDirty ? '还没保存' : email.configured === true ? email.from : '还没连接')),
           h('button', {
             type: 'button',
             className: 'crew-link',

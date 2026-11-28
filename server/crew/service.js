@@ -43,7 +43,7 @@ import { systemNotice } from './notices.js'
 import { alreadyReceived, normalizeWebhookEvent, verifyWebhookToken, webhookPathOf } from './webhook.js'
 import { plainRuntimeError } from './base-error.js'
 import { INTERNAL_PROMPT_MARKER } from './internal-prompts.js'
-import { cleanHumanName, setCurrentHumanName } from './human-name.js'
+import { cleanHumanName, effectiveHumanName, setCurrentHumanName } from './human-name.js'
 import { isAttachmentName, textOfFile } from './attachments.js'
 import {
   ATTACHMENT_FILE_MAX_BYTES,
@@ -64,7 +64,9 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
       ? store.readProfile()
       : { name: '', avatar: null, updatedAt: null }
   )
-  let profile = readStoredProfile()
+  // 资料只有一份：读出来就把默认称呼补上，界面和提示词都读这份。
+  const stored = readStoredProfile()
+  let profile = { ...stored, name: effectiveHumanName(stored.name) }
   setCurrentHumanName(profile.name)
 
   const queries = createServiceQueries({
@@ -73,6 +75,8 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
     roles,
     roomFiles,
     files,
+    // 资料是这份（默认称呼已补上），不要再从库里另读一份。
+    profileOf: () => profile,
   })
   const memoryRoom = room => {
     if (typeof room.completedCommit === 'string' && room.completedCommit !== '') return room
@@ -313,14 +317,13 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
 
   // 用户改过名字后，下一次说话把房间里的称呼一起更新；提示词和历史都用这个名字。
   const saveHumanProfile = input => {
-    const raw = cleanHumanName(input?.name)
-    const name = raw === '你' ? '' : raw
+    const name = cleanHumanName(input?.name)
     const avatar = typeof input?.avatar === 'string' &&
       input.avatar.startsWith('data:image/') &&
       input.avatar.length <= 512 * 1024
       ? input.avatar
       : null
-    const next = { name, avatar, updatedAt: Date.now() }
+    const next = { name: effectiveHumanName(name), avatar, updatedAt: Date.now() }
     profile = typeof store.writeProfile === 'function' ? store.writeProfile(next) : next
     setCurrentHumanName(profile.name)
     // 全局资料也是全局窗口的事实：改名后所有打开的窗口立即读到同一份。

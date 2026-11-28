@@ -1,13 +1,13 @@
 import { createElement as h } from 'react'
 import { profileInitial } from './profile.js'
 
-// 默认的“你”用一个人形，而不是把“你”字写两遍（头像一次、名字一次）。
+// 有名字就显示首字；没名字才退回人形。
 export function ProfileMark({ profile }) {
   if (typeof profile?.avatar === 'string' && profile.avatar !== '') {
     return h('img', { src: profile.avatar, alt: '' })
   }
   const name = typeof profile?.name === 'string' ? profile.name.trim() : ''
-  if (name !== '' && name !== '你') return profileInitial(profile)
+  if (name !== '') return profileInitial(profile)
   return h('svg', {
     viewBox: '0 0 24 24',
     width: 16,

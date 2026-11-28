@@ -7,6 +7,7 @@ import { createReviewCoordinator } from '../acceptance/review.js'
 import { createStageStarter } from '../plan/stage.js'
 import { createLiveTurns } from './turns.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'
+import { DEFAULT_HUMAN_NAME } from '../../../../../shared/human-profile.js'
 
 test('a rejected stage routes the planner decision to the executor or the human', async () => {
   const room = makeRoom({
@@ -837,7 +838,7 @@ test('a rework note reaches the worker even when the planner speaks without @', 
     enqueue: task => task(),
   })
   await starter.startStage(room, 0, { rework: true, note: '版本号 1.2.0' })
-  assert.match(plannerPrompts[0], /用户补充（原文，必须保留）：版本号 1.2.0/)
+  assert.match(plannerPrompts[0], new RegExp(`${DEFAULT_HUMAN_NAME}补充（原文，必须保留）：版本号 1.2.0`))
   assert.equal(prompts.length, 1)
   assert.equal(prompts[0].memberId, 'executor')
   assert.match(prompts[0].prompt, /版本号 1.2.0/)

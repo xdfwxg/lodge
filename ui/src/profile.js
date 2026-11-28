@@ -1,36 +1,11 @@
-const PROFILE_KEY = 'lodge.profile'
-
-export const emptyProfile = () => ({ name: '你', avatar: null })
-
-export const loadProfile = () => {
-  try {
-    const raw = globalThis.localStorage?.getItem(PROFILE_KEY)
-    if (typeof raw !== 'string' || raw === '') return emptyProfile()
-    const value = JSON.parse(raw)
-    const name = typeof value?.name === 'string' && value.name.trim() !== '' ? value.name.trim().slice(0, 20) : '你'
-    const avatar = typeof value?.avatar === 'string' && value.avatar.startsWith('data:image/') ? value.avatar : null
-    return { name, avatar }
-  } catch {
-    return emptyProfile()
-  }
-}
-
-export const saveProfile = profile => {
-  const name = typeof profile?.name === 'string' && profile.name.trim() !== '' ? profile.name.trim().slice(0, 20) : '你'
-  const avatar = typeof profile?.avatar === 'string' && profile.avatar.startsWith('data:image/') ? profile.avatar : null
-  try {
-    globalThis.localStorage?.setItem(PROFILE_KEY, JSON.stringify({ name, avatar }))
-  } catch {
-    // 存不下头像时只影响下次打开；当前这一屏仍然用新值。
-  }
-  return { name, avatar }
-}
+// 用户资料只有服务端一份（`/api/state` 的 profile）：名字、头像都从那里读，
+// 这里只留纯显示与本地图片处理。
 
 export const profileInitial = profile => (
-  typeof profile?.name === 'string' && profile.name.trim() !== '' ? profile.name.trim().slice(0, 1) : '你'
+  typeof profile?.name === 'string' && profile.name.trim() !== '' ? profile.name.trim().slice(0, 1) : ''
 )
 
-// 头像在本地裁成 128px 方图再存，避免把整张照片塞进 localStorage。
+// 头像先裁成 128px 方图再上传，别把整张照片塞进资料里。
 export const readAvatar = file => new Promise((resolve, reject) => {
   if (file === null || file === undefined || !String(file.type ?? '').startsWith('image/')) {
     reject(new Error('选一张图片'))

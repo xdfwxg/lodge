@@ -3,6 +3,7 @@ import test from 'node:test'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { renderSharedMessage } from './message-view.js'
+import { DEFAULT_HUMAN_NAME } from '../../../shared/human-profile.js'
 
 const render = (message, byId = {}) => renderToStaticMarkup(renderSharedMessage({
   room: { id: 'room-1', humanName: '你', members: [] },
@@ -88,4 +89,20 @@ test('bold around Chinese punctuation renders instead of showing raw stars', () 
   }))
   assert.match(html, /<strong>/)
   assert.doesNotMatch(html, /\*\*/)
+})
+
+test('the default human name stays off the timeline, a chosen name shows', () => {
+  const human = { id: 'm-human', kind: 'chat', authorId: 'you', text: '看这里' }
+  const asDefault = renderToStaticMarkup(renderSharedMessage({
+    room: { id: 'room-1', humanName: DEFAULT_HUMAN_NAME, members: [] },
+    byId: {},
+    message: human,
+  }))
+  assert.doesNotMatch(asDefault, /crew-human-name/)
+  const asChosen = renderToStaticMarkup(renderSharedMessage({
+    room: { id: 'room-1', humanName: '小千', members: [] },
+    byId: {},
+    message: human,
+  }))
+  assert.match(asChosen, /crew-human-name[^>]*>小千</)
 })
