@@ -37,6 +37,36 @@ export const checkEngines = async (kinds = []) => {
   return Array.isArray(response.body.engines) ? response.body.engines : []
 }
 
+// 注册一台还没接入的 Agent：基座跑一次冒烟回合、写出画像。
+// 会执行这台程序，所以只在用户点“注册”时调用；桌面版走主进程桥。
+export const registerEngine = async ({ id = '', path = '' } = {}) => {
+  const target = '/api/engines/register'
+  const payload = {
+    ...(typeof id === 'string' && id !== '' ? { id } : {}),
+    ...(typeof path === 'string' && path !== '' ? { path } : {}),
+  }
+  const bridge = globalThis.lodge?.request
+  const response = typeof bridge === 'function'
+    ? await bridge(target, payload).then(result => ({
+      ok: result?.ok === true,
+      status: Number(result?.status ?? 0),
+      body: result?.body ?? {},
+    }))
+    : await fetch(target, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then(async raw => ({
+      ok: raw.ok,
+      status: raw.status,
+      body: await raw.json().catch(() => ({})),
+    }))
+  if (!response.ok) {
+    throw new Error(response.body?.error ?? `没能注册这台 Agent（HTTP ${response.status}）`)
+  }
+  return Array.isArray(response.body.engines) ? response.body.engines : []
+}
+
 export const loginRuntime = async id => {
   const login = globalThis.lodge?.loginRuntime
   if (typeof login !== 'function') throw new Error('内置 Agent 登录只支持 Lodge 桌面版')

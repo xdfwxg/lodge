@@ -20,11 +20,11 @@ test('the three role prompts are the latest contract', () => {
   assert.match(verifier, /合格说“规划师，可以收尾了”，不合格说“执行官，按上面的意见改一下”/)
   // 下一棒由系统投递；成员只写名字，不写 @。
   assert.match(lead, /系统负责把任务送到对方手里/)
-  assert.match(lead, /不要写 @/)
+  assert.match(lead, /不带 @|不要写 @/)
   assert.match(worker, /系统负责投递/)
   assert.match(worker, /不要写 @/)
   assert.match(verifier, /系统负责投递/)
-  assert.match(verifier, /不要写 @/)
+  assert.match(verifier, /不带 @/)
   for (const prompt of [lead, worker, verifier]) {
     assert.doesNotMatch(prompt, /最后一行必须 @|最后一行只写 @|交接必须 @|@ 下一位/)
   }

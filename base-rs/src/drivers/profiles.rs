@@ -1,0 +1,408 @@
+//! 引擎画像：一台本机 Agent 怎么起、说什么方言、能做什么，全写在一份 JSON 里。
+//!
+//! 加一个新引擎 = 加一份画像（内置 `base-rs/profiles/`，或用户目录 `~/.lodge/agents/`），
+//! 不再为它写一个驱动模块。驱动只认协议（`dialect`）和几个装配开关（MCP、技能、系统提示）。
+//!
+//! 画像在启动时读一次，字符串泄漏成 `'static`：它们和进程同寿，和静态表没有区别，
+//! 这样发现层、驱动分发和回合装配都能继续用 `&'static str`，不必把生命周期带进整条链。
+
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use serde_json::Value;
+
+use super::Capabilities;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dialect {
+    /// `codex exec --json`：item.started/completed + turn.completed。
+    CodexExecJson,
+    /// `claude -p --output-format stream-json`：system/assistant/user/result。
+    ClaudeStreamJson,
+    /// 只认正文：每次一行到几行文本，没有工具事件（最低档）。
+    PlainText,
+}
+
+/// 这台引擎由哪种协议驱动：一次性 CLI（画像描述一切）还是常驻 RPC（各自的协议模块）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProfileDriver {
+    ExecJson,
+    PiRpc,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum McpMode {
+    /// `-c mcp_servers.<name>.command=…`（codex）。
+    CodexConfig,
+    /// `--mcp-config=<file> --strict-mcp-config`（claude、ACP 之外的一次性 CLI）。
+    JsonFile,
+    /// 这一版没有可用的 MCP 通道。
+    None,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkillsMode {
+    /// `$CODEX_HOME/skills/<name>/SKILL.md`，由 CLI 自己发现。
+    CodexSkills,
+    /// 一个只有 `use_skill` 的 stdio MCP 服务器。
+    SkillMcp,
+    /// 清单进系统提示，正文不提供（最低档）。
+    CatalogOnly,
+    None,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SystemMode {
+    /// 把角色与技能清单拼在提示词前面（codex 没有 system prompt 参数）。
+    PromptPrefix,
+    /// 走 `--append-system-prompt`（claude）。
+    AppendFlag,
+}
+
+#[derive(Debug)]
+pub struct Profile {
+    pub id: &'static str,
+    pub display: &'static str,
+    pub driver: ProfileDriver,
+    pub binary_env: &'static str,
+    /// 显式入口（注册时写下的绝对路径）；空就按 PATH 找。
+    pub binary_path: &'static str,
+    pub binaries: &'static [&'static str],
+    pub help_args: &'static [&'static str],
+    pub required_flags: &'static [&'static str],
+    pub default_model: &'static str,
+    /// 模型从哪来：`cli`（CLI 自己的配置）、`pi-settings`（pi 的 settings.json）、空（画像的 default）。
+    pub model_source: &'static str,
+    pub model_label: &'static str,
+    pub capabilities: Capabilities,
+    pub dialect: Dialect,
+    pub mcp: McpMode,
+    pub skills: SkillsMode,
+    pub system: SystemMode,
+    /// 原生工具面：怎么把租约里的 read/write/exec 翻成这台引擎的工具名。
+    /// `flag` 为空表示这一版不给工具。
+    pub tools_flag: &'static str,
+    pub tools_empty: &'static str,
+    pub tools_map: &'static [(&'static str, &'static [&'static str])],
+    /// 有工具时进哪个权限模式（claude 的 `bypassPermissions`）；空就不传。
+    pub permission_mode: &'static str,
+    /// 参数模板；`{model}` `{sandbox}` `{scratch}` 逐项替换，`{prompt}` 传提示词，
+    /// `{mcp}` 展开成 0..n 个参数（不同引擎的 MCP 形状不同）。
+    pub args: &'static [&'static str],
+    /// 额外环境变量；值支持同样的占位符。
+    pub env: &'static [(&'static str, &'static str)],
+    /// 凭据：从文件读一行注入环境变量（codex 的 DeepSeek key）。文件不存在就照常起进程。
+    /// 第三项是可选的覆盖环境变量（测试/多账号用）。
+    pub credentials: &'static [(&'static str, &'static str, &'static str)],
+    /// 失败原因的前缀，例如“codex 报告失败”。
+    pub failure_prefix: &'static str,
+}
+
+static PROFILES: OnceLock<std::sync::RwLock<Vec<&'static Profile>>> = OnceLock::new();
+
+const BUILTIN: &[&str] = &[
+    include_str!("../../profiles/pi.json"),
+    include_str!("../../profiles/codex.json"),
+    include_str!("../../profiles/claude.json"),
+];
+
+/// 用户级画像目录：这台机器的用户自己加的引擎，不经过我们发版。
+fn user_profile_dir() -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_default();
+    PathBuf::from(home).join(".lodge").join("agents")
+}
+
+fn registry() -> &'static std::sync::RwLock<Vec<&'static Profile>> {
+    PROFILES.get_or_init(|| std::sync::RwLock::new(load()))
+}
+
+fn load() -> Vec<&'static Profile> {
+    let mut profiles: Vec<&'static Profile> = Vec::new();
+        for text in BUILTIN {
+            if let Some(profile) = parse(text) {
+                profiles.push(profile);
+            }
+        }
+        // 用户画像同名覆盖内置：这台机器自己的事实优先。
+        if let Ok(entries) = std::fs::read_dir(user_profile_dir()) {
+            let mut paths: Vec<PathBuf> = entries
+                .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json"))
+                .collect();
+            paths.sort();
+            for path in paths {
+                let Ok(text) = std::fs::read_to_string(&path) else { continue };
+                let Some(profile) = parse(&text) else {
+                    eprintln!("lodge-base-slice: 画像读不了：{}", path.display());
+                    continue;
+                };
+                if let Some(slot) = profiles.iter_mut().find(|item| item.id == profile.id) {
+                    *slot = profile;
+                } else {
+                    profiles.push(profile);
+                }
+            }
+        }
+        profiles
+}
+
+/// 每次读都拿当前注册表的一份快照：注册新引擎后，发现层下一次就能看到它。
+pub fn all() -> Vec<&'static Profile> {
+    registry().read().map(|list| list.clone()).unwrap_or_default()
+}
+
+pub fn find(id: &str) -> Option<&'static Profile> {
+    registry()
+        .read()
+        .ok()
+        .and_then(|list| list.iter().find(|profile| profile.id == id).copied())
+}
+
+/// 重新读画像（注册完一台新引擎后调用）。已泄漏的字符串随进程存活，量级是几十台引擎。
+pub fn reload() {
+    if let Ok(mut list) = registry().write() {
+        *list = load();
+    }
+}
+
+/// 把一台自动识别的引擎写进用户画像目录；同名覆盖内置。
+pub fn register(profile: &Value) -> Result<(), String> {
+    let Some(id) = profile.get("id").and_then(Value::as_str) else {
+        return Err("画像缺少 id".to_string());
+    };
+    let dir = user_profile_dir();
+    std::fs::create_dir_all(&dir).map_err(|error| format!("画像目录建不起来：{error}"))?;
+    let path = dir.join(format!("{id}.json"));
+    let text = serde_json::to_string_pretty(profile).map_err(|error| format!("画像写不出来：{error}"))?;
+    std::fs::write(&path, text).map_err(|error| format!("画像写不进去：{error}"))?;
+    reload();
+    Ok(())
+}
+
+fn leak(value: String) -> &'static str {
+    Box::leak(value.into_boxed_str())
+}
+
+fn leak_list(values: Vec<String>) -> &'static [&'static str] {
+    Box::leak(
+        values
+            .into_iter()
+            .map(leak)
+            .collect::<Vec<&'static str>>()
+            .into_boxed_slice(),
+    )
+}
+
+fn strings(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse(text: &str) -> Option<&'static Profile> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    let id = value.get("id")?.as_str()?.to_string();
+    let display = value
+        .get("display")
+        .and_then(Value::as_str)
+        .unwrap_or(&id)
+        .to_string();
+    let binary = value.get("binary")?.clone();
+    let capabilities = value.get("capabilities");
+    let caps = Capabilities {
+        approval_review: capabilities
+            .and_then(|caps| caps.get("approvalReview"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        streaming: capabilities
+            .and_then(|caps| caps.get("streaming"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        tools: capabilities
+            .and_then(|caps| caps.get("tools"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        contracts: capabilities
+            .and_then(|caps| caps.get("contracts"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        scope: match capabilities
+            .and_then(|caps| caps.get("scope"))
+            .and_then(Value::as_str)
+            .unwrap_or("off")
+        {
+            "exact" => "exact",
+            "coarse" => "coarse",
+            _ => "off",
+        },
+    };
+    let driver = match value.get("driver").and_then(Value::as_str).unwrap_or("exec-json") {
+        "pi-rpc" => ProfileDriver::PiRpc,
+        _ => ProfileDriver::ExecJson,
+    };
+    let models = value.get("models");
+    let model_source = models.and_then(|models| models.get("source")).and_then(Value::as_str).unwrap_or("");
+    let dialect = match value.get("dialect").and_then(Value::as_str).unwrap_or("plain-text") {
+        "codex-exec-json" => Dialect::CodexExecJson,
+        "claude-stream-json" => Dialect::ClaudeStreamJson,
+        _ => Dialect::PlainText,
+    };
+    let mcp = match value.get("mcp").and_then(Value::as_str).unwrap_or("none") {
+        "codex-config" => McpMode::CodexConfig,
+        "json-file" => McpMode::JsonFile,
+        _ => McpMode::None,
+    };
+    let skills = match value.get("skills").and_then(Value::as_str).unwrap_or("none") {
+        "codex-skills" => SkillsMode::CodexSkills,
+        "skill-mcp" => SkillsMode::SkillMcp,
+        "catalog-only" => SkillsMode::CatalogOnly,
+        _ => SkillsMode::None,
+    };
+    let system = match value.get("system").and_then(Value::as_str).unwrap_or("append-flag") {
+        "prompt-prefix" => SystemMode::PromptPrefix,
+        _ => SystemMode::AppendFlag,
+    };
+    let tools = value.get("tools");
+    let tools_map = tools
+        .and_then(|tools| tools.get("map"))
+        .and_then(Value::as_object)
+        .map(|map| {
+            map.iter()
+                .map(|(key, value)| {
+                    let names: Vec<String> = value
+                        .as_array()
+                        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                        .unwrap_or_default();
+                    (leak(key.clone()), leak_list(names))
+                })
+                .collect::<Vec<(&'static str, &'static [&'static str])>>()
+        })
+        .unwrap_or_default();
+    let env = value
+        .get("env")
+        .and_then(Value::as_object)
+        .map(|map| {
+            map.iter()
+                .filter_map(|(key, value)| Some((leak(key.clone()), leak(value.as_str()?.to_string()))))
+                .collect::<Vec<(&'static str, &'static str)>>()
+        })
+        .unwrap_or_default();
+    let credentials = value
+        .get("credentials")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    Some((
+                        leak(item.get("env")?.as_str()?.to_string()),
+                        leak(item.get("file")?.as_str()?.to_string()),
+                        leak(
+                            item.get("fileEnv")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string(),
+                        ),
+                    ))
+                })
+                .collect::<Vec<(&'static str, &'static str, &'static str)>>()
+        })
+        .unwrap_or_default();
+    Some(Box::leak(Box::new(Profile {
+        id: leak(id),
+        display: leak(display),
+        driver,
+        binary_env: leak(
+            binary
+                .get("env")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        ),
+        binary_path: leak(
+            binary
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        ),
+        binaries: leak_list(strings(binary.get("names"))),
+        help_args: leak_list(strings(value.get("helpArgs"))),
+        required_flags: leak_list(strings(value.get("requiredFlags"))),
+        default_model: leak(
+            models
+                .and_then(|models| models.get("default"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        ),
+        model_source: leak(model_source.to_string()),
+        model_label: leak(
+            models
+                .and_then(|models| models.get("label"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        ),
+        capabilities: caps,
+        dialect,
+        mcp,
+        skills,
+        system,
+        tools_flag: leak(
+            tools
+                .and_then(|tools| tools.get("flag"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        ),
+        tools_empty: leak(
+            tools
+                .and_then(|tools| tools.get("empty"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        ),
+        tools_map: leak_list_pairs_static(tools_map),
+        permission_mode: leak(
+            tools
+                .and_then(|tools| tools.get("permissionMode"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        ),
+        args: leak_list(strings(value.get("args"))),
+        env: leak_list_pairs(env),
+        credentials: leak_credentials(credentials),
+        failure_prefix: leak(
+            value
+                .get("failurePrefix")
+                .and_then(Value::as_str)
+                .unwrap_or("引擎报告失败")
+                .to_string(),
+        ),
+    })))
+}
+
+fn leak_list_pairs_static(
+    pairs: Vec<(&'static str, &'static [&'static str])>,
+) -> &'static [(&'static str, &'static [&'static str])] {
+    Box::leak(pairs.into_boxed_slice())
+}
+
+fn leak_list_pairs(pairs: Vec<(&'static str, &'static str)>) -> &'static [(&'static str, &'static str)] {
+    Box::leak(pairs.into_boxed_slice())
+}
+
+fn leak_credentials(
+    pairs: Vec<(&'static str, &'static str, &'static str)>,
+) -> &'static [(&'static str, &'static str, &'static str)] {
+    Box::leak(pairs.into_boxed_slice())
+}

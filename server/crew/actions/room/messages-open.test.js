@@ -1,0 +1,60 @@
+// 真实现场：主持在普通发消息这条路上决定开房，但平台只把决定原样返回，
+// 谁也没去建。用户看到“我已经开了”，房间列表里却没有。
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createRoundActions } from './round.js'
+
+const setup = intent => {
+  const room = { id: 'lodge', lodge: true, roomType: 'chat', state: 'active', live: true, name: 'Lodge', members: [] }
+  const appended = []
+  let created = null
+  const actions = createRoundActions({
+    store: { readRoom: () => room, readMessages: () => [] },
+    live: { isAttached: () => true, busyReview: () => false },
+    emit: () => {},
+    readRoom: () => room,
+    updateRound: () => null,
+    appendMessage: (_roomId, message) => {
+      appended.push(message)
+      return { id: `m${appended.length}`, ...message }
+    },
+    createRoom: async body => {
+      created = body
+      return { ok: true, body: { room: { id: 'new-room', name: body.name } } }
+    },
+    messageHandlers: { chat: async () => ({ ok: true, body: { intent } }) },
+  })
+  return { actions, appended, created: () => created, room }
+}
+
+test('a host open decision on the normal message route really creates the room', async () => {
+  const ctx = setup({
+    action: 'open',
+    room: 'studio',
+    goal: '了解电视剧《兰香如故》的口碑和演员表现',
+    reply: '开一间去做。',
+  })
+  const result = await ctx.actions.messages({
+    roomId: 'lodge',
+    room: ctx.room,
+    readBody: async () => ({ text: '兰香如故电视剧怎么样' }),
+  })
+  assert.equal(result.ok, true)
+  assert.equal(ctx.created().goal, '了解电视剧《兰香如故》的口碑和演员表现')
+  assert.equal(ctx.created().sourceRoomId, 'lodge')
+  assert.equal(ctx.created().roomType, undefined, '默认是工作室')
+  assert.match(ctx.appended.at(-1).text, /开好了/)
+  assert.deepEqual(ctx.appended.at(-1).meta, { openRoomId: 'new-room', openRoomName: ctx.created().name })
+})
+
+test('a plain reply on the normal route opens nothing', async () => {
+  const ctx = setup({ action: 'reply', reply: '就是聊几句。' })
+  const result = await ctx.actions.messages({
+    roomId: 'lodge',
+    room: ctx.room,
+    readBody: async () => ({ text: '随便聊聊' }),
+  })
+  assert.equal(result.ok, true)
+  assert.equal(ctx.created(), null)
+  assert.equal(ctx.appended.length, 0)
+})

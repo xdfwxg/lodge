@@ -304,3 +304,30 @@ test('resume does not dispatch a step the planner handed to the human', async ()
   await turns.resume()
   assert.equal(sent, 0)
 })
+
+test('a turn replayed after the round closed changes nothing instead of crashing attach', async () => {
+  const events = []
+  const base = store([])
+  const room = {
+    ...base.readRoom(),
+    state: 'idle',
+    workRound: { id: 'round-1', status: 'completed' },
+  }
+  const turns = createLiveTurns({
+    store: {
+      ...base,
+      readRoom: () => ({ ...room, members: [] }),
+      // 真正的 store 对已结束的轮次直接抛错；这里照原样抛，验证不会再走到这一步。
+      updateRound: () => { throw new Error('已结束的轮次不能再改') },
+      appendEvent: (roomId, kind, payload) => events.push({ kind, payload }),
+    },
+    engine: {},
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    files: ports.files,
+  })
+  await turns.captureTurn({ turnId: 'turn-old', reply: '之前就做完了', usage: { inputTokens: 10 }, toolCalls: 1 }, null)
+  assert.equal(events.some(item => item.kind === 'turn.after_round_closed'), true)
+  assert.equal(events.some(item => item.kind === 'turn.after_round_closed' && item.payload.turnId === 'turn-old'), true)
+})

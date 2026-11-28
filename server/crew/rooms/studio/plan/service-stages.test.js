@@ -253,3 +253,32 @@ test('accepting an intermediate stage starts the next one by itself', async () =
   await Promise.resolve()
   assert.deepEqual(ctx.calls.filter(call => call.startStage !== undefined), [{ startStage: 1 }])
 })
+
+test('a human can release a rejected step, and the room says so', () => {
+  const base = room({
+    live: false,
+    roomType: 'studio',
+    verifiers: ['verifier'],
+    members: [{ id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: '验收员' } }],
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active', deliverable: 'ship it' }],
+  })
+  const withMessages = () => setup(base)
+  const ctx = withMessages()
+  ctx.messages.push({ id: 'e-1', seq: 1, kind: 'evidence', meta: { stage: 0, kind: 'result', proof: { status: 'verified', exit: 0, weak: false } } })
+  ctx.messages.push({ id: 'v-1', seq: 2, kind: 'verdict', authorId: 'verifier', meta: { stage: 0, pass: false, evidenceId: 'e-1' } })
+
+  // 默认：退回就签不了。
+  const refused = ctx.stages.accept(ctx.room(), { stage: 0, force: true })
+  assert.equal(refused.ok, false)
+  assert.match(refused.error, /退回/)
+
+  // 人点了“直接判通过”：签掉，并留一条放行记录；验收员的退回仍在。
+  const released = ctx.stages.accept(ctx.room(), { stage: 0, force: true, humanRelease: true })
+  assert.equal(released.ok, true)
+  assert.equal(released.body.released, true)
+  assert.equal(ctx.room().stages[0].state, 'passed')
+  const record = ctx.messages.find(message => message.meta?.kind === 'human_release')
+  assert.ok(record, '放行要留一条房里能看到的记录')
+  assert.match(record.text, /放行/)
+  assert.ok(ctx.messages.some(message => message.kind === 'verdict' && message.meta?.pass === false), '退回记录原样留着')
+})

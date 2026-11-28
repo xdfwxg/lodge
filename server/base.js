@@ -1,10 +1,17 @@
 const DEFAULT_BASE = 'http://127.0.0.1:8799'
 
+// 状态码是协议事实，随错误一起交上去：谁要判断“这个东西还在不在”，认状态，不认措辞。
+// 基座换语言、改文案都不影响这个判断。
+const failure = (response, path, body) => Object.assign(
+  new Error(`base ${response.status} ${path}: ${body.slice(0, 200)}`),
+  { status: response.status },
+)
+
 export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAULT_BASE } = {}) {
   const json = async (path, { timeout = 5_000, ...init } = {}) => {
     const response = await fetch(new URL(path, baseUrl), { ...init, signal: AbortSignal.timeout(timeout) })
     const body = await response.text()
-    if (!response.ok) throw new Error(`base ${response.status} ${path}: ${body.slice(0, 200)}`)
+    if (!response.ok) throw failure(response, path, body)
     return body === '' ? null : JSON.parse(body)
   }
 
@@ -12,7 +19,7 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
     const response = await fetch(new URL(path, baseUrl), { ...init, signal: AbortSignal.timeout(timeout) })
     if (!response.ok) {
       const body = await response.text()
-      throw new Error(`base ${response.status} ${path}: ${body.slice(0, 200)}`)
+      throw failure(response, path, body)
     }
     return {
       bytes: Buffer.from(await response.arrayBuffer()),
@@ -30,6 +37,14 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ kinds }),
       timeout: 30_000,
+    }),
+
+    // 自动注册：跑冒烟回合、写出画像。会执行用户机器上的命令，只在用户点了“注册”时调。
+    registerInstance: (payload = {}) => json('/api/instances/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+      timeout: 180_000,
     }),
 
     // 基座自己的附件库：图片走原生视觉输入，文件按路径交给能读文件的人。

@@ -4,7 +4,7 @@ import { memberOf } from '../../room-members.js'
 import { recentAndOlder } from '../../prompt-context.js'
 import { chatTurnLimitFor, turnLimitOf as chatTurnLimitOf } from '../../room-types/chat.js'
 import { parseHandoffBriefFromText } from '../../../../shared/handoff-brief.js'
-import { hostIntentPrompt, parseHostIntent } from './host-intent.js'
+import { exchangesSinceRoom, hostIntentPrompt, parseHostIntent } from './host-intent.js'
 import { castPrompt, fallbackCast, openingOf, parseCast } from './cast.js'
 import { chatBriefOf } from './brief.js'
 import { linkedRoomBriefs } from './linked.js'
@@ -93,6 +93,8 @@ export const createChatScheduler = ({
   pollMs = POLL_MS,
   syncChat = async () => {},
   idleMs = 60_000,
+  busyWaitMs = 600,
+  busyWaitMaxMs = 20_000,
 }) => {
   const runs = new Map()
 
@@ -546,6 +548,20 @@ export const createChatScheduler = ({
     }
   }
 
+  // 宿主正忙时人又问了一句：这是人在等一个回答，不是后台任务；原地等它说完再问。
+  // 只对 409 重问，别的错照实抛出去；等到上限还忙，就把原因交给人。
+  const sendWhileBusy = async run => {
+    const deadline = Date.now() + busyWaitMaxMs
+    for (;;) {
+      try {
+        return await run()
+      } catch (error) {
+        if (error?.status !== 409 || Date.now() >= deadline) throw error
+        await new Promise(resolve => setTimeout(resolve, busyWaitMs))
+      }
+    }
+  }
+
   const hostIntent = async (inputRoom, text) => {
     if (runs.has(roomId)) return { action: 'reply', reply: '这一轮还在进行，等他们说完再继续。', speakers: [] }
     const room = store.readRoom(roomId) ?? inputRoom
@@ -553,7 +569,7 @@ export const createChatScheduler = ({
     const speakers = (room.members ?? []).map(member => member.id)
     const ask = async prompt => {
       const before = await transport.messageIds()
-      const sent = await sendToMember('host', prompt)
+      const sent = await sendWhileBusy(() => sendToMember('host', prompt))
       hidePrompt(sent?.messageId)
       const reply = await waitForBot('host', before, { cancelled: false })
       return reply === null ? null : String(reply.text ?? reply.turn?.reply ?? '')
@@ -565,6 +581,7 @@ export const createChatScheduler = ({
       turnLimit: chatTurnLimitFor((room.chat?.castIds?.length ?? 0) || (room.members ?? []).length),
       phase: room.chat?.phase ?? '',
       linkedRooms: linkedRoomBriefs({ store, room }),
+      exchanges: exchangesSinceRoom(store.readMessages(roomId)),
     })
     const first = await ask(prompt)
     if (first === null) return { action: 'reply', reply: '我刚才没接住，再说一次？', speakers: [] }

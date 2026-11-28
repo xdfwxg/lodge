@@ -514,7 +514,7 @@ test('a receipt that asks for another role’s tool is reported, not swallowed',
     stopReason: 'completed',
     receipt: {
       closure: { required: true, submitted: false },
-      lease: { closure: { mode: 'required', tool: 'submit_plan' } },
+      lease: { closure: { mode: 'required', tools: ['submit_plan', 'submit_decision'] } },
       submissions: [],
     },
   }, 'bot-exec')

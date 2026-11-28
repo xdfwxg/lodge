@@ -8,7 +8,7 @@ const engineLabelOf = engine => engine.name ?? engine.id
 // 成员只换执行者：成员 id、证据、交接、历史、性格和工具面都不动；模型用执行者的默认配置。
 const BLOCKED_HINTS = {
   '还不能改文件、跑命令': '这个选项这一版还不能改文件、跑命令。换一个能动手的。',
-  '不会先问你外部动作': '这个选项不会先问你，不能执行。换一个会先问你的。',
+  '还没接交回结果的工具': '这个选项还交不回结果，工作室用不了。',
   '没有配置模型': '这个选项还没有可用模型。',
 }
 
@@ -29,7 +29,7 @@ export function BodySwapDialog({
   onRemove = null,
   onRefresh = null,
 }) {
-  const readiness = engineReadiness(engines, { requireApproval: requiresGate })
+  const readiness = engineReadiness(engines, { requireActing: requiresGate })
   const available = readiness.installed
   const currentEngine = member.body?.engine ?? ''
   const [engineId, setEngineId] = useState(currentEngine)
@@ -40,7 +40,7 @@ export function BodySwapDialog({
   const model = engineId === currentEngine
     ? (member.body?.model ?? engine?.models?.default ?? '')
     : (engine?.models?.default ?? '')
-  const blockedReason = engineBlockReason(engine, { requireApproval: requiresGate })
+  const blockedReason = engineBlockReason(engine, { requireActing: requiresGate })
   const blocked = blockedReason !== ''
   const unchanged = engineId === currentEngine
   const title = member.name
@@ -75,7 +75,7 @@ export function BodySwapDialog({
         },
         engineId === '' ? h('option', { value: '' }, '选一个') : null,
         available.map(item => {
-          const reason = engineBlockReason(item, { requireApproval: requiresGate })
+          const reason = engineBlockReason(item, { requireActing: requiresGate })
           return h('option', {
             key: item.id,
             value: item.id,

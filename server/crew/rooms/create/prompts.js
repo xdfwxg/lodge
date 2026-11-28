@@ -9,9 +9,14 @@ const briefSection = handoffBrief => {
 // 写成 engine/model 的串会被拆错，规划师会把厂商名填进 engine。所以箭头分开、并说清别拆。
 export const engineOptionsLine = engines => {
   const list = (Array.isArray(engines) ? engines : [])
-    .filter(item => item?.available !== false && typeof item?.models?.default === 'string' && item.models.default !== '')
+    .filter(item => item?.available !== false && (
+      (typeof item?.models?.default === 'string' && item.models.default !== '') ||
+      item?.models?.source === 'cli'
+    ))
   if (list.length === 0) return ''
-  const options = list.map(item => `${item.id} → ${item.models.default}`).join('；')
+  const options = list
+    .map(item => (item.models?.default ? `${item.id} → ${item.models.default}` : `${item.id} → （model 留空，用 CLI 自己的模型）`))
+    .join('；')
   return `可用引擎（engine）与默认模型（model）：${options}。engine 只填箭头左边那一项；model 填箭头右边整串，带斜杠也照抄，不要拆开。`
 }
 

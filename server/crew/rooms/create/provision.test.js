@@ -7,7 +7,7 @@ const instance = (id, engine, available = true, images = false) => ({
   engine,
   available,
   models: { default: `${id}-model`, options: [] },
-  capabilities: { images, approvalReview: true, tools: true },
+  capabilities: { images, approvalReview: true, tools: true, contracts: true },
 })
 
 test('the verifier gets eyes before a second vendor', () => {
@@ -44,7 +44,7 @@ test('unavailable instances are never chosen', () => {
 
 test('an engine that cannot run tools or ask is never picked for review', () => {
   const chosen = pickVerifierEngine([
-    { ...instance('claude', 'claude', true, true), capabilities: { images: true, approvalReview: false, tools: false } },
+    { ...instance('claude', 'claude', true, true), capabilities: { images: true, approvalReview: false, tools: false, contracts: true } },
     instance('pi', 'pi', true, false),
     instance('openai', 'openai', true, false),
   ], new Set(['pi']))

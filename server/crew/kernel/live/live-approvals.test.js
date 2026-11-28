@@ -234,3 +234,85 @@ test('a question card is answered once in the member thread', async () => {
   assert.equal(ctx.answered.length, 1)
 })
 
+
+// 真实现场：审批等超时和人的“可以做”几乎同时发生。超时只暂停房间、不替人决定；
+// 人随后点的那一下仍然要生效，房间要自己恢复。
+test('an approval that timed out can still be decided, and the room comes back', async () => {
+  const ctx = setup('verify')
+  ctx.room().policy = { files: 'direct', network: 'proxy', external: 'ask' }
+  await ctx.approvals.answerPermission(ctx.entry, 'worker', {
+    card: { requestType: 'permission', requestId: 'race-1', action: 'exec', tool: 'Bash', subtitle: 'git push origin main' },
+  }, () => {})
+  const approval = ctx.room().approvals[0]
+  assert.equal(approval.state, 'pending')
+  // 超时那一拍：房间暂停等人，卡还在等。
+  ctx.room().state = 'paused'
+  ctx.room().pauseReason = 'approval'
+  const result = await ctx.approvals.decideApproval({
+    entry: ctx.entry,
+    roomId: 'room-1',
+    approvalId: approval.id,
+    decision: 'allow',
+    refresh: () => {},
+  })
+  assert.equal(result.ok, true)
+  assert.deepEqual(ctx.answered.at(-1), {
+    sessionRef: 'thread-worker',
+    requestId: 'race-1',
+    behavior: 'allow',
+  })
+  assert.equal(ctx.room().state, 'active', '回答之后房间自己恢复')
+  assert.equal(ctx.room().approvals.find(item => item.id === approval.id).state, 'allowed')
+})
+
+test('a late expiry after the human decided does not deny anything', async () => {
+  const ctx = setup('verify')
+  ctx.room().policy = { files: 'direct', network: 'proxy', external: 'ask' }
+  await ctx.approvals.answerPermission(ctx.entry, 'worker', {
+    card: { requestType: 'permission', requestId: 'race-2', action: 'exec', tool: 'Bash', subtitle: 'git push origin main' },
+  }, () => {})
+  const approval = ctx.room().approvals[0]
+  await ctx.approvals.decideApproval({
+    entry: ctx.entry,
+    roomId: 'room-1',
+    approvalId: approval.id,
+    decision: 'allow',
+    refresh: () => {},
+  })
+  const answered = ctx.answered.length
+  // 持久队列里的过期项晚到：卡已经不在等，什么都不该做。
+  await ctx.approvals.expireApprovals(ctx.entry, 'room-1', '确认超时')
+  assert.equal(ctx.answered.length, answered, '迟到的超时不能再回答一次基座')
+  assert.equal(ctx.room().state, 'active')
+  assert.equal(ctx.room().approvals.find(item => item.id === approval.id).state, 'allowed')
+})
+
+test('two clicks in the same instant answer the base only once', async () => {
+  const ctx = setup('verify')
+  ctx.room().policy = { files: 'direct', network: 'proxy', external: 'ask' }
+  await ctx.approvals.answerPermission(ctx.entry, 'worker', {
+    card: { requestType: 'permission', requestId: 'race-3', action: 'exec', tool: 'Bash', subtitle: 'git push origin main' },
+  }, () => {})
+  const approval = ctx.room().approvals[0]
+  // 让第一次回答还在进行中，第二次点击必须被挡在门外。
+  const original = ctx.approvals
+  const first = original.decideApproval({
+    entry: ctx.entry,
+    roomId: 'room-1',
+    approvalId: approval.id,
+    decision: 'allow',
+    refresh: () => {},
+  })
+  const second = await original.decideApproval({
+    entry: ctx.entry,
+    roomId: 'room-1',
+    approvalId: approval.id,
+    decision: 'allow',
+    refresh: () => {},
+  })
+  const done = await first
+  assert.equal(done.ok, true)
+  assert.equal(second.ok, false)
+  assert.match(second.reason, /正在处理/)
+  assert.equal(ctx.answered.length, 1, '只回答基座一次')
+})

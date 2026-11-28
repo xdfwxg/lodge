@@ -5,15 +5,15 @@
 //! codex 用基座沙箱当边界（`--sandbox danger-full-access`），技能写进每回合的 `CODEX_HOME/skills`。
 //! 两者都只用于聊天成员；工作室请用 pi。
 
-pub mod claude;
-pub mod codex;
+pub mod exec_json;
 pub mod fake;
 pub mod pi;
+pub mod profiles;
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
 use crate::events::message_frame;
@@ -22,12 +22,116 @@ use crate::state::App;
 use crate::store::{now, CardRow};
 use crate::turns::{settle, Decision};
 
+// 驱动的工具活动与提交号：pi 和 claude 共用一份，活动消息的形状只写一次。
+pub(crate) fn step_of(name: &str, input: &str) -> Value {
+    let parsed: Value = serde_json::from_str(input).unwrap_or(Value::Null);
+    let text = |key: &str| {
+        parsed
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string()
+    };
+    let clip = |value: String, limit: usize| -> String {
+        let chars: Vec<char> = value.chars().collect();
+        if chars.len() <= limit {
+            value
+        } else {
+            format!("{}…", chars[..limit].iter().collect::<String>())
+        }
+    };
+    let command = text("command");
+    if !command.is_empty() {
+        let first = command.lines().next().unwrap_or("").trim().to_string();
+        return json!({
+            "activity": "command",
+            "target": clip(first, 200),
+            "detail": clip(command, 400),
+        });
+    }
+    let path = {
+        let path = text("path");
+        if path.is_empty() { text("file_path") } else { path }
+    };
+    let pattern = text("pattern");
+    match (path.is_empty(), pattern.is_empty()) {
+        (false, _) => json!({ "activity": "file", "target": clip(path, 240) }),
+        (true, false) => json!({ "activity": "search", "target": clip(pattern, 120), "detail": clip(name.to_string(), 40) }),
+        _ => Value::Null,
+    }
+}
+
+/// 从工具结果里找判定提交号：形状由 runtime 决定，键名是平台约定的。
+pub(crate) fn submission_of(output: &str) -> Option<String> {
+    fn find(value: &serde_json::Value) -> Option<String> {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(serde_json::Value::String(id)) = map.get("submissionId") {
+                    if !id.is_empty() {
+                        return Some(id.clone());
+                    }
+                }
+                map.values().find_map(find)
+            }
+            serde_json::Value::Array(items) => items.iter().find_map(find),
+            serde_json::Value::String(text) => serde_json::from_str::<serde_json::Value>(text).ok().and_then(|inner| find(&inner)),
+            _ => None,
+        }
+    }
+    serde_json::from_str::<serde_json::Value>(output).ok().and_then(|value| find(&value))
+}
+
+
+/// 工具活动的消息形状：Lodge 的房间判定靠它取回执，界面拿它显示这一回合做了什么。
+pub(crate) fn activity_message(
+    ctx: &DriverContext,
+    item_id: &str,
+    name: &str,
+    input: &str,
+    output: Option<&str>,
+    ok: Option<bool>,
+    duration_ms: Option<u64>,
+) -> Value {
+    let mut tool = json!({
+        "itemId": item_id,
+        "name": name,
+        "label": name,
+        "input": input,
+    });
+    // 刚开始的调用没有结论：不写 ok，房间才知道它还在跑。
+    if let Some(ok) = ok {
+        tool["ok"] = json!(ok);
+    }
+    let step = step_of(name, input);
+    if !step.is_null() {
+        tool["step"] = step;
+    }
+    if let Some(output) = output {
+        tool["output"] = json!(output);
+    }
+    if let Some(ms) = duration_ms {
+        tool["durationMs"] = json!(ms);
+    }
+    json!({
+        "id": uuid::Uuid::new_v4().to_string(),
+        "at": crate::store::now(),
+        "role": "agent",
+        "kind": "activity",
+        "turnId": ctx.turn_id,
+        "from": { "botId": ctx.bot_id },
+        "tool": tool,
+    })
+}
+
+
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DriverKind {
     Fake,
     Pi,
-    Claude,
-    Codex,
+    /// 画像驱动的一次性 CLI：参数、方言、MCP、技能都写在画像里。
+    ExecJson(&'static str),
     Unsupported,
 }
 
@@ -37,6 +141,9 @@ pub struct Capabilities {
     pub approval_review: bool,
     pub streaming: bool,
     pub tools: bool,
+    /// 能不能把房间声明的契约工具（gate）挂进这一回合。
+    /// 挂不上，工作室里就交不回方案或判定——这不是“不会先问人”，是交不出活。
+    pub contracts: bool,
     /// "exact" | "coarse" | "off"：这具身体能多准地表达一个角色面。
     pub scope: &'static str,
 }
@@ -46,8 +153,13 @@ pub struct Capabilities {
 pub struct DriverSpec {
     pub kind: &'static str,
     pub display: &'static str,
+    /// 模型从哪来：`cli` / `pi-settings` / 空。
+    pub model_source: &'static str,
+    pub model_label: &'static str,
     /// 显式指定入口的环境变量（驱动和发现共用同一个入口）。
     pub binary_env: &'static str,
+    /// 注册时写下的显式入口；空就按环境变量和 PATH 找。
+    pub binary_path: &'static str,
     pub binaries: &'static [&'static str],
     /// 查参数时先跑哪个帮助：子命令形态（codex exec）与顶层不同。
     pub help_args: &'static [&'static str],
@@ -56,8 +168,7 @@ pub struct DriverSpec {
     pub capabilities: Capabilities,
 }
 
-/// 能驱动、且参与发现的引擎。fake 只用于契约测试，不在这张表里。
-pub const SPECS: &[DriverSpec] = &[pi::SPEC, claude::SPEC, codex::SPEC];
+/// 能驱动、且参与发现的引擎：注册表里的每一份画像；fake 只用于契约测试，不在这张表里。
 
 pub struct DriverContext {
     pub thread_id: String,
@@ -94,13 +205,30 @@ pub struct DriverContext {
     pub cancel: Arc<crate::turns::CancelToken>,
 }
 
+/// 画像对应的可执行文件：显式环境变量优先，否则按 PATH 找。
+pub fn profile_binary(profile: &profiles::Profile) -> Option<std::path::PathBuf> {
+    crate::discovery::locate_profile(profile)
+}
+
 pub fn spawn(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
     tokio::spawn(async move {
         match kind {
             DriverKind::Fake => fake::run(app, ctx).await,
             DriverKind::Pi => pi::run(app, ctx).await,
-            DriverKind::Claude => claude::run(app, ctx).await,
-            DriverKind::Codex => codex::run(app, ctx).await,
+            DriverKind::ExecJson(id) => match profiles::find(id) {
+                Some(profile) => exec_json::run(app, ctx, profile).await,
+                None => settle(
+                    &app.turns,
+                    &app.store,
+                    &app.events,
+                    &ctx.thread_id,
+                    &ctx.bot_id,
+                    &ctx.turn_id,
+                    TurnOutcome::Failed,
+                    "这个引擎的画像不在了；重新检查这台机器上的 Agent。",
+                    &TurnUsage::default(),
+                ),
+            },
             DriverKind::Unsupported => {
                 settle(
                     &app.turns,

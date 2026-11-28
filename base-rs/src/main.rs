@@ -12,6 +12,7 @@ mod http;
 mod mcp_gate;
 mod model;
 mod platform;
+mod registration;
 mod sandbox;
 mod selfcheck;
 mod service;

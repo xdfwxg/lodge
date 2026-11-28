@@ -215,6 +215,54 @@ test('a pending chat turn with no reply is skipped, not sent twice', async () =>
   )))
 })
 
+test('a question asked while the host is busy waits for it, then goes through', async () => {
+  const ctx = setup()
+  let attempts = 0
+  const scheduler = createChatScheduler({
+    store: ctx.store,
+    transport: transportFor(ctx),
+    sendToMember: async (member, text) => {
+      attempts += 1
+      if (attempts <= 2) throw Object.assign(new Error('base 409 /api/groups/g/messages: busy'), { status: 409 })
+      const id = `u${ctx.history.length + 1}`
+      ctx.history.push({ id, role: 'user', kind: 'text', text, authorRef: null, at: Date.now() })
+      ctx.history.push({
+        id: `a${ctx.history.length + 1}`,
+        role: 'agent',
+        kind: 'text',
+        text: '{"action":"reply","reply":"在。"}',
+        authorRef: 'H',
+        at: Date.now(),
+      })
+      return { messageId: id }
+    },
+    roomId: 'room-chat',
+    waitMs: 100,
+    pollMs: 1,
+    busyWaitMs: 1,
+    busyWaitMaxMs: 200,
+  })
+  const intent = await scheduler.hostIntent(ctx.room(), '在吗')
+  assert.equal(intent.action, 'reply')
+  assert.match(intent.reply, /在/)
+  assert.equal(attempts, 3)
+})
+
+test('a host that stays busy hands the reason back instead of hanging', async () => {
+  const ctx = setup()
+  const scheduler = createChatScheduler({
+    store: ctx.store,
+    transport: transportFor(ctx),
+    sendToMember: async () => { throw Object.assign(new Error('base 409 /api/groups/g/messages: busy'), { status: 409 }) },
+    roomId: 'room-chat',
+    waitMs: 100,
+    pollMs: 1,
+    busyWaitMs: 1,
+    busyWaitMaxMs: 20,
+  })
+  await assert.rejects(() => scheduler.hostIntent(ctx.room(), '在吗'), error => error?.status === 409)
+})
+
 test('a malformed host answer can still recover a round', async () => {
   const ctx = setup()
   const replies = [

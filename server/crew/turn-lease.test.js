@@ -57,13 +57,17 @@ test('a host seat has no tools, a read-only copy and the strict profile', () => 
   assert.equal(lease.network, 'proxy')
 })
 
-test('a role closes with its own tool, not any submission', () => {
+test('a role closes with its own tools, not any submission', () => {
   const plannerLease = turnLeaseFor({ member: { roleKind: 'planner', permissions: { read: true } } })
   const executorLease = turnLeaseFor({ member: executor })
   const verifierLease = turnLeaseFor({ member: { roleKind: 'verifier', permissions: { read: true, exec: true } } })
-  assert.deepEqual(plannerLease.closure, { mode: 'required', tool: 'submit_plan' })
-  assert.deepEqual(executorLease.closure, { mode: 'required', tool: 'submit_work' })
-  assert.deepEqual(verifierLease.closure, { mode: 'required', tool: 'submit_verdict' })
+  // 规划师一回合可能交方案、给退回决定、问人、叫停；这些都能关掉它自己的回合。
+  assert.equal(plannerLease.closure.mode, 'required')
+  for (const tool of ['submit_plan', 'submit_decision', 'ask_decision', 'stop_round']) {
+    assert.ok(plannerLease.closure.tools.includes(tool), tool)
+  }
+  assert.deepEqual(executorLease.closure, { mode: 'required', tools: ['submit_work'] })
+  assert.deepEqual(verifierLease.closure, { mode: 'required', tools: ['submit_verdict'] })
   assert.deepEqual(hostLease().closure, { mode: 'none' })
 })
 
@@ -73,6 +77,7 @@ test('a misspelled lease is refused at construction, not silently weakened', () 
   assert.throws(() => assertLease({ ...base, approval: 'never' }), /approval/)
   assert.throws(() => assertLease({ ...base, profile: 'loose' }), /profile/)
   assert.throws(() => assertLease({ ...base, network: 'open' }), /network/)
-  assert.throws(() => assertLease({ ...base, closure: { mode: 'required', tool: 'submit_other' } }), /闭环工具/)
+  assert.throws(() => assertLease({ ...base, closure: { mode: 'required', tools: ['submit_other'] } }), /闭环工具/)
+  assert.throws(() => assertLease({ ...base, closure: { mode: 'required', tools: [] } }), /闭环工具/)
   assert.throws(() => assertLease({ ...base, tools: { ...base.tools, native: 'read' } }), /tools\.native/)
 })

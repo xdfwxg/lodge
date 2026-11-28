@@ -7,7 +7,7 @@ const deny = (reason, error) => ({ ok: false, reason, error })
 // 完成 = 验收员通过。这里只回答一个问题：这一阶段能不能签收。
 // 交付本身的规则（证明、包外改动）与判定规则（谁验、验完没有）都在 acceptance.js，
 // 这一层只做签收前该问的几件事，然后把 blocker 原样交出去。
-export const gateFor = (room, index, messages, evidence) => {
+export const gateFor = (room, index, messages, evidence, { allowHumanRelease = false } = {}) => {
   const stage = Number.isInteger(index) ? room.stages[index] : undefined
   if (stage === undefined) return deny('invalid', '没有这个阶段')
   if (stage.state !== STAGE_STATE.active) return deny('conflict', '这个阶段不在待验收状态')
@@ -24,10 +24,11 @@ export const gateFor = (room, index, messages, evidence) => {
     messages: ordered,
     evidence,
     floor: reworkFloor(ordered, index),
+    allowHumanRelease,
   })
   if (!acceptance.ok) {
     const [first] = acceptance.blockers
     return deny(first.reason, first.text)
   }
-  return { ok: true, stage }
+  return { ok: true, stage, released: acceptance.released === true }
 }

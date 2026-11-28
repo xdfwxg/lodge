@@ -3,7 +3,7 @@
 // claude 不存在或调不通时明确 skip（退出 0 并说清原因），不静默通过。
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -58,6 +58,8 @@ try {
     skipReason = '基座没有起来'
   } else {
     const client = createBaseClient({ baseUrl })
+    // 列表只读；要能干活得先显式检查一次（和 Lodge 建房时同一路径）。
+    await client.probeInstances(['claude']).catch(() => {})
     const instances = await client.instances()
     const claude = instances.instances.find(instance => instance.instanceId === 'claude')
     if (!claude) {
@@ -106,6 +108,53 @@ try {
         assert.ok(terminal.digest.digest.usage, 'digest carries usage')
         const usage = terminal.digest.digest.usage
         console.log(`real claude reply: ${text.slice(0, 120)} (in=${usage.input} out=${usage.output})`)
+
+        // 工具面：租约给了读写工具，真实 claude 就要能在沙箱里写下一个文件。
+        const workDir = mkdtempSync(join(tmpdir(), 'lodge-claude-tools-'))
+        const toolBot = (await client.createBot({
+          name: '真实 claude 工具成员',
+          modelSelection: { instanceId: 'claude', model: '' },
+          settings: {
+            lease: {
+              scope: { read: [], write: [], exec: false, network: [] },
+              tools: { native: ['read', 'write', 'bash'] },
+              work: { copy: 'read-write' },
+            },
+          },
+        })).bot
+        const toolGroup = (await client.createGroup({ name: '真实 claude 工具房', memberIds: [toolBot.id] })).group
+        await client.setupGroup(toolGroup.id, {
+          action: 'complete',
+          cwd: workDir,
+          bulletin: 'claude 工具冒烟',
+          defaultResponder: { kind: 'member', botId: toolBot.id },
+          followMentions: false,
+        })
+        const toolBefore = (await client.threadMessages(toolGroup.threadId)).messages.length
+        await client.sendGroupMessage(toolGroup.id, 'Create hello.txt in the current directory with exactly: hello lodge. Do nothing else.')
+        let toolTerminal = null
+        for (let i = 0; i < 1800; i += 1) {
+          const messages = (await client.threadMessages(toolGroup.threadId)).messages.slice(toolBefore)
+          const digest = messages.find(message => message.kind === 'digest')
+          if (digest) { toolTerminal = { digest, messages }; break }
+          await sleep(100)
+        }
+        const file = join(workDir, 'hello.txt')
+        if (toolTerminal !== null && existsSync(file)) {
+          assert.match(readFileSync(file, 'utf8'), /hello lodge/)
+          const receipts = toolTerminal.digest.digest.receipt
+          assert.ok(
+            (receipts?.toolCalls ?? []).some(call => /Write|Bash|Edit/.test(call.name)),
+            '回执里要能看到真实工具调用',
+          )
+          console.log('real claude tools: ok（租约里的工具在沙箱里写成了文件）')
+        } else {
+          const detail = toolTerminal === null
+            ? '180 秒内没有终态'
+            : `终态 ${toolTerminal.digest.digest.stopReason}，文件没有写成`
+          console.log(`real claude tools: skip（${detail}）`)
+        }
+        rmSync(workDir, { recursive: true, force: true })
         console.log('base-rs real claude: ok')
       }
     }

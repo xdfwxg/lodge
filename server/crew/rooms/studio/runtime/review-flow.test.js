@@ -188,6 +188,55 @@ test('a counterexample that runs red on the delivery is a reject, even if the ve
   assert.equal(review.isBusy(), false)
 })
 
+test('a counterexample that times out is not treated as red', async () => {
+  // 真房：验收员的检查命令在平台上超时。超时是“没跑成”，不是找到反例；
+  // 先让它换一条能在时限内跑完的检查，仍不行就照实收下判定并记进证据。
+  const room = makeRoom({ verifiers: ['verifier'] })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    authorId: 'executor',
+    kind: 'evidence',
+    meta: { stage: 0, kind: 'result', diff: '', changedFiles: ['hello.txt'] },
+  })
+  const sent = []
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'timeout', exit: null }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    updateTasks: () => {},
+  })
+  await review.request(0)
+  const call = input => ({ name: 'mcp__lodge_gate__submit_verdict', input: JSON.stringify(input) })
+  const submit = turnId => review.consume({
+    turn: { reply: '' },
+    memberId: 'verifier',
+    turnId,
+    room,
+    calls: [call({
+      decision: 'PASS',
+      reason: '我看行',
+      outsideDiff: '无',
+      coverage: [{ item: 'ship it', evidence: '读了改动文件' }],
+      falsify: [{ command: 'sleep 999' }],
+    }), proofCall],
+  })
+  // 第一次：让验收员换一条能在时限内跑完的检查。
+  assert.equal(await submit('t1'), true)
+  assert.ok(!store.messages.some(message => message.kind === 'verdict'))
+  assert.match(sent.at(-1).prompt, /没有在时限内跑完/)
+  // 第二次仍然超时：收下判定，标成“反例没跑成”，不据此退回。
+  assert.equal(await submit('t2'), true)
+  const verdict = store.messages.find(message => message.kind === 'verdict')
+  assert.equal(verdict?.meta?.pass, true)
+  assert.equal(verdict?.meta?.judgment?.falsifyUnverified, true)
+  assert.equal(store.messages.some(message => message.kind === 'rework'), false)
+})
+
 test('a counterexample that builds both states itself is recorded, not rejected', async () => {
   // 真房：验收员的命令自己 git archive 旧版本再补上新检查，两边都绿是对的。
   // 平台只认“在交付上跑红”这个事实；这条命令够不够狠是验收员的判断，记进证据给人看。
@@ -508,7 +557,7 @@ test('a PASS must cover the stage deliverable before it counts', async () => {
     updateTasks: () => {},
   })
   await review.request(0)
-  assert.match(sent[0].prompt, /PASS 必须逐条覆盖/)
+  assert.match(sent[0].prompt, /通过必须逐条覆盖/)
   assert.match(sent[0].prompt, /ship it/)
   const call = coverage => ({
     name: 'mcp__lodge_gate__submit_verdict',
@@ -766,7 +815,7 @@ test('review request and verdict consumption update the round without crossing t
   assert.equal(sent[0].memberId, 'verifier')
   assert.match(sent[0].prompt, /房间目标（整轮方向/)
   assert.match(sent[0].prompt, /硬要求/)
-  assert.match(sent[0].prompt, /不要用更弱的标准/)
+  assert.match(sent[0].prompt, /要求原文的标准/)
   const reply = [
     'PASS 符合目标',
     '```json',

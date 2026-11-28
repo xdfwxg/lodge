@@ -1,5 +1,6 @@
 import { Fragment, createElement as h, useState } from 'react'
 import { DecisionCard, DecisionOption } from '../decision-card.js'
+import { verdictPassed } from '../../../../shared/judgment.js'
 
 // 规划师用结构化 options 交给人的动作；界面不再从自然语言里猜 A/B/C。
 const optionsOf = judgment => (
@@ -27,11 +28,14 @@ export const humanGateOf = room => {
   if (latest === undefined || (latest.id ?? latest.seq) !== decision.verdictId) return null
   const judgment = decision.judgment ?? {}
   const actionRequired = typeof judgment.actionRequired === 'string' ? judgment.actionRequired : ''
+  // 验收员退回过也能选“直接判通过”：那是人放行，不是验收通过，房里会留记录。
+  const rejected = verdictPassed(latest) !== true
   return {
     stage: index,
     title: stages[index].title ?? '',
     reason: typeof judgment.reason === 'string' ? judgment.reason : '',
     actionRequired,
+    rejected,
     options: optionsOf(judgment),
   }
 }
@@ -51,8 +55,9 @@ export function HumanGateCard({ room, onChoose = null, onRework = null }) {
       ? await onRework(gate.stage, text)
       : await onChoose(gate.stage, action, text)
     setBusy(false)
-    if (result === null) {
-      setError('没能继续，再试一次')
+    if (result === null || result?.ok === false) {
+      // 平台说了为什么不能继续（例如这一步已被验收退回），就照原话说，不吞成一句“再试一次”。
+      setError(result?.error ?? '没能继续，再试一次')
       return
     }
     setNote('')
@@ -107,6 +112,9 @@ export function HumanGateCard({ room, onChoose = null, onRework = null }) {
         },
       }),
       error === null ? null : h('p', { className: 'crew-field-hint', role: 'alert', 'data-tone': 'error' }, error)),
+    gate.rejected === true && gate.options.some(option => option.action === 'accept')
+      ? h('p', { className: 'crew-field-hint' }, '验收员退回过这一步。选接受就是由你放行，房里会记下这次放行。')
+      : null,
     gate.reason === ''
       ? null
       : h('details', { className: 'crew-fold crew-decision-why' },

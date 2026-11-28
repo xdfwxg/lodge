@@ -40,6 +40,18 @@ const shutdown = async cause => {
 process.once('SIGINT', () => { void shutdown('SIGINT') })
 process.once('SIGTERM', () => { void shutdown('SIGTERM') })
 
+// 谁在关监听：现场里监听 socket 变成 CLOSED、进程还活着，但 close 事件不带调用者。
+// 先把 close() 的调用栈打出来；没有这一行就说明是 libuv/内核那边关的，不是我们的代码。
+try {
+  const originalClose = app.server.close.bind(app.server)
+  app.server.close = (...args) => {
+    console.error(`[lodge] server.close 被调用\n${new Error('server.close').stack ?? ''}`)
+    return originalClose(...args)
+  }
+} catch (error) {
+  console.error(`[lodge] 没能挂上 close 诊断：${String(error?.message ?? error)}`)
+}
+
 // 监听被关掉时把调用栈留下来：出现过“进程还在、监听没了”的僵尸，没有栈就查不到是谁关的。
 // 每次都记，不只第一次：现场里第二次关闭是静默的，正好把根因放跑了。
 app.server.on('close', () => {

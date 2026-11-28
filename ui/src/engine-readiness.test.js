@@ -10,7 +10,7 @@ const engine = (id, overrides = {}) => ({
   name: id,
   available: true,
   authenticated: true,
-  capabilities: { approvalReview: true },
+  capabilities: { approvalReview: true, tools: true, contracts: true },
   ...overrides,
 })
 
@@ -19,19 +19,22 @@ test('no engines means the room cannot start', () => {
   assert.equal(engineReadiness(undefined).canStart, false)
 })
 
-test('an executor-ready engine needs login and approval review', () => {
+test('a studio-ready engine needs login, tools and a way to hand back', () => {
   const readiness = engineReadiness([
     engine('claude', { authenticated: false, login: { args: ['auth', 'login'] } }),
-    engine('pi', { capabilities: { approvalReview: false } }),
-  ], { requireApproval: true })
+    engine('pi', { capabilities: { approvalReview: false, tools: true, contracts: false } }),
+  ], { requireActing: true })
   assert.equal(readiness.canStart, false)
   assert.deepEqual(readiness.loginTargets.map(item => item.id), ['claude'])
-  assert.deepEqual(readiness.noApproval.map(item => item.id), ['pi'])
-  assert.equal(engineReady(readiness.installed[1], { requireApproval: true }), false)
+  assert.deepEqual(readiness.noActing.map(item => item.id), ['pi'])
+  assert.equal(engineReady(readiness.installed[1], { requireActing: true }), false)
+  // 审批卡不是入场券：有工具、交得回的引擎就够开工，哪怕它不会先问你。
+  const noCards = engine('pi', { capabilities: { approvalReview: false, tools: true, contracts: true } })
+  assert.equal(engineReady(noCards, { requireActing: true }), true)
 })
 
-test('a chat room can use a logged-in engine without approval review', () => {
-  const readiness = engineReadiness([engine('pi', { capabilities: { approvalReview: false } })])
+test('a chat room can use a logged-in engine without tools', () => {
+  const readiness = engineReadiness([engine('pi', { capabilities: { approvalReview: false, tools: false, contracts: false } })])
   assert.equal(readiness.canStart, true)
   assert.equal(engineReady(readiness.installed[0]), true)
 })

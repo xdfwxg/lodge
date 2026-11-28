@@ -1,0 +1,32 @@
+{
+  "id": "pi",
+  "display": "Pi",
+  "driver": "pi-rpc",
+  "binary": {
+    "env": "LODGE_PI_BIN",
+    "names": [
+      "pi"
+    ]
+  },
+  "helpArgs": [
+    "--help"
+  ],
+  "requiredFlags": [
+    "--mode",
+    "--no-session",
+    "--no-context-files",
+    "--extension",
+    "--tools",
+    "--exclude-tools"
+  ],
+  "models": {
+    "source": "pi-settings"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "streaming": true,
+    "tools": true,
+    "contracts": true,
+    "scope": "exact"
+  }
+}

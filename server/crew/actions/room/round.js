@@ -7,6 +7,7 @@ import { answerDecision } from '../../../../shared/decision.js'
 import { leadMemberOf } from '../../room-members.js'
 import { systemNotice } from '../../notices.js'
 import { INTERNAL_PROMPT_MARKER } from '../../internal-prompts.js'
+import { openRoomFromIntent } from './lodge.js'
 
 // 一轮工作的动作：开新一轮、发消息、人拍板、结束和退回。
 export const createRoundActions = deps => {
@@ -104,7 +105,14 @@ export const createRoundActions = deps => {
         const handler = messageHandlers?.[mode?.id]
         if (typeof handler === 'function') {
           const handled = await handler(room, { text: promptText, mentions })
-          if (handled !== null && handled !== undefined) return handled
+          if (handled !== null && handled !== undefined) {
+            // 主持已经决定开房：从这里真正建出来。少这一步，决定会被平台悄悄丢掉。
+            const intent = handled?.body?.intent ?? null
+            if (handled?.ok === true && intent?.action === 'open') {
+              return openRoomFromIntent({ deps, room, decision: intent, text, attachments })
+            }
+            return handled
+          }
         }
         // 用户用输入框回答了规划师的问题：先解除暂停，再把回答送到规划师。
         const wasQuestion = typeof room.openQuestion === 'string' && room.openQuestion.trim() !== ''
@@ -160,7 +168,8 @@ export const createRoundActions = deps => {
       const handoff = humanHandoffStageOf(room, readMessages(room.id))
       if (handoff !== stage) return fail('conflict', '这一步没有等你决定')
       if (choice === 'accept') {
-        const result = await stages.accept(room, { stage, force: true })
+        // 人选「直接判通过」就是人工放行：验收员退回过也照样签，房间留一条放行记录。
+        const result = await stages.accept(room, { stage, force: true, humanRelease: true })
         if (result.ok === true) recordMemory(result.body?.room ?? readRoom(roomId))
         return result
       }

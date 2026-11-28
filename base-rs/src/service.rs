@@ -289,12 +289,12 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     let kind = driver_kind_of(&bot);
     // 严格档的读白名单要知道引擎装在哪：pi / claude / codex 各用各的入口。
     let engine_binary = match kind {
-        DriverKind::Claude => crate::discovery::claude_binary(),
-        DriverKind::Codex => crate::discovery::codex_binary(),
+        DriverKind::ExecJson(id) => crate::drivers::profiles::find(id)
+            .and_then(crate::drivers::profile_binary),
         _ => crate::discovery::pi_binary(),
     };
     // 落在进程里的驱动先立边界：立不起来就让这一回合诚实失败，不裸跑。
-    let sandbox = if matches!(kind, DriverKind::Pi | DriverKind::Claude | DriverKind::Codex) {
+    let sandbox = if matches!(kind, DriverKind::Pi | DriverKind::ExecJson(_)) {
         match TurnSandbox::plan(TurnInputs {
             turn_id: turn_id.clone(),
             work: cwd,

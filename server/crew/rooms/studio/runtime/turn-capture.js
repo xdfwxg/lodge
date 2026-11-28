@@ -3,7 +3,7 @@ import { addTurnUsage } from '../../../../../shared/usage.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { createTurnDiagnostics } from './diagnostics.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
-import { receiptIssueOf } from '../../../../../shared/turn-receipt.js'
+import { closureToolsOf, receiptIssueOf } from '../../../../../shared/turn-receipt.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { ASSIGNMENT_TERMINAL, OPEN_ROUND_STATUSES, STAGE_STATE } from '../../../../../shared/states.js'
 import { askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf, modelAdjustmentOf } from '../../../../../shared/gate.js'
@@ -57,8 +57,15 @@ export const createTurnCapture = ({
     if (typeof turnId !== 'string' || state.capturedTurns.has(turnId)) return
     const room = store.readRoom(roomId)
     const roundOpen = OPEN_ROUND_STATUSES.has(room?.workRound?.status ?? 'active')
+    // 轮次已经结束：这条回合只可能是基座重放出来的旧回合（重启后同步历史、迟到的终态）。
+    // 它不能再改房间，否则整台服务会在 attach 时因为“终态轮不能写”直接退出。
+    if (!roundOpen) {
+      state.capturedTurns.add(turnId)
+      store.appendEvent?.(roomId, 'turn.after_round_closed', { turnId })
+      return
+    }
     // 已结束的轮次不能再记用量；否则晚到的回合会先撞上“终态轮不能写”，连忽略都做不到。
-    if (roundOpen && turn?.usage !== undefined && turn?.usage !== null) {
+    if (turn?.usage !== undefined && turn?.usage !== null) {
       store.updateRound(roomId, current => {
         const usage = addTurnUsage(current.usage, turn.usage)
         if (usage === null) return null
@@ -254,16 +261,26 @@ export const createTurnCapture = ({
         updateAssignment(store, assignment.id, {
           flags: { ...(assignment.flags ?? {}), closureNudge: true, closureNudgeAt: Date.now() },
         })
+        // 提醒要照着这个角色的收口工具说：规划师交的是决定，不是工作结果。
+        const member = memberOf(room, memberId)
+        const closureTool = closureToolsOf(member?.roleKind ?? role)[0] ?? 'submit_work'
+        const nudge = closureTool === 'submit_decision'
+          ? [
+            '这一回合没有交回结果。',
+            '退回之后用 lodge_gate_submit_decision 交回：decision 写 rework 或 human，reason 一句话说清为什么。',
+            '不用再跑命令，也不要只把决定写进回复。',
+          ]
+          : [
+            '这一回合没有交回结果。',
+            '做完后用 lodge_gate_submit_work 交回：summary 一句话写清交回了什么，files 列出这次改动的文件路径（相对仓库根）。',
+            '交付物没齐就说明卡在哪，不要交空清单。',
+          ]
         store.appendMessage(roomId, {
           kind: 'system',
-          text: `${memberDisplayName(room, memberId)} 这一回合没有交回结果；已经提醒它用 lodge_gate_submit_work 交回。`,
+          text: `${memberDisplayName(room, memberId)} 这一回合没有交回结果；已经提醒它用 lodge_gate_${closureTool} 交回。`,
           meta: { kind: 'turn_incomplete', turnId },
         })
-        void Promise.resolve(sendToMember(memberId, [
-          '这一回合没有交回结果。',
-          '做完后用 lodge_gate_submit_work 交回：summary 一句话写清交回了什么，files 列出这次改动的文件路径（相对仓库根）。',
-          '交付物没齐就说明卡在哪，不要交空清单。',
-        ].join('\n'))).catch(() => {})
+        void Promise.resolve(sendToMember(memberId, nudge.join('\n'))).catch(() => {})
         emit?.('room', store.readRoom(roomId))
         return
       }
@@ -287,6 +304,15 @@ export const createTurnCapture = ({
             void integrator.enqueue(() => integrator.integrate({ ...done, workers: remaining, turnId }))
           }
         }
+      }
+      // 回合已经结束，这个人的交接不能继续挂着：界面会一直显示“正在安排”，
+      // 房间也不会再有人推它。没收口的一律标成失败，交给后面的卡和审计说话。
+      for (const item of activeDispatch(store, roomId, stageIndex)) {
+        if (item.toMemberId !== memberId) continue
+        if (!['created', 'sent', 'working'].includes(item.status)) continue
+        if (assignment !== null && item.id === assignment.id) continue
+        transitionAssignment(store, item.id, 'failed', { resultText: '回合没有跑完' })
+        cancelAssignmentLease({ store, roomId, assignmentId: item.id })
       }
       // 没交回不是“没跑完”：它跑完了，但没有任何结构性提交，平台不拿文字当结果。
       const stopLabel = stopReason === 'incomplete'

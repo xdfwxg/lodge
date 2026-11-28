@@ -3,6 +3,15 @@ import { sanitizeUntrusted } from '../../../../../../../shared/untrusted-text.js
 import { memberDisplayName } from '../../../../../members/labels.js'
 import { workspaceOf } from '../../../runtime/workspace.js'
 
+// 平台跑命令的三种结果分开说：跑红是反例，超时/执行失败只是“没跑成”。
+export const runLabelOf = run => (
+  run?.status === 'timeout' ? '超时'
+    : run?.status === 'error' ? '执行失败'
+      : run?.status === 'missing' ? '没写命令'
+        : run?.status === 'passed' ? '通过'
+          : `退出 ${run?.exit}`
+)
+
 // 每一个 PASS 都要有反例尝试：平台在复核副本和改动前的版本上各跑一次，两次结果都记进证据。
 // 只有“在交付上跑红”是平台认的事实：
 //   第一次红先交回验收员（它可能是在故意测坏输入，命令写反了）；
@@ -43,13 +52,16 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
       run: await runCommand({ cwd: copy, command: attempt.command }),
       base: baseCopy === null ? null : await runCommand({ cwd: baseCopy.path, command: attempt.command }),
     })))
-    const failed = runs.filter(item => item.run.status !== 'passed')
+    // 跑红（命令跑完、非零退出）才是反例；超时、执行端口出错只是“没跑成”，
+    // 不能拿平台的一次没跑完去否决交付。
+    const failed = runs.filter(item => item.run.status === 'failed')
+    const unrun = runs.filter(item => item.run.status !== 'passed' && item.run.status !== 'failed')
     if (failed.length > 0 && pending.falsifyRedNudged !== true) {
       return {
         flag: 'falsifyRedNudged',
         nudge: [
           '你的反例命令在交付上跑红了：',
-          ...failed.slice(0, 3).map(item => `- ${sanitizeUntrusted(item.command, 300)}（退出 ${item.run.exit ?? '超时'}）`),
+          ...failed.slice(0, 3).map(item => `- ${sanitizeUntrusted(item.command, 300)}（${runLabelOf(item.run)}）`),
           '如果你是在故意测「坏输入要被抓住」（期待非零退出），把断言反过来写成通过条件，例如 `node check.mjs; test $? -ne 0`；',
           '如果交付真的坏了，请判不通过，并在 reason 里写清复现。',
           INTERNAL_PROMPT_MARKER,
@@ -63,10 +75,27 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
           ...judgment,
           decision: 'reject',
           platformRejected: 'falsify',
-          reason: `验收员的反例在交付上跑红：${failed.slice(0, 3).map(item => `${sanitizeUntrusted(item.command, 200)}（${item.run.exit ?? '超时'}）`).join('；')}`,
+          reason: `验收员的反例在交付上跑红：${failed.slice(0, 3).map(item => `${sanitizeUntrusted(item.command, 200)}（${runLabelOf(item.run)}）`).join('；')}`,
           falsifyRuns: runs,
         },
       }
+    }
+    if (unrun.length > 0) {
+      // 第一次先让验收员换一条能在时限内跑完的检查；第二次仍然没跑成，就照实收下判定，
+      // 把“反例没跑成”记进证据，不用一次超时去否定交付。
+      if (pending.falsifyUnrunNudged !== true) {
+        return {
+          flag: 'falsifyUnrunNudged',
+          nudge: [
+            '你的反例命令没有在时限内跑完（或执行端口没起来），这不算找到反例。',
+            ...unrun.slice(0, 3).map(item => `- ${sanitizeUntrusted(item.command, 300)}（${runLabelOf(item.run)}）`),
+            '换一条能在时限内跑完的检查；或者把它改成对交付内容的正向核对（读文件、比字节、跑一次就能结束）。',
+            INTERNAL_PROMPT_MARKER,
+          ].join('\n'),
+          expire: `${name} 的反例命令一直没跑成，这一轮仍未通过。`,
+        }
+      }
+      return { replace: { ...judgment, falsifyRuns: runs, falsifyUnverified: true } }
     }
     // 改动前的结果照记不误，但不据此否决：命令可以自己构造两边状态，
     // 改动前就红也可能只是命令写错了。平台只认“在交付上跑红”。

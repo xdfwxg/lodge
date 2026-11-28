@@ -186,7 +186,9 @@ function GoalSignal({ signal, mode, actions }) {
       onClick: () => actions.actSignal(blocked ? 'retry' : undefined),
     }, dot, text, h('span', { className: 'bt-goal-signal-go' }, signal.needs === 'connection'
       ? '重试'
-      : blocked ? '让规划师重做' : signal.kind === 'decision' ? '去处理' : '查看')),
+      : blocked
+        ? (signal.stageKind === 'deliverable' ? '退回重做' : '让它再试一次')
+        : signal.kind === 'decision' ? '去处理' : '查看')),
   reviewTimeout
     ? h('div', { className: 'bt-goal-signal-actions' },
       h('button', {

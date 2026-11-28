@@ -5,7 +5,21 @@ import { CHAT_PHASE } from '../../../../shared/states.js'
 // 用户只对主持说话；主持默认只回答。开轮只由 @所有人 或用户明确要求触发。
 // 轮数、成员数和发言次数都属于房间配置，不从这里改。
 // Lodge 自己是一间没有成员的对话：它判断不了就回复，要做事或找人就走 open。
-export const hostIntentPrompt = ({ room, text, turnLimit, phase = '', linkedRooms = [] }) => {
+// 上一次开房之后，人又说了几句：主持据此知道自己是不是已经聊了很久。
+// 开房消息带着 openRoomId；没有开过就从第一句算起。
+export const exchangesSinceRoom = messages => {
+  const list = Array.isArray(messages) ? messages : []
+  let start = 0
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    if (typeof list[index]?.meta?.openRoomId === 'string') {
+      start = index + 1
+      break
+    }
+  }
+  return list.slice(start).filter(message => message?.authorId === 'you').length
+}
+
+export const hostIntentPrompt = ({ room, text, turnLimit, phase = '', linkedRooms = [], exchanges = 0 }) => {
   const roster = (room.members ?? [])
     .map(member => `${member.id}（${member.name}）`)
     .join('、')
@@ -23,9 +37,13 @@ export const hostIntentPrompt = ({ room, text, turnLimit, phase = '', linkedRoom
     ? [
       // 身份和判断规则在主持人的 soul 里；这里只给这次的动作和输出形状。
       '这次只决定一件事：直接回答，还是开一间工作室 / 聊天室。判断规则按你的身份说明。',
-      '- 要交一个具体结果（文件、清单、链接、对比表、代码、查价、订票等）→ open studio。',
+      '- 要一件东西（文件、清单、代码、对比表、数据、查价、订票、改过的仓库）→ open studio。',
       '- 要找几个人一起看、一起讨论、听不同意见（大伙、大家、团队、多几个人、一起商量）→ open chat。',
-      '- 只是聊聊、拿主意、还没想清楚 → reply。',
+      '- 问看法、评价、解释、建议（“这部剧怎么样”“这事能行吗”）→ reply，自己回答几句；看法不是交付物，不要为它开工作室。',
+      '- 拿不准是“要一件东西”还是“要个说法”：按“要个说法”回答，结尾问一句要不要往下做。',
+      '- 用户已经在说要办的事（哪怕没说“开房”）→ 直接 open，不要先确认。',
+      '- 明说只是聊聊、或者还说不清要什么 → reply；要问就只问一个。',
+      '- 问到第二次就是拖：真要一件东西、信息不齐也先开房，把不确定写进 goal。',
       '- 消息里带 <attached-image> 或 <attached-file> 标记时，附件会跟着目标一起进新房；该做事就照样 open。',
       '要开房时，同时给 goal：用用户要完成的事写一句可开工的目标，保留对话里的对象和上下文；不要把“找人一起评/开始吧”这类动作短语当成目标。',
       '例如用户说“找人一起评”，goal 应写“一起评价短篇《开锁》哪里好、哪里要改”，不是“找人一起评”。',
@@ -53,6 +71,12 @@ export const hostIntentPrompt = ({ room, text, turnLimit, phase = '', linkedRoom
     lodge ? '' : `房间每轮固定 ${turnLimit} 次发言，主持不占发言位。`,
     humanLine,
     stateLine,
+    // 平台知道的事实，不让模型从历史里自己数。
+    lodge && exchanges > 0
+      ? (exchanges >= 2
+        ? `这次对话已经说了 ${exchanges} 句，还没有开房：这一句必须给出房间或直接回答，不要再追问。`
+        : '这次对话还没有开房；要问就只问一个问题，问完就分流。')
+      : '',
     linked.length === 0 ? '' : `从这里开出去的房：\n${linked.join('\n')}`,
     `${humanLabelOf()}说：${text}`,
     ...rules,

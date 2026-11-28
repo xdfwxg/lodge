@@ -1,29 +1,6 @@
 //! 真实 pi 驱动：外部 CLI + NDJSON 事件 + JSON-RPC 写入。
 //! 只实现最小 runtime 契约；不认识房型，也不替 Lodge 做判定。
 
-/// 这台引擎自己的声明：发现表、探针和能力都从这里来。
-pub const SPEC: super::DriverSpec = super::DriverSpec {
-    kind: "pi",
-    display: "Pi",
-    binary_env: "LODGE_PI_BIN",
-    binaries: &["pi"],
-    help_args: &["--help"],
-    required_flags: &[
-        "--mode",
-        "--no-session",
-        "--no-context-files",
-        "--extension",
-        "--tools",
-        "--exclude-tools",
-    ],
-    capabilities: super::Capabilities {
-        approval_review: true,
-        streaming: true,
-        tools: true,
-        scope: "exact",
-    },
-};
-
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -35,8 +12,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 use super::{
-    emit_question, prepare_ask, stderr_reason, thread_context, time_limit_text, wait_ask,
-    AskOutcome, DriverContext,
+    activity_message, emit_question, prepare_ask, stderr_reason, submission_of, thread_context,
+    time_limit_text, wait_ask, AskOutcome, DriverContext,
 };
 use crate::events::{message_frame, runtime_frame};
 use crate::model::{TurnOutcome, TurnUsage};
@@ -817,106 +794,6 @@ fn write_extension(
 
 /// 工具在做什么：一条命令或一个路径，给房间和界面看的短摘要。
 /// 完整入参仍在 input 里；这里只回答“现在在动什么”，不替人判断它该不该动。
-fn step_of(name: &str, input: &str) -> Value {
-    let parsed: Value = serde_json::from_str(input).unwrap_or(Value::Null);
-    let text = |key: &str| {
-        parsed
-            .get(key)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("")
-            .to_string()
-    };
-    let clip = |value: String, limit: usize| -> String {
-        let chars: Vec<char> = value.chars().collect();
-        if chars.len() <= limit {
-            value
-        } else {
-            format!("{}…", chars[..limit].iter().collect::<String>())
-        }
-    };
-    let command = text("command");
-    if !command.is_empty() {
-        let first = command.lines().next().unwrap_or("").trim().to_string();
-        return json!({
-            "activity": "command",
-            "target": clip(first, 200),
-            "detail": clip(command, 400),
-        });
-    }
-    let path = {
-        let path = text("path");
-        if path.is_empty() { text("file_path") } else { path }
-    };
-    let pattern = text("pattern");
-    match (path.is_empty(), pattern.is_empty()) {
-        (false, _) => json!({ "activity": "file", "target": clip(path, 240) }),
-        (true, false) => json!({ "activity": "search", "target": clip(pattern, 120), "detail": clip(name.to_string(), 40) }),
-        _ => Value::Null,
-    }
-}
-
-/// 工具活动的消息形状：Lodge 的房间判定靠它取回执，界面拿它显示这一回合做了什么。
-/// 从工具结果里找判定提交号：形状由 runtime 决定，键名是平台约定的。
-fn submission_of(output: &str) -> Option<String> {
-    fn find(value: &serde_json::Value) -> Option<String> {
-        match value {
-            serde_json::Value::Object(map) => {
-                if let Some(serde_json::Value::String(id)) = map.get("submissionId") {
-                    if !id.is_empty() {
-                        return Some(id.clone());
-                    }
-                }
-                map.values().find_map(find)
-            }
-            serde_json::Value::Array(items) => items.iter().find_map(find),
-            serde_json::Value::String(text) => serde_json::from_str::<serde_json::Value>(text).ok().and_then(|inner| find(&inner)),
-            _ => None,
-        }
-    }
-    serde_json::from_str::<serde_json::Value>(output).ok().and_then(|value| find(&value))
-}
-
-fn activity_message(
-    ctx: &DriverContext,
-    item_id: &str,
-    name: &str,
-    input: &str,
-    output: Option<&str>,
-    ok: Option<bool>,
-    duration_ms: Option<u64>,
-) -> Value {
-    let mut tool = json!({
-        "itemId": item_id,
-        "name": name,
-        "label": name,
-        "input": input,
-    });
-    // 刚开始的调用没有结论：不写 ok，房间才知道它还在跑。
-    if let Some(ok) = ok {
-        tool["ok"] = json!(ok);
-    }
-    let step = step_of(name, input);
-    if !step.is_null() {
-        tool["step"] = step;
-    }
-    if let Some(output) = output {
-        tool["output"] = json!(output);
-    }
-    if let Some(ms) = duration_ms {
-        tool["durationMs"] = json!(ms);
-    }
-    json!({
-        "id": uuid::Uuid::new_v4().to_string(),
-        "at": crate::store::now(),
-        "role": "agent",
-        "kind": "activity",
-        "turnId": ctx.turn_id,
-        "from": { "botId": ctx.bot_id },
-        "tool": tool,
-    })
-}
-
 /// pi 的模型错误也按正常消息收尾；只有终态如实报失败，房间才不会把空回复当成完成。
 fn error_of(message: &Value) -> Option<String> {
     if message.get("stopReason").and_then(Value::as_str) != Some("error") {
@@ -959,6 +836,7 @@ fn settle_with_error(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drivers::{step_of, submission_of};
 
     #[test]
     fn a_confirm_title_carries_the_tool_not_the_copy() {
@@ -978,7 +856,6 @@ mod tests {
         assert!(MCP_EXTENSION.contains("ctx.ui.confirm(`Allow ${name}?`"));
     }
 
-    #[test]
     #[test]
     fn a_submission_id_is_found_whatever_shape_the_runtime_uses() {
         let flat = r#"{"kind":"work","ok":true,"submissionId":"flat-1"}"#;

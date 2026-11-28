@@ -50,7 +50,16 @@ export const createMemberSync = ({ store, engine, projector }) => {
         if (message.card?.requestType === 'permission') continue
         entry.turns?.trackTool?.(message)
         if (message.kind === 'turn') {
-          entry.turns?.captureTurn?.(message.turn, message.authorRef)
+          // 重放历史是开机路径：一条旧回合处理失败只能记下来，不能把整个 Lodge 带下去。
+          try {
+            await entry.turns?.captureTurn?.(message.turn, message.authorRef)
+          } catch (error) {
+            log.warn(`[lodge] 旧回合没能重放：${message.turn?.turnId ?? '?'} ${error?.message ?? error}`)
+            store.appendEvent?.(entry.roomId, 'turn.replay_failed', {
+              turnId: message.turn?.turnId ?? null,
+              error: String(error?.message ?? error).slice(0, 300),
+            })
+          }
         } else if (message.kind !== 'text') {
           const stored = projector.toStored(entry.roomId, message)
           if (stored !== null) store.upsertMessage(stored)

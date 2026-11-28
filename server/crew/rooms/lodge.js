@@ -123,16 +123,35 @@ export const ensureLodgeRoom = async ({ store, engine, live, workspace, emit = (
       } catch (error) {
         const reason = String(error?.message ?? error)
         log.warn(`[lodge] Lodge 主机器人没有更新：${reason}`)
-        // 基座对不存在的对象回 404；不认具体词，避免业务层带进基座词汇。
-        missingBase = /404/.test(reason) && /no such/i.test(reason)
+        // 基座对不存在的对象回 404；只认状态码。基座用哪种语言报错都不影响这个判断。
+        missingBase = error?.status === 404
       }
     }
     if (!missingBase) return restored ?? existing
-    // 基座里已经没有这位主持和这段对话，本地历史没有对应的现场，不留。
-    log.warn('[lodge] 基座里没有 Lodge 主持了；清掉本地记录，重新建入口')
+    // 基座里没有这位主持了：换一位主持、重开一段群聊，房间和对话留在原地。
+    // 人看到的记录是产品真相；基座线程只是通道，通道没了就换一段，不连房间一起删。
+    log.warn('[lodge] 基座里没有 Lodge 主持了；换一段新对话，保留房间记录')
     try { live.detach?.(existing.id) } catch {}
-    store.deleteRoom(existing.id)
-    existing = null
+    try {
+      const base = await provisionBase({ engine, bodies, workspace })
+      const repaired = store.updateRoom(existing.id, current => {
+        current.chatHost = { memberRef: base.host.id, name: base.host.name, displayName: LODGE_NAME }
+        current.chatRoom = base.chatRoom
+        current.connectionError = undefined
+        return { events: [{ type: 'room.repaired' }] }
+      })
+      if (repaired === null) {
+        await retireBase({ engine, bodies, base })
+        return existing
+      }
+      await attachLodgeRoom({ store, live, room: repaired })
+      emit('room', store.readRoom(existing.id) ?? repaired)
+      return repaired
+    } catch (error) {
+      // 修不好也留着房间：下一次启动再试，别为了自愈把人写的话删掉。
+      log.warn(`[lodge] Lodge 房间没能修好：${error?.message ?? error}`)
+      return existing
+    }
   }
 
   let base = null

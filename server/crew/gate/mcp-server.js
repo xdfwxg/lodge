@@ -59,11 +59,11 @@ const VISUAL_SCHEMA = {
 export const GATE_TOOLS = Object.freeze([
   {
     name: 'submit_verdict',
-    description: '提交这一步的验收判定：PASS 表示通过，REJECT 表示不通过。验收方法由你按目标决定。PASS 必须带 coverage，逐条写清目标或交付物里的要求和你实际核对的证据；不通过至少要有一条带 check 的 blocker/major（你实际跑的哪条检查或目标哪一行会因它失败）；只有 minor 的问题请判通过。调用后不用再把 JSON 写进回复。',
+    description: '提交这一步的验收判定：通过 或 不通过。验收方法由你按目标决定。通过必须带 coverage，逐条写清目标或交付物里的要求和你实际核对的证据；不通过至少要有一条带 check 的 blocker/major（你实际跑的哪条检查或目标哪一行会因它失败）；只有 minor 的问题请判通过。调用后不用再把 JSON 写进回复。',
     inputSchema: {
       type: 'object',
       properties: {
-        decision: { type: 'string', enum: ['PASS', 'REJECT'] },
+        decision: { type: 'string', enum: ['通过', '不通过', 'PASS', 'REJECT'] },
         reason: { type: 'string', maxLength: 2000 },
         findings: { type: 'array', items: FINDING_SCHEMA, maxItems: 10 },
         outsideDiff: { type: 'string', maxLength: 500 },
@@ -71,19 +71,19 @@ export const GATE_TOOLS = Object.freeze([
           type: 'array',
           maxItems: 12,
           items: COVERAGE_SCHEMA,
-          description: 'PASS 必填：逐条列出目标/交付物里的要求，以及你实际核对过的文件、检查或输出。',
+          description: '通过必填：逐条列出目标/交付物里的要求，以及你实际核对过的文件、检查或输出。',
         },
         falsify: {
           type: 'array',
           maxItems: 3,
           items: FALSIFY_SCHEMA,
-          description: 'PASS 必填：至少一次反例尝试；command 会在复核副本里执行，跑红就说明找到了反例。',
+          description: '通过必填：至少一次反例尝试；command 会在复核副本里执行，跑红就说明找到了反例。',
         },
         protectedFiles: {
           type: 'array',
           maxItems: 20,
           items: { type: 'string', maxLength: 200 },
-          description: '这次改动里包含的受保护文件（锁文件、包清单、CI/配置、.env）；PASS 时必须逐条列出并确认，否则判定无效。',
+          description: '这次改动里包含的受保护文件（锁文件、包清单、CI/配置、.env）；通过时必须逐条列出并确认，否则判定无效。',
         },
         actionRequired: { type: 'string', maxLength: 1000 },
         visual: VISUAL_SCHEMA,
@@ -418,10 +418,10 @@ const callTool = (id, params) => {
   if (reason === '') return toolFailure(id, '缺少 reason：请用一句话说明判定依据。')
   if (name === 'submit_verdict') {
     const decision = verdictDecision(args.decision)
-    if (decision === null) return toolFailure(id, 'decision 只能是 PASS / REJECT（通过 / 不通过）。')
+    if (decision === null) return toolFailure(id, 'decision 只能是 通过 / 不通过。')
     const outsideDiff = typeof args.outsideDiff === 'string' ? args.outsideDiff.trim() : ''
     if (decision === 'PASS' && outsideDiff === '') {
-      return toolFailure(id, 'PASS 要写一条 diff 之外的风险；没有就写「无」。')
+      return toolFailure(id, '通过要写一条 diff 之外的风险；没有就写「无」。')
     }
     if (decision === 'PASS') {
       const raw = Array.isArray(args.coverage) ? args.coverage : []
@@ -434,7 +434,7 @@ const callTool = (id, params) => {
         item.evidence.trim() !== ''
       ))
       if (raw.length === 0 || valid.length !== raw.length) {
-        return toolFailure(id, 'PASS 必须带 coverage：逐条写清目标或交付物里的要求原文（item）和你实际读过的文件、跑过的检查或看到的结果（evidence）。')
+        return toolFailure(id, '通过必须带 coverage：逐条写清目标或交付物里的要求原文（item）和你实际读过的文件、跑过的检查或看到的结果（evidence）。')
       }
     }
     const findings = Array.isArray(args.findings) ? args.findings.slice(0, 10) : []
@@ -475,7 +475,7 @@ const callTool = (id, params) => {
         ...(Number.isInteger(raw.contrast) && raw.contrast >= 0 ? { contrast: raw.contrast } : {}),
       }
     }
-    return toolOk(id, `已收到验收判定：${decision}`, {
+    return toolOk(id, `已收到验收判定：${decision === 'PASS' ? '通过' : '不通过'}`, {
       ok: true,
       decision,
       reason,

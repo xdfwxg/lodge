@@ -28,6 +28,25 @@ test('a chat member with a stance shows the two-character label', () => {
   assert.match(html, />质疑</)
 })
 
+test('a message waiting for a busy member says so in place', () => {
+  const html = render({
+    id: 'm-wait',
+    kind: 'chat',
+    authorId: 'you',
+    text: '等你说完',
+    meta: { pending: true },
+  })
+  assert.match(html, /排队中/)
+  const failed = render({
+    id: 'm-failed',
+    kind: 'chat',
+    authorId: 'you',
+    text: '等你',
+    meta: { sendFailed: true },
+  })
+  assert.match(failed, /没发出去/)
+})
+
 test('a member without a stance shows no label', () => {
   const byId = { b: { id: 'b', name: '乙', title: '' } }
   const html = render({ id: 'm3', kind: 'chat', authorId: 'b', text: '我同意。' }, byId)

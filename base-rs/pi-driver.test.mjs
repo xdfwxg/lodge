@@ -273,7 +273,7 @@ try {
   const silentBot = (await client.createBot({
     name: '未交回成员',
     modelSelection: { instanceId: 'pi', model: '' },
-    settings: { lease: { closure: { mode: 'required', tool: 'submit_work' }, tools: { native: [] } } },
+    settings: { lease: { closure: { mode: 'required', tools: ['submit_work'] }, tools: { native: [] } } },
   })).bot
   const silentGroup = (await client.createGroup({ name: '闭环房', memberIds: [silentBot.id] })).group
   await client.setupGroup(silentGroup.id, {

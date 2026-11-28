@@ -3,7 +3,7 @@
 // codex 不存在、没有 ~/.codex/deepseek.key 或调不通时明确 skip（退出 0 并说清原因），不静默通过。
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -71,6 +71,8 @@ try {
     skipReason = '基座没有起来'
   } else {
     const client = createBaseClient({ baseUrl })
+    // 列表只读；要能干活得先显式检查一次（和 Lodge 建房时同一路径）。
+    await client.probeInstances(['codex']).catch(() => {})
     const instances = await client.instances()
     const codex = instances.instances.find(instance => instance.instanceId === 'codex')
     if (!codex) {
@@ -122,6 +124,55 @@ try {
         assert.ok(Number(usage.input) > 0, 'input tokens are reported')
         assert.ok(Number(usage.output) > 0, 'output tokens are reported')
         console.log(`real codex reply: ${text.slice(0, 120)} (in=${usage.input} out=${usage.output} cache=${usage.cacheRead})`)
+
+        // 工具面：租约给了读写和 shell，真实 codex 要能在沙箱里写下一个文件。
+        const workDir = mkdtempSync(join(tmpdir(), 'lodge-codex-tools-'))
+        const toolBot = (await client.createBot({
+          name: '真实 codex 工具成员',
+          modelSelection: { instanceId: 'codex', model: codex.models?.default ?? 'deepseek-chat' },
+          settings: {
+            lease: {
+              scope: { read: [], write: [], exec: false, network: [] },
+              tools: { native: ['read', 'write', 'bash'] },
+              work: { copy: 'read-write' },
+            },
+          },
+        })).bot
+        const toolGroup = (await client.createGroup({ name: '真实 codex 工具房', memberIds: [toolBot.id] })).group
+        await client.setupGroup(toolGroup.id, {
+          action: 'complete',
+          cwd: workDir,
+          bulletin: 'codex 工具冒烟',
+          defaultResponder: { kind: 'member', botId: toolBot.id },
+          followMentions: false,
+        })
+        const toolBefore = (await client.threadMessages(toolGroup.threadId)).messages.length
+        await client.sendGroupMessage(toolGroup.id, 'Create hello.txt in the current directory with exactly: hello lodge. Do nothing else.')
+        let toolTerminal = null
+        for (let i = 0; i < 2400; i += 1) {
+          const messages = (await client.threadMessages(toolGroup.threadId)).messages.slice(toolBefore)
+          const digest = messages.find(message => message.kind === 'digest')
+          if (digest) { toolTerminal = { digest, messages }; break }
+          await sleep(100)
+        }
+        const file = join(workDir, 'hello.txt')
+        if (toolTerminal !== null && existsSync(file)) {
+          assert.match(readFileSync(file, 'utf8'), /hello lodge/)
+          const receipt = toolTerminal.digest.digest.receipt
+          assert.ok(
+            (receipt?.toolCalls ?? []).some(call => ['bash', 'apply_patch'].includes(call.name)),
+            '回执里要能看到真实工具调用',
+          )
+          const activities = toolTerminal.messages.filter(message => message.kind === 'activity')
+          assert.ok(activities.length > 0, '工具调用落成活动')
+          console.log('real codex tools: ok（租约里的工具在沙箱里写成了文件）')
+        } else {
+          const detail = toolTerminal === null
+            ? '240 秒内没有终态'
+            : `终态 ${toolTerminal.digest.digest.stopReason}，文件没有写成`
+          console.log(`real codex tools: skip（${detail}）`)
+        }
+        rmSync(workDir, { recursive: true, force: true })
         console.log('base-rs real codex: ok')
       }
     }

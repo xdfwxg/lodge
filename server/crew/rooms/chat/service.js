@@ -1,4 +1,5 @@
 import { fail, ok } from '../../result.js'
+import { plainRuntimeError } from '../../base-error.js'
 import { chatTransitionEvent, transitionChat } from './state.js'
 import { systemNotice } from '../../notices.js'
 import { CHAT_PHASE, ROOM_STATE } from '../../../../shared/states.js'
@@ -152,7 +153,8 @@ export const createServiceChat = ({ store, live, emit }) => {
     try {
       intent = await live.hostIntent(room, text)
     } catch (error) {
-      return fail('conflict', String(error?.message ?? error))
+      // 内部状态码和接口路径只进日志；界面上只说人话。
+      return fail('conflict', plainRuntimeError(error))
     } finally {
       setHostThinking(room, false)
     }

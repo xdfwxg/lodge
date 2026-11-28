@@ -1,18 +1,31 @@
 // “这家模型现在能不能干活”只在这里判断：列表、登录入口、服务端门禁读同一份规则。
 export const engineHasModel = engine => {
   if (engine?.models === undefined || engine?.models === null) return true
+  // 模型由 CLI 自己的配置决定（claude）：没有模型清单也能跑，不是“没配模型”。
+  if (engine.models.source === 'cli') return true
   if (typeof engine.models.default === 'string' && engine.models.default.trim() !== '') return true
   return Array.isArray(engine.models.options) && engine.models.options.some(item => typeof item?.id === 'string' && item.id !== '')
 }
 
-export const engineBlockReason = (engine, { requireApproval = false } = {}) => {
+// 模型在界面上怎么称呼：CLI 默认的说不成模型名。
+export const modelLabelOf = engine => {
+  const model = typeof engine?.models?.default === 'string' ? engine.models.default.trim() : ''
+  if (model !== '') return model
+  return engine?.models?.source === 'cli' ? '默认模型' : ''
+}
+
+// 能不能进工作室只问两件事：能动手、交得回。
+// 审批卡是驱动的一项能力，不是入场券——沙箱才是边界，外部动作的保证不靠这张卡。
+export const engineBlockReason = (engine, { requireActing = false } = {}) => {
   if (engine === undefined || engine === null) return '没有这个 Agent'
   if (engine.available !== true) return engine.reason === '' || engine.reason === undefined ? 'Agent 不可用' : engine.reason
   if (engine.authenticated === false) return '登录失效'
   if (!engineHasModel(engine)) return '没有配置模型'
+  if (requireActing !== true) return ''
   // 没有工具面的驱动根本做不了要动手的活；这话比“不会先问你”更接近用户看到的事实。
-  if (requireApproval === true && engine.capabilities?.tools === false) return '还不能改文件、跑命令'
-  if (requireApproval === true && engine.capabilities?.approvalReview !== true) return '不会先问你外部动作'
+  if (engine.capabilities?.tools !== true) return '还不能改文件、跑命令'
+  // 挂不上 gate 就交不回方案或判定：能干活，但工作室里没法收口。
+  if (engine.capabilities?.contracts !== true) return '还没接交回结果的工具'
   return ''
 }
 
@@ -52,20 +65,23 @@ export const engineBlockLabel = reason => (
       : '不能执行'
 )
 
-export const engineReadiness = (engines, { requireApproval = false } = {}) => {
+const canAct = engine => engine.capabilities?.tools === true && engine.capabilities?.contracts === true
+
+export const engineReadiness = (engines, { requireActing = false } = {}) => {
   const list = Array.isArray(engines) ? engines : []
   const installed = list.filter(item => item.available === true)
   const usable = installed.filter(item => item.authenticated !== false)
   const withModel = usable.filter(item => engineHasModel(item))
-  const ready = withModel.filter(item => requireApproval !== true || item.capabilities?.approvalReview === true)
+  const ready = withModel.filter(item => requireActing !== true || canAct(item))
   const missingLogin = installed.filter(item => item.authenticated === false && (
-    requireApproval !== true || item.capabilities?.approvalReview === true
+    requireActing !== true || canAct(item)
   ))
   const loginTargets = missingLogin.filter(item => Array.isArray(item.login?.args))
   const manualLogin = missingLogin.filter(item => !Array.isArray(item.login?.args))
   const noModels = usable.filter(item => !engineHasModel(item))
-  const noApproval = requireApproval === true
-    ? withModel.filter(item => item.capabilities?.approvalReview !== true)
+  // 能聊天、但进不了工作室的：说清差哪一件事，别用“不会先问你”当结论。
+  const noActing = requireActing === true
+    ? withModel.filter(item => !canAct(item))
     : []
   return {
     installed,
@@ -74,7 +90,7 @@ export const engineReadiness = (engines, { requireApproval = false } = {}) => {
     loginTargets,
     manualLogin,
     noModels,
-    noApproval,
+    noActing,
     canStart: ready.length > 0,
   }
 }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { clearLodgeBaseResources, lodgeRootsOf, roomResourceRefs, selectOrphanResources } from './base-gc.js'
+import { clearLodgeBaseResources, lodgeRootsOf, roomResourceRefs, selectOrphanResources, shouldClearBaseOnFresh } from './base-gc.js'
 
 const env = { CREW_WORKTREE_ROOT: '/tmp/lodge/worktrees' }
 
@@ -87,4 +87,13 @@ test('clearing a fresh Lodge store deletes its base resources and keeps other ap
   assert.equal(deleted.includes('bot:bot-other'), false)
   assert.ok(deleted.includes('group:grp-old'))
   assert.ok(deleted.includes('bot:bot-old'))
+})
+
+test('an empty data dir alone never clears the base', () => {
+  // 真实现场：第二个实例（或临时目录）用空数据启动，把这台基座上正在用的主持和群删了。
+  assert.equal(shouldClearBaseOnFresh({ fresh: true, rooms: [], env: {} }), false)
+  assert.equal(shouldClearBaseOnFresh({ fresh: false, rooms: [], env: { LODGE_CLEAR_BASE_ON_FRESH: '1' } }), false)
+  assert.equal(shouldClearBaseOnFresh({ fresh: true, rooms: [currentRoom], env: { LODGE_CLEAR_BASE_ON_FRESH: '1' } }), false)
+  // 人明确要求、且确实是空库空房间，才清。
+  assert.equal(shouldClearBaseOnFresh({ fresh: true, rooms: [], env: { LODGE_CLEAR_BASE_ON_FRESH: '1' } }), true)
 })

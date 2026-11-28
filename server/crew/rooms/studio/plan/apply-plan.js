@@ -103,8 +103,11 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   const byId = new Map(instances.map(item => [item.id, item]))
   // 退回时说清这台机器上能用什么：只说“找不到”会让同一个错再犯一次。
   const offered = () => instances
-    .filter(item => item?.available !== false && typeof item?.models?.default === 'string' && item.models.default !== '')
-    .map(item => `${item.id}（默认模型 ${item.models.default}）`)
+    .filter(item => item?.available !== false && (
+      (typeof item?.models?.default === 'string' && item.models.default !== '') ||
+      item?.models?.source === 'cli'
+    ))
+    .map(item => `${item.id}（${item.models?.default ? `默认模型 ${item.models.default}` : '模型由 CLI 决定'}）`)
     .join('；')
   // 模型名是这台机器的配置，不是规划的决定：写错或没写就用引擎的默认模型，直接改对，
   // 不为此退一轮。只有引擎找不到才退回——那会改变队伍本身。
@@ -127,7 +130,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   // 这台机器只有一台能干活的引擎时，引擎名写错也直接改对：没有第二条路可选，
   // 退一轮只是多烧一次模型。有多台时引擎是规划真正的选择，写错要退。
   // “能干活的引擎”按同一份可用性规则算：装了但没有工具面或不会先问人的（claude/codex v1）不算。
-  const ready = instances.filter(item => item?.available !== false && engineReady(item, { requireApproval: true }))
+  const ready = instances.filter(item => item?.available !== false && engineReady(item, { requireActing: true }))
   const workable = member => {
     const instance = byId.get(member.engine)
     return instance !== undefined && ready.includes(instance)
@@ -162,9 +165,15 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     await reject('每一位验收员都要和所有执行官用不同厂商的模型；换一位验收员。')
     return
   }
+  // 装好了但这一版还不能动手的引擎也是事实：说“只装了一家”会骗人。
+  const idleNames = instances
+    .filter(item => item?.available === true && !ready.includes(item))
+    .map(item => item.name ?? item.id)
+  const idleText = idleNames.length === 0 ? '' : `${idleNames.join('、')} 已装好，但现在还不能在工作室干活。`
+  const selfCheckText = `这台电脑能动手的只有 ${ready.map(item => item.name ?? item.id).join('、') || '一家'}；这一轮的验收是同一位模型自查，不算独立复核。${idleText}`
   if (!crossVendor) {
-    // 只装了一家模型：不挡开工，但要如实说清这一轮是模型自查，不算独立复核。
-    store.appendMessage(roomId, { kind: 'system', text: '这台电脑只装了一家模型；这一轮的验收是模型自查，不算独立复核。' })
+    // 只有一家能动手：不挡开工，但要如实说清这一轮是模型自查，不算独立复核。
+    store.appendMessage(roomId, { kind: 'system', text: selfCheckText })
   }
   const needed = executorsNeeded(proposal.plan.stages)
   if (proposal.crew.executors.length !== needed) {
@@ -195,7 +204,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     }
   }
   if (highRisk && vendors.size < 2) {
-    store.appendMessage(roomId, { kind: 'system', text: '这一步属于高风险，但这台电脑只有一家模型；只能做模型自查，不算独立复核。' })
+    store.appendMessage(roomId, { kind: 'system', text: `这一步属于高风险；这台电脑能动手的只有一家，只能自查，不算独立复核。${idleText}` })
   }
 
   const added = []

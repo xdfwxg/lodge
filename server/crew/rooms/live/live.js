@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import * as log from '../../log.js'
 import { createBodySwap } from '../../kernel/live/body-swap.js'
 import { createLiveApprovals } from '../../kernel/live/approvals.js'
 import { createMessageProjector } from '../../kernel/live/projection.js'
 import { createRoomRefresher } from '../../kernel/live/refresh.js'
 import { createMemberSync } from '../../kernel/live/sync.js'
-import { createRoomChat } from '../../kernel/live/bus.js'
+import { createRoomChat, echoHumanMessage } from '../../kernel/live/bus.js'
 import { memberDisplayName } from '../../members/labels.js'
 import { leadMemberOf } from '../../room-members.js'
 import { createSurfaces } from '../../surface-delivery.js'
@@ -15,6 +16,9 @@ import { supportsRuntime } from '../../runtime-port.js'
 import { createChatRuntime } from '../chat/runtime.js'
 import { createStudioRuntime } from '../studio/runtime/runtime.js'
 import { retireRoomResources } from './retire.js'
+
+// 一句没赶上的人话最多等多久：超过就摆成没发出去，不再无限重投。
+const RESEND_MAX_MS = 2 * 60 * 60 * 1000
 
 // 基座重启后，之前等回答的卡在基座那边已经不存在：本地标成已失效，别让它永远挂着。
 // 历史重放会把旧卡重新落库，所以要在成员历史同步之后调用。
@@ -303,8 +307,29 @@ export const createLiveRooms = ({
     const entry = entries.get(roomId)
     if (entry === undefined) throw new Error('房间还没有连上')
     const room = store.readRoom(roomId)
+    const sendId = typeof options.sendId === 'string' && options.sendId !== '' ? options.sendId : randomUUID()
     // 工作室的派发和复核都走群聊 @；聊天室没有成员线程派发。
-    return entry.strategy.sendToMember(entry, room, memberId, text, options)
+    try {
+      return await entry.strategy.sendToMember(entry, room, memberId, text, { ...options, sendId })
+    } catch (error) {
+      // 人说的话不能因为成员正忙（基座 409）就丢：先落成待发，等它空出来再原样投一次。
+      if (error?.status !== 409 || options.from !== 'you') throw error
+      echoHumanMessage({
+        store,
+        roomId,
+        text,
+        sendId,
+        meta: { pending: true, pendingSend: { memberId, text, options } },
+      })
+      store.enqueueWork?.({
+        roomId,
+        kind: 'member.resend',
+        payload: { sendId },
+        dedupeKey: `send:${sendId}`,
+        availableAt: Date.now() + 1000,
+      })
+      return { accepted: true, pending: true, sendId }
+    }
   }
 
   const send = async (roomId, text, { mentions = [], meta = {} } = {}) => {
@@ -449,6 +474,80 @@ export const createLiveRooms = ({
     return store.readRoom(roomId) ?? room
   }
 
+  // 没赶上的人话：成员正忙时基座会拒收（409）；这句先落成待发，等它空出来再原样重投。
+  const resendPending = async event => {
+    const sendId = event.payload?.sendId
+    if (typeof sendId !== 'string' || sendId === '') return true
+    const room = store.readRoom(event.roomId)
+    if (room === null) return true
+    const message = store.readMessage(room.id, `optimistic:${sendId}`)
+    const pending = message?.meta?.pendingSend
+    if (message === null || message === undefined || message.meta?.pending !== true || pending === undefined) return true
+    const defer = (ms, reason) => {
+      store.deferWork?.(event.id, { availableAt: Date.now() + ms })
+      // 等待不是失败：不算一次尝试，只是换个到点时间。
+      throw Object.assign(new Error(reason), { deferred: true })
+    }
+    // 等也有个头：成员几个小时都没空，就把这句话摆成没发出去，不再无限等。
+    if (Number.isFinite(event.createdAt) && Date.now() - event.createdAt > RESEND_MAX_MS) {
+      store.upsertMessage({ ...message, meta: { ...message.meta, pending: false, pendingSend: undefined, sendFailed: true } })
+      store.appendMessage(room.id, {
+        kind: 'system',
+        text: '这句话一直没有发出去（成员一直没空）；再发一遍试试。',
+      })
+      return true
+    }
+    const entry = entries.get(room.id)
+    if (entry === undefined) defer(2000, '房间还没连上')
+    if (entry.baseRoom?.working === true) defer(1500, '成员还在跑')
+    if (room.chatRoom === undefined) defer(2000, '房间聊天室还没准备好')
+    try {
+      await engine.sendTurn({ roomId: room.chatRoom.id, text: pending.text, sendId, mentions: pending.mentions ?? [] })
+    } catch (error) {
+      if (error?.status === 409) defer(1500, '成员还在跑')
+      throw error
+    }
+    // 发出去了：这条消息变回普通的人话；基座回显会按 sendId 再对一次。
+    const { pendingSend: _pending, pending: _flag, ...rest } = message.meta ?? {}
+    echoHumanMessage({ store, roomId: room.id, text: message.text, sendId, meta: rest })
+    return true
+  }
+
+  // 人说给某位成员的话没赶上（409）：等成员空出来再投一次，等太久就如实标成没发出去。
+  const resendToMember = async event => {
+    const sendId = event.payload?.sendId
+    if (typeof sendId !== 'string' || sendId === '') return true
+    const room = store.readRoom(event.roomId)
+    if (room === null) return true
+    const message = store.readMessage(room.id, `optimistic:${sendId}`)
+    const pending = message?.meta?.pendingSend
+    if (message === null || message === undefined || message.meta?.pending !== true || pending === undefined) return true
+    const defer = (ms, reason) => {
+      store.deferWork?.(event.id, { availableAt: Date.now() + ms })
+      throw Object.assign(new Error(reason), { deferred: true })
+    }
+    if (Number.isFinite(event.createdAt) && Date.now() - event.createdAt > RESEND_MAX_MS) {
+      store.upsertMessage({ ...message, meta: { ...message.meta, pending: false, pendingSend: undefined, sendFailed: true } })
+      store.appendMessage(room.id, {
+        kind: 'system',
+        text: '这句话一直没有发出去（成员一直没空）；再发一遍试试。',
+      })
+      return true
+    }
+    const entry = entries.get(room.id)
+    if (entry === undefined) defer(2000, '房间还没连上')
+    if (entry.baseRoom?.working === true) defer(1500, '成员还在跑')
+    try {
+      await entry.strategy.sendToMember(entry, room, pending.memberId, pending.text, { ...pending.options, sendId })
+    } catch (error) {
+      if (error?.status === 409) defer(1500, '成员还在跑')
+      throw error
+    }
+    const { pendingSend: _pending, pending: _flag, ...rest } = message.meta ?? {}
+    echoHumanMessage({ store, roomId: room.id, text: message.text, sendId, meta: rest })
+    return true
+  }
+
   // 持久队列到期后按 kind 交给房型；调度器不认识房型，也不认识新的活。
   const handleWork = async event => {
     if (event.kind === 'promise.tick') {
@@ -472,6 +571,8 @@ export const createLiveRooms = ({
       entry.strategy.expireStage?.(entry, event.payload?.stage)
       return true
     }
+    if (event.kind === 'chat.resend') return await resendPending(event)
+    if (event.kind === 'member.resend') return await resendToMember(event)
     const entry = entries.get(event.roomId)
     // 房间还没连上时，租约和聊天轮次都不算失败；attach 会接着续跑。
     if (entry === undefined) return event.kind === 'assignment.lease' || event.kind === 'chat.round'

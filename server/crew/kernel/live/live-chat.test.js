@@ -43,7 +43,9 @@ const setup = (capabilities = { streaming: true, mentions: true, provisioning: t
     },
     answerCard: async input => { answered.push(input); return { ok: true } },
   }
+  const work = []
   const store = {
+    enqueueWork: item => { work.push(item); return item },
     readRoom: () => room,
     updateRoom: (id, mutate) => {
       const next = structuredClone(room)
@@ -71,7 +73,7 @@ const setup = (capabilities = { streaming: true, mentions: true, provisioning: t
     refresh: async () => {},
     onPermission: (entry, member, message) => permissions.push({ member, message }),
   })
-  return { chat, engine, store, sent, subscribed, answered, permissions, messages, room: () => room }
+  return { chat, engine, store, sent, subscribed, answered, permissions, messages, work, room: () => room }
 }
 
 test('a room gets one shared chat room with every member', async () => {
@@ -97,6 +99,30 @@ test('chat goes to the shared room, with display names translated to base names'
   assert.equal(ctx.messages.at(-1).text, '@执行者 20 个字告诉我你能干啥')
   assert.equal(ctx.messages.at(-1).id, `optimistic:${ctx.sent[0].sendId}`)
   assert.equal(ctx.messages.at(-1).meta.sendId, ctx.sent[0].sendId)
+})
+
+test('a send refused because the member is busy waits in the room instead of failing', async () => {
+  const ctx = setup()
+  const room = await ctx.chat.ensure(ctx.room())
+  ctx.engine.sendTurn = async () => { throw Object.assign(new Error('base 409 /api/groups/chat-1/messages: busy'), { status: 409 }) }
+  const sent = await ctx.chat.send(room, '等你说完再说')
+  assert.equal(sent.pending, true)
+  const message = ctx.messages.at(-1)
+  assert.equal(message.meta.pending, true)
+  assert.equal(message.meta.pendingSend.text, '等你说完再说')
+  // 交给持久队列重投，不靠内存里的定时器。
+  assert.equal(ctx.work.length, 1)
+  assert.equal(ctx.work[0].kind, 'chat.resend')
+  assert.equal(ctx.work[0].dedupeKey, `send:${sent.sendId}`)
+})
+
+test('a send that fails for another reason still fails', async () => {
+  const ctx = setup()
+  const room = await ctx.chat.ensure(ctx.room())
+  ctx.engine.sendTurn = async () => { throw Object.assign(new Error('base 500'), { status: 500 }) }
+  await assert.rejects(() => ctx.chat.send(room, '你好'), /base 500/)
+  assert.equal(ctx.messages.some(message => message.meta?.pending === true), false)
+  assert.equal(ctx.work.length, 0)
 })
 
 test('@所有人 maps to the base native @everyone', async () => {
@@ -579,4 +605,28 @@ test('a failing history sync says so once per outage, not on every reconnect', a
   onState({ connected: true })
   await new Promise(resolve => setTimeout(resolve, 10))
   assert.equal(ctx.messages.filter(message => message.text === '聊天记录没能对上；待处理。').length, 2)
+})
+
+test('a chat group that cannot take its rules leaves one plain notice, then clears it', async () => {
+  const ctx = setup()
+  let failing = true
+  ctx.engine.setRoomMentions = async () => {
+    if (failing) throw Object.assign(new Error('base 404 /api/groups/gone: {"error":"没有这个群"}'), { status: 404 })
+    return { ok: true }
+  }
+  const room = { ...ctx.room(), chatRoom: { id: 'chat-1', sessionRef: 'thread-1' } }
+  await ctx.chat.ensure(room)
+  const notices = ctx.messages.filter(message => message.meta?.kind === 'chat_unready')
+  assert.equal(notices.length, 1)
+  assert.equal(notices[0].meta.detail, undefined, '原始错误只进日志')
+  assert.doesNotMatch(String(notices[0].text), /base 404|api\/groups/)
+  // 同一条没恢复的提示不重复落。
+  await ctx.chat.ensure(room)
+  assert.equal(ctx.messages.filter(message => message.meta?.kind === 'chat_unready').length, 1)
+  // 接上之后，旧提示被收掉（标记为已恢复），界面不再显示。
+  failing = false
+  await ctx.chat.ensure(room)
+  const resolved = ctx.messages.filter(message => message.meta?.kind === 'chat_unready')
+  assert.equal(resolved.length, 1)
+  assert.equal(resolved[0].meta.resolved, true)
 })

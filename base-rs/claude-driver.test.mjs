@@ -86,9 +86,11 @@ try {
   const instance = (await client.probeInstances(['claude'])).instances.find(item => item.instanceId === 'claude')
   assert.equal(instance.snapshot.state, 'available')
   assert.equal(instance.driverKind, 'claude')
-  assert.deepEqual(instance.models, { default: '', options: [] })
+  assert.deepEqual(instance.models, { default: '', options: [], source: 'cli' })
   assert.equal(instance.capabilities?.approvalReview, false, 'v1 has no approval cards')
   assert.equal(instance.capabilities?.streaming, false, 'v1 has no content deltas')
+  assert.equal(instance.capabilities?.tools, true, '工具面按租约给，引擎本身不是不能动手')
+  assert.equal(instance.capabilities?.contracts, true, '能把房间的 gate 挂进回合并交回结果')
 
   const baseSettings = { lease: { read: [], write: [], exec: false, network: [] } }
   const echoBot = (await client.createBot({
@@ -125,10 +127,30 @@ try {
     settings: baseSettings,
   })).bot
   await client.setBotSkills(skillBot.id, ['lodge-build'])
+  // 3c. 租约给了工具：工具面照租约打开，不再是 --tools ""。
+  const argsBot = (await client.createBot({
+    name: '有工具的成员',
+    modelSelection: { instanceId: 'claude', model: '' },
+    settings: { ...baseSettings, lease: { ...baseSettings.lease, tools: { native: ['read', 'bash'] } } },
+  })).bot
+  const toolBot = (await client.createBot({
+    name: '交方案成员',
+    modelSelection: { instanceId: 'claude', model: '' },
+    settings: {
+      ...baseSettings,
+      lease: {
+        ...baseSettings.lease,
+        tools: { native: ['read', 'bash'] },
+        closure: { mode: 'required', tools: ['submit_plan'] },
+      },
+    },
+  })).bot
+
+
 
   const group = (await client.createGroup({
     name: 'claude 契约房',
-    memberIds: [echoBot.id, errorBot.id, noResultBot.id, budgetBot.id, modelBot.id, skillBot.id],
+    memberIds: [echoBot.id, errorBot.id, noResultBot.id, budgetBot.id, modelBot.id, skillBot.id, argsBot.id, toolBot.id],
   })).group
   await client.setupGroup(group.id, {
     action: 'complete',
@@ -191,7 +213,31 @@ try {
   const skillArgs = JSON.parse(String((await messages()).slice(from).find(message => String(message.text ?? '').startsWith('args:')).text).slice(5))
   assert.match(String(skillArgs.mcp), /^--mcp-config=/, 'skills bring one MCP config')
   assert.equal(skillArgs.strictMcp, true, 'only our MCP config is read')
-  assert.equal(skillArgs.allowed, '--allowedTools=mcp__lodge_skills__use_skill', 'one tool is allowed')
+  assert.equal(skillArgs.allowed, null, '工具按租约给，不按技能另开一张白名单')
+  assert.equal(skillArgs.permission, null, '没有工具就不进权限模式')
+
+  // 工具往返要进活动与回执：工作室靠这份回执判断交没交回。
+  from = (await messages()).length
+  await send('交回方案', toolBot)
+  await waitSince(from, list => list.some(message => message.kind === 'digest'), 'tool turn digest')
+  const toolDigest = (await digestSince(from)).digest
+  assert.equal(toolDigest.stopReason, 'completed')
+  assert.deepEqual(toolDigest.receipt.submissions, [{
+    tool: 'mcp__lodge_gate__submit_plan',
+    submissionId: 'sub-1',
+  }])
+  assert.equal(toolDigest.receipt.closure.submitted, true, '闭环能看到交回')
+  assert.ok(
+    (await messages()).slice(from).some(message => message.kind === 'activity' && message.tool?.name === 'mcp__lodge_gate__submit_plan'),
+    '工具调用落成活动',
+  )
+
+  from = (await messages()).length
+  await send('参数', argsBot)
+  await waitSince(from, list => list.some(message => message.kind === 'text' && String(message.text).startsWith('args:')), 'tool args')
+  const toolArgs = JSON.parse(String((await messages()).slice(from).find(message => String(message.text ?? '').startsWith('args:')).text).slice(5))
+  assert.deepEqual(String(toolArgs.tools).replace('--tools=', '').split(',').sort(), ['Bash', 'Glob', 'Grep', 'Read'], '租约里的原生工具被翻译成 Claude 的工具名')
+  assert.equal(toolArgs.permission, 'bypassPermissions', '非交互回合里租约给过的工具直接放行')
 
   from = (await messages()).length
   await send('系统', skillBot)

@@ -29,7 +29,7 @@ export const createServiceQueries = ({
 
   const publicMessage = message => {
     if (message.meta === undefined) return message
-    const { baseId, turnId, turnFinal, sendId, echo, ...meta } = message.meta
+    const { baseId, turnId, turnFinal, sendId, echo, pendingSend, ...meta } = message.meta
     return { ...message, meta }
   }
 
@@ -43,10 +43,13 @@ export const createServiceQueries = ({
   const state = async () => {
     const rooms = readRooms()
     let engines = []
+    // 读不到和“没有”是两件事：基座不在线时要说清，界面不能写成“没有找到 Agent”。
+    let enginesIssue = ''
     try {
       engines = await engine.instances()
     } catch {
       engines = []
+      enginesIssue = '没连上基座，读不到这台电脑上的 Agent。'
     }
     let features = { skillsLibrary: false }
     try {
@@ -84,6 +87,7 @@ export const createServiceQueries = ({
         rounds: readWorkRoundsByProject(project.id).map(roundSummaryOf),
       })),
       engines,
+      ...(enginesIssue === '' ? {} : { enginesIssue }),
     }
   }
 
@@ -129,6 +133,22 @@ export const createServiceQueries = ({
     }
   }
 
+  // 自动注册：用户点了“注册”才执行这台程序；成功后列表就是最新事实。
+  const registerEngine = async body => {
+    if (typeof engine.register !== 'function') {
+      return fail('upstream', '这台基座还没有注册入口；升级基座后再试')
+    }
+    try {
+      const engines = await engine.register({
+        id: typeof body?.id === 'string' ? body.id : '',
+        path: typeof body?.path === 'string' ? body.path : null,
+      })
+      return ok({ engines })
+    } catch (error) {
+      return fail('upstream', `没能注册这台 Agent：${String(error?.message ?? error)}`)
+    }
+  }
+
   const messagesSince = since => readMessagesSince(since).map(publicMessage)
 
   const evidence = (roomId, messageId) => {
@@ -139,5 +159,5 @@ export const createServiceQueries = ({
     return { ok: true, bytes: files.read(file) }
   }
 
-  return { health, state, checkEngines, roundDetail, messagesSince, evidence }
+  return { health, state, checkEngines, registerEngine, roundDetail, messagesSince, evidence }
 }

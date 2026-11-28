@@ -96,11 +96,15 @@ export function ProcessGroup({ room, activities, member, isLatest = false, onFor
           h('col', { className: 'crew-tool-col-label' }),
           h('col', { className: 'crew-tool-col-time' }),
           h('col', { className: 'crew-tool-col-state' })),
-        h('tbody', null, activities.map(activity => h('tr', {
-          key: activity.id,
-          className: 'crew-tool-row',
-          'data-ok': activity.meta?.ok === false ? 'false' : 'true',
-        },
+        h('tbody', null, activities.map(activity => {
+          // 只有提交失败才是“这一步出了事”；命令返回非零是探索的一部分，不当红色失败。
+          const failed = activity.meta?.ok === false && activity.meta?.action === 'gate'
+          const note = activity.meta?.ok === false && !failed ? '命令返回非零；探索里的正常失败' : ''
+          return h('tr', {
+            key: activity.id,
+            className: 'crew-tool-row',
+            'data-ok': failed ? 'false' : 'true',
+          },
         h('td', { className: 'crew-tool-cell-kind' },
           h('span', { className: 'crew-tool-kind', 'data-kind': String(activity.meta?.action ?? ''), 'aria-hidden': 'true' }, KIND_LABEL[String(activity.meta?.action ?? '')] ?? '·')),
         h('td', { className: 'crew-tool-cell-label' },
@@ -108,7 +112,12 @@ export function ProcessGroup({ room, activities, member, isLatest = false, onFor
         h('td', { className: 'crew-tool-cell-time' },
           h('span', { className: 'crew-tool-time' }, timeOf(activity.ts))),
         h('td', { className: 'crew-tool-cell-state' },
-          h('span', { className: 'crew-tool-state', 'data-ok': activity.meta?.ok === false ? 'false' : 'true' }, activity.meta?.ok === false ? '失败' : '')))))),
+          h('span', {
+            className: 'crew-tool-state',
+            'data-ok': failed ? 'false' : 'true',
+            title: note === '' ? undefined : note,
+          }, failed ? '失败' : '')))
+        }))),
       metrics === '' ? null : h('p', { className: 'crew-process-meta' }, metrics),
       metricsOf !== null && metricsOf.memoryCount > 0 && onForgetMemory !== null
         ? h('button', { type: 'button', className: 'crew-link', onClick: () => { void onForgetMemory() } }, '本次不用工作区记忆')

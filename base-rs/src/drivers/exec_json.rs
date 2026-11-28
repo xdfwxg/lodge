@@ -1,0 +1,965 @@
+//! 通用一次性 CLI 驱动：参数、环境、MCP、技能、系统提示都由画像（`profiles.rs`）描述。
+//!
+//! 这里只认协议（`dialect`）和几个装配开关；别处不要再为某一台引擎写模块。
+//! 沙箱、预算、取消、stderr 尾巴、进程组/看门人这些是所有引擎共用的机制，集中在这里。
+
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+use tokio::io::{AsyncBufReadExt, BufReader};
+#[cfg(unix)]
+use tokio::process::Command;
+
+use super::profiles::{Dialect, McpMode, Profile, SkillsMode, SystemMode};
+use super::{activity_message, stderr_reason, submission_of, thread_context, time_limit_text, DriverContext};
+use crate::events::message_frame;
+use crate::model::{TurnOutcome, TurnUsage};
+use crate::state::App;
+use crate::turns::settle;
+
+pub(crate) async fn run(app: Arc<App>, ctx: DriverContext, profile: &'static Profile) {
+    turn_inner(&app, &ctx, profile).await;
+    // 回合不管怎么结束，都把驱动进程组收掉；SIGKILL 兜底由看门人负责。
+    ctx.cancel.stop();
+    // 给看门人一点时间把子进程带走，再让 child 句柄析构。
+    tokio::time::sleep(Duration::from_millis(300)).await;
+}
+
+async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profile) {
+    let Some(binary) = super::profile_binary(profile) else {
+        settle_turn(
+            app,
+            ctx,
+            profile,
+            TurnOutcome::Failed,
+            &format!("没找到 {} 命令；先安装并登录。", profile.display),
+            &TurnUsage::default(),
+        );
+        return;
+    };
+    // 边界值由回合开始时一次性建好；没有它就没有这一回合（不猜、不裸跑）。
+    let Some(sandbox) = ctx.sandbox.as_ref() else {
+        settle_turn(
+            app,
+            ctx,
+            profile,
+            TurnOutcome::Failed,
+            "这一回合没有边界值；驱动不起来。",
+            &TurnUsage::default(),
+        );
+        return;
+    };
+    // 磁盘快满了就不开跑：写到一半撑满盘，坏的是整台机器，不只是这一回合。
+    if let Some(free) = crate::sandbox::low_disk(sandbox.work()) {
+        settle_turn(
+            app,
+            ctx,
+            profile,
+            TurnOutcome::Failed,
+            &format!("磁盘余量不足（只剩 {} MB）；先腾出空间再跑。", free / (1024 * 1024)),
+            &TurnUsage::default(),
+        );
+        return;
+    }
+
+    // Unix 外面套一层看门人：基座被 SIGKILL 时它会把整组子进程带走。
+    #[cfg(unix)]
+    let mut command = match std::env::current_exe() {
+        Ok(exe) => {
+            let mut command = Command::new(exe);
+            command.arg("--supervise").arg(&binary);
+            command
+        }
+        Err(_) => Command::new(&binary),
+    };
+    #[cfg(windows)]
+    let mut command = crate::platform::command_for(&binary);
+
+    let system = system_text(ctx, profile);
+    let prompt = prompt_text(app, ctx, profile, &system);
+    let mcp = mcp_args(ctx, profile, sandbox);
+    let tool_args = tools_args(profile, ctx);
+    let model = if ctx.model.trim().is_empty() {
+        profile.default_model.to_string()
+    } else {
+        ctx.model.clone()
+    };
+    let sandbox_mode = if ctx.sandbox.is_some() { "danger-full-access" } else { "read-only" };
+    let scratch = sandbox.scratch().display().to_string();
+    for arg in expand_args(profile, &model, sandbox_mode, &scratch, &prompt, &system, &mcp, &tool_args) {
+        command.arg(arg);
+    }
+    if profile.skills == SkillsMode::CodexSkills && !ctx.skills.is_empty() {
+        let codex_home = sandbox.scratch().join("codex");
+        let _ = std::fs::create_dir_all(&codex_home);
+        let _ = crate::drivers::write_skill_dirs(&codex_home.join("skills"), &ctx.skills);
+    }
+
+    command
+        .current_dir(sandbox.work())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    command.process_group(0);
+    // 默认继承会把自己的凭据和平台变量一起交出去；只留声明过的那几样。
+    crate::sandbox::scrub_env(&mut command);
+    // 画像声明的环境变量在清扫之后注入，否则会被一起清掉。
+    for (key, value) in profile.env {
+        let expanded = replace_all(value, &model, sandbox_mode, &scratch, &prompt, &system);
+        // 画像里声明的目录（CODEX_HOME 之类）先建出来：CLI 不会替我们建。
+        if value.contains("{scratch}") {
+            let _ = std::fs::create_dir_all(&expanded);
+        }
+        command.env(key, expanded);
+    }
+    for (env, file, file_env) in profile.credentials {
+        let path = if !file_env.is_empty() {
+            std::env::var(file_env).ok().filter(|value| !value.is_empty())
+        } else {
+            None
+        };
+        if let Some(value) = path.as_deref().and_then(credential) .or_else(|| credential(file)) {
+            command.env(env, value);
+        }
+    }
+    // 边界落到命令上：代理环境、平台包装。落不下来就不跑，不静默降级。
+    let mut command = match sandbox.apply(command) {
+        Ok(command) => command,
+        Err(reason) => {
+            settle_turn(
+                app,
+                ctx,
+                profile,
+                TurnOutcome::Failed,
+                &format!("这一回合需要沙箱，但{reason}；先修好再跑。"),
+                &TurnUsage::default(),
+            );
+            return;
+        }
+    };
+    // 沙箱包装层默认把 stdin 接成管道；一次性 CLI 会等 stdin 的 EOF 才开跑。
+    command.stdin(Stdio::null());
+    #[cfg(windows)]
+    crate::platform::hide_window(&mut command);
+
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            settle_turn(
+                app,
+                ctx,
+                profile,
+                TurnOutcome::Failed,
+                &format!("{} 启动失败：{error}", profile.display),
+                &TurnUsage::default(),
+            );
+            return;
+        }
+    };
+    if let Some(pid) = child.id() {
+        ctx.cancel.set_pid(pid);
+        if ctx.cancel.is_cancelled() {
+            ctx.cancel.cancel();
+        }
+    }
+
+    let stderr_tail = Arc::new(std::sync::Mutex::new(String::new()));
+    if let Some(stderr) = child.stderr.take() {
+        let tail = stderr_tail.clone();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if let Ok(mut text) = tail.lock() {
+                    text.push_str(&line);
+                    text.push('\n');
+                    if text.len() > 8_000 {
+                        let keep = text.len() - 8_000;
+                        *text = text[keep..].to_string();
+                    }
+                }
+            }
+        });
+    }
+
+    let Some(stdout) = child.stdout.take() else {
+        settle_turn(
+            app,
+            ctx,
+            profile,
+            TurnOutcome::Failed,
+            &format!("{} 没有可读的 stdout", profile.display),
+            &TurnUsage::default(),
+        );
+        return;
+    };
+    match profile.dialect {
+        Dialect::CodexExecJson => {
+            read_codex_stream(app, ctx, profile, stdout, stderr_tail).await;
+        }
+        Dialect::ClaudeStreamJson => {
+            read_claude_stream(app, ctx, profile, stdout, stderr_tail).await;
+        }
+        Dialect::PlainText => {
+            read_plain_text(app, ctx, profile, stdout).await;
+        }
+    }
+}
+
+/// 提示词：角色 + 技能清单 + 房间上下文 + 这一轮。前缀式和系统提示参数共用同一份正文。
+fn system_text(ctx: &DriverContext, profile: &Profile) -> String {
+    match profile.system {
+        SystemMode::PromptPrefix => ctx.system.clone(),
+        SystemMode::AppendFlag => {
+            format!("{}{}", ctx.system, crate::drivers::skill_catalog(&ctx.skills))
+        }
+    }
+}
+
+fn prompt_text(app: &App, ctx: &DriverContext, profile: &Profile, system: &str) -> String {
+    let context = thread_context(app, &ctx.thread_id);
+    let mut prompt = String::new();
+    // 系统提示走参数的引擎：角色不进正文，正文只有房间上下文和这一轮。
+    if profile.system == SystemMode::PromptPrefix && (!system.is_empty() || !ctx.skills.is_empty()) {
+        prompt.push_str("【你的角色】\n");
+        prompt.push_str(system);
+        prompt.push('\n');
+        // 技能正文由 CLI 自己按目录发现时，提示词里不再重复一份清单；
+        // 没有内存里技能通道的引擎（最低档）才把清单写进提示词。
+        if profile.skills == SkillsMode::CatalogOnly && !ctx.skills.is_empty() {
+            prompt.push_str(&crate::drivers::skill_catalog(&ctx.skills));
+            prompt.push('\n');
+        }
+    }
+    if !context.is_empty() {
+        prompt.push_str("【房间最近的对话】\n");
+        prompt.push_str(&context);
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str("【这一轮】\n");
+    prompt.push_str(&ctx.prompt);
+    prompt
+}
+
+#[allow(clippy::too_many_arguments)]
+fn expand_args(
+    profile: &Profile,
+    model: &str,
+    sandbox_mode: &str,
+    scratch: &str,
+    prompt: &str,
+    system: &str,
+    mcp: &[String],
+    tools: &[String],
+) -> Vec<String> {
+    let mut args = Vec::new();
+    for template in profile.args {
+        match *template {
+            "{mcp}" => args.extend(mcp.iter().cloned()),
+            "{tools}" => args.extend(tools.iter().cloned()),
+            other => {
+                // 没指定模型时（模型由 CLI 自己的配置决定）`--model` 整条丢掉。
+                if other == "{model}" && model.is_empty() {
+                    if args.last().map(String::as_str) == Some("-m") || args.last().map(String::as_str) == Some("--model") {
+                        args.pop();
+                    }
+                    continue;
+                }
+                args.push(replace_all(other, model, sandbox_mode, scratch, prompt, system));
+            }
+        }
+    }
+    args
+}
+
+fn replace_all(
+    template: &str,
+    model: &str,
+    sandbox_mode: &str,
+    scratch: &str,
+    prompt: &str,
+    system: &str,
+) -> String {
+    template
+        .replace("{model}", model)
+        .replace("{sandbox}", sandbox_mode)
+        .replace("{scratch}", scratch)
+        .replace("{prompt}", prompt)
+        .replace("{system}", system)
+}
+
+/// 租约里的原生工具翻成这台引擎的工具名；没声明就是空档（不是“全部工具”）。
+fn tools_args(profile: &Profile, ctx: &DriverContext) -> Vec<String> {
+    if profile.tools_flag.is_empty() {
+        return Vec::new();
+    }
+    let mut names: Vec<&'static str> = Vec::new();
+    for tool in &ctx.native_tools {
+        for (key, mapped) in profile.tools_map {
+            if key != tool {
+                continue;
+            }
+            for name in *mapped {
+                if !names.contains(name) {
+                    names.push(name);
+                }
+            }
+        }
+    }
+    if names.is_empty() {
+        return vec![profile.tools_flag.to_string(), profile.tools_empty.to_string()];
+    }
+    let mut args = vec![format!("{}={}", profile.tools_flag, names.join(","))];
+    if !profile.permission_mode.is_empty() {
+        args.push("--permission-mode".to_string());
+        args.push(profile.permission_mode.to_string());
+    }
+    args
+}
+
+fn mcp_args(ctx: &DriverContext, profile: &Profile, sandbox: &crate::sandbox::TurnSandbox) -> Vec<String> {
+    match profile.mcp {
+        McpMode::CodexConfig => ctx
+            .mcp_json
+            .as_deref()
+            .map(codex_mcp_settings)
+            .unwrap_or_default(),
+        McpMode::JsonFile => {
+            let mut servers = ctx
+                .mcp_json
+                .as_deref()
+                .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                .and_then(|value| value.get("mcpServers").and_then(Value::as_object).cloned())
+                .unwrap_or_default();
+            // 技能正文按需读：一个只有 use_skill 的 stdio 服务器挂进同一份配置。
+            if profile.skills == SkillsMode::SkillMcp && !ctx.skills.is_empty() {
+                let skills_dir = sandbox.scratch().join("skills");
+                let _ = std::fs::write(
+                    sandbox.scratch().join("skill-mcp.mjs"),
+                    crate::drivers::SKILL_MCP_SCRIPT,
+                );
+                let _ = crate::drivers::write_skill_files(&skills_dir, &ctx.skills);
+                if let Ok(Value::Object(extra)) = serde_json::from_str::<Value>(
+                    &crate::drivers::skill_mcp_json(&sandbox.scratch().join("skill-mcp.mjs"), &skills_dir),
+                ) {
+                    if let Some(Value::Object(with_skills)) = extra.get("mcpServers") {
+                        for (name, server) in with_skills {
+                            servers.insert(name.clone(), server.clone());
+                        }
+                    }
+                }
+            }
+            if servers.is_empty() {
+                return Vec::new();
+            }
+            let path = sandbox.scratch().join("mcp.json");
+            let json = serde_json::json!({ "mcpServers": servers });
+            if std::fs::write(&path, json.to_string()).is_err() {
+                return Vec::new();
+            }
+            vec![
+                format!("--mcp-config={}", path.display()),
+                "--strict-mcp-config".to_string(),
+            ]
+        }
+        McpMode::None => Vec::new(),
+    }
+}
+
+/// 把房间的 `{"mcpServers": {...}}` 翻成 codex 的 `-c mcp_servers.<name>.<key>=<toml>`。
+pub(crate) fn codex_mcp_settings(mcp_json: &str) -> Vec<String> {
+    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(mcp_json) else { return Vec::new() };
+    let Some(Value::Object(servers)) = root.get("mcpServers") else { return Vec::new() };
+    let key = |name: &str| {
+        let plain = !name.is_empty()
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        if plain { name.to_string() } else { format!("\"{}\"", name.replace('"', "\\\"")) }
+    };
+    let mut settings = Vec::new();
+    for (name, server) in servers {
+        let Some(server) = server.as_object() else { continue };
+        let base = format!("mcp_servers.{}", key(name));
+        if let Some(command) = server.get("command").and_then(Value::as_str) {
+            settings.push("-c".to_string());
+            settings.push(format!("{base}.command={}", toml_string(command)));
+        }
+        if let Some(Value::Array(args)) = server.get("args") {
+            let args: Vec<String> = args.iter().filter_map(Value::as_str).map(toml_string).collect();
+            settings.push("-c".to_string());
+            settings.push(format!("{base}.args=[{}]", args.join(",")));
+        }
+        if let Some(Value::Object(env)) = server.get("env") {
+            for (name, value) in env {
+                if let Some(value) = value.as_str() {
+                    settings.push("-c".to_string());
+                    settings.push(format!("{base}.env.{name}={}", toml_string(value)));
+                }
+            }
+        }
+    }
+    settings
+}
+
+/// TOML 基本字符串和 JSON 字符串的转义几乎一致（引号、反斜杠、控制字符）。
+fn toml_string(value: &str) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_string())
+}
+
+fn credential(file: &str) -> Option<String> {
+    if file.is_empty() {
+        return None;
+    }
+    let home = std::env::var("HOME").ok()?;
+    let path = file.replace('~', &home);
+    let text = std::fs::read_to_string(path).ok()?;
+    let key = text.trim();
+    if key.is_empty() { None } else { Some(key.to_string()) }
+}
+
+fn settle_turn(
+    app: &App,
+    ctx: &DriverContext,
+    _profile: &Profile,
+    outcome: TurnOutcome,
+    text: &str,
+    usage: &TurnUsage,
+) {
+    if ctx.cancel.is_cancelled() {
+        return;
+    }
+    settle(
+        &app.turns,
+        &app.store,
+        &app.events,
+        &ctx.thread_id,
+        &ctx.bot_id,
+        &ctx.turn_id,
+        outcome,
+        text,
+        usage,
+    );
+}
+
+async fn read_plain_text(
+    app: &App,
+    ctx: &DriverContext,
+    profile: &Profile,
+    stdout: tokio::process::ChildStdout,
+) {
+    let mut lines = BufReader::new(stdout).lines();
+    let mut text = String::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(ctx.budget.max_ms);
+    loop {
+        if ctx.cancel.is_cancelled() {
+            return;
+        }
+        match tokio::time::timeout_at(deadline, lines.next_line()).await {
+            Ok(Ok(Some(line))) => {
+                text.push_str(&line);
+                text.push('\n');
+            }
+            Ok(Ok(None)) => break,
+            Ok(Err(_)) | Err(_) => break,
+        }
+    }
+    settle_turn(app, ctx, profile, TurnOutcome::Completed, text.trim_end(), &TurnUsage::default());
+}
+
+async fn read_codex_stream(
+    app: &App,
+    ctx: &DriverContext,
+    profile: &Profile,
+    stdout: tokio::process::ChildStdout,
+    stderr_tail: Arc<std::sync::Mutex<String>>,
+) {
+    let mut lines = BufReader::new(stdout).lines();
+    let mut text = String::new();
+    let mut last_error = String::new();
+    let mut last_item_error = String::new();
+    let mut tool_calls: u64 = 0;
+    let mut tool_items: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut usage = TurnUsage::default();
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(ctx.budget.max_ms);
+
+    loop {
+        if ctx.cancel.is_cancelled() {
+            return;
+        }
+        let line = match tokio::time::timeout_at(deadline, lines.next_line()).await {
+            Ok(Ok(Some(line))) => line,
+            Ok(Ok(None)) => break,
+            Ok(Err(error)) => {
+                let reason = format!("{} 输出中断：{error}", profile.display);
+                settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &TurnUsage::default());
+                return;
+            }
+            Err(_) => {
+                let reason = format!(
+                    "这一回合超过时间上限（{}）；停在半路。",
+                    time_limit_text(ctx.budget.max_ms)
+                );
+                settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, &TurnUsage::default());
+                return;
+            }
+        };
+        let Ok(frame) = serde_json::from_str::<Value>(&line) else { continue };
+        match frame.get("type").and_then(Value::as_str).unwrap_or("") {
+            "thread.started" => {
+                if let Some(thread) = frame.get("thread_id").and_then(Value::as_str) {
+                    eprintln!("lodge-base-slice: {} thread {thread}", profile.id);
+                }
+            }
+            "item.started" => {
+                let Some(item) = frame.get("item") else { continue };
+                let Some(tool) = tool_item_of(item) else { continue };
+                if !count_tool(app, ctx, profile, &mut tool_calls, &mut usage, &mut tool_items, &tool.id) {
+                    return;
+                }
+                app.events.emit(message_frame(
+                    &ctx.thread_id,
+                    activity_message(ctx, &tool.id, &tool.name, &tool.input, None, None, None),
+                ));
+            }
+            "item.completed" => {
+                let item = frame.get("item");
+                if let Some(tool) = item.and_then(tool_item_of) {
+                    if !count_tool(app, ctx, profile, &mut tool_calls, &mut usage, &mut tool_items, &tool.id) {
+                        return;
+                    }
+                    let submission = submission_of(&tool.output);
+                    app.turns.note_tool(&ctx.turn_id, &tool.name, tool.ok, submission.as_deref());
+                    app.events.emit(message_frame(
+                        &ctx.thread_id,
+                        activity_message(ctx, &tool.id, &tool.name, &tool.input, Some(&tool.output), Some(tool.ok), None),
+                    ));
+                    continue;
+                }
+                match item.and_then(|item| item.get("type")).and_then(Value::as_str).unwrap_or("") {
+                    "agent_message" => {
+                        if let Some(part) = item.and_then(|item| item.get("text")).and_then(Value::as_str) {
+                            text.push_str(part);
+                        }
+                    }
+                    "error" => {
+                        if let Some(message) = item
+                            .and_then(|item| item.get("message"))
+                            .and_then(Value::as_str)
+                            .filter(|message| !message.trim().is_empty())
+                        {
+                            last_item_error = message.chars().take(300).collect();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "turn.completed" => {
+                let mut usage = usage_of(&frame);
+                usage.tool_calls = tool_calls;
+                settle_turn(app, ctx, profile, TurnOutcome::Completed, &text, &usage);
+                return;
+            }
+            "turn.failed" => {
+                let detail = frame
+                    .get("error")
+                    .and_then(|error| error.get("message"))
+                    .and_then(Value::as_str)
+                    .filter(|message| !message.trim().is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        if !last_error.is_empty() {
+                            last_error.clone()
+                        } else if !last_item_error.is_empty() {
+                            last_item_error.clone()
+                        } else {
+                            stderr_reason(&stderr_tail, "没有给出原因")
+                        }
+                    });
+                settle_turn(app, ctx, profile, TurnOutcome::Failed, &failure_reason(profile, &detail), &TurnUsage::default());
+                return;
+            }
+            "error" => {
+                if let Some(message) = frame.get("message").and_then(Value::as_str) {
+                    if !message.trim().is_empty() {
+                        last_error = message.chars().take(300).collect();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if ctx.cancel.is_cancelled() {
+        return;
+    }
+    let reason = if !last_error.is_empty() {
+        failure_reason(profile, &last_error)
+    } else if !last_item_error.is_empty() {
+        failure_reason(profile, &last_item_error)
+    } else {
+        stderr_reason(&stderr_tail, &format!("{} 没有给出终态就退出了", profile.id))
+    };
+    settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &TurnUsage::default());
+}
+
+async fn read_claude_stream(
+    app: &App,
+    ctx: &DriverContext,
+    profile: &Profile,
+    stdout: tokio::process::ChildStdout,
+    stderr_tail: Arc<std::sync::Mutex<String>>,
+) {
+    let mut lines = BufReader::new(stdout).lines();
+    let mut text = String::new();
+    let mut tool_calls: u64 = 0;
+    let mut tool_items: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut usage = TurnUsage::default();
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(ctx.budget.max_ms);
+
+    loop {
+        if ctx.cancel.is_cancelled() {
+            return;
+        }
+        let line = match tokio::time::timeout_at(deadline, lines.next_line()).await {
+            Ok(Ok(Some(line))) => line,
+            Ok(Ok(None)) => break,
+            Ok(Err(error)) => {
+                let reason = format!("{} 输出中断：{error}", profile.id);
+                settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &TurnUsage::default());
+                return;
+            }
+            Err(_) => {
+                let reason = format!(
+                    "这一回合超过时间上限（{}）；停在半路。",
+                    time_limit_text(ctx.budget.max_ms)
+                );
+                settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, &TurnUsage::default());
+                return;
+            }
+        };
+        let Ok(frame) = serde_json::from_str::<Value>(&line) else { continue };
+        match frame.get("type").and_then(Value::as_str).unwrap_or("") {
+            "system" => {
+                if let Some(session) = frame.get("session_id").and_then(Value::as_str) {
+                    eprintln!("lodge-base-slice: {} session {session}", profile.id);
+                }
+            }
+            "assistant" => {
+                text.push_str(&assistant_text(&frame));
+                for call in tool_uses_of(&frame) {
+                    if !count_tool(app, ctx, profile, &mut tool_calls, &mut usage, &mut tool_items, &call.id) {
+                        return;
+                    }
+                    tool_items.insert(call.id.clone(), call.name.clone());
+                    app.events.emit(message_frame(
+                        &ctx.thread_id,
+                        activity_message(ctx, &call.id, &call.name, &call.input, None, None, None),
+                    ));
+                }
+            }
+            "user" => {
+                for result in tool_results_of(&frame) {
+                    let name = tool_items
+                        .get(&result.id)
+                        .cloned()
+                        .unwrap_or_else(|| "工具".to_string());
+                    let input = String::new();
+                    let submission = submission_of(&result.output);
+                    app.turns.note_tool(&ctx.turn_id, &name, !result.is_error, submission.as_deref());
+                    app.events.emit(message_frame(
+                        &ctx.thread_id,
+                        activity_message(
+                            ctx,
+                            &result.id,
+                            &name,
+                            &input,
+                            Some(&result.output),
+                            Some(!result.is_error),
+                            None,
+                        ),
+                    ));
+                }
+            }
+            "result" => {
+                let mut usage = claude_usage_of(&frame);
+                usage.tool_calls = tool_calls;
+                match claude_failure_of(&frame) {
+                    Some(detail) => {
+                        settle_turn(app, ctx, profile, TurnOutcome::Failed, &failure_reason(profile, &detail), &usage);
+                    }
+                    None => {
+                        let reply = if text.is_empty() {
+                            frame.get("result").and_then(Value::as_str).unwrap_or("").to_string()
+                        } else {
+                            text.clone()
+                        };
+                        settle_turn(app, ctx, profile, TurnOutcome::Completed, &reply, &usage);
+                    }
+                }
+                return;
+            }
+            _ => {}
+        }
+    }
+
+    if ctx.cancel.is_cancelled() {
+        return;
+    }
+    let reason = stderr_reason(&stderr_tail, &format!("{} 没有给出终态就退出了", profile.id));
+    settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &TurnUsage::default());
+}
+
+/// assistant 帧里的正文；thinking 是中间推理，不进房间。
+fn assistant_text(frame: &Value) -> String {
+    frame
+        .get("message")
+        .and_then(|message| message.get("content"))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter(|item| item.get("type").and_then(Value::as_str) == Some("text"))
+                .filter_map(|item| item.get("text").and_then(Value::as_str))
+                .collect::<String>()
+        })
+        .unwrap_or_default()
+}
+
+struct ToolCall {
+    id: String,
+    name: String,
+    input: String,
+}
+
+struct ToolResult {
+    id: String,
+    output: String,
+    is_error: bool,
+}
+
+fn content_blocks(frame: &Value) -> Vec<&Value> {
+    frame
+        .get("message")
+        .and_then(|message| message.get("content"))
+        .and_then(Value::as_array)
+        .map(|items| items.iter().collect())
+        .unwrap_or_default()
+}
+
+fn tool_uses_of(frame: &Value) -> Vec<ToolCall> {
+    content_blocks(frame)
+        .into_iter()
+        .filter(|item| item.get("type").and_then(Value::as_str) == Some("tool_use"))
+        .filter_map(|item| {
+            Some(ToolCall {
+                id: item.get("id").and_then(Value::as_str).filter(|id| !id.is_empty())?.to_string(),
+                name: item.get("name").and_then(Value::as_str).unwrap_or("工具").to_string(),
+                input: item.get("input").map(Value::to_string).unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+fn tool_results_of(frame: &Value) -> Vec<ToolResult> {
+    content_blocks(frame)
+        .into_iter()
+        .filter(|item| item.get("type").and_then(Value::as_str) == Some("tool_result"))
+        .filter_map(|item| {
+            Some(ToolResult {
+                id: item.get("tool_use_id").and_then(Value::as_str).filter(|id| !id.is_empty())?.to_string(),
+                output: block_text(item.get("content")),
+                is_error: item.get("is_error").and_then(Value::as_bool).unwrap_or(false),
+            })
+        })
+        .collect()
+}
+
+/// 工具结果的正文：可能是字符串，也可能是 `[{type:text,text}]`；两种形状都收。
+fn block_text(content: Option<&Value>) -> String {
+    match content {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter(|item| item.get("type").and_then(Value::as_str) == Some("text"))
+            .filter_map(|item| item.get("text").and_then(Value::as_str))
+            .collect::<String>(),
+        _ => String::new(),
+    }
+}
+
+fn claude_usage_of(frame: &Value) -> TurnUsage {
+    let usage = frame.get("usage");
+    let count = |key: &str| usage.and_then(|usage| usage.get(key)).and_then(Value::as_u64).unwrap_or(0);
+    TurnUsage {
+        input: count("input_tokens"),
+        output: count("output_tokens"),
+        cache_read: count("cache_read_input_tokens"),
+        tool_calls: 0,
+    }
+}
+
+/// result 帧的失败判定：CLI 自己说 is_error、subtype 以 error 开头，或 stop_reason=error。
+fn claude_failure_of(frame: &Value) -> Option<String> {
+    let subtype = frame.get("subtype").and_then(Value::as_str).unwrap_or("");
+    let stop = frame.get("stop_reason").and_then(Value::as_str).unwrap_or("");
+    let failed = frame.get("is_error").and_then(Value::as_bool) == Some(true)
+        || subtype.starts_with("error")
+        || stop == "error";
+    if !failed {
+        return None;
+    }
+    let detail = ["result", "error", "subtype"]
+        .iter()
+        .find_map(|key| {
+            frame
+                .get(*key)
+                .and_then(Value::as_str)
+                .filter(|text| !text.trim().is_empty())
+        })
+        .unwrap_or("没有给出原因");
+    Some(format!("{}", detail.chars().take(300).collect::<String>()))
+}
+
+fn count_tool(
+    app: &App,
+    ctx: &DriverContext,
+    profile: &Profile,
+    tool_calls: &mut u64,
+    usage: &mut TurnUsage,
+    seen: &mut std::collections::HashMap<String, String>,
+    id: &str,
+) -> bool {
+    if seen.contains_key(id) {
+        return true;
+    }
+    *tool_calls += 1;
+    usage.tool_calls = *tool_calls;
+    if *tool_calls > ctx.budget.tool_calls {
+        let reason = format!(
+            "工具调用到上限（{} 次）；这一回合停在半路。",
+            ctx.budget.tool_calls
+        );
+        settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, usage);
+        return false;
+    }
+    seen.insert(id.to_string(), String::new());
+    true
+}
+
+pub(crate) struct ToolItem {
+    pub id: String,
+    pub name: String,
+    pub input: String,
+    pub output: String,
+    pub ok: bool,
+}
+
+/// codex 的工具 item：shell 命令、文件改动、MCP 调用三件事都算工具。
+pub(crate) fn tool_item_of(item: &Value) -> Option<ToolItem> {
+    let id = item.get("id").and_then(Value::as_str)?.to_string();
+    match item.get("type").and_then(Value::as_str).unwrap_or("") {
+        "command_execution" => Some(ToolItem {
+            id,
+            name: "bash".to_string(),
+            input: item
+                .get("command")
+                .and_then(Value::as_str)
+                .map(|command| serde_json::json!({ "command": command }).to_string())
+                .unwrap_or_default(),
+            output: item.get("aggregated_output").and_then(Value::as_str).unwrap_or("").to_string(),
+            ok: item.get("status").and_then(Value::as_str) == Some("completed"),
+        }),
+        "file_change" => Some(ToolItem {
+            id,
+            name: "apply_patch".to_string(),
+            input: item.get("changes").map(Value::to_string).unwrap_or_default(),
+            output: item.get("status").and_then(Value::as_str).unwrap_or("").to_string(),
+            ok: item.get("status").and_then(Value::as_str) == Some("completed"),
+        }),
+        "mcp_tool_call" => {
+            let server = item.get("server").and_then(Value::as_str).unwrap_or("");
+            let tool = item.get("tool").and_then(Value::as_str).unwrap_or("");
+            let name = if server.is_empty() || tool.is_empty() {
+                "mcp".to_string()
+            } else {
+                format!("mcp__{server}__{tool}")
+            };
+            let error = item
+                .get("error")
+                .and_then(|error| error.get("message"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            Some(ToolItem {
+                id,
+                name,
+                input: item.get("arguments").map(Value::to_string).unwrap_or_default(),
+                output: item.get("result").map(Value::to_string).unwrap_or_else(|| error.to_string()),
+                ok: error.is_empty() && item.get("status").and_then(Value::as_str) != Some("failed"),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn usage_of(frame: &Value) -> TurnUsage {
+    let usage = frame.get("usage");
+    let count = |key: &str| usage.and_then(|usage| usage.get(key)).and_then(Value::as_u64).unwrap_or(0);
+    TurnUsage {
+        input: count("input_tokens"),
+        output: count("output_tokens"),
+        cache_read: count("cached_input_tokens"),
+        tool_calls: 0,
+    }
+}
+
+fn failure_reason(profile: &Profile, detail: &str) -> String {
+    format!(
+        "{}：{}",
+        profile.failure_prefix,
+        detail.chars().take(300).collect::<String>()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tool_item_is_recognised_by_its_type() {
+        let mcp = serde_json::json!({
+            "id": "item_1",
+            "type": "mcp_tool_call",
+            "server": "files",
+            "tool": "list",
+            "arguments": { "path": "." },
+            "result": { "submissionId": "s-1" },
+            "status": "completed"
+        });
+        let tool = tool_item_of(&mcp).expect("mcp call is a tool");
+        assert_eq!(tool.name, "mcp__files__list");
+        assert!(tool.ok);
+        assert_eq!(submission_of(&tool.output).as_deref(), Some("s-1"));
+        let shell = serde_json::json!({
+            "id": "item_2",
+            "type": "command_execution",
+            "command": "node check.mjs",
+            "aggregated_output": "ok",
+            "status": "completed"
+        });
+        assert_eq!(tool_item_of(&shell).map(|tool| tool.name), Some("bash".to_string()));
+        assert!(tool_item_of(&serde_json::json!({ "id": "x", "type": "agent_message", "text": "hi" })).is_none());
+    }
+
+    #[test]
+    fn room_mcp_servers_become_codex_config_overrides() {
+        let text = r#"{"mcpServers":{"probe":{"command":"node","args":["server.mjs"],"env":{"ID":"r-1"}},"odd.name":{"command":"x","args":[]}}}"#;
+        let settings = codex_mcp_settings(text);
+        assert!(settings.contains(&"mcp_servers.probe.command=\"node\"".to_string()));
+        assert!(settings.contains(&"mcp_servers.probe.args=[\"server.mjs\"]".to_string()));
+        assert!(settings.contains(&"mcp_servers.probe.env.ID=\"r-1\"".to_string()));
+        assert!(settings.contains(&"mcp_servers.\"odd.name\".command=\"x\"".to_string()));
+        assert!(codex_mcp_settings("not json").is_empty());
+    }
+}

@@ -182,7 +182,7 @@ test('an invalid verdict is refused without breaking the connection', () => {
     params: { name: 'submit_verdict', arguments: { decision: 'MAYBE', reason: 'x' } },
   })
   assert.equal(response.result.isError, true)
-  assert.match(response.result.content[0].text, /PASS \/ REJECT/)
+  assert.match(response.result.content[0].text, /通过 \/ 不通过/)
 })
 
 test('a Chinese verdict maps to the tool decision', () => {

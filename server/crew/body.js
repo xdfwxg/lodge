@@ -1,6 +1,7 @@
 import * as log from './log.js'
 import { bodyIssueOf } from './body-check.js'
 import { instancesAtNeed } from './instances.js'
+import { traceRetire } from './retire-trace.js'
 import { ensureGateServer, roomToolsFor } from './gate/tool.js'
 import { hostLease, turnLeaseFor } from './turn-lease.js'
 import { mergeRoleSkills } from '../../shared/role-toolbox.js'
@@ -111,7 +112,12 @@ export const createBodyFactory = ({ engine }) => {
   })
 
   const retireHost = async (ref, { strict = false } = {}) => {
-    if (typeof ref === 'string' && ref !== '') await engine.deleteMemberBot(ref, { strict })
+    if (typeof ref === 'string' && ref !== '') {
+      const caller = (new Error('retireHost').stack ?? '').split('\n')[2]?.trim() ?? ''
+      traceRetire('host', { ref })
+      log.warn(`[retire] host ${ref} caller=${caller}`)
+      await engine.deleteMemberBot(ref, { strict })
+    }
   }
 
   // 共享基座房间的成员是整体替换；房间和主持人的基座地址留在这一层，不往业务层漏。
@@ -125,6 +131,11 @@ export const createBodyFactory = ({ engine }) => {
   }
 
   const retire = async (body, { strict = false } = {}) => {
+    if (typeof body?.ref === 'string' && body.ref !== '') {
+      const caller = (new Error('retire').stack ?? '').split('\n')[2]?.trim() ?? ''
+      traceRetire('member', { ref: body.ref, roomRef: body?.roomRef ?? '' })
+      log.warn(`[retire] member ref=${body.ref} room=${body?.roomRef ?? '-'} caller=${caller}`)
+    }
     if (typeof body?.roomRef === 'string' && body.roomRef !== '') {
       await engine.deleteRoom(body.roomRef, { strict })
     }

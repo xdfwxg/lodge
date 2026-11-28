@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 
 const argv = process.argv.slice(2)
 if (argv.includes('--help') || argv.includes('-h')) {
-  process.stdout.write('usage: claude -p --output-format stream-json --verbose --tools "" --append-system-prompt <text> --mcp-config <json> --strict-mcp-config --allowedTools <tools> [--model <model>] [prompt]\n')
+  process.stdout.write('usage: claude -p --output-format stream-json --verbose --tools <tools> --permission-mode <mode> --append-system-prompt <text> --mcp-config <json> --strict-mcp-config --allowedTools <tools> [--model <model>] [prompt]\n')
   process.exit(0)
 }
 if (argv.includes('--version') || argv.includes('-v')) {
@@ -88,19 +88,55 @@ if (mode === 'slow' || body.includes('慢') || body.includes('被杀')) {
   process.stderr.write('fake claude: connection reset before result\n')
   // 让驱动的 stderr 读取任务先拿到尾巴，再退出。
   setTimeout(() => process.exit(1), 120)
+} else if (mode === 'tools' || body.includes('交回方案')) {
+  // 工具往返：模型调用 gate，结果里带回提交号；驱动要把它记成活动与回执。
+  init()
+  write({
+    type: 'assistant',
+    session_id: 'fake-claude-session',
+    message: {
+      role: 'assistant',
+      content: [
+        { type: 'text', text: '先交方案。' },
+        { type: 'tool_use', id: 'tool-1', name: 'mcp__lodge_gate__submit_plan', input: { stages: [{ title: '一步' }] } },
+      ],
+    },
+  })
+  write({
+    type: 'user',
+    session_id: 'fake-claude-session',
+    message: {
+      role: 'user',
+      content: [{
+        type: 'tool_result',
+        tool_use_id: 'tool-1',
+        is_error: false,
+        content: [{ type: 'text', text: JSON.stringify({ submissionId: 'sub-1' }) }],
+      }],
+    },
+  })
+  write({
+    type: 'assistant',
+    session_id: 'fake-claude-session',
+    message: { role: 'assistant', content: [{ type: 'text', text: '已交回。' }] },
+  })
+  result({ result: '已交回。' })
 } else if (body.includes('系统')) {
   reply(`system:${argValue('--append-system-prompt') ?? ''}`)
 } else if (body.includes('参数')) {
   const modelIndex = argv.indexOf('--model')
-  const toolsIndex = argv.indexOf('--tools')
+  const toolsArg = argv.indexOf('--tools') >= 0
+    ? argv[argv.indexOf('--tools') + 1]
+    : (argv.find(arg => arg.startsWith('--tools=')) ?? null)
   reply(`args:${JSON.stringify({
     model: modelIndex >= 0 ? argv[modelIndex + 1] : null,
-    tools: toolsIndex >= 0 ? argv[toolsIndex + 1] : null,
+    tools: toolsArg,
     verbose: argv.includes('--verbose'),
     output: argValue('--output-format') ?? null,
     mcp: argv.find(arg => arg.startsWith('--mcp-config')) ?? null,
     strictMcp: argv.includes('--strict-mcp-config'),
     allowed: argv.find(arg => arg.startsWith('--allowedTools')) ?? null,
+    permission: argValue('--permission-mode') ?? null,
   })}`)
 } else if (body.includes('上下文')) {
   reply(`context:${prompt}`)

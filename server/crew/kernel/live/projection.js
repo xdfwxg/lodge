@@ -75,7 +75,10 @@ export const createMessageProjector = ({ store }) => {
       const detail = hint(step.detail)
       // 同一次工具调用先来开始、再来回执：时间线只留一行，后到的结果覆盖前一条，
       // 不把一次 bash 记成两条“bash”。按 itemId + turnId 认同一次调用。
-      const itemId = typeof message.tool?.itemId === 'string' ? message.tool.itemId : ''
+      // 引擎把基座的 itemId 归一成 tool.id；两种都认，开始和回执才能收成一行。
+      const itemId = typeof message.tool?.itemId === 'string' && message.tool.itemId !== ''
+        ? message.tool.itemId
+        : (typeof message.tool?.id === 'string' ? message.tool.id : '')
       const turnId = typeof message.turnId === 'string' ? message.turnId : ''
       const key = itemId === '' || turnId === '' ? '' : toolRowKey(roomId, turnId, itemId)
       const previous = key === '' ? undefined : toolRows.get(key)

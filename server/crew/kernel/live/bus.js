@@ -265,10 +265,27 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
       if (supportsRuntime(engine, 'mentions') && typeof engine.setRoomMentions === 'function') {
         try {
           await engine.setRoomMentions(room.chatRoom.id)
+          // 接上了就把之前那条“没准备好”收掉；条件恢复了，提示不该继续挂着。
+          for (const message of store.readMessages?.(room.id) ?? []) {
+            if (message.kind !== 'system' || message.meta?.kind !== 'chat_unready' || message.meta?.resolved === true) continue
+            store.upsertMessage?.({ ...message, meta: { ...message.meta, resolved: true } })
+          }
         } catch (error) {
           // 基座通道正在跑回合时会拒绝改规则；规则通常已经生效，不把它当成房间错误。
           if (!/409|working or waiting/.test(String(error?.message ?? error))) {
-            systemNotice({ store, roomId: room.id, text: '房间的群聊没能准备好；待处理。', error })
+            // 人只看一句话；原始错误进日志。同一条未恢复的提示不重复落，
+            // 也不写进过程日志——重启重放会把已经过去的事再翻出来。
+            log.warn(`[lodge] 房间的群聊没能准备好：${String(error?.message ?? error)}`)
+            const pending = (store.readMessages?.(room.id) ?? []).some(message => (
+              message.kind === 'system' && message.meta?.kind === 'chat_unready' && message.meta?.resolved !== true
+            ))
+            if (!pending) {
+              store.appendMessage(room.id, {
+                kind: 'system',
+                text: '房间的群聊没能准备好；待处理。',
+                meta: { kind: 'chat_unready', show: true },
+              }, { transcript: false })
+            }
           }
         }
       }
@@ -418,7 +435,28 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
       })
     }
     const sendId = randomUUID()
-    const sent = await engine.sendTurn({ roomId: chat.id, text: outgoing, sendId })
+    let sent
+    try {
+      sent = await engine.sendTurn({ roomId: chat.id, text: outgoing, sendId })
+    } catch (error) {
+      // 成员正忙（基座 409）：这句话不丢，先落成“待发”，交给持久队列等它空出来重投。
+      if (error?.status !== 409) throw error
+      echoHumanMessage({
+        store,
+        roomId: room.id,
+        text: displayText,
+        sendId,
+        meta: { ...meta, pending: true, pendingSend: { text: outgoing, mentions } },
+      })
+      store.enqueueWork?.({
+        roomId: room.id,
+        kind: 'chat.resend',
+        payload: { sendId },
+        dedupeKey: `send:${sendId}`,
+        availableAt: Date.now() + 1000,
+      })
+      return { accepted: true, pending: true, sendId, messageId: `optimistic:${sendId}` }
+    }
     echoHumanMessage({
       store,
       roomId: room.id,

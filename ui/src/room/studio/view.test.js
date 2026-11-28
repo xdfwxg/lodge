@@ -3,6 +3,7 @@ import test from 'node:test'
 import { studioView } from './view.js'
 
 const actions = {
+  send: () => {},
   retry: () => {},
   verify: () => {},
   rework: () => {},
@@ -38,4 +39,23 @@ test('a stopped round continues instead of becoming a new goal', () => {
   assert.match(studioView.composerPlaceholder({ room: stopped, members: [] }), /接着这一轮/)
   const delivered = { workRound: { status: 'completed' }, state: 'idle', stages: [] }
   assert.equal(studioView.canStartRound({ room: delivered }), true)
+})
+
+test('a blocked step asks for the action its stage can take', () => {
+  const calls = []
+  const tree = studioView.header({
+    room: { id: 'room-studio', name: '写欢迎语', state: 'active', live: true, stages: [], messages: [] },
+    actions: {
+      ...actions,
+      send: text => calls.push(['send', text]),
+      retry: (stage, note) => calls.push(['retry', stage, note]),
+    },
+  })
+  const island = tree.props.children.find(node => typeof node?.props?.onSignalAction === 'function')
+  // 等方案的一步：催规划师再试一次，不调用平台会拒绝的 retry。
+  assert.equal(island.props.onSignalAction({ needs: 'blocked', stage: 0, stageKind: 'decision' }), true)
+  assert.deepEqual(calls, [['send', '继续']])
+  // 有交付的一步：真的重做这一步。
+  assert.equal(island.props.onSignalAction({ needs: 'blocked', stage: 1, stageKind: 'deliverable' }), true)
+  assert.deepEqual(calls[1], ['retry', 1, ''])
 })

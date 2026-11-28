@@ -40,20 +40,7 @@ fn declared_roots() -> Vec<PathBuf> {
     if let Ok(temp) = std::fs::canonicalize(std::env::temp_dir()) {
         roots.push(temp);
     }
-    // 工作副本默认在产品的 workspace 根下；显式环境变量优先，其次与 Lodge 同一条默认。
-    if let Ok(root) = std::env::var("CREW_WORKSPACE_ROOT") {
-        if let Ok(real) = std::fs::canonicalize(root) {
-            roots.push(real);
-        }
-    }
-    if let Some(home) = crate::platform::home_dir() {
-        let workspace = home.join("CrewWorkspaces");
-        if workspace.is_dir() {
-            if let Ok(real) = std::fs::canonicalize(workspace) {
-                roots.push(real);
-            }
-        }
-    }
+    // 产品自己有哪些工作根，由启动方声明（serve.mjs / 桌面主进程），基座不猜路径。
     roots.sort();
     roots.dedup();
     roots

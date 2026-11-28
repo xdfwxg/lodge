@@ -218,7 +218,7 @@ test('a connection signal offers a retry, not a place to go', () => {
   assert.match(html, /连接断了/)
 })
 
-test('a blocked signal offers a concrete rework action, not a dead end', () => {
+test('a blocked signal offers the action the platform can actually run', () => {
   const signal = {
     key: 'decision:blocked:0',
     kind: 'decision',
@@ -228,7 +228,11 @@ test('a blocked signal offers a concrete rework action, not a dead end', () => {
     title: '第 1 步检查没通过',
     detail: '让规划师安排重做，或退回重做这一步。',
   }
-  const html = render('decision', signal)
-  assert.match(html, /让规划师重做/)
-  assert.doesNotMatch(html, /bt-goal-signal-go">去处理/)
+  // 还没开工的一步（等方案）：按钮催规划师再试一次。
+  const waiting = render('decision', { ...signal, stageKind: 'decision' })
+  assert.match(waiting, /bt-goal-signal-go">让它再试一次/)
+  // 已有交付的一步：按钮就是退回重做，平台会真的重跑。
+  const deliverable = render('decision', { ...signal, stageKind: 'deliverable' })
+  assert.match(deliverable, /bt-goal-signal-go">退回重做/)
+  assert.doesNotMatch(waiting, /bt-goal-signal-go">去处理/)
 })

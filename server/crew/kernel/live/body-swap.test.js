@@ -56,8 +56,8 @@ const harness = ({ authenticated, failPatch } = {}) => {
   }
   const engine = {
     instances: async () => [
-      { id: 'claude', engine: 'claude', name: 'Claude', available: true, ...(authenticated === undefined ? {} : { authenticated }), capabilities: { approvalReview: true } },
-      { id: 'pi', engine: 'pi', name: 'Pi', available: true, capabilities: { approvalReview: false } },
+      { id: 'claude', engine: 'claude', name: 'Claude', available: true, ...(authenticated === undefined ? {} : { authenticated }), capabilities: { approvalReview: true, tools: true, contracts: true } },
+      { id: 'pi', engine: 'pi', name: 'Pi', available: true, capabilities: { approvalReview: false, tools: true, contracts: true } },
     ],
     createMemberBot: async input => {
       calls.created.push(input)
@@ -195,11 +195,11 @@ test('bad skill or tool names are refused', async () => {
   assert.equal(calls.created.length, 0)
 })
 
-test('a model that never asks cannot become the body of an exec member', async () => {
+test('an engine that cannot act or hand back cannot become an executor', async () => {
   const { swap, calls } = harness()
-  const result = await swap.swap(roomOf(), { memberId: 'worker', engine: 'pi', model: 'other-model' })
+  const result = await swap.swap(roomOf(), { memberId: 'worker', engine: 'nope', model: 'x' })
   assert.equal(result.ok, false)
-  assert.match(result.error, /不会先问你/)
+  assert.match(result.error, /不可用/)
   assert.equal(calls.created.length, 0)
 })
 

@@ -73,6 +73,12 @@ export const lodgeRootsOf = (rooms = [], env = process.env) => {
 // 1. 旧房间自己的群，且群里没有当前房间还在用的 bot；
 // 2. 不在任何保留群里的旧成员或主持 bot。
 // 数据被清空后的首次启动：把基座里所有 Lodge 资源退掉，别的应用不动。
+// 一个空数据目录不足以证明基座里的旧资源没人用：第二个实例、临时目录、恢复后的第一次启动
+// 都长这样。只有人明确要求时才清，默认不动。
+export const shouldClearBaseOnFresh = ({ fresh = false, rooms = [], env = process.env } = {}) => (
+  fresh === true && Array.isArray(rooms) && rooms.length === 0 && env.LODGE_CLEAR_BASE_ON_FRESH === '1'
+)
+
 export const clearLodgeBaseResources = async (client, { env = process.env } = {}) => {
   const bootstrap = await client.bootstrap()
   const selected = selectOrphanResources({

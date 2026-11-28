@@ -133,7 +133,7 @@ export function GoalIslandHeader({ room, goal: goalOverride = null, status = nul
     closeGoal: activity.onClose,
     openSignal: () => {
       // 规划师只问一个问题时没有卡片，落点是房间输入框：直接在下面回答。
-      const composer = typeof document === 'undefined' || activity.signal?.kind !== 'question'
+      const composer = typeof document === 'undefined' || activity.signal?.needs !== 'question'
         ? null
         : document.querySelector('[aria-label="房间消息"]')
       if (composer instanceof HTMLElement) {

@@ -65,6 +65,29 @@ test('a failed handler is retried instead of being dropped', async () => {
   assert.deepEqual(calls.completed, [])
 })
 
+test('a deferral is not a failure and is not marked done', async () => {
+  const calls = { completed: [], failed: [] }
+  let claimed = false
+  const scheduler = createRoomScheduler({
+    store: {
+      readRooms: () => [{ id: 'r1' }],
+      claimWork: () => {
+        if (claimed) return null
+        claimed = true
+        return { id: 'w-busy', roomId: 'r1', kind: 'chat.resend', payload: {} }
+      },
+      completeWork: id => calls.completed.push(id),
+      failWork: id => calls.failed.push(id),
+    },
+    live: { handleWork: async () => { throw Object.assign(new Error('成员还在跑'), { deferred: true }) } },
+    now: () => 2,
+  })
+  await scheduler.tick()
+  // 到点时间已经被处理器推后：既不算完成，也不算一次失败。
+  assert.deepEqual(calls.completed, [])
+  assert.deepEqual(calls.failed, [])
+})
+
 test('a work item that runs out of attempts leaves one message', async () => {
   const messages = []
   const scheduler = createRoomScheduler({

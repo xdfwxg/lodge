@@ -3,8 +3,8 @@ import test from 'node:test'
 import { createPlanApplier } from './apply-plan.js'
 
 const setup = (instances = [
-  { id: 'claude', engine: 'claude', name: 'Claude', available: true, models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true } },
-  { id: 'pi', engine: 'pi', name: 'Pi', available: true, models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true } },
+  { id: 'claude', engine: 'claude', name: 'Claude', available: true, models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
+  { id: 'pi', engine: 'pi', name: 'Pi', available: true, models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
 ], options = {}) => {
   const room = {
     id: 'room-1',
@@ -206,7 +206,7 @@ test('two independent packages need two executors', async () => {
 
 test('a machine with one model may still deliver, marked as self-review', async () => {
   const ctx = setup([
-    { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x'] }, capabilities: { approvalReview: true, tools: true } },
+    { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
   ])
   await ctx.applier('room-1', proposal({
     crew: {
@@ -230,9 +230,9 @@ test('the same plan is not applied twice', async () => {
 
 test('a parallel plan writes orchestration through the round instead of the room', async () => {
   const ctx = setup([
-    { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true } },
-    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true } },
-    { id: 'kimi', engine: 'kimi', available: true, name: 'Kimi', models: { default: 'z', options: ['z'] }, capabilities: { approvalReview: true, tools: true } },
+    { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
+    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
+    { id: 'kimi', engine: 'kimi', available: true, name: 'Kimi', models: { default: 'z', options: ['z'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
   ])
   await ctx.applier('room-1', proposal({
     plan: {
@@ -274,8 +274,8 @@ test('a high-risk stage needs two verifiers from different vendors', async () =>
   assert.match(single.sent.at(-1).text, /高风险默认开两位验收员/)
 
   const sameVendor = setup([
-    { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true } },
-    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true } },
+    { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
+    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
   ])
   await sameVendor.applier('room-1', proposal({
     plan: {
@@ -296,7 +296,7 @@ test('a high-risk stage needs two verifiers from different vendors', async () =>
 
 test('a high-risk stage on a single-vendor machine is labelled self-review', async () => {
   const ctx = setup([
-    { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x'] }, capabilities: { approvalReview: true, tools: true } },
+    { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
   ])
   await ctx.applier('room-1', proposal({
     plan: {
@@ -309,7 +309,7 @@ test('a high-risk stage on a single-vendor machine is labelled self-review', asy
     },
   }))
   assert.equal(ctx.room.stages[1].state, 'active')
-  assert.ok(ctx.messages.some(message => /高风险.*只有一家模型/.test(message.text ?? '')))
+  assert.ok(ctx.messages.some(message => /高风险/.test(message.text ?? '') && /只能自查/.test(message.text ?? '')))
 })
 
 test('a verifier model kept out of the probe pool cannot open the crew', async () => {
@@ -360,7 +360,7 @@ test('a model given as { id, label } is accepted, and a wrong name is replaced b
   // 真房教训：可选模型是对象时，旧的 includes(member.model) 连合法 id 都判错，
   // 退回消息还把对象拼成 [object Object]。模型名是机器配置，不该让规划猜。
   const ctx = setup([
-    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash', label: 'Flash' }, { id: 'deepseek/deepseek-pro', label: 'Pro' }] }, capabilities: { approvalReview: true, tools: true } },
+    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash', label: 'Flash' }, { id: 'deepseek/deepseek-pro', label: 'Pro' }] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
   ])
   await ctx.applier('room-1', proposal({
     crew: {
@@ -371,7 +371,7 @@ test('a model given as { id, label } is accepted, and a wrong name is replaced b
   assert.equal(ctx.room.members.length, 3, '对象形式的可选模型要认 id')
 
   const second = setup([
-    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash', label: 'Flash' }] }, capabilities: { approvalReview: true, tools: true } },
+    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash', label: 'Flash' }] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
   ])
   await second.applier('room-1', proposal({
     crew: {
@@ -387,7 +387,7 @@ test('on a single-engine machine a made-up engine name becomes that engine', asy
   // 真房教训：规划师写 google/gemini、OpenAI 这类这台机器没有的名字，退回三次后房间只能停下。
   // 只有一台引擎时没有选择，直接改对并说清楚。
   const ctx = setup([
-    { id: 'pi', engine: 'pi', name: 'Pi', available: true, models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash' }] }, capabilities: { approvalReview: true, tools: true } },
+    { id: 'pi', engine: 'pi', name: 'Pi', available: true, models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash' }] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
   ])
   await ctx.applier('room-1', proposal({
     crew: {

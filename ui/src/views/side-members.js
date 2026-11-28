@@ -19,7 +19,7 @@ export function SideMembers({ room, engines = [], onHold = null, onSwapBody = nu
   const canHold = kind.id === 'chat' &&
     room.state === 'active' && room.live === true && typeof onHold === 'function'
   const held = new Set(Array.isArray(room.heldMembers) ? room.heldMembers : [])
-  const available = engineReadiness(engines, { requireApproval: false }).installed
+  const available = engineReadiness(engines, { requireActing: false }).installed
   const engineOf = item => drafts[item.memberId] ?? item.engine
   const modelOf = (item, engineId) => engineId === item.engine
     ? (item.model || available.find(engine => engine.id === engineId)?.models?.default || '')
@@ -30,7 +30,7 @@ export function SideMembers({ room, engines = [], onHold = null, onSwapBody = nu
     changed.every(item => {
       const engine = available.find(entry => entry.id === engineOf(item))
       return engine !== undefined &&
-        engineBlockReason(engine, { requireApproval: false }) === '' &&
+        engineBlockReason(engine, { requireActing: false }) === '' &&
         modelOf(item, engineOf(item)) !== ''
     })
   const choose = (item, engineId) => {
@@ -78,7 +78,7 @@ export function SideMembers({ room, engines = [], onHold = null, onSwapBody = nu
     },
     engineId === '' ? h('option', { value: '' }, '选一个') : null,
     available.map(entry => {
-      const reason = engineBlockReason(entry, { requireApproval: false })
+      const reason = engineBlockReason(entry, { requireActing: false })
       return h('option', {
         key: entry.id,
         value: entry.id,

@@ -108,20 +108,26 @@ export const deliveryBlockersOf = ({ facts, requireProof = false, proofIsDeliver
 }
 
 // 这一阶段的判定 blocker：谁验的、验没验完，和交付本身无关。
-export const verdictBlockersOf = ({ room, stageIndex, messages, evidence, floor = 0, requireOutcome = true }) => {
+export const verdictBlockersOf = ({ room, stageIndex, messages, evidence, floor = 0, requireOutcome = true, allowHumanRelease = false }) => {
   const ordered = listOf(messages)
   const latest = ordered.filter(message => (
     message.kind === 'verdict' && (message.meta?.stage ?? 0) === stageIndex && (message.seq ?? 0) > floor
   )).at(-1)
+  // 人明确放行时，退回不再是 blocker：放行本身是一等事实，由调用方记进房间；
+  // 验收员的退回仍然留在记录里，不被改写。
   if (latest !== undefined && !verdictPassed(latest)) {
-    return [{ code: 'verdict-rejected', reason: 'conflict', text: '验收员退回了，先重做再交一次' }]
+    if (allowHumanRelease !== true) {
+      return [{ code: 'verdict-rejected', reason: 'conflict', text: '验收员退回了，先重做再交一次' }]
+    }
   }
   // 没有验收员的房间只认“最新判定不是退回”；有没有人验完不归这里管。
   if (!requireOutcome) return []
   const outcome = reviewState({ room, evidence, messages: ordered, stageIndex })
   if (outcome.state === REVIEW_STATE.pass) return []
   if (outcome.state === REVIEW_STATE.reject) {
-    return [{ code: 'verdict-rejected', reason: 'conflict', text: '验收员退回了，先重做再交一次' }]
+    return allowHumanRelease === true
+      ? []
+      : [{ code: 'verdict-rejected', reason: 'conflict', text: '验收员退回了，先重做再交一次' }]
   }
   if (outcome.state === REVIEW_STATE.pending) {
     return [{ code: 'review-pending', reason: 'conflict', text: '还有验收员没有回报，不能确认' }]
@@ -131,7 +137,7 @@ export const verdictBlockersOf = ({ room, stageIndex, messages, evidence, floor 
 
 // 一处裁决：能不能签收，只看这一份结果。
 // 返回 { ok, stage, facts, blockers }；blockers 为空才是可验收。
-export const acceptanceOf = ({ room, stageIndex, messages, evidence, floor = 0 }) => {
+export const acceptanceOf = ({ room, stageIndex, messages, evidence, floor = 0, allowHumanRelease = false }) => {
   const stage = Number.isInteger(stageIndex) ? room?.stages?.[stageIndex] : undefined
   const ordered = listOf(messages)
   const found = resultEvidenceFor(room, evidence, ordered, stageIndex)
@@ -144,21 +150,26 @@ export const acceptanceOf = ({ room, stageIndex, messages, evidence, floor = 0 }
     }
   }
   const facts = deliveryFactsOf({ evidence: found })
+  // 没有验收员的房间按结果证据签收：判定这一侧没有可等的人。
+  const verdictArgs = {
+    room,
+    stageIndex,
+    messages: ordered,
+    evidence: found,
+    floor,
+    requireOutcome: verifierIds(room).length > 0,
+  }
+  // 严格的那份永远算一遍：它同时说明“人这一次是不是在越过退回”。
+  const strict = verdictBlockersOf(verdictArgs)
   const blockers = [
     ...deliveryBlockersOf({
       facts,
       requireProof: requiresProofOf({ room, stage, stageIndex }),
       proofIsDeliverable: deliversProofOf(stage),
     }),
-    ...verdictBlockersOf({
-      room,
-      stageIndex,
-      messages: ordered,
-      evidence: found,
-      floor,
-      // 没有验收员的房间按结果证据签收：判定这一侧没有可等的人。
-      requireOutcome: verifierIds(room).length > 0,
-    }),
+    ...(allowHumanRelease === true ? verdictBlockersOf({ ...verdictArgs, allowHumanRelease }) : strict),
   ]
-  return { ok: blockers.length === 0, stage, facts, blockers, evidence: found }
+  // 放行过的和正常通过的要在结果里分开：房间要能记下“这是人拍的板”。
+  const released = allowHumanRelease === true && strict.some(item => item.code === 'verdict-rejected')
+  return { ok: blockers.length === 0, stage, facts, blockers, evidence: found, released }
 }

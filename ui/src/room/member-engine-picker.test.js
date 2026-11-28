@@ -4,12 +4,12 @@ import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemberEnginePicker } from './member-engine-picker.js'
 
-const render = ({ approvalReview, authenticated, requireApprovalGate = true, permissions = { exec: true } } = {}) => (
+const render = ({ approvalReview, contracts = true, tools = true, authenticated, requireActingGate = true, permissions = { exec: true } } = {}) => (
   renderToStaticMarkup(h(MemberEnginePicker, {
     members: [{ role: 'worker', name: '执行官', permissions }],
     choices: [{ engine: 'pi', model: '' }],
     setChoices: () => {},
-    requireApprovalGate,
+    requireApprovalGate: requireActingGate,
     engines: [{
       id: 'pi',
       name: 'Pi',
@@ -18,21 +18,21 @@ const render = ({ approvalReview, authenticated, requireApprovalGate = true, per
       login: { args: ['auth', 'login'] },
       models: { default: 'deepseek-flash', options: [{ id: 'deepseek-flash' }] },
       ...(authenticated === undefined ? {} : { authenticated }),
-      capabilities: { approvalReview },
+      capabilities: { approvalReview, tools, contracts },
     }],
   }))
 )
 
-test('an exec member cannot pick a model that never asks', () => {
-  const html = render({ approvalReview: false })
+test('an exec member cannot pick a model that cannot hand a result back', () => {
+  const html = render({ contracts: false })
   assert.match(html, /不能执行/)
-  assert.match(html, /不能用来执行/)
+  assert.match(html, /交不回结果/)
   assert.ok(html.includes('disabled'), 'the option should be disabled')
 })
 
-test('a model with permission review stays selectable', () => {
-  const html = render({ approvalReview: true })
-  assert.doesNotMatch(html, /不能用来执行/)
+test('a model that can act and submit stays selectable without approval cards', () => {
+  const html = render({ approvalReview: false, contracts: true, tools: true })
+  assert.doesNotMatch(html, /交不回结果/)
   assert.doesNotMatch(html, /不能执行/)
 })
 
@@ -43,7 +43,7 @@ test('a logged-out service is not selectable', () => {
 })
 
 test('rooms without exec work still allow the same model', () => {
-  const html = render({ approvalReview: false, requireApprovalGate: false })
+  const html = render({ contracts: false, requireActingGate: false })
   assert.doesNotMatch(html, /不能用来执行/)
 })
 

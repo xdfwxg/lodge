@@ -57,6 +57,8 @@ test('a human handoff uses structured options, not A/B text', async () => {
   assert.match(gate.options[0].title, /接受/)
   assert.equal(gate.options[1].id, 'provide-channel')
   assert.equal(gate.options[1].action, 'rework')
+  // 验收员退回过也留着“接受”这条路：人选它就是人工放行，平台会记下来。
+  assert.equal(gate.rejected, true)
 })
 
 test('A/B text alone does not become buttons', async () => {

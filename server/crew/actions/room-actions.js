@@ -1,5 +1,4 @@
 import { fail } from '../result.js'
-import { createLodgeActions } from './room/lodge.js'
 import { createRunActions } from './room/run.js'
 import { createAdminActions } from './room/admin.js'
 import { createRoundActions } from './room/round.js'
@@ -35,7 +34,6 @@ export const createRoomActions = (ctx) => {
   }
   const deps = { ...ctx, ...ctx.store, messageHandlers }
   const actions = {
-    ...createLodgeActions(deps),
     ...createRunActions(deps),
     ...createAdminActions(deps),
     ...createRoundActions(deps),

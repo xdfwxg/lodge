@@ -84,3 +84,39 @@ test('acceptance is one decision: delivery facts plus the verdict', () => {
   const noResult = acceptanceOf({ room, stageIndex: 0, messages: [], evidence: undefined })
   assert.deepEqual(codes(noResult.blockers), ['no-result'])
 })
+
+test('a rejection still blocks unless a human explicitly releases the step', () => {
+  const room = {
+    goal: 'ship it',
+    stages: [{ title: 'impl', state: 'active', clauseIds: ['c1'], deliverable: '把事做完' }],
+    members: [{ id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier' }],
+    verifiers: ['verifier'],
+  }
+  const verified = evidence({
+    proof: { status: 'verified', entries: [{ entry: 'node --test', status: 'verified' }] },
+    changedFiles: ['hello.txt'],
+  })
+  const reject = {
+    id: 'v-2',
+    kind: 'verdict',
+    authorId: 'verifier',
+    seq: 12,
+    meta: { stage: 0, pass: false, evidenceId: 'e-1', judgment: { decision: 'reject', stage: 0, evidenceId: 'e-1' } },
+  }
+  const strict = acceptanceOf({ room, stageIndex: 0, messages: [verified, reject], evidence: verified })
+  assert.equal(strict.ok, false)
+  assert.deepEqual(codes(strict.blockers), ['verdict-rejected'])
+  assert.equal(strict.released, false)
+
+  // 人点了“直接判通过”：签收放行，但结果里记着这是放行，不是验收通过。
+  const released = acceptanceOf({ room, stageIndex: 0, messages: [verified, reject], evidence: verified, allowHumanRelease: true })
+  assert.equal(released.ok, true)
+  assert.deepEqual(released.blockers, [])
+  assert.equal(released.released, true)
+
+  // 没被退回时，放行不改变什么，也不冒充“人工通过”。
+  const pass = { ...reject, id: 'v-3', meta: { stage: 0, pass: true, evidenceId: 'e-1', judgment: { decision: 'pass', stage: 0, evidenceId: 'e-1' } } }
+  const plain = acceptanceOf({ room, stageIndex: 0, messages: [verified, pass], evidence: verified, allowHumanRelease: true })
+  assert.equal(plain.ok, true)
+  assert.equal(plain.released, false)
+})

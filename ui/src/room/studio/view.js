@@ -42,7 +42,9 @@ export const studioView = {
             return true
           }
           if (signal?.needs === 'blocked' && Number.isInteger(signal.stage)) {
-            actions.retry(signal.stage, '')
+            // 交付型的一步能真的重跑；还没开工的一步（等方案）只能把话带到规划师那儿。
+            if (signal.stageKind === 'deliverable') actions.retry(signal.stage, '')
+            else void actions.send('继续')
             return true
           }
           if (signal?.needs !== 'review-timeout' || !Number.isInteger(signal.stage)) return false

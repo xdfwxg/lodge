@@ -159,8 +159,8 @@ test('a new studio picks bodies by itself and keeps review cross-vendor', async 
   const { store } = completedRoom(temp('lodge-auto-bodies-'))
   const engine = fakeEngine({ available: ['pi', 'claude'] })
   engine.instances = async () => [
-    { id: 'pi', engine: 'pi', state: 'available', available: true, models: { default: 'pi/x', options: [] }, capabilities: { approvalReview: true, tools: true, scope: 'exact' } },
-    { id: 'claude', engine: 'claude', state: 'available', available: true, models: { default: 'claude/y', options: [] }, capabilities: { approvalReview: true, tools: true, scope: 'exact' } },
+    { id: 'pi', engine: 'pi', state: 'available', available: true, models: { default: 'pi/x', options: [] }, capabilities: { approvalReview: true, tools: true, contracts: true, scope: 'exact' } },
+    { id: 'claude', engine: 'claude', state: 'available', available: true, models: { default: 'claude/y', options: [] }, capabilities: { approvalReview: true, tools: true, contracts: true, scope: 'exact' } },
   ]
   // 用户没有点名引擎：平台自己选，执行官和验收员落到不同厂商。
   const result = await run(store, {
@@ -180,7 +180,7 @@ test('creation checks an unchecked engine before choosing bodies', async () => {
   const engine = fakeEngine({ available: ['pi'] })
   const calls = []
   const unknown = { id: 'pi', engine: 'pi', state: 'unknown', available: false, reason: '还没有检查过这台引擎', models: { default: 'pi/x', options: [] }, capabilities: {} }
-  const known = { id: 'pi', engine: 'pi', state: 'available', available: true, models: { default: 'pi/x', options: [] }, capabilities: { approvalReview: true, tools: true, scope: 'exact' } }
+  const known = { id: 'pi', engine: 'pi', state: 'available', available: true, models: { default: 'pi/x', options: [] }, capabilities: { approvalReview: true, tools: true, contracts: true, scope: 'exact' } }
   engine.instances = async () => [unknown]
   engine.probe = async kinds => {
     calls.push(kinds)
@@ -590,7 +590,7 @@ test('a single-vendor studio records the downgrade', async () => {
   // 一家厂商也能组队：这里要的是“只有一家”的降级，不是某一家引擎的工具面。
   const engine = fakeEngine({ available: ['pi'] })
   engine.capabilities = () => ({ provisioning: true, mentions: true, mcp: false })
-  engine.instances = async () => [{ id: 'pi', engine: 'pi', available: true, capabilities: { approvalReview: true, tools: true, scope: 'exact' } }]
+  engine.instances = async () => [{ id: 'pi', engine: 'pi', available: true, capabilities: { approvalReview: true, tools: true, contracts: true, scope: 'exact' } }]
   const result = await run(store, {
     goal: '默认允许同厂商但标注降级',
     roomType: 'studio',

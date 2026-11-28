@@ -1,4 +1,5 @@
 import { createBaseClient } from './base.js'
+import { traceRetire } from './crew/retire-trace.js'
 import { RUNTIME_EVENT } from './crew/runtime-port.js'
 import { actionForTool } from '../shared/tool-action.js'
 
@@ -71,7 +72,8 @@ const normalizeMessage = (raw, responderName) => {
       kind: 'activity',
       role: 'agent',
       text: normalizeActivity(String(tool.label ?? tool.name ?? '工具调用'), responderName),
-      ok: tool.ok !== false,
+      // 还没结束的调用没有 ok：留给房间判断“还在跑”，不要默认成成功。
+      ok: typeof tool.ok === 'boolean' ? tool.ok : undefined,
       turnId: raw.turnId,
       tool: {
         id: tool.itemId,
@@ -361,6 +363,20 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
     return (page?.instances ?? []).map(toInstance)
   }
 
+  // 自动注册：只对一台还没接驱动的 Agent 跑一次冒烟，画像写进用户目录；返回这台的最新事实。
+  const register = async ({ id = '', path = null } = {}) => {
+    if (typeof client.registerInstance !== 'function') {
+      throw new Error('这台基座还没有注册入口；升级基座后再试')
+    }
+    const page = await client.registerInstance({
+      ...(typeof id === 'string' && id.trim() !== '' ? { id: id.trim() } : {}),
+      ...(typeof path === 'string' && path.trim() !== '' ? { path: path.trim() } : {}),
+    })
+    if (page?.error !== undefined) throw new Error(page.error)
+    const instance = page?.instance
+    return instance === undefined ? instances() : [toInstance(instance), ...(await instances()).filter(item => item.id !== toInstance(instance).id)]
+  }
+
   // 成员声明的是引擎类别；绑定到基座可用的具体 instance/model，找不到才显式降级。
   const resolveMemberEngine = async (requested, requestedModel = '') => {
     if (typeof requested !== 'string' || requested === '') {
@@ -525,6 +541,7 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
 
   // strict 给“删房/删成员”这类要担保结果的路径用：404 视为已经不在了，其他错误照实抛出。
   const deleteMemberBot = async (botId, { strict = false } = {}) => {
+    traceRetire('engine.bot', { id: botId })
     try {
       await client.deleteBot(botId)
     } catch (error) {
@@ -540,6 +557,7 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
   }
 
   const deleteRoom = async (roomId, { strict = false } = {}) => {
+    traceRetire('engine.group', { id: roomId })
     try {
       await client.deleteGroup(roomId)
     } catch (error) {
@@ -597,6 +615,7 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
     history,
     instances,
     probe,
+    register,
     sendTurn,
     steerRoomQueue,
     cancelRoomQueue,

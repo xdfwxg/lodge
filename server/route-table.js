@@ -7,7 +7,6 @@ export const ROOM_ACTIONS = Object.freeze([
   'promise',
   'promise-update',
   'promise-run',
-  'lodge',
   'human-choice',
   'decision',
   'chat-continue',

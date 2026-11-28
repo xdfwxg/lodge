@@ -68,6 +68,7 @@ pub async fn delete(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
+    eprintln!("[base-delete] bot {id}");
     delete_locked(&app, &id)?;
     Ok(Json(json!({ "ok": true })))
 }

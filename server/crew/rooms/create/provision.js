@@ -13,7 +13,7 @@ import { desktopGrant } from '../../../desktop-mcp.js'
 // 没有能看图的，才退回跨厂商独立复核。两者只能保一个时，先保有眼睛。
 export const pickVerifierEngine = (instances, workerKinds) => {
   // 只有真能干活、会先问人的引擎才进候选；装了但没登录/没模型的不算。
-  const available = (instances ?? []).filter(item => item?.available === true && engineReady(item, { requireApproval: true }))
+  const available = (instances ?? []).filter(item => item?.available === true && engineReady(item, { requireActing: true }))
   const vision = available.filter(item => item?.capabilities?.images === true)
   const chosen = vision.find(item => !workerKinds.has(item.engine)) ??
     vision[0] ??
@@ -33,16 +33,17 @@ export const createProvisioner = ({ engine }) => {
     // 建房是真实需要：先检查一次，才谈谁能在这一回合干活。
     const instances = await instancesAtNeed(engine)
     const engineKind = id => instances.find(item => item.id === id)?.engine ?? id
-    // 基座只有在驱动支持权限复核时才会把外部动作停下来问人；不支持就不能假装会问。
+    // “会不会先问你外部动作”是驱动的一项能力，不是能不能进房间的门票；
+    // 进工作室看的是能动手 + 交得回（requireActing）。
     const approvalGateOf = id => {
       const instance = instances.find(item => item.id === id)
-      return instance === undefined ? undefined : engineReady(instance, { requireApproval: true })
+      return instance === undefined ? undefined : instance.capabilities?.approvalReview === true
     }
     const kindOf = member => member.roleKind ?? roleKindOf(member.role)
     // 工人先建，验收员才有事实可依；没有显式引擎时优先选不同厂商。
     const ordered = [...roster].sort((a, b) => (kindOf(a) === 'verifier' ? 1 : 0) - (kindOf(b) === 'verifier' ? 1 : 0))
     // 默认编制里写的是历史厂商名；真正用谁由这台机器决定：选第一台能干活、会先问人的引擎。
-    const defaultEngine = instances.find(item => engineReady(item, { requireApproval: true }))
+    const defaultEngine = instances.find(item => engineReady(item, { requireActing: true }))
     const defaultOf = id => instances.find(item => item.id === id)
     for (const member of ordered) {
       let requestedEngine = member.engineExplicit === true ? member.engine : (defaultEngine?.id ?? member.engine)

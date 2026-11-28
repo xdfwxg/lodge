@@ -1,5 +1,5 @@
 import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor, workCopyFor } from './tool-scope.js'
-import { CLOSURE_TOOL } from '../../shared/turn-receipt.js'
+import { CLOSURE_TOOLS, closureToolsOf } from '../../shared/turn-receipt.js'
 import { TURN_BUDGET } from '../../shared/turn-budget.js'
 import { approvalOf, networkModeOf } from '../../shared/room-policy.js'
 
@@ -41,8 +41,13 @@ export const assertLease = lease => {
   if (!ENUMS.network.has(lease.network)) throw new Error(`租约的 network 只能是 proxy / model / none，收到 ${lease.network}`)
   const closure = lease.closure
   if (closure?.mode === 'required') {
-    if (!Object.values(CLOSURE_TOOL).includes(closure.tool)) {
-      throw new Error(`租约要求的闭环工具不认识：${closure.tool}`)
+    // 一个回合可能以几种方式收口（规划师尤其如此）；租约声明整组，任一命中即闭环。
+    const known = new Set(Object.values(CLOSURE_TOOLS).flat())
+    if (!Array.isArray(closure.tools) || closure.tools.length === 0) {
+      throw new Error('租约要求的闭环工具必须是一组工具')
+    }
+    for (const tool of closure.tools) {
+      if (!known.has(tool)) throw new Error(`租约要求的闭环工具不认识：${tool}`)
     }
   } else if (closure?.mode !== 'none') {
     throw new Error('租约的 closure.mode 只能是 required / none')
@@ -63,7 +68,9 @@ export const turnLeaseFor = ({
   grants = [],
   roomTools = [],
   contractTools = [],
-}) => assertLease({
+}) => {
+  const closureTools = closureToolsOf(member?.roleKind ?? member?.role)
+  return assertLease({
   tools: {
     native: nativeToolsFor(member),
     // deny 选择器来自角色规则；`native:` / `mcp:` 的翻译由基座做，不在这里解释。
@@ -78,10 +85,10 @@ export const turnLeaseFor = ({
       .filter(grant => grant?.approval === 'auto' && typeof grant?.server === 'string')
       .map(grant => grant.server)),
   },
-  // 被派活、给判定的角色必须闭环：只有自己的提交工具能关闭这一回合，别的提交不算数。
-  closure: CLOSURE_TOOL[member?.roleKind ?? member?.role] === undefined
+  // 被派活、给判定的角色必须闭环：只有这组工具能关闭这一回合，别的提交不算数。
+  closure: closureTools.length === 0
     ? { mode: 'none' }
-    : { mode: 'required', tool: CLOSURE_TOOL[member?.roleKind ?? member?.role] },
+    : { mode: 'required', tools: [...closureTools] },
   approval: policy === null
     ? (member?.approval ?? 'ask')
     : (supportsToolScoping(engine) ? approvalOf(policy) : 'ask'),
@@ -89,7 +96,8 @@ export const turnLeaseFor = ({
   profile: executionProfileFor(member, engine),
   limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
   network: policy === null ? 'proxy' : networkModeOf(policy),
-})
+  })
+}
 
 // 主持人只占一个基座席位：没有工具，副本只读，网络按房间默认。
 export const hostLease = ({ approval = 'ask', grants = [], roomTools = [] } = {}) => assertLease({

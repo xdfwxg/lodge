@@ -94,6 +94,8 @@ try {
   assert.equal(instance.models.options[0]?.id, 'deepseek-chat')
   assert.equal(instance.capabilities?.approvalReview, false, 'v1 has no approval cards')
   assert.equal(instance.capabilities?.streaming, false, 'v1 has no content deltas')
+  assert.equal(instance.capabilities?.tools, true, '能改文件、跑命令')
+  assert.equal(instance.capabilities?.contracts, true, '房间的 gate 能挂进回合并交回结果')
 
   const baseSettings = { lease: { read: [], write: [], exec: false, network: [] } }
   const bot = async (name, settings = {}) => (await client.createBot({
@@ -112,10 +114,16 @@ try {
   await client.approveLibrarySkill('lodge-build')
   const skillBot = await bot('技能成员')
   await client.setBotSkills(skillBot.id, ['lodge-build'])
+  const toolBot = await bot('交方案成员', {
+    lease: {
+      ...baseSettings.lease,
+      closure: { mode: 'required', tools: ['submit_plan'] },
+    },
+  })
 
   const group = (await client.createGroup({
     name: 'codex 契约房',
-    memberIds: [echoBot.id, errorBot.id, noResultBot.id, errorItemBot.id, budgetBot.id, keyBot.id, skillBot.id],
+    memberIds: [echoBot.id, errorBot.id, noResultBot.id, errorItemBot.id, budgetBot.id, keyBot.id, skillBot.id, toolBot.id],
   })).group
   await client.setupGroup(group.id, {
     action: 'complete',
@@ -146,6 +154,22 @@ try {
   await waitSince(from, list => list.some(message => message.kind === 'digest'), 'codex digest')
   const completed = await digestSince(from)
   assert.equal(completed.digest.stopReason, 'completed')
+
+  // 工具往返：MCP 与本地命令都落成活动；gate 的提交号进回执，闭环才算交回。
+  from = (await messages()).length
+  await send('交回方案', toolBot)
+  await waitSince(from, list => list.some(message => message.kind === 'digest'), 'tool turn digest')
+  const toolDigest = (await digestSince(from)).digest
+  assert.equal(toolDigest.stopReason, 'completed')
+  assert.deepEqual(toolDigest.receipt.submissions, [{
+    tool: 'mcp__lodge_gate__submit_plan',
+    submissionId: 'sub-9',
+  }])
+  assert.equal(toolDigest.receipt.closure.submitted, true, '闭环能看到交回')
+  const toolMessages = (await messages()).slice(from)
+  assert.ok(toolMessages.some(message => message.kind === 'activity' && message.tool?.name === 'mcp__lodge_gate__submit_plan'))
+  assert.ok(toolMessages.some(message => message.kind === 'activity' && message.tool?.name === 'bash'))
+  assert.equal(toolDigest.toolCalls, 2, '工具次数进终态')
   assert.deepEqual(completed.digest.usage, { input: 11, output: 7, cacheRead: 5 })
 
   // 2. 命令形状：只读沙箱、JSONL、跳过 git 检查、DeepSeek provider 配置、模型名都到 CLI。

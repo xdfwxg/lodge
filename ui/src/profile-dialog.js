@@ -11,7 +11,7 @@ const currentTheme = () => themePreference()
   ?? (document.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light')
 
 // 本地身份不是登录：换头像、改名字、挑黑白主题，改完就生效。
-export function ProfileDialog({ open, profile, store = null, engines = [], onRefresh = null, onClose, onSave }) {
+export function ProfileDialog({ open, profile, store = null, engines = [], enginesIssue = '', onRefresh = null, onClose, onSave }) {
   const [name, setName] = useState(profile.name)
   const [avatar, setAvatar] = useState(profile.avatar)
   const [theme, setTheme] = useState(currentTheme)
@@ -242,7 +242,7 @@ export function ProfileDialog({ open, profile, store = null, engines = [], onRef
                 : null))
           : null),
       // 本机的 Agent：只在这里看和修，不在设置里替房间挑人。
-      h(EngineSettings, { open, engines, onRefresh }),
+      h(EngineSettings, { open, engines, issue: enginesIssue, onRefresh }),
       note === '' ? null : h('p', { className: 'crew-field-hint', role: 'alert' }, note)),
     h('div', { className: 'crew-dialog-foot crew-profile-foot' },
       h('button', {

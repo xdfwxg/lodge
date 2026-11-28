@@ -18,15 +18,15 @@ test('each role definition carries the full reusable role contract', () => {
 })
 
 test('each role prompt carries its own speech habit', () => {
-  assert.match(roleDefinitionOf('lead').prompt, /下一步和对接人/)
-  assert.match(roleDefinitionOf('lead').prompt, /只问一个核心问题/)
+  assert.match(roleDefinitionOf('lead').prompt, /下一步做什么/)
+  assert.match(roleDefinitionOf('lead').prompt, /一次只问一个/)
   assert.match(roleDefinitionOf('lead').prompt, /lodge_gate_ask_question/)
   assert.match(roleDefinitionOf('lead').prompt, /lodge_gate_submit_plan/)
   assert.match(roleDefinitionOf('lead').prompt, /不编造证据/)
   assert.match(roleDefinitionOf('worker').prompt, /完成状态 \+ 证据/)
   assert.match(roleDefinitionOf('worker').prompt, /不自评“合格”/)
   assert.match(roleDefinitionOf('verifier').prompt, /第一行只写 通过 或 不通过/)
-  assert.match(roleDefinitionOf('verifier').prompt, /不为产出解释/)
+  assert.match(roleDefinitionOf('verifier').prompt, /只给结论/)
 })
 
 test('each role has a complete stance that can argue with the other two', () => {

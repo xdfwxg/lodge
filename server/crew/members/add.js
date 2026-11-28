@@ -60,13 +60,13 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
     const requestedModel = typeof body.model === 'string' ? body.model.trim() : ''
     const instance = requested !== '' || requestedModel !== ''
       ? resolveEngine(instances, requested, requestedModel)
-      : instances.find(item => engineReady(item, { requireApproval: true }))
+      : instances.find(item => engineReady(item, { requireActing: true }))
     // 没有工具面的引擎（claude / codex v1）根本做不了工作室的活：这一条先于审批讲。
-    const issue = engineBlockReason(instance, { requireApproval: true })
+    const issue = engineBlockReason(instance, { requireActing: true })
     if (issue !== '') {
       if (issue === '登录失效') return fail('invalid', '这个 Agent 还没登录。')
-      if (issue === '还不能改文件、跑命令') return fail('invalid', '这个模型这一版还不能改文件、跑命令；工作室请用 pi。')
-      if (issue === '不会先问你外部动作') return fail('invalid', '执行官要用会先问你的模型。')
+      if (issue === '还不能改文件、跑命令') return fail('invalid', '这个模型这一版还不能改文件、跑命令。')
+      if (issue === '还没接交回结果的工具') return fail('invalid', '这个模型还交不回结果，工作室用不了。')
       if (issue === '没有这个 Agent') {
         const available = availableEngines(instances)
         return fail('invalid', `这个 Agent 现在不可用；可用：${available === '' ? '没有' : available}`)

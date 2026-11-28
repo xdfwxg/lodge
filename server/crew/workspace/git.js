@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { homedir, tmpdir } from 'node:os'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { roomDir, roomRootOf } from '../paths.js'
+import { roomDir, roomRootOf, worktreeRoot } from '../paths.js'
 import { syncLocalEnvironment } from './fs.js'
 import { chooseFreePort } from './ports.js'
 import { workerIds } from '../room-members.js'
@@ -96,11 +96,7 @@ export const capabilities = () => ({
   commit: gitAvailable,
 })
 
-export const scratchRoot = () => (
-  process.env.CREW_WORKTREE_ROOT === undefined
-    ? join(homedir(), 'CrewWorktrees')
-    : resolve(process.env.CREW_WORKTREE_ROOT)
-)
+export const scratchRoot = () => worktreeRoot()
 
 // 工作副本对账：记录每棵树当前的 HEAD 和未提交状态，越界时可以按底线退回。
 export const snapshotWorktrees = room => {

@@ -1,7 +1,26 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { hostIntentPrompt, parseHostIntent } from './host-intent.js'
+import { exchangesSinceRoom, hostIntentPrompt, parseHostIntent } from './host-intent.js'
 import { setCurrentHumanName } from '../../human-name.js'
+
+test('the exchange count starts over when a room is opened', () => {
+  const you = text => ({ kind: 'chat', authorId: 'you', text })
+  const lodge = text => ({ kind: 'chat', authorId: 'lodge', text })
+  const opened = { kind: 'chat', authorId: 'lodge', text: '开好了', meta: { openRoomId: 'room-1' } }
+  assert.equal(exchangesSinceRoom([you('甲'), lodge('嗯'), you('乙')]), 2)
+  // 开房之后只数新房之后说的话。
+  assert.equal(exchangesSinceRoom([you('甲'), opened, you('乙'), you('丙')]), 2)
+  assert.equal(exchangesSinceRoom([opened]), 0)
+  assert.equal(exchangesSinceRoom([]), 0)
+})
+
+test('the host is told how long the conversation has run without a room', () => {
+  const first = hostIntentPrompt({ room: { lodge: true, members: [] }, text: '帮我看看', turnLimit: 6, exchanges: 1 })
+  assert.match(first, /还没有开房；要问就只问一个问题/)
+  const third = hostIntentPrompt({ room: { lodge: true, members: [] }, text: '帮我看看', turnLimit: 6, exchanges: 3 })
+  assert.match(third, /已经说了 3 句/)
+  assert.match(third, /不要再追问/)
+})
 
 test('a host reply stays a reply', () => {
   assert.deepEqual(

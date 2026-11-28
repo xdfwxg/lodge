@@ -151,6 +151,7 @@ body.is-mac-shell[data-side=rail] .crew-island-wrap{padding-top:36px}
 
 .crew-goal{margin:0;font-size:var(--bt-text-label);line-height:var(--bt-leading-helper);color:var(--bt-ink-2)}
 .crew-queue-actions{display:flex;align-items:center;gap:8px;margin-top:4px;color:var(--bt-ink-3);font-size:var(--bt-text-helper)}
+.crew-queue-actions[data-tone=bad]{color:var(--bt-danger-text)}
 .crew-body-swap{max-width:380px;border-radius:20px}
 .crew-body-swap .crew-dialog-body{gap:14px;padding:22px 22px 18px}
 .crew-body-swap .crew-field{gap:8px}
@@ -286,6 +287,8 @@ body.is-mac-shell[data-side=rail] .crew-island-wrap{padding-top:36px}
 .crew-speaker-stance{flex:none;padding:0 6px;border-radius:999px;background:var(--bt-tag-bg);color:var(--bt-ink-3);font-size:var(--bt-text-helper);font-weight:500;line-height:18px}
 .crew-speaker-time{margin-left:auto;font-size:var(--bt-text-helper);color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
 .crew-msg .bt-bubble{max-width:100%}
+.crew-msg-pending{margin:4px 0 0 2px;font-size:var(--bt-text-helper);color:var(--bt-ink-3)}
+.crew-msg-pending[data-tone=bad]{color:var(--bt-danger-text)}
 
 .crew-human .bt-ububble{max-width:min(560px,86%)}
 
@@ -998,11 +1001,15 @@ body[data-side=rail] .crew-side-me{justify-content:center;padding:8px 0}
 .crew-profile-name:focus{background:var(--bt-input-bg);border-color:var(--bt-accent)}
 .crew-profile-actions{display:flex;align-items:center;gap:12px}
 .crew-profile-actions .crew-link{font-size:var(--bt-text-helper)}
+/* 「修改」「检查」这类文字动作：同一个颜色、同一号字，平时不带下划线，悬停才出。 */
+.crew-profile .crew-link{text-decoration:none;font-size:var(--bt-text-helper);font-weight:500}
+.crew-profile .crew-link:hover{text-decoration:underline;text-underline-offset:2px}
+.crew-profile .crew-agent-action{color:var(--bt-accent)}
 .crew-profile-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:18px;padding-top:14px;border-top:1px solid var(--bt-line)}
 .crew-profile-label{font-size:var(--bt-text-label);color:var(--bt-ink-3)}
 .crew-profile-value{flex:1 1 auto;text-align:right;font-size:var(--bt-text-helper);color:var(--bt-ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .crew-profile-section{display:flex;flex-direction:column;gap:10px}
-.crew-profile-row-flat{border-top:0;margin-top:0;padding-top:0}
+.crew-profile-row-flat{border-top:0;margin-top:16px;padding-top:0}
 .crew-settings-form{display:flex;flex-direction:column;gap:12px}
 .crew-settings-fields{display:flex;flex-direction:column;gap:12px}
 .crew-settings-field{display:flex;flex-direction:column;gap:4px;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-3);min-width:0}
@@ -1047,17 +1054,21 @@ body[data-side=rail] .crew-side-me{justify-content:center;padding:8px 0}
   display: block;
   margin: 2px 0 0;
 }
-/* 本机的 Agent：设置里的一张清单，只回答“装了什么、能不能用、为什么”。 */
-.crew-agent-settings{display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--bt-line-2)}
-.crew-agent-settings .crew-field-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.crew-agent-list{display:flex;flex-direction:column;gap:10px;margin:0;padding:0;list-style:none}
-.crew-agent-row{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:var(--bt-radius-card);background:var(--bt-shade-2)}
-.crew-agent-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+/* 本机的 Agent：安静的一列事实，不是卡片墙。分隔用细线，动作只用文字。 */
+.crew-agent-settings{display:flex;flex-direction:column;gap:12px;margin-top:4px;padding-top:18px;border-top:1px solid var(--bt-line-2)}
+.crew-agent-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.crew-agent-action{border:0;background:none;padding:0;font:inherit;font-size:var(--bt-text-helper);font-weight:500;color:var(--bt-ink-3);cursor:pointer}
+.crew-agent-action:hover{color:var(--bt-ink)}
+.crew-agent-action:disabled{opacity:.5;cursor:default}
+.crew-agent-empty{margin:0;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-3)}
+.crew-agent-list{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.crew-agent-row{display:flex;flex-direction:column;gap:3px;padding:9px 0;border-top:1px solid var(--bt-line-2)}
+.crew-agent-row:first-child{border-top:0;padding-top:0}
+.crew-agent-line{display:flex;align-items:baseline;gap:8px}
 .crew-agent-name{font-size:var(--bt-text-label);font-weight:600;color:var(--bt-ink)}
-.crew-agent-state{flex:none;font-size:var(--bt-text-helper);font-weight:600;color:var(--bt-ink-3)}
-.crew-agent-state[data-state=ok]{color:var(--bt-ok-text,var(--bt-accent))}
+.crew-agent-version{font-size:var(--bt-text-helper);color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
+.crew-agent-state{flex:none;margin-left:auto;font-size:var(--bt-text-helper);color:var(--bt-ink-3)}
+.crew-agent-state[data-state=ok]{color:var(--bt-success-text)}
 .crew-agent-state[data-state=bad]{color:var(--bt-danger-text)}
-.crew-agent-state[data-state=wait]{color:var(--bt-ink-3)}
-.crew-agent-detail{margin:0;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-3);word-break:break-all}
 .crew-agent-reason{margin:0;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-2)}
-.crew-agent-actions{display:flex;gap:12px;padding-top:2px}
+.crew-agent-actions{display:flex;gap:16px;padding-top:3px}

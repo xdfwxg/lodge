@@ -74,6 +74,11 @@ export const createWorkStore = ({ db }) => {
     return { ...result, dead: false }
   }
 
+  // 还没轮到、不是失败：把手上的活放回队列，换个到点时间，不许算一次尝试。
+  const deferWork = (id, { availableAt = Date.now(), now = Date.now() } = {}) => db.prepare(
+    `UPDATE work_item SET status = '${S.pending}', lease_until = NULL, available_at = ?, updated_at = ? WHERE id = ? AND status = '${S.leased}'`,
+  ).run(Number(availableAt), now, id)
+
   const reclaimWork = ({ now = Date.now() } = {}) => {
     const dead = db.prepare(
       `SELECT id, room_id, kind, attempts FROM work_item WHERE status = '${S.leased}' AND lease_until IS NOT NULL AND lease_until <= ? AND attempts >= max_attempts`,
@@ -96,5 +101,5 @@ export const createWorkStore = ({ db }) => {
     `UPDATE work_item SET status = '${S.cancelled}', updated_at = ? WHERE id = ? AND status IN ('${S.pending}', '${S.leased}')`,
   ).run(Date.now(), id)
 
-  return { enqueueWork, claimWork, completeWork, failWork, reclaimWork, readWork, cancelWork }
+  return { enqueueWork, claimWork, completeWork, failWork, deferWork, reclaimWork, readWork, cancelWork }
 }

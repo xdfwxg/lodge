@@ -88,6 +88,8 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     const index = Number(body.stage)
     const by = body?.by === 'system' ? 'system' : 'you'
     const auto = body?.auto === true
+    // 只有人在这里明确放行时才允许越过退回；系统自动签收永远按验收结果走。
+    const allowHumanRelease = body?.humanRelease === true && body?.by !== 'system'
     const target = room.stages?.[index]
     // 卡片的注意力会有一瞬间的旧快照：这一步已经过了就当确认成功，别再报错。
     if (target !== undefined && target.state === STAGE_STATE.passed) return ok({ room })
@@ -104,7 +106,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     let transitionError = null
     const messages = readMessages(room.id)
     const updated = updateRound(room.id, current => {
-      gate = gateFor(current, index, readMessages(room.id), readEvidence?.(room.id))
+      gate = gateFor(current, index, readMessages(room.id), readEvidence?.(room.id), { allowHumanRelease })
       if (!gate.ok) return null
       const stage = current.stages[index]
       stage.state = STAGE_STATE.passed
@@ -132,6 +134,15 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     if (gate !== null && gate.ok === false) return fail(gate.reason, gate.error)
     if (transitionError !== null) return fail('conflict', transitionError)
     if (updated === null) return fail('not_found', '没有这个房间')
+    if (gate?.released === true) {
+      // 放行是人的决定，不是验收通过：留一条记录，验收员的退回原样保留。
+      appendMessage(room.id, {
+        kind: 'system',
+        text: '人已放行这一步：验收员退回过，按人的决定继续；退回记录保留在房间里。',
+        meta: { kind: 'human_release', stage: index },
+      })
+      store.appendEvent?.(room.id, 'stage.human_release', { stage: index })
+    }
     room = updated
     // 新阶段从这一刻的 HEAD 起算；不依赖派发路径有没有走到 startStage。
     if (next >= 0) room = rememberStageBase(room, next)
@@ -160,7 +171,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
         systemNotice({ store, roomId: room.id, text: '这一步过了，但下一步没能开始；待处理。', error })
       })
     }
-    return ok({ room: finalRoom })
+    return ok({ room: finalRoom, ...(gate?.released === true ? { released: true } : {}) })
   }
 
   // 重试是重做的一种：不要求人再写一段原因，直接按当前目标再跑一次。

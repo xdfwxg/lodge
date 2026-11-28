@@ -1,7 +1,7 @@
 // 发现只读记录：列表不执行用户的程序；检查按需跑，并且会验证驱动依赖的参数。
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +15,13 @@ const fakeCodex = join(dir, 'fake-codex.mjs')
 const port = 21900 + Math.floor(Math.random() * 300)
 const baseUrl = `http://127.0.0.1:${port}`
 const dataDir = mkdtempSync(join(tmpdir(), 'lodge-base-discovery-'))
+
+// 装了一个我们还没驱动的 Agent：列表要能查到它，但绝不执行它。
+const binDir = join(dataDir, 'bin')
+mkdirSync(binDir, { recursive: true })
+const aiderRan = join(dataDir, 'aider-ran')
+writeFileSync(join(binDir, 'aider'), `#!/bin/sh\ntouch "${aiderRan}"\nexit 1\n`)
+chmodSync(join(binDir, 'aider'), 0o755)
 
 // 一个“老版本”的 pi：版本能报，缺 --extension。探针必须如实说驱动不了。
 const oldPi = join(dataDir, 'old-pi')
@@ -41,6 +48,7 @@ const waitFor = async (check, label, tries = 100) => {
 const child = spawn(bin, ['--port', String(port), '--db', join(dataDir, 'base.db')], {
   env: {
     ...process.env,
+    PATH: `${binDir}:${process.env.PATH}`,
     LODGE_PI_BIN: fakePi,
     LODGE_CLAUDE_BIN: fakeClaude,
     LODGE_CODEX_BIN: fakeCodex,
@@ -72,6 +80,14 @@ try {
   assert.equal(piBefore.snapshot.state, 'unknown')
   assert.deepEqual(piBefore.capabilities, {}, '没检查过不声明能力')
   assert.match(piBefore.snapshot.reason, /还没有检查/)
+
+  // 装了但没接驱动的 Agent：查得到，标“还不能用”，而且没有被执行。
+  const aider = listed.find(item => item.instanceId === 'aider')
+  assert.ok(aider, 'a known but undriven agent is listed')
+  assert.equal(aider.snapshot.state, 'unsupported')
+  assert.equal(aider.snapshot.reason, '还没有接入驱动')
+  assert.deepEqual(aider.capabilities, {})
+  assert.equal(existsSync(aiderRan), false, 'listing never executes an agent')
 
   // 检查：三个假引擎都声明了驱动依赖的参数，检查后可用。
   const probed = (await post('/api/instances/probe', { kinds: ['pi', 'claude', 'codex'] })).instances

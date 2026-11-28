@@ -194,7 +194,8 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 - 重置工作区：`npm run data:reset -- --workspaces` 会先把 `CrewWorkspaces` / `CrewWorktrees` 归档到 `.data/backups/workspaces-<ts>/`，再删除；归档失败就中止，不删原目录。`--no-archive` 才直接删。
 - 两个破坏性命令都支持 `--dry-run`：只列出会恢复或删除的备份、数据库和工作区，不动任何文件；先干跑一次再真跑。
 - 成对恢复：`npm run data:restore -- --all` 恢复最新数据库和最新工作区归档；也可以 `--workspaces <name>` 单独恢复。目标目录已存在时默认拒绝，`--force` 才覆盖。
-- 停止窗口不删数据；退出 app 会停 Lodge 和它启动的基座。不要在共享基座上用空数据目录启动第二个 Lodge：空库首次启动会清掉基座里所有 Lodge 孤儿资源。
+- 停止窗口不删数据；退出 app 会停 Lodge 和它启动的基座。
+- 用空数据目录启动 Lodge **不会**再自动清基座：第二个实例或临时目录也长这样，自动清理会误删别人正在用的主持和群。确实要清时，确认没有别的实例在用这台基座，再 `LODGE_CLEAR_BASE_ON_FRESH=1` 启动一次，或直接 `npm run gc:base -- --apply --force`。
 
 ## 发布
 
@@ -221,9 +222,11 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 
 `npm run base:rs:scorecard` 用 fake-pi 跑薄基座的四个瞬间，输出一张表：冷启动到 `/api/health`、说一句到有人接（20 次 p50/p95）、成员进程被杀后的终态与原因、审批卡在 HTTP 上回答且只生效一次、杀掉基座再拉起后历史还在、空闲 RSS、1000 条事件后的 RSS、1000 次写入后读回最后一次、正常退出后的孤儿数。任何一项失败以 1 退出。它是确定性检查，不调模型；真实 pi 用 `npm run base:rs:pi:real`。性能数字只记录、不当硬门禁，语义项（终态、卡、历史、读回）失败就红。
 
-claude 的契约与真机冒烟：`node base-rs/claude-driver.test.mjs`（已进 `base:rs:test`，用 `fake-claude.mjs` 覆盖 completed + usage、`result.is_error`、无 result 退出、时间预算和 SIGKILL 进程组）；`npm run base:rs:claude:real` 用真实 claude 跑一轮 `Reply with exactly: ok`。claude 不存在或调不通时真机脚本**明确 skip（退出 0）并说清原因**，不静默通过。claude 驱动 v1 用 `--tools ""` 关掉全部工具，只做聊天成员；工作室仍用 pi。
+注册的契约测试：`node base-rs/register.test.mjs`（已进 `base:rs:test`）；真机上对一台陌生 CLI 调 `POST /api/instances/register {"id":"gemini"}`，画像落在 `~/.lodge/agents/`，删掉这份画像就回到未注册。
 
-codex 的契约与真机冒烟：`node base-rs/codex-driver.test.mjs`（已进 `base:rs:test`，用 `fake-codex.mjs` 覆盖 completed + usage、非致命 `item.type=error` 告警、只有 error item 的失败、顶层 error、无 `turn.completed` 退出、凭据注入、时间预算和 SIGKILL 进程组）；`npm run base:rs:codex:real` 用真实 codex 跑一轮 `Reply with exactly: ok`。真机脚本在本机没有 `codex` 命令、没有 `~/.codex/deepseek.key`（或文件为空）、或调不通时**明确 skip（退出 0）并说清原因**，不静默通过。凭据文件用 `chmod 600 ~/.codex/deepseek.key`，内容只放 key（允许一个尾换行）；基座只把它注入 codex 子进程，不写进全局环境。codex 驱动只接 DeepSeek `deepseek-chat`，只做聊天成员；工作室仍用 pi。`--sandbox` 在基座沙箱存在时是 `danger-full-access`（外面已经有 seatbelt / Job Object，codex 再套一层会在里面起不来），没有基座边界时才用它自己的 `read-only`。两个 v1 驱动都报 `capabilities.tools: false`：聊天室可以直接选它们（没有工具就没有“先问你”的问题），工作室要动手的角色建不起来，会直接说「这一版还不能改文件、跑命令」。codex 在严格档沙箱里读自己的配置会被拒（`~/.codex` 里就是 key），codex 成员请用标准档。
+claude 的契约与真机冒烟：`node base-rs/claude-driver.test.mjs`（已进 `base:rs:test`，用 `fake-claude.mjs` 覆盖 completed + usage、`result.is_error`、无 result 退出、时间预算和 SIGKILL 进程组；现在走通用画像驱动，断言不变）；`npm run base:rs:claude:real` 用真实 claude 跑一轮 `Reply with exactly: ok`。claude 不存在或调不通时真机脚本**明确 skip（退出 0）并说清原因**，不静默通过。claude 现在是画像驱动（`base-rs/profiles/claude.json`）：租约里的工具按画像的 `tools.map` 翻成 `--tools=<名字>`，并进 `--permission-mode bypassPermissions`；没声明的回合仍然 `--tools ""`。房间的 gate 与技能服务器合成一份 `--mcp-config`；真实冒烟同时验证“租约里的工具能在沙箱里写文件、回执能看到工具调用”。
+
+codex 的契约与真机冒烟：`node base-rs/codex-driver.test.mjs`（已进 `base:rs:test`，用 `fake-codex.mjs` 覆盖 completed + usage、非致命 `item.type=error` 告警、只有 error item 的失败、顶层 error、无 `turn.completed` 退出、凭据注入、时间预算和 SIGKILL 进程组）；`npm run base:rs:codex:real` 用真实 codex 跑一轮 `Reply with exactly: ok`。真机脚本在本机没有 `codex` 命令、没有 `~/.codex/deepseek.key`（或文件为空）、或调不通时**明确 skip（退出 0）并说清原因**，不静默通过。凭据文件用 `chmod 600 ~/.codex/deepseek.key`，内容只放 key（允许一个尾换行）；基座只把它注入 codex 子进程，不写进全局环境。codex 驱动只接 DeepSeek `deepseek-chat`；已接房间的 gate 与工具事件，可以进工作室。`--sandbox` 在基座沙箱存在时是 `danger-full-access`（外面已经有 seatbelt / Job Object，codex 再套一层会在里面起不来），没有基座边界时才用它自己的 `read-only`。两台引擎现在都是 `tools: true` + `contracts: true`：claude 与 codex 都能进工作室，自动分配按“能动手 + 交得回”判断，审批卡是能力，不是门票。codex 的 MCP 服务器按 `-c mcp_servers.<name>.…` 挂进回合（command/args/env 从房间的 `mcpServers` 翻译），工具 item（`command_execution` / `file_change` / `mcp_tool_call`）落成活动，gate 的 `submissionId` 进回执；真实冒烟同时验证“租约里的工具能在沙箱里写文件、回执能看到工具调用”。codex 在严格档沙箱里读自己的配置会被拒（`~/.codex` 里就是 key），codex 成员请用标准档。
 
 启动自检：基座起来时先问 pi 认不认 `-e` / `--extension`、沙箱后端立不立得起来。任一条不成立，`/api/health` 的 `self_check.ok=false` 写清原因，新回合直接拒绝（409，原因带回房间），不让成员带着全部工具裸奔。换 pi 版本、换机器、第一次装沙箱后先看这一项。
 

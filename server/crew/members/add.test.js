@@ -50,8 +50,8 @@ const harness = ({ failCreate = false } = {}) => {
   }
   const engine = {
     instances: async () => [
-      { id: 'claude', engine: 'claude', name: 'Claude', available: true, authenticated: true, models: { default: 'sonnet', options: [{ id: 'sonnet' }] }, capabilities: { approvalReview: true } },
-      { id: 'pi', engine: 'pi', name: 'Pi', available: true, authenticated: true, models: { default: 'flash', options: [{ id: 'flash' }] }, capabilities: { approvalReview: false } },
+      { id: 'claude', engine: 'claude', name: 'Claude', available: true, authenticated: true, models: { default: 'sonnet', options: [{ id: 'sonnet' }] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
+      { id: 'pi', engine: 'pi', name: 'Pi', available: true, authenticated: true, models: { default: 'flash', options: [{ id: 'flash' }] }, capabilities: { approvalReview: false, tools: true, contracts: true } },
     ],
     createMemberBot: async input => {
       calls.members.push(input)
@@ -161,9 +161,11 @@ test('a second planner is refused: the room keeps one main bot', async () => {
 test('duplicate names and unready models are refused before anything is created', async () => {
   const { add, calls } = harness()
   assert.match((await add.add(roomOf(), { role: 'worker', name: '执行官' })).error, /同名成员/)
-  const pi = await add.add(roomOf(), { role: 'worker', name: '执行官二号', engine: 'pi' })
-  assert.equal(pi.ok, false)
-  assert.match(pi.error, /会先问你/)
+  // 能动手、交不回的引擎（codex 这一版）在添加这一步就说清楚，不是等它进房才卡住。
+  const { add: withCodex } = harness()
+  const codex = await withCodex.add(roomOf(), { role: 'worker', name: '执行官二号', engine: 'codex' })
+  assert.equal(codex.ok, false)
+  assert.match(codex.error, /交不回结果|不可用/)
   assert.equal(calls.members.length, 0)
   assert.equal(calls.workspaces.length, 0)
 })

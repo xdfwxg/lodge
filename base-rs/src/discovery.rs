@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::drivers::{Capabilities, DriverSpec, SPECS};
+use crate::drivers::profiles::Profile;
+use crate::drivers::{Capabilities, DriverSpec};
 use crate::model::TurnOutcome;
 use crate::store::Store;
 
@@ -20,11 +21,17 @@ pub const STATE_AVAILABLE: &str = "available";
 pub const STATE_UNAVAILABLE: &str = "unavailable";
 /// 有了命令，但还没检查过：列表如实说不知道，不拿“命令存在”冒充可用。
 pub const STATE_UNKNOWN: &str = "unknown";
+/// 装是装了，但平台还没有驱动：能查到，不冒充可用。
+pub const STATE_UNSUPPORTED: &str = "unsupported";
 
 #[derive(Clone, Debug)]
 pub struct Discovered {
     pub kind: String,
     pub name: String,
+    /// 模型从哪来与画像里的默认/标签：列表要在不执行程序的前提下说清模型。
+    pub model_source: &'static str,
+    pub model_label: &'static str,
+    pub default_model: &'static str,
     pub binary: Option<PathBuf>,
     pub version: Option<String>,
     /// 能探测到登录状态就带上；探测不了保持 None，不猜。
@@ -39,17 +46,20 @@ pub struct Discovered {
 
 impl Discovered {
     pub fn to_instance(&self) -> Value {
-        let models = if self.kind == "pi" {
+        let models = if self.model_source == "pi-settings" {
             let (default, options) = pi_models();
             json!({ "default": default, "options": options })
-        } else if self.kind == "codex" {
-            // v1 只接 DeepSeek；这个模型名是驱动和环境一起验证过的那一个。
-            json!({
-                "default": "deepseek-chat",
-                "options": [{ "id": "deepseek-chat", "label": "DeepSeek Chat" }]
-            })
+        } else if self.model_source == "cli" {
+            // 模型来自 CLI 自己的配置（claude）：基座不猜厂商模型名，空 model 就不传 --model。
+            json!({ "default": "", "options": [], "source": "cli" })
         } else {
-            json!({ "default": "", "options": [] })
+            let default = self.default_model;
+            let label = if self.model_label.is_empty() { default } else { self.model_label };
+            if default.is_empty() {
+                json!({ "default": "", "options": [] })
+            } else {
+                json!({ "default": default, "options": [{ "id": default, "label": label }] })
+            }
         };
         let mut snapshot = json!({ "state": self.state });
         if let Some(reason) = &self.reason {
@@ -78,6 +88,7 @@ impl Discovered {
                     "approvalReview": capabilities.approval_review,
                     "streaming": capabilities.streaming,
                     "tools": capabilities.tools,
+                    "contracts": capabilities.contracts,
                     "scope": capabilities.scope,
                 }),
                 _ => json!({}),
@@ -86,9 +97,64 @@ impl Discovered {
     }
 }
 
+/// 主流但不是我们驱动的 Agent：只在列表里报“装没装”，不执行、不声明能力。
+/// 用户装了什么就得能看到；能做不能说成能用，不能做也不能装作不存在。
+const KNOWN_AGENTS: &[(&str, &str, &str)] = &[
+    ("gemini", "Gemini CLI", "gemini"),
+    ("opencode", "OpenCode", "opencode"),
+    ("cursor-agent", "Cursor Agent", "cursor-agent"),
+    ("aider", "Aider", "aider"),
+];
+
 /// 列表只读记录：磁盘上的命令在不在是廉价事实，探针结果按指纹复用。
+/// 画像驱动的引擎也进同一张表：画像就是“怎么发现、怎么验、能做什么”的那份声明。
+fn profile_specs() -> Vec<DriverSpec> {
+    crate::drivers::profiles::all()
+        .iter()
+        .map(|profile| DriverSpec {
+            kind: profile.id,
+            display: profile.display,
+            model_source: profile.model_source,
+            model_label: profile.model_label,
+            binary_env: profile.binary_env,
+            binary_path: profile.binary_path,
+            binaries: profile.binaries,
+            help_args: profile.help_args,
+            required_flags: profile.required_flags,
+            capabilities: profile.capabilities,
+        })
+        .collect()
+}
+
 pub fn list(store: &Store) -> Vec<Discovered> {
-    SPECS.iter().map(|spec| describe(spec, store)).collect()
+    let profiles = profile_specs();
+    let mut list: Vec<Discovered> = profiles.iter().map(|spec| describe(spec, store)).collect();
+    let dirs = search_dirs();
+    for (kind, display, binary) in KNOWN_AGENTS {
+        // 有驱动或画像的同名 Agent 以它为准，不重复列。
+        if profiles.iter().any(|spec| spec.kind == *kind) {
+            continue;
+        }
+        let Some(path) = find_in(&dirs, binary) else {
+            continue;
+        };
+        list.push(Discovered {
+            kind: kind.to_string(),
+            name: display.to_string(),
+            model_source: "",
+            model_label: "",
+            default_model: "",
+            binary: Some(path),
+            version: None,
+            authenticated: None,
+            state: STATE_UNSUPPORTED.to_string(),
+            reason: Some("还没有接入驱动".to_string()),
+            capabilities: None,
+            checked_at: None,
+            last_turn: None,
+        });
+    }
+    list
 }
 
 fn describe(spec: &DriverSpec, store: &Store) -> Discovered {
@@ -96,6 +162,9 @@ fn describe(spec: &DriverSpec, store: &Store) -> Discovered {
         return Discovered {
             kind: spec.kind.to_string(),
             name: spec.display.to_string(),
+            model_source: spec.model_source,
+            model_label: spec.model_label,
+            default_model: "",
             binary: None,
             version: None,
             authenticated: None,
@@ -115,6 +184,9 @@ fn describe(spec: &DriverSpec, store: &Store) -> Discovered {
         return Discovered {
             kind: spec.kind.to_string(),
             name: spec.display.to_string(),
+            model_source: spec.model_source,
+            model_label: spec.model_label,
+            default_model: "",
             binary: Some(binary),
             version: None,
             authenticated: None,
@@ -128,6 +200,18 @@ fn describe(spec: &DriverSpec, store: &Store) -> Discovered {
     from_fact(spec, binary, recorded)
 }
 
+/// 画像里的默认模型（一次性 CLI）；pi 的模型来自它自己的 settings，不在这里。
+fn default_model_of(spec: &DriverSpec) -> &'static str {
+    if spec.model_source == "pi-settings" || spec.model_source == "cli" {
+        ""
+    } else {
+        // DriverSpec 不带 default_model，交给 profiles 查一次。
+        crate::drivers::profiles::find(spec.kind)
+            .map(|profile| profile.default_model)
+            .unwrap_or("")
+    }
+}
+
 fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
     let state = fact
         .get("state")
@@ -139,6 +223,7 @@ fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
             approval_review: value.get("approvalReview").and_then(Value::as_bool)?,
             streaming: value.get("streaming").and_then(Value::as_bool)?,
             tools: value.get("tools").and_then(Value::as_bool)?,
+            contracts: value.get("contracts").and_then(Value::as_bool)?,
             scope: match value.get("scope").and_then(Value::as_str)? {
                 "exact" => "exact",
                 "coarse" => "coarse",
@@ -149,6 +234,9 @@ fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
     Discovered {
         kind: spec.kind.to_string(),
         name: spec.display.to_string(),
+        model_source: spec.model_source,
+        model_label: spec.model_label,
+        default_model: default_model_of(spec),
         binary: Some(binary),
         version: fact.get("version").and_then(Value::as_str).map(str::to_string),
         authenticated: fact.get("authenticated").and_then(Value::as_bool),
@@ -163,7 +251,8 @@ fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
 /// 探针：跑一次版本与帮助，验证驱动依赖的参数，能力只在都成立时才声明。
 /// 结果按指纹写进数据目录；同一份二进制不会被反复询问。
 pub async fn probe(store: &Store, kinds: &[String]) -> Vec<Discovered> {
-    let wanted: Vec<&DriverSpec> = SPECS
+    let profiles = profile_specs();
+    let wanted: Vec<&DriverSpec> = profiles
         .iter()
         .filter(|spec| kinds.is_empty() || kinds.iter().any(|kind| kind == spec.kind))
         .collect();
@@ -232,6 +321,7 @@ async fn probe_one(spec: &DriverSpec, binary: &Path, fingerprint: &str, store: &
         "approvalReview": spec.capabilities.approval_review,
         "streaming": spec.capabilities.streaming,
         "tools": spec.capabilities.tools,
+        "contracts": spec.capabilities.contracts,
         "scope": spec.capabilities.scope,
     });
     fact
@@ -251,7 +341,8 @@ pub fn note_turn(store: &Store, bot_id: &str, outcome: TurnOutcome) {
         .and_then(|settings| settings.get("engine"))
         .and_then(Value::as_str)
         .unwrap_or("");
-    let Some(spec) = SPECS.iter().find(|spec| spec.kind == kind) else {
+    let profiles = profile_specs();
+    let Some(spec) = profiles.iter().find(|spec| spec.kind == kind) else {
         return;
     };
     let Some(binary) = locate(spec) else {
@@ -278,6 +369,7 @@ pub fn note_turn(store: &Store, bot_id: &str, outcome: TurnOutcome) {
             "approvalReview": spec.capabilities.approval_review,
             "streaming": spec.capabilities.streaming,
             "tools": spec.capabilities.tools,
+            "contracts": spec.capabilities.contracts,
             "scope": spec.capabilities.scope,
         });
     }
@@ -302,6 +394,12 @@ pub fn fingerprint_of(binary: &Path) -> Option<String> {
 }
 
 fn locate(spec: &DriverSpec) -> Option<PathBuf> {
+    if !spec.binary_path.is_empty() {
+        let path = PathBuf::from(spec.binary_path);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
     if let Ok(configured) = std::env::var(spec.binary_env) {
         if !configured.trim().is_empty() {
             let path = PathBuf::from(configured);
@@ -382,17 +480,43 @@ pub fn pi_binary() -> Option<PathBuf> {
 }
 
 /// claude 的实际入口：显式 `LODGE_CLAUDE_BIN` 优先（契约测试用），否则按 PATH 找。
-pub fn claude_binary() -> Option<PathBuf> {
-    locate_spec("claude")
-}
-
-/// codex 的实际入口：显式 `LODGE_CODEX_BIN` 优先（契约测试用），否则按 PATH 找。
-pub fn codex_binary() -> Option<PathBuf> {
-    locate_spec("codex")
+/// 画像引擎的实际入口：显式环境变量优先（契约测试用），否则按 PATH 找。
+pub fn locate_profile(profile: &Profile) -> Option<PathBuf> {
+    if !profile.binary_path.is_empty() {
+        let path = PathBuf::from(profile.binary_path);
+        if path.exists() {
+            return Some(path);
+        }
+    }
+    if !profile.binary_env.is_empty() {
+        if let Ok(path) = std::env::var(profile.binary_env) {
+            if !path.is_empty() {
+                return Some(PathBuf::from(path));
+            }
+        }
+    }
+    let dirs = search_dirs();
+    profile
+        .binaries
+        .iter()
+        .find_map(|name| find_in(&dirs, name))
 }
 
 fn locate_spec(kind: &str) -> Option<PathBuf> {
-    SPECS.iter().find(|spec| spec.kind == kind).and_then(locate)
+    crate::drivers::profiles::find(kind).and_then(locate_profile)
+}
+
+/// 已知但还没接驱动的 Agent：注册时按名字找到它的入口与界面名。
+pub fn known_agent_binary(id: &str) -> Option<PathBuf> {
+    let (_, _, binary) = KNOWN_AGENTS.iter().find(|(kind, _, _)| *kind == id)?;
+    find_in(&search_dirs(), binary)
+}
+
+pub fn known_agent_display(id: &str) -> Option<&'static str> {
+    KNOWN_AGENTS
+        .iter()
+        .find(|(kind, _, _)| *kind == id)
+        .map(|(_, display, _)| *display)
 }
 
 pub fn find_in(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {

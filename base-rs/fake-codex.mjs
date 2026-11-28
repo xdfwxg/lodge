@@ -52,6 +52,45 @@ const usage = {
   output_tokens: 7,
   reasoning_output_tokens: 0,
 }
+const toolTurn = () => {
+  started()
+  // 工具开始：MCP 的 gate 调用。
+  write({
+    type: 'item.started',
+    item: {
+      id: 'item_mcp',
+      type: 'mcp_tool_call',
+      server: 'lodge_gate',
+      tool: 'submit_plan',
+      arguments: { stages: [{ title: '一步' }] },
+      status: 'in_progress',
+    },
+  })
+  write({
+    type: 'item.completed',
+    item: {
+      id: 'item_mcp',
+      type: 'mcp_tool_call',
+      server: 'lodge_gate',
+      tool: 'submit_plan',
+      arguments: { stages: [{ title: '一步' }] },
+      result: { submissionId: 'sub-9' },
+      status: 'completed',
+    },
+  })
+  // 本地命令也要落成活动：房间看得到这一回合做了什么。
+  write({
+    type: 'item.started',
+    item: { id: 'item_shell', type: 'command_execution', command: 'node check.mjs', status: 'in_progress' },
+  })
+  write({
+    type: 'item.completed',
+    item: { id: 'item_shell', type: 'command_execution', command: 'node check.mjs', aggregated_output: 'ok', exit_code: 0, status: 'completed' },
+  })
+  write({ type: 'item.completed', item: { id: 'item_done', type: 'agent_message', text: '已交回。' } })
+  write({ type: 'turn.completed', usage })
+}
+
 const reply = text => {
   started()
   // 真实 codex 每次都会发一条 item.type=error 的告警；它不该把回合判死。
@@ -89,7 +128,9 @@ const main = () => {
   run()
 }
 const run = () => {
-  if (mode === 'slow' || body.includes('慢') || body.includes('被杀')) {
+  if (mode === 'tools' || body.includes('交回方案')) {
+  toolTurn()
+} else if (mode === 'slow' || body.includes('慢') || body.includes('被杀')) {
     // 预算或外部 SIGKILL 收口；不给 turn.completed，句柄由驱动/看门人收掉。
     started()
     setInterval(() => {}, 1000)

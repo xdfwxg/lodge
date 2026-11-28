@@ -10,6 +10,7 @@ import { attentionDecision, roomsPayload } from './attention.mjs'
 import { navigationTarget, windowOptions } from './navigation.mjs'
 import { openPath, runtimeLogin } from './ipc.mjs'
 import { loginEntry } from './runtime-login.mjs'
+import { workspaceRoot, worktreeRoot } from '../platform/paths.js'
 
 const APP_NAME = 'Lodge'
 const DEFAULT_PORT = 8787
@@ -144,7 +145,8 @@ const startRustBase = async () => {
   const port = await findPort(DEFAULT_BASE_PORT)
   const baseData = join(app.getPath('userData'), 'base-data-rs')
   mkdirSync(baseData, { recursive: true })
-  const roots = process.env.CREW_WORKSPACE_ROOT
+  // 与 serve.mjs 同一份声明：工作区 + 工作副本；基座只认这份声明。
+  const roots = [workspaceRoot(), worktreeRoot()].join(delimiter)
   const child = spawn(binary, ['--port', String(port), '--db', join(baseData, 'base.db')], {
     env: {
       ...process.env,

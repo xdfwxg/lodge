@@ -199,6 +199,7 @@ export function App() {
       profile,
       store,
       engines: state.engines ?? [],
+      enginesIssue: state.enginesIssue ?? '',
       onRefresh: () => store.refresh(),
       onClose: () => setProfileOpen(false),
       onSave: next => {

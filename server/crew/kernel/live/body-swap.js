@@ -72,11 +72,11 @@ export const createBodySwap = ({ store, engine, emit }) => {
     }
     const instance = resolveEngine(instances, engineId, modelId)
     const requiresGate = resolveRoomType(room.roomType)?.readOnly !== true && member.permissions?.exec === true
-    const issue = engineBlockReason(instance, { requireApproval: requiresGate })
+    const issue = engineBlockReason(instance, { requireActing: requiresGate })
     if (issue !== '') {
       if (issue === '登录失效') return fail('invalid', '这个 Agent 还没登录，先登录。')
       if (issue === '还不能改文件、跑命令') return fail('invalid', '这个模型这一版还不能改文件、跑命令')
-      if (issue === '不会先问你外部动作') return fail('invalid', '这个模型不会先问你，不能用来执行')
+      if (issue === '还没接交回结果的工具') return fail('invalid', '这个模型还交不回结果，工作室用不了')
       if (issue === '没有这个 Agent') {
         const available = availableEngines(instances)
         return fail('invalid', `这个 Agent 现在不可用；可用：${available === '' ? '没有' : available}`)

@@ -15,6 +15,8 @@ export const createRoomScheduler = ({ store, live, intervalMs = 1000, now = Date
       await handle(event)
       store.completeWork(event.id)
     } catch (error) {
+      // 处理器把到点时间推后了（例如成员还在跑）：不是失败，也不算一次尝试。
+      if (error?.deferred === true) return
       const failed = store.failWork(event.id, error?.message ?? error)
       if (failed?.dead === true) {
         try {

@@ -1,0 +1,81 @@
+{
+  "id": "claude",
+  "display": "Claude Code",
+  "binary": {
+    "env": "LODGE_CLAUDE_BIN",
+    "names": [
+      "claude"
+    ]
+  },
+  "helpArgs": [
+    "--help"
+  ],
+  "requiredFlags": [
+    "--output-format",
+    "--tools",
+    "--append-system-prompt",
+    "--mcp-config",
+    "--strict-mcp-config",
+    "--allowedTools",
+    "--permission-mode"
+  ],
+  "models": {
+    "default": "",
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": false,
+    "streaming": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse"
+  },
+  "dialect": "claude-stream-json",
+  "tools": {
+    "flag": "--tools",
+    "empty": "",
+    "map": {
+      "read": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "grep": [
+        "Grep"
+      ],
+      "find": [
+        "Glob"
+      ],
+      "write": [
+        "Write"
+      ],
+      "edit": [
+        "Edit"
+      ],
+      "bash": [
+        "Bash"
+      ]
+    },
+    "permissionMode": "bypassPermissions"
+  },
+  "args": [
+    "-p",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "{tools}",
+    "--model",
+    "{model}",
+    "--append-system-prompt",
+    "{system}",
+    "{mcp}",
+    "--",
+    "{prompt}"
+  ],
+  "env": {},
+  "skills": "skill-mcp",
+  "mcp": "json-file",
+  "system": "append-flag",
+  "credentials": [],
+  "failurePrefix": "claude 报告失败"
+}

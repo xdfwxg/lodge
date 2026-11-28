@@ -133,6 +133,7 @@ export function createStore() {
         roles: data.roles ?? state.roles,
         roomTypes: data.roomTypes ?? state.roomTypes,
         engines: data.engines ?? state.engines,
+        enginesIssue: data.enginesIssue ?? state.enginesIssue ?? '',
         profile: data.profile ?? state.profile,
         activeId,
       })
@@ -235,6 +236,7 @@ export function createStore() {
         roles: data.roles,
         roomTypes: data.roomTypes ?? [],
         engines: data.engines ?? [],
+        enginesIssue: data.enginesIssue ?? '',
         profile: data.profile ?? state.profile,
         runtime,
         activeId,
@@ -320,24 +322,18 @@ export function createStore() {
     },
     select: activeId => (rememberRoom(activeId), patch({ activeId })),
     send: async (text, options = {}) => {
-      const active = state.rooms.find(room => room.id === state.activeId) ?? null
-      if (active?.lodge === true) {
-        const data = await post(`/api/rooms/${active.id}/lodge`, {
-          text,
-          ...(Array.isArray(options.attachments) && options.attachments.length > 0 ? { attachments: options.attachments } : {}),
-        })
-        if (data?.createdRoom?.id !== undefined && data.createdRoom.id !== null) {
-          await load()
-          rememberRoom(data.createdRoom.id)
-          patch({ activeId: data.createdRoom.id })
-        }
-        return data
-      }
-      return post(`/api/rooms/${state.activeId}/messages`, {
+      // 所有房间都走同一条入口；主持决定开房时，响应里带着新房间，界面跟着进去。
+      const data = await post(`/api/rooms/${state.activeId}/messages`, {
         text,
         ...(Array.isArray(options.mentions) && options.mentions.length > 0 ? { mentions: options.mentions } : {}),
         ...(Array.isArray(options.attachments) && options.attachments.length > 0 ? { attachments: options.attachments } : {}),
       })
+      if (data?.createdRoom?.id !== undefined && data.createdRoom.id !== null) {
+        await load()
+        rememberRoom(data.createdRoom.id)
+        patch({ activeId: data.createdRoom.id })
+      }
+      return data
     },
     // 当前用户资料是全局的：改名后所有房间和成员立即读到同一份。
     saveProfile: async input => {

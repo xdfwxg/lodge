@@ -1,6 +1,6 @@
 import { Fragment, createElement as h } from 'react'
 
-import { engineBlockLabel, engineBlockReason } from '../../../shared/engine-readiness.js'
+import { engineBlockLabel, engineBlockReason, modelLabelOf } from '../../../shared/engine-readiness.js'
 import { ROLE_LABEL, modelRowsFor } from './member-options.js'
 
 // 选择列表可能比成员列表短：补齐空洞，避免后面的渲染读到 undefined。
@@ -73,9 +73,10 @@ export function MemberEnginePicker({
           },
           h('option', { value: '' }, '按角色默认'),
           engineChoices.map(item => {
-            const reason = engineBlockReason(item, { requireApproval: needsGate })
-            const modelLabel = item.models?.default
-              ? ` · ${item.models.default}`
+            const reason = engineBlockReason(item, { requireActing: needsGate })
+            const model = modelLabelOf(item)
+            const modelLabel = model !== ''
+              ? ` · ${model}`
               : reason === '' ? ' · 未配置模型' : ''
             return h('option', {
               key: item.id,
@@ -99,8 +100,8 @@ export function MemberEnginePicker({
             : null,
           engine !== undefined && engine.authenticated !== false && needsGate === true && engine.capabilities?.tools === false
             ? h('p', { className: 'crew-field-hint crew-member-hint' }, '这个模型这一版还不能改文件、跑命令。换一个能动手的模型。')
-            : engine !== undefined && engine.authenticated !== false && needsGate === true && engine.capabilities?.approvalReview !== true
-              ? h('p', { className: 'crew-field-hint crew-member-hint' }, '这个模型不会先问你，不能用来执行。换一个会先问你的模型。')
+            : engine !== undefined && engine.authenticated !== false && needsGate === true && engine.capabilities?.contracts !== true
+              ? h('p', { className: 'crew-field-hint crew-member-hint' }, '这个模型还交不回结果，工作室用不了。换一个能动手的模型。')
               : null),
         allowCapabilities
           ? h('details', { className: 'crew-member-capabilities' },

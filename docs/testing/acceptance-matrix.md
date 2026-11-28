@@ -148,6 +148,64 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 | 常驻承诺：创建、暂停/恢复、改口、手动跑、到点开一轮、忙时跳过、错过补一次、连续 3 次没启动停止、归档即停 | `shared/promise.test.js`、`server/crew/promise/actions.test.js`、`server/crew/promise/runtime.test.js`、`server/crew/actions/room/admin.test.js`、`ui/src/room/promise-card.test.js`、`ui/src/room/promise-dialog.test.js` | 真实模型跑一期需 dogfood |
 | 邮件投递：设置界面（常见服务商自动识别）、配置落盘权限、正文、收件人、有变化才发、重试和已发回执 | `shared/email-presets.test.js`、`server/crew/delivery/email.test.js`、`server/crew/promise/email.test.js`、`server/crew/promise/email-runtime.test.js`、`server/crew/promise/record.test.js`、`e2e/profile.spec.mjs` | 真实 SMTP 需配置后 dogfood |
 
+## 同类对照（2026-11-28 基线）
+
+判断基座"优秀"用的是横向比较：同一构型下，按五个维度对比 Claude Code CLI 与 Codex CLI——①回合终态与失败诚实；②审批与跨重启持久；③断线与重放；④沙箱与边界；⑤事件面与身份。**不比功能数量、token、速度**。
+
+**基线冻结**：Claude Code 2.1.311、codex-cli 0.172.0（公开文档与开源仓库，采集日期 2026-11-28）。
+**出处**：Claude Code [headless](https://code.claude.com/docs/en/headless)、[permissions](https://code.claude.com/docs/en/permissions)、[sandboxing](https://code.claude.com/docs/en/sandboxing)、[sessions](https://code.claude.com/docs/en/sessions)、[mcp](https://code.claude.com/docs/en/mcp)；Codex [非交互模式](https://learn.chatgpt.com/docs/non-interactive-mode)、[审批与安全](https://learn.chatgpt.com/docs/agent-approvals-security)、[exec_events.rs](https://github.com/openai/codex/blob/main/codex-rs/exec/src/exec_events.rs)、[app-server](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)。
+**复采**：每季度一次，或产品大版本前一次，或基线机制变化导致结论失效时，以先到者为准。
+**结论档**：`不输`＝我们的断言全过且对方有公开的等价机制；`独有`＝我们有且可测、对方公开资料未写明（不算对方输）；`未写明`＝双方都没有公开承诺；`差`＝对方有我们没有，必须进缺口清单。**"未写明"不记输。**
+
+| 维度 | 基座的事实 | 断言与证据 | Claude Code（2.1.311） | Codex CLI（0.172.0） | 结论档 |
+|---|---|---|---|---|---|
+| ① 终态与失败诚实 | 五个终态 `completed / incomplete / stopped / failed / expired`；`stopReason` 进 digest；重启把运行中补成 failed 并写原因；错误带 stderr 原文 | T1–T4（见下） | `result` 收尾，`subtype` 为 success / error_max_turns / error_during_execution / error_max_budget_usd 等，带 `is_error`；SIGTERM 143 且不写 result | `turn.completed` / `turn.failed`（`error.message`）；app-server 用 `turn/completed`、`turn/error` | 不输（我们多一个 `incomplete`） |
+| ② 审批与跨重启持久 | 卡持久化（requestId + 真实工具名）；回答前回合不结束；重复回答无效；重启后旧卡作废并写原因，基座收到拒绝 | A1–A4 | allow/ask/deny，deny > ask > allow；"don't ask again" 永久写入 `settings.local.json`；**待审批卡跨重启是否保留：未写明** | `approval_policy` 取 on-request / never / granular；允许的命令写入 `~/.codex/rules/default.rules`；**待审批卡跨重启：未写明** | 不输；"卡跨重启作废并说清"一项为独有 |
+| ③ 断线与重放 | SSE 信封 + `Last-Event-ID` + 500 帧环形缓冲 + 按序去重；游标是新流的序号，不是消息身份 | R1–R3 | 只有会话级 resume（`--continue` / `--resume`）；**事件流断线后的重放/续传/序号：未写明** | 只有会话级 resume（`--resume` / `thread/resume`）；**事件流重放：未写明** | 独有（对方未写明，不记输） |
+| ④ 沙箱与边界 | 默认开；立不起来拒绝回合（fail closed）；seatbelt；凭据目录连读都拒；兄弟副本读不到；出口只走代理白名单；基准三遍 | S1–S4 | 默认**关闭**；macOS Seatbelt / Linux bubblewrap；只包 shell 命令；网络默认走本地代理、白名单为空；**默认 fail-open**（`failIfUnavailable` 可改 fail-closed） | `read-only / workspace-write / danger-full-access`；Seatbelt / bwrap+seccomp / Windows MXC；网络默认关；策略与评审失败 fail closed | 不输（默认姿态更严）；平台限定 macOS |
+| ⑤ 事件面与身份 | 每条事件稳定 UUID；线程内 `seq` 只是游标；形状检查同一份可对任意 base URL 跑 | E1–E3 | 每行 JSON，带 `uuid` 与 `session_id`；transcript JSONL 明确是内部格式、随版本变 | JSONL：`thread.started` / `turn.*` / `item.*`，`thread_id` + item `id`；app-server 为 JSON-RPC | 不输；**双方都没有事件 schema 版本化承诺**（未写明） |
+
+### 断言清单（都能跑）
+
+| 编号 | 断言 | 证据 |
+|---|---|---|
+| T1 | 每个回合有终态，`stopReason` 落在 digest 上 | `base-rs/behavior.test.mjs`、`base-rs/retry.test.mjs` |
+| T2 | 重启把运行中的回合补成失败并写原因 | `base-rs/persistence.test.mjs`、`base-rs/kill-matrix.test.mjs` |
+| T3 | 中断/杀进程之后有终态，不转圈 | `base-rs/kill-matrix.test.mjs`、`base-rs/pi-faults.test.mjs` |
+| T4 | 失败带真实 stderr 原因，不吞 | `base-rs/errors.test.mjs`、`base-rs/pi-driver.test.mjs` |
+| A1 | 审批卡带 requestId 与真实工具名 | `base-rs/contract.test.mjs`、`base-rs/mcp-approval.test.mjs` |
+| A2 | 回答前回合不结束 | `base-rs/contract.test.mjs` |
+| A3 | 重复回答无效 | `base-rs/contract.test.mjs`、`base-rs/mcp-approval.test.mjs` |
+| A4 | 重启后旧卡作废、写清原因、基座收到拒绝 | `base-rs/kill-matrix.test.mjs`、`base-rs/behavior.test.mjs` |
+| R1 | `Last-Event-ID` 只补缺失、不重复、顺序不变 | `base-rs/contract.test.mjs` |
+| R2 | `hello` 帧带 `resumed`，游标按新流重新开始 | `base-rs/contract.test.mjs`、`base-rs/kill-matrix.test.mjs` |
+| R3 | 断线重连后不重复帧、不丢终态 | `base-rs/contract.test.mjs`、`base-rs/soak.test.mjs` |
+| S1 | 要沙箱却立不起来时拒绝回合（fail closed） | `base-rs/self-check.test.mjs`、`base-rs/sandbox-run.test.mjs` |
+| S2 | 基准三遍：标准 36/36、负对照 32/32、严格 33/33 | `npm run check:sandbox` |
+| S3 | 兄弟副本与凭据目录读不到；副本可写性跟租约 | `npm run check:sandbox`、`base-rs/sandbox-run.test.mjs` |
+| S4 | 出网只走代理白名单，回环只放行声明的 MCP 端口 | `base-rs/sandbox-run.test.mjs`、`base-rs/pi-driver.test.mjs` |
+| E1 | 每条事件有稳定 id（UUID），不是自增号 | `base-rs/contract.test.mjs` |
+| E2 | 线程内 `seq` 只做顺序与游标，不当消息身份 | `base-rs/persistence.test.mjs`、`base-rs/contract.test.mjs` |
+| E3 | 同一份形状检查可对任意 base URL 跑 | `npm run base:rs:conformance -- --base <url>`、`base-rs/conformance.test.mjs` |
+
+**怎么跑**：`npm run base:rs:test`（T/A/R/E 的大部分）、`npm run check:sandbox`（S）、`npm run base:rs:conformance -- --base http://127.0.0.1:<port>`（E3）。
+
+### 当前结论与撤销
+
+- **现状**：五维没有 `差` 项；两条 `未写明`——事件 schema 版本化（双方都没有，我们补上算加分），以及两家待审批卡跨重启的语义。
+- **撤销条件**（任一触发即重新判定）：某条断言转红；真实房间连续两周出现卡点；基线机制变化使结论失效。
+- **复采**：按上文节奏更新本表与断言，不重开范围。
+- 结论由证据给出、由人确认；本表只记录证据，不宣布"优秀"。
+
+### 由对照排出的缺口顺序
+
+1. **契约版本**（补上 `未写明` 这一档，成本小，先做）；
+2. **第二个独立驱动**（"驱动是协议"目前只有我们自己证明过）；
+3. **观测**（每回合一条结构化追踪，让五维在真实运行里可查）；
+4. **内存上限**（边界维度的补强）；
+5. **事件表回收**（运行干净）；
+6. **平台**：Windows/Linux 维持"未验证"标注，不冒充能力。
+
 ## 没在自动覆盖里的
 
 - 真实模型完成一整间房：靠人工 dogfood；模型输出不固定，不能当断言。
@@ -161,6 +219,14 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 - 成员 shell 的 OS 级读写边界：macOS 已有 Seatbelt 写边界（HOME 只读、数据目录不可读、自己的副本可写）；读取其他目录、网络隔离和包级文件边界还没进沙箱，包级仍靠回合后对账。设计见 `docs/plans/sandbox.md`。
 
 ## 最近真实运行
+- 2026-11-28：**设置里能登记 Agent**。`POST /api/engines/register`（Lodge）→ 基座 `/api/instances/register`；「本机的 Agent」里装了但没接入的行多一个「登记」按钮，结果回报“能进工作室 / 只会说话”。客户端走桌面桥（动作令牌留在主进程），`ui/src/system.test.js` 覆盖调用与拒绝原因，设置行逻辑由 `ui/src/engine-settings.test.js` 覆盖。
+- 2026-11-28：**注册的引擎也能进工作室**。注册在认出方言后再跑一次 MCP 冒烟：挂 `probe-mcp.mjs`（只有 ping），事件流里真的出现 `lodge_probe` 的调用才写 `tools + contracts`；认不清方言的留在 `plain-text` 最低档。画像按方言生成标准参数（claude 全量参数 / codex `exec --json`），不再沿用冒烟时的临时形状。验证：`base-rs/register.test.mjs` 用两个假 CLI（只认 `--message` 的纯文本档、会说 claude 流并能挂 MCP 的工作室档）走完注册→列表→真实回合；工作室档画像跑通一回合且 `stopReason=completed`。
+- 2026-11-28：**pi 的声明也进了注册表**。`pi.json` 声明入口、探针参数、模型来源（`pi-settings`）和能力面；驱动选择由画像的 `driver: pi-rpc` 决定，执行仍是 `pi.rs`（常驻 RPC + 注入扩展 + 审批卡）。这样“扫描到的引擎”只有一张表，而协议仍按需保留模块；`pi-driver`、`pi-extension`、`mcp-approval`、`discovery`、`conformance`、`settings-effect`、`register`、`codex`、`claude` 套件全绿，真实 pi 1.6.1 回合通过，`cargo test` 78 条。
+- 2026-11-28：**claude 也改由画像驱动**。`drivers/claude.rs` 删除：参数、工具映射（`tools.map`）、权限模式、MCP 合并（含技能服务器）、方言解析都在 `drivers/exec_json.rs` + `base-rs/profiles/claude.json`；`DriverKind::Claude` 收成 `ExecJson("claude")`。`base-rs/claude-driver.test.mjs` 原样通过（命令形状、工具往返、回执、闭环、预算、失败三态），真实 claude 2.1.311 仍能在沙箱里写文件；codex / pi / discovery / conformance / register 套件全绿，`cargo test` 78 条。现在只剩 pi 一个专用驱动。
+- 2026-11-28：**自动注册落地**。`POST /api/instances/register` 对陌生 CLI 跑冒烟回合，按候选调用形状（`-p` / `--print` / `--message` / 位置参数 / stdin）认出方言与工具事件，把画像写进 `~/.lodge/agents/<id>.json` 并立刻探针为可用；认不出也登记成 `plain-text` 最低档。验证：`base-rs/register.test.mjs`（`base:rs:test` 里）用一个只认 `--message` 的假 CLI 走完注册→列表→房间回合；`registration` 分类单测覆盖三种方言；codex/claude/pi/discovery/conformance 套件全绿，`cargo test` 78 条。
+- 2026-11-28：**codex 改由通用画像驱动**。`drivers/codex.rs` 删除，行为搬进 `drivers/exec_json.rs` + `base-rs/profiles/codex.json`（参数模板、`CODEX_HOME`、凭据文件、MCP 形态、技能目录、方言全是画像字段）；发现层把画像当作 `DriverSpec`，用户画像目录 `~/.lodge/agents/*.json` 同名覆盖内置。`base-rs/codex-driver.test.mjs` 与 `base-rs/codex-real.test.mjs`（真实 codex 写文件）原样通过，pi/claude/discovery/conformance/settings 套件全绿。
+- 2026-11-28：**codex 也接上了 gate 与工具事件**。`-c mcp_servers.<name>.command/args/env` 从房间的 `mcpServers` 翻译（名字含点时按 TOML 引号键）；`item.started/completed` 里的 `command_execution` / `file_change` / `mcp_tool_call` 落成活动并进回执，提交号从结果里递归取，工具次数进终态；能力面变成 `tools: true` + `contracts: true`。验证：`cargo test` 新增 `mcp_settings` 与 `tool_item_of` 单测；`base-rs/codex-driver.test.mjs` 增加 MCP + shell 往返（活动、回执 `sub-9`、闭环、`toolCalls=2`）；`npm run base:rs:codex:real` 真实 codex-cli 0.172.0 在沙箱里按租约写成了 `hello.txt`（出网到 github/chatgpt 被代理拦下）。
+- 2026-11-28：**claude 驱动按租约打开工具面**。`--tools ""` 改成按租约的 `nativeTools` 映射（read→Read/Grep/Glob、write→Write/Edit、exec→Bash），非交互回合用 `--permission-mode bypassPermissions`（沙箱是边界），房间的 gate 与技能 MCP 合成一份 `--mcp-config`；工具调用/结果映射成活动，提交号进回执。能力面变成 `tools: true` + `contracts: true`，于是“能不能进工作室”只看能动手 + 交得回，审批卡不再是门票（`shared/engine-readiness.js`）。验证：`base-rs/claude-driver.test.mjs` 增加工具往返（活动 + 回执 + 闭环）；`npm run base:rs:claude:real` 真实 claude 2.1.311 在沙箱里按租约写成了 `hello.txt`，回执能看到工具调用；`npm test` 1846 绿、`npm run base:rs:test` 全绿。codex 仍 `contracts: false`（没有 gate）。
 
 - 2026-11-27：**能力声明改成握手，Lodge 不再认识具体引擎**。之前 `shared/engine-scope.js` 里写着一张 `pi/claude/codex → exact/off/coarse` 的表，和基座 `/api/instances` 的 capabilities 是两份真相。现在基座在 capabilities 里报 `scope`，Lodge 只读它；没报按 `unknown` 处理，需要手就拒绝。验证：`shared/engine-scope.test.js` 五条（含“没报就是 unknown、乱报也是 unknown”）、`server/crew/body-check.test.js`、`server/crew/rooms/create/e2e-room.test.js`；`npm test` 1779 全过。
 

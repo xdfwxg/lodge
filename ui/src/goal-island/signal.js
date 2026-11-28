@@ -62,6 +62,8 @@ export const decisionOf = room => {
     : needs.decisionId !== undefined && typeof needs.label === 'string' && needs.label !== ''
       ? needs.label
       : decisionText(needs.kind, label, needs.label)
+  // 停住的一步是可执行的还是等方案的，决定按钮该退回重做还是催规划师再试一次。
+  const stageKind = index === null ? undefined : room?.stages?.[index]?.kind
   const more = Array.isArray(room?.attention) ? room.attention.length - 1 : 0
   const missing = typeof needs.detail === 'string' && needs.detail !== '' ? needs.detail : ''
   return {
@@ -71,6 +73,7 @@ export const decisionOf = room => {
     kind: 'decision',
     needs: needs.kind,
     stage: index,
+    stageKind,
     tone: DECISION_TONE[needs.kind] ?? 'waiting',
     title: more > 0 ? `${own} · 还有 ${more} 件` : own,
     // 说清缺什么、下一步怎么处理，不让人翻记录找原因。

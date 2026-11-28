@@ -162,7 +162,7 @@ export const createTimelineStore = ({
     return roundAt(room.id, message.ts) ?? room.activeRoundId ?? room.lastRoundId ?? null
   }
 
-  const appendMessage = (roomId, message) => {
+  const appendMessage = (roomId, message, options = {}) => {
     const room = readRoom(roomId)
     const workRoundId = roundForMessage(room, message)
     const stored = persistMessage(
@@ -174,7 +174,7 @@ export const createTimelineStore = ({
         seq: nextSeq(),
         ts: Date.now(),
       },
-      { transcript: room?.demo !== true },
+      { transcript: room?.demo !== true && options.transcript !== false },
     )
     emit('msg', stored, stored.seq)
     return stored

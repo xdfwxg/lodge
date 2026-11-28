@@ -273,19 +273,12 @@ pub fn settle(
             .and_then(|value| value.get("mode"))
             .and_then(serde_json::Value::as_str)
             == Some("required");
-        // 闭环只认这个角色自己的工具：别人交的东西关不掉我的回合。
-        let tool = closure
-            .and_then(|value| value.get("tool"))
-            .and_then(serde_json::Value::as_str);
-        let submitted = entry
-            .get("submissions")
-            .and_then(serde_json::Value::as_array)
-            .is_some_and(|list| {
-                list.iter().any(|item| {
-                    let name = item.get("tool").and_then(serde_json::Value::as_str).unwrap_or("");
-                    tool.is_none_or(|expected| name.ends_with(expected))
-                })
-            });
+        // 闭环只认这个角色自己的这组工具：别人交的东西关不掉我的回合。
+        // 一组而不是一个：规划师一回合可能以交方案、给决定或问人收口。
+        let submitted = closure_submitted(
+            closure,
+            entry.get("submissions").and_then(serde_json::Value::as_array),
+        );
         entry["closure"] = serde_json::json!({ "required": required, "submitted": submitted });
         if outcome == TurnOutcome::Completed && required && !submitted {
             outcome = TurnOutcome::Incomplete;
@@ -443,9 +436,51 @@ fn clear_group_busy(store: &Store, events: &EventBus, thread_id: &str, turn_id: 
     }
 }
 
+/// 租约要求闭环时，回执里的提交必须命中这一角色的工具组。
+/// 组里任一工具都算：规划师可能交方案、给退回决定或问人。
+fn closure_submitted(
+    closure: Option<&serde_json::Value>,
+    submissions: Option<&Vec<serde_json::Value>>,
+) -> bool {
+    let tools: Vec<&str> = closure
+        .and_then(|value| value.get("tools"))
+        .and_then(serde_json::Value::as_array)
+        .map(|list| list.iter().filter_map(serde_json::Value::as_str).collect())
+        .unwrap_or_default();
+    submissions.is_some_and(|list| {
+        list.iter().any(|item| {
+            let name = item.get("tool").and_then(serde_json::Value::as_str).unwrap_or("");
+            tools.iter().any(|expected| name.ends_with(expected))
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_planner_turn_closes_with_any_of_its_tools() {
+        // 真实现场：验收退回后规划师调用 submit_decision，租约却只认 submit_plan，
+        // 回合被记成 incomplete，房间一直显示“正在安排”。
+        let closure = serde_json::json!({
+            "mode": "required",
+            "tools": ["submit_plan", "submit_decision", "ask_decision", "stop_round"],
+        });
+        let decision = vec![serde_json::json!({
+            "tool": "mcp__lodge_gate__submit_decision",
+            "submissionId": "sub-1",
+        })];
+        assert!(closure_submitted(Some(&closure), Some(&decision)));
+        let plan = vec![serde_json::json!({ "tool": "mcp__lodge_gate__submit_plan" })];
+        assert!(closure_submitted(Some(&closure), Some(&plan)));
+        // 别的角色的工具关不掉规划师的回合。
+        let foreign = vec![serde_json::json!({ "tool": "mcp__lodge_gate__submit_work" })];
+        assert!(!closure_submitted(Some(&closure), Some(&foreign)));
+        // 没有提交、或租约没写工具，都不算闭环。
+        assert!(!closure_submitted(Some(&closure), None));
+        assert!(!closure_submitted(Some(&serde_json::json!({ "mode": "required" })), Some(&plan)));
+    }
 
     #[test]
     fn a_turn_can_only_claim_one_terminal_state() {

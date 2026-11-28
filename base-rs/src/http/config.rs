@@ -60,6 +60,32 @@ pub async fn probe(
     Json(json!({ "instances": list }))
 }
 
+/// 自动注册：扫到一台还没接的 Agent，跑一次冒烟回合，把画像写进用户目录。
+pub async fn register(
+    State(app): State<Arc<App>>,
+    body: Option<Json<Value>>,
+) -> Json<Value> {
+    let id = body
+        .as_ref()
+        .and_then(|Json(value)| value.get("id"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let path = body
+        .as_ref()
+        .and_then(|Json(value)| value.get("path"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if id.is_empty() && path.is_none() {
+        return Json(json!({ "error": "说一句要注册哪台 Agent（id 或 path）" }));
+    }
+    let id = if id.is_empty() { "custom".to_string() } else { id };
+    match crate::registration::register(&app.store, &id, path.as_deref()).await {
+        Ok(done) => Json(json!({ "instance": done.instance })),
+        Err(error) => Json(json!({ "error": error })),
+    }
+}
+
 fn fake_instance() -> Value {
     json!({
         "instanceId": "fake",

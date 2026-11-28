@@ -64,12 +64,19 @@ function ChatLine({ message, member, mentions = null, humanName = '' }) {
   const streaming = message.meta?.streaming === true
   const raw = streaming ? String(message.text ?? '') : emphasizeImportant(message.text)
   const text = homeRelative(planBreaks(humanMentionText(raw, humanName)))
+  // 成员正忙时人说的话不会丢：先在原地摆着，等它空出来再发。
+  const pending = message.meta?.pending === true
+    ? { text: '排队中', tone: 'wait' }
+    : message.meta?.sendFailed === true ? { text: '没发出去', tone: 'bad' } : null
   return h('div', { className: 'crew-msg crew-msg-chat' },
     h('div', { className: 'crew-msg-body' },
       h(Speaker, { member, ts: message.ts, time: false, station: false }),
       h('div', {
         className: streaming ? 'bt-bubble crew-streaming' : 'bt-bubble',
-      }, h(ChatTopicText, { text, topic: message.meta?.opening === true, mentions }))))
+      }, h(ChatTopicText, { text, topic: message.meta?.opening === true, mentions })),
+      pending === null
+        ? null
+        : h('div', { className: 'crew-msg-pending', role: 'status', 'data-tone': pending.tone }, pending.text)))
 }
 
 export { Markdown, Speaker, ActivityLine, ChatLine, ChatTopicText }

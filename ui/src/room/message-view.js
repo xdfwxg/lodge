@@ -61,6 +61,8 @@ export const renderSharedMessage = ({
     })
   }
   if (message.kind === 'system' || message.kind === 'child_result') {
+    // 条件已经恢复的提示不再占时间线：房间里只留还需要人处理的事。
+    if (message.meta?.resolved === true) return null
     return h('div', {
       key: message.id,
       className: 'crew-system',
@@ -120,7 +122,13 @@ export const renderSharedMessage = ({
               : h(IconAction, { icon: CloseIcon, label: '撤回', onClick: () => onCancelQueue(message.meta.queueId) }),
             onSteerQueue === null
               ? null
-              : h(IconAction, { icon: ReturnIcon, label: '插话', onClick: () => onSteerQueue(message.meta.queueId) }))))
+              : h(IconAction, { icon: ReturnIcon, label: '插话', onClick: () => onSteerQueue(message.meta.queueId) }))),
+      // 成员正忙被拒的那句话：先摆在这里，等它空出来再发；不是基座队列，所以没有撤回。
+      message.meta?.pending === true
+        ? h('div', { className: 'crew-queue-actions' }, h('span', null, '排队中'))
+        : message.meta?.sendFailed === true
+          ? h('div', { className: 'crew-queue-actions', 'data-tone': 'bad' }, h('span', null, '没发出去'))
+          : null)
   }
   return h(ChatLine, {
     key: message.id,

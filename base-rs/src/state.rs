@@ -60,11 +60,16 @@ pub fn driver_kind_of(bot: &serde_json::Value) -> DriverKind {
         .and_then(|selection| selection.get("instanceId"))
         .and_then(serde_json::Value::as_str)
         .unwrap_or("");
+    let instance_id = instance;
     match instance {
-        "pi" => DriverKind::Pi,
-        "claude" => DriverKind::Claude,
-        "codex" => DriverKind::Codex,
         "fake" => DriverKind::Fake,
-        _ => DriverKind::Unsupported,
+        // 一台引擎怎么驱动由它的画像声明：常驻 RPC 走自己的协议模块，其余走通用驱动。
+        _ => match crate::drivers::profiles::find(instance_id) {
+            Some(profile) if profile.driver == crate::drivers::profiles::ProfileDriver::PiRpc => {
+                DriverKind::Pi
+            }
+            Some(profile) => DriverKind::ExecJson(profile.id),
+            None => DriverKind::Unsupported,
+        },
     }
 }

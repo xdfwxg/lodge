@@ -190,6 +190,7 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
   const actions = {
     store,
     rooms: state.rooms,
+    send: (text, options) => store.send(text, options),
     rework: (stage, note) => store.rework(stage, note),
     chooseHuman: (stage, choice, note) => store.humanChoice(stage, choice, note),
     answerDecision: (decisionId, optionId, text) => store.answerDecision(decisionId, optionId, text),

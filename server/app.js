@@ -23,7 +23,7 @@ import { createSkillPackGate, ensureRoleSkillPacks } from './skill-packs.js'
 import { ensureBrowserMcp } from './browser-mcp.js'
 import { studioFindings } from './crew/rooms/studio/runtime/state-guard.js'
 import { ensureDesktopMcp } from './desktop-mcp.js'
-import { clearLodgeBaseResources } from './base-gc.js'
+import { clearLodgeBaseResources, shouldClearBaseOnFresh } from './base-gc.js'
 import { createEngine } from './engine.js'
 import { chooseDirectory } from './system-dialog.js'
 import { recoverMessages } from './crew/recovery.js'
@@ -119,8 +119,10 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     }
   }
   compactHistory()
-  // 清掉 Lodge 数据库后，基座里旧房间的 bot/群不会自己消失；首次启动按 Lodge 标记一起清掉。
-  if (store.fresh === true && store.readRooms().length === 0) {
+  // 清掉 Lodge 数据库后，基座里旧房间的 bot/群不会自己消失；但这不能靠“数据目录是空的”去猜：
+  // 第二个实例或临时目录也长这样，会误删别人正在用的成员。确认没有别的实例后，用
+  // LODGE_CLEAR_BASE_ON_FRESH=1 启动一次，或直接 npm run gc:base -- --apply --force。
+  if (shouldClearBaseOnFresh({ fresh: store.fresh, rooms: store.readRooms(), env })) {
     try {
       const cleared = await clearLodgeBaseResources(createBaseClient())
       if (cleared.bots > 0 || cleared.groups > 0) {
@@ -280,11 +282,14 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   let fdSuspect = 0
   let fdChecking = false
   const fdWatch = setInterval(() => {
-    const fd = server._handle?.fd
+    const handle = server._handle
+    const fd = handle?.fd
     if (!Number.isInteger(fd) || fd < 0) return
     let broken = false
     try {
-      broken = !fstatSync(fd).isSocket()
+      // 内核里还是 socket 也不等于还在监听：现场见过 socket 被 shutdown 成 CLOSED、
+      // libuv 句柄 readable/writable 都变 false，而 server.listening 仍是 true。
+      broken = !fstatSync(fd).isSocket() || handle.readable === false || handle.writable === false
     } catch (error) {
       broken = error?.code === 'EBADF'
     }

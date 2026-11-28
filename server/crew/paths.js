@@ -1,12 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { workspaceRoot, worktreeRoot } from '../../platform/paths.js'
 
-export const workspaceRoot = () => (
-  process.env.CREW_WORKSPACE_ROOT === undefined
-    ? join(homedir(), 'CrewWorkspaces')
-    : resolve(process.env.CREW_WORKSPACE_ROOT)
-)
+// 两个工作根的事实放在 shared：桌面壳和基座启动器也要读同一份。
+export { workspaceRoot, worktreeRoot }
 
 const gitToplevel = () => {
   try {

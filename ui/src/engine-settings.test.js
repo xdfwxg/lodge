@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agentRowOf, agentRowsOf, agentStateLabel } from './engine-settings.js'
+import { agentEmptyTextOf, agentRowOf, agentRowsOf, agentStateLabel, versionLabelOf } from './engine-settings.js'
+
+test('the version line leaves out the name it sits next to', () => {
+  assert.equal(versionLabelOf('2.1.311 (Claude Code)', 'Claude Code'), '2.1.311')
+  assert.equal(versionLabelOf('codex-cli 0.172.0', 'Codex CLI'), '0.172.0')
+  assert.equal(versionLabelOf('1.6.1', 'Pi'), '1.6.1')
+  assert.equal(versionLabelOf('', 'Pi'), '')
+  assert.equal(versionLabelOf(undefined, 'Pi'), '')
+})
 
 test('an agent reads as usable, unchecked, unusable or logged out', () => {
   assert.equal(agentStateLabel({ state: 'available', available: true }), '可用')
@@ -22,6 +30,7 @@ test('a row says where the agent is and why it cannot be used', () => {
   })
   assert.equal(row.name, 'Pi')
   assert.equal(row.state, '不可用')
+  assert.equal(row.version, '1.6.1', '版号跟名字排在一行')
   assert.match(row.detail, /1\.6\.1 · \/usr\/local\/bin\/pi/)
   assert.match(row.reason, /--extension/)
   assert.equal(row.canLogin, true, '有登录入口才给登录按钮')
@@ -40,4 +49,27 @@ test('an unchecked agent says so instead of looking broken', () => {
   assert.equal(row.state, '没检查过')
   assert.equal(row.usable, false)
   assert.equal(row.reason, '还没有检查过这个 Agent')
+})
+
+test('an unreachable base says so instead of "no agent"', () => {
+  assert.equal(agentEmptyTextOf('没连上基座，读不到这台电脑上的 Agent。'), '没连上基座，读不到这台电脑上的 Agent。')
+  assert.equal(agentEmptyTextOf(''), '没有找到 Agent。')
+  assert.equal(agentEmptyTextOf(undefined), '没有找到 Agent。')
+})
+
+test('an installed but undriven agent offers one-tap registration', () => {
+  const row = agentRowOf({ id: 'gemini', name: 'Gemini CLI', state: 'unsupported', available: false })
+  assert.equal(row.canRegister, true, '装了但没接的可以试一次自动注册')
+  const ready = agentRowOf({ id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true })
+  assert.equal(ready.canRegister, false, '已经接好的不再给注册按钮')
+})
+
+test('an installed but undriven agent is listed as “还不能用”, not hidden', () => {
+  const rows = agentRowsOf([
+    { id: 'gemini', name: 'Gemini CLI', state: 'unsupported', available: false, binary: '/usr/local/bin/gemini' },
+    { id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true },
+  ])
+  assert.deepEqual(rows.map(row => row.id), ['pi', 'gemini'], '能用的排前面')
+  assert.equal(rows[1].state, '还不能用')
+  assert.match(rows[1].reason, /登记/)
 })

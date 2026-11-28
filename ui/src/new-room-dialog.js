@@ -119,7 +119,7 @@ function NewRoomDialog({
   const canSwitchType = canSwitchRoomType({ startType, seed }) && typeChoices.length > 1
   const needRepo = !desktop && roomKind.workspace.required(null) && repoPath.trim() === ''
   // 有没有能开工的模型只看一份判断；一家都没装时也要拦住，而不是等服务端拒绝。
-  const readiness = engineReadiness(engines, { requireApproval: !isChat })
+  const readiness = engineReadiness(engines, { requireActing: !isChat })
   const noAskingEngine = !isChat && !readiness.canStart
   const hasVerifier = studioMembers.some(member => member.role === 'verifier')
   const studioMissingVerifier = !isChat && roomKind.missingVerifier(hasVerifier)
@@ -239,7 +239,7 @@ function NewRoomDialog({
   const engineProblems = (engines ?? [])
     .map(engine => ({
       name: engine.name ?? engine.id,
-      reason: engineBlockReason(engine, { requireApproval: !isChat }),
+      reason: engineBlockReason(engine, { requireActing: !isChat }),
     }))
     .filter(item => item.reason !== '')
   const engineWhy = checkingEngines
