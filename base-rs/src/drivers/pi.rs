@@ -13,7 +13,7 @@ use tokio::process::Command;
 
 use super::{
     activity_message, emit_question, prepare_ask, stderr_reason, submission_of, thread_context,
-    time_limit_text, wait_ask, AskOutcome, DriverContext,
+    wait_ask, AskOutcome, ClockExpiry, DriverContext, TurnClock,
 };
 use crate::events::{message_frame, runtime_frame};
 use crate::model::{TurnOutcome, TurnUsage};
@@ -414,16 +414,14 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
     let mut pi_error: Option<String> = None;
     // 预算到点就停；基座只数数和看表，不解释「值不值得继续」。
     let mut tool_calls: u64 = 0;
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(ctx.budget.max_ms);
     // 模型服务会卡住：整回合可以长，但一直不出字就是真停了，不该等到墙上预算。
-    let mut idle_deadline =
-        tokio::time::Instant::now() + Duration::from_millis(ctx.budget.idle_ms);
+    let mut clock = TurnClock::start(&ctx.budget);
 
     loop {
         if ctx.cancel.is_cancelled() {
             return;
         }
-        let next = tokio::time::timeout_at(deadline.min(idle_deadline), lines.next_line()).await;
+        let next = tokio::time::timeout_at(clock.wait_until(), lines.next_line()).await;
         let line = match next {
             Ok(Ok(Some(line))) => line,
             Ok(Ok(None)) => break,
@@ -437,27 +435,25 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                 return;
             }
             Err(_) => {
-                if tokio::time::Instant::now() < deadline {
-                    let reason = format!(
-                        "Agent {} 分钟没有动静；这一回合先停。",
-                        ctx.budget.idle_ms / 60_000
-                    );
-                    if nothing_happened(&text, tool_calls) {
-                        request_retry(retry, &reason);
+                match clock.expired(&ctx.budget) {
+                    // 什么都没发生就卡住：多半是模型服务的一次抖动，先重试一回合。
+                    ClockExpiry::Idle(reason) => {
+                        if nothing_happened(&text, tool_calls) {
+                            request_retry(retry, &reason);
+                            return;
+                        }
+                        settle_pi(app, ctx, &mut settled, TurnOutcome::Stopped, &reason, &usage);
                         return;
                     }
-                    settle_pi(app, ctx, &mut settled, TurnOutcome::Stopped, &reason, &usage);
-                    return;
+                    // 工具一直没回音：和“模型没动静”一样停，但原因如实说。
+                    ClockExpiry::Tool(reason) | ClockExpiry::Wall(reason) => {
+                        settle_pi(app, ctx, &mut settled, TurnOutcome::Stopped, &reason, &usage);
+                        return;
+                    }
                 }
-                let reason = format!(
-                    "这一回合超过时间上限（{}）；停在半路。",
-                    time_limit_text(ctx.budget.max_ms)
-                );
-                settle_pi(app, ctx, &mut settled, TurnOutcome::Stopped, &reason, &usage);
-                return;
             }
         };
-        idle_deadline = tokio::time::Instant::now() + Duration::from_millis(ctx.budget.idle_ms);
+        clock.touch(&ctx.budget);
         let Ok(frame) = serde_json::from_str::<Value>(&line) else { continue };
         match frame.get("type").and_then(Value::as_str).unwrap_or("") {
             // pi 会先回执 prompt；被拒说明回合根本没开始，不能等到超时。
@@ -567,6 +563,8 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                 let name = frame.get("toolName").and_then(Value::as_str).unwrap_or("工具");
                 let input = frame.get("args").map(Value::to_string).unwrap_or_default();
                 tool_args.insert(item.to_string(), input.clone());
+                // 命令在跑的时候不出声是正常的；这段时间不按“模型没动静”计时。
+                clock.open_tool();
                 app.events.emit(message_frame(
                     &ctx.thread_id,
                     activity_message(ctx, item, name, &input, None, None, None),
@@ -598,6 +596,7 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                 let submission = submission_of(&output);
                 app.turns.note_tool(&ctx.turn_id, name, ok, submission.as_deref());
                 let input = tool_args.remove(item).unwrap_or_default();
+                clock.close_tool(&ctx.budget);
                 app.events.emit(message_frame(
                     &ctx.thread_id,
                     activity_message(ctx, item, name, &input, Some(&output), Some(ok), duration),

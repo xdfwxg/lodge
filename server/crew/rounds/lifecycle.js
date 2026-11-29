@@ -38,6 +38,8 @@ const settle = async ({
     patch: {
       ...(reason === '' ? {} : { stopReason: reason }),
       ...patch,
+      // 这一轮结束了：规划师的问题不再挂在这间房上，界面不该继续问人。
+      openQuestion: null,
     },
     roomPatch,
     eventType,

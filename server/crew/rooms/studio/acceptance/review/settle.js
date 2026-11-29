@@ -8,7 +8,18 @@ import { memberDisplayName } from '../../../../members/labels.js'
 import { relayAfterVerdict } from '../../delivery/relay.js'
 import { ASSIGNMENT_STATUS, ROOM_STATE } from '../../../../../../shared/states.js'
 import { hasLaterWorkStage } from '../review-policy.js'
+import { rememberAcceptanceChecks } from '../suite.js'
 import { systemNotice } from '../../../../notices.js'
+import { amendAcceptancePrompt } from '../amend-prompt.js'
+import { createHash } from 'node:crypto'
+import { exampleMismatchPrompt } from '../example-prompt.js'
+
+// 这几条例子的身份：改过例子就是另一个问题，交接不能被上一问的去重挡住。
+const examplesFingerprint = examples => createHash('sha256')
+  .update(JSON.stringify(examples.map(item => [item.id ?? '', item.input ?? '', item.expect ?? ''])))
+  .digest('hex')
+  .slice(0, 10)
+import { OWNER, ownerOfFacts, rejectionFactsOf } from './owners.js'
 
 // 一票落下之后，这一轮复核去哪：人还没凑齐就等；凑齐了通过就进下一步/交付，退回就派返工或交给人。
 // 平台在这里只做一次裁决，其余地方（发起、单票、计时）都已经把事实写好。
@@ -69,32 +80,35 @@ export const settleReview = ({
     resumePausedForReviewPass(store, roomId)
     store.appendEvent(roomId, 'review.passed', { stage: pending.stage, verifier: pending.verifier, passed, total })
     const current = store.readRoom(roomId) ?? room
+    // 真正绑定了这次改动的检查沉淀到项目套件；下个任务对齐时先看到它们。
+    try {
+      rememberAcceptanceChecks({
+        projectId: current.defaultProjectId ?? current.projectId,
+        checks: pending.acceptance ?? [],
+      })
+    } catch {}
     const later = hasLaterWorkStage(current, pending.stage)
     // 自动交付只看判定是否过了同一套检查：覆盖、证明、反例、diff 外风险；
     // 工具不可用时的文本判定走同一套检查，不再因为换了入口就降级。
     const roundDelivers = current.autoDeliver === true || current.workRound?.autoDeliver === true
-    const autoDeliver = !later && roundDelivers && typeof advanceStage === 'function'
-    if ((later || autoDeliver) && typeof advanceStage === 'function') {
-      // 中间步骤自动过；房间开了自动交付时，最后一步也不等人点确认。
-      void Promise.resolve(advanceStage(roomId, pending.stage, { by: 'system', auto: autoDeliver })).then(result => {
-        if (result?.ok === false) {
-          store.appendMessage(roomId, {
-            kind: 'system',
-            text: autoDeliver
-              ? `这一步验收通过了，但没能自动交付：${result.error ?? '待处理'}。`
-              : `这一步验收通过了，但没能自动进入下一步：${result.error ?? '待处理'}。`,
-          })
-        }
-      }).catch(error => {
-        systemNotice({
-          store,
-          roomId,
-          text: autoDeliver ? '这一步验收通过了，但没能自动交付；待处理。' : '这一步验收通过了，但没能自动进入下一步；待处理。',
-          error,
+    const autoDeliver = !later && roundDelivers
+    // 验收通过就是完成：中间步骤、最后一步签收都由系统直接确认，不再让规划师多回一回合。
+    // 规划师的租约要求闭环工具，只回文字的总结会被基座记成“没有交回”，
+    // 房间明明验过了却永远落不了地；收口不该成为交付的关口。
+    if (typeof advanceStage === 'function') {
+      const failText = autoDeliver ? '没能自动交付' : later ? '没能自动进入下一步' : '没能自动收口'
+      void Promise.resolve(advanceStage(roomId, pending.stage, { by: 'system', auto: autoDeliver }))
+        .then(result => {
+          if (result !== null && result?.ok === false) {
+            store.appendMessage(roomId, { kind: 'system', text: `验收通过了，但${failText}：${result.error ?? '待处理'}。` })
+          }
         })
-      })
+        .catch(error => {
+          systemNotice({ store, roomId, text: `验收通过了，但${failText}；待处理。`, error })
+        })
       return true
     }
+    // 没有推进端口时（旧装配或测试），退回让规划师收尾的交接。
     const passLead = leadMemberOf(room)?.id
     appendHandoffProjection({
       store,
@@ -148,13 +162,36 @@ export const settleReview = ({
       })
       return true
     }
+    // 否决时的检查也留下：它刚抓到了问题，下个任务先跑。
+    try {
+      rememberAcceptanceChecks({
+        projectId: room.defaultProjectId ?? room.projectId,
+        checks: pending.acceptance ?? [],
+      })
+    } catch {}
     const stage = room.stages?.[pending.stage]
     const stageTitle = stage?.title ?? ''
+    // 平台改判过的（证明、契约检查、整轮目标对账）用平台写的理由；
+    // 用模型原文会把“通过”当成退回意见交给执行官。平台理由里带命令输出，
+    // 截到 300 字会把证据截掉，给执行官留够长度。
+    const platformRejected = typeof judgment.platformRejected === 'string' ? judgment.platformRejected : ''
+    const platformReason = platformRejected !== ''
     const reason = String(
-      judgment.platformRejected === 'proof'
+      platformReason
         ? judgment.reason
         : gate === null ? (turn.reply ?? '') : judgment.reason,
-    ).trim().slice(0, 300)
+    ).trim().slice(0, platformReason ? 1500 : 300)
+    // 只是覆盖缺口：契约里的检查没盯住这条要求，不是实现不对。
+    // 改派规划师改契约（平台按新标准重跑检查、重新复核），别让执行官重做一份本来对的交付。
+    const gaps = (Array.isArray(judgment?.coverageGaps) ? judgment.coverageGaps : [])
+      .filter(gap => gap !== null && typeof gap === 'object')
+    // 交付本身错了（契约检查跑红、judgment 要求判不通过）才回执行官重做；
+    // 只有覆盖缺口是契约问题，交规划师。验收员自己给的 finding/check 不是判据。
+    const judgmentFailed = (Array.isArray(judgment?.judgments) ? judgment.judgments : [])
+      .some(item => item?.decision === 'fail')
+    const checkRed = (Array.isArray(pending.acceptance) ? pending.acceptance : [])
+      .some(item => item?.status === 'failed')
+    // 返工路线先算出来：主人只读事实，不看分支顺序。
     const targets = (Array.isArray(stage?.assignees) ? stage.assignees : [])
       .filter(id => workerIds(room).includes(id))
     const workers = targets.length > 0 ? targets : workerIds(room)
@@ -167,6 +204,138 @@ export const settleReview = ({
       mergeConflict: room.mergeConflict?.stage === pending.stage,
       targets: workers,
     })
+    // 一次复核失败的“事实 → 主人”只在 owners.js 写在表里；这里只按主人分路。
+    const facts = rejectionFactsOf({
+      platformRejected,
+      redAcceptance: checkRed,
+      judgmentFailed,
+      gapCount: gaps.length,
+      relay: relay.kind,
+    })
+    const owner = facts.length === 0
+      ? (relay.kind === 'rework' ? OWNER.executor : OWNER.planner)
+      : ownerOfFacts(facts)
+    // 缺口是契约问题：只要这一拍没有交付本身的事实，就由规划师改契约。
+    const gapOnly = owner === OWNER.planner && facts.includes('coverage-gap') && !facts.includes('example-mismatch')
+    if (gapOnly) {
+      const lead = leadMemberOf(room)?.id
+      if (typeof lead === 'string' && lead !== '') {
+        store.appendEvent(roomId, 'review.contract_gap_routed', {
+          stage: pending.stage,
+          verifier: pending.verifier,
+          gaps: gaps.map(gap => gap.clauseId ?? ''),
+        })
+        store.appendMessage(roomId, {
+          kind: 'system',
+          text: `验收员指出契约检查没盯住这几条要求；交给规划师补上，不重做交付。`,
+        })
+        void handoffTrigger({
+          room,
+          stage,
+          index: pending.stage,
+          from: pending.verifier,
+          to: lead,
+          reason: 'decision',
+          prompt: amendAcceptancePrompt({
+            stageIndex: pending.stage,
+            stageTitle,
+            gaps,
+          }),
+          parentAssignmentId: reviewAssignment?.id ?? null,
+          nonce: `amend-${pending.evidenceId ?? pending.verifier}`,
+        }).then(() => {
+          appendHandoffProjection({
+            store,
+            roomId,
+            room,
+            from: pending.verifier,
+            targets: [lead],
+            message: to => `@${to.map(id => memberDisplayName(room, id)).join('、@')} 契约检查有覆盖缺口，改验收方式。`,
+            meta: {
+              stage: pending.stage,
+              reason: 'decision',
+              dedupeKey: `amend:${pending.stage}:${verdictMessage.id}:${lead}`,
+            },
+          })
+        }).catch(error => {
+          systemNotice({ store, roomId, text: '没能叫规划师补上检查；稍后会自动再试。', error })
+        })
+        return true
+      }
+    }
+    // 检查全绿、只有契约例子没对上：两份证明在打架，平台不判谁错，交契约的主人。
+    // 规划师要么退回执行官（实现没做到），要么改掉例子（契约写错）。
+    if (owner === OWNER.planner && facts.includes('example-mismatch')) {
+      const lead = leadMemberOf(room)?.id
+      if (typeof lead === 'string' && lead !== '') {
+        const examples = (Array.isArray(pending.acceptance) ? pending.acceptance : [])
+          .filter(item => item?.exampleProbe?.status === 'mismatched')
+          .map(item => ({ id: item.id, ...item.exampleProbe }))
+        store.appendEvent(roomId, 'review.example_routed', {
+          stage: pending.stage,
+          verifier: pending.verifier,
+          examples: examples.map(item => item.id ?? ''),
+        })
+        // 同一份交付问过两次还没定下来：不再绕圈，直接交给人。
+        // 契约例子反复对不上，说明要么实现没做到、要么例子写错——这是人的一件事，不是再问一次。
+        const asked = (store.readMessages(roomId) ?? []).filter(message => (
+          message.meta?.kind === 'example_routed' &&
+          message.meta?.evidenceId === pending.evidenceId
+        )).length
+        if (asked >= 2) {
+          store.appendMessage(roomId, {
+            kind: 'system',
+            text: '契约例子和交付两次都对不上；这一步交给你定：退回重做，或改例子。',
+            meta: { kind: 'example_stuck', stage: pending.stage },
+          })
+          store.appendEvent(roomId, 'review.example_stuck', {
+            stage: pending.stage,
+            evidenceId: pending.evidenceId,
+          })
+          return true
+        }
+        store.appendMessage(roomId, {
+          kind: 'system',
+          text: '检查都绿了，但契约例子没对上；交给规划师判断是改实现还是改例子。',
+          meta: { kind: 'example_routed', stage: pending.stage, evidenceId: pending.evidenceId },
+        })
+        void handoffTrigger({
+          room,
+          stage,
+          index: pending.stage,
+          from: pending.verifier,
+          to: lead,
+          reason: 'decision',
+          prompt: exampleMismatchPrompt({
+            stageIndex: pending.stage,
+            stageTitle,
+            examples,
+            reason,
+          }),
+          parentAssignmentId: reviewAssignment?.id ?? null,
+          // 问的是“这几条例子和交付对不上”：例子变了就是新问题，必须真的再问一次。
+          // 只按证据 id 去重的话，规划师改完契约后平台会以为“已经问过”，一声不响地把房间晾住（真房 18 分钟）。
+          nonce: `example-${pending.evidenceId ?? pending.verifier}-${examplesFingerprint(examples)}`,
+        }).then(() => {
+          appendHandoffProjection({
+            store,
+            roomId,
+            room,
+            from: pending.verifier,
+            targets: [lead],
+            message: to => `@${to.map(id => memberDisplayName(room, id)).join('、@')} 契约例子和交付对不上，定一下改哪边。`,
+            meta: {
+              stage: pending.stage,
+              reason: 'decision',
+              dedupeKey: `example:${pending.stage}:${verdictMessage.id}:${lead}`,
+            },
+          })
+        }).catch(error => {
+          systemNotice({ store, roomId, text: '没能叫规划师判断契约例子；稍后会自动再试。', error })
+        })
+        return true
+      }
+    }
     if (relay.kind === 'rework') {
       // 验收员直接交回执行官；规划师不转达退回，只在最后收尾。
       store.appendEvent(roomId, 'review.rework_routed', {
@@ -176,7 +345,28 @@ export const settleReview = ({
         reworksUsed,
       })
       const parallel = relay.targets.length > 1
-      const note = reason === '' ? '按验收意见重做这一步。' : reason
+      const blockerFindings = (Array.isArray(judgment?.findings) ? judgment.findings : [])
+        .filter(item => item !== null && typeof item === 'object' && (item.severity === 'blocker' || item.severity === 'major'))
+        .slice(0, 5)
+      // 退回不只是一句结论：验收员写的每条问题都带复现方式，执行官先照着跑再改，别按一句话猜。
+      const findingLines = blockerFindings.flatMap(item => [
+        `- ${sanitizeUntrusted(item.title ?? '问题', 200)}`,
+        ...(typeof item.evidence === 'string' && item.evidence.trim() !== '' ? [`  现象：${sanitizeUntrusted(item.evidence, 600)}`] : []),
+        ...(typeof item.check === 'string' && item.check.trim() !== '' ? [`  检查：${sanitizeUntrusted(item.check, 400)}`] : []),
+      ])
+      // 覆盖缺口不是“实现不对”，而是“这条要求没有被检查盯住”：写清楚哪条、为什么。
+      const gapLines = (Array.isArray(judgment?.coverageGaps) ? judgment.coverageGaps : [])
+        .map(gap => `- 覆盖缺口 [${sanitizeUntrusted(gap.clauseId ?? '', 40)}]：${sanitizeUntrusted(gap.why ?? '', 300)}`)
+      const problemLines = [...findingLines, ...gapLines]
+      const baseNote = reason === '' ? '按验收意见重做这一步。' : reason
+      const note = problemLines.length === 0
+        ? baseNote
+        : [
+          baseNote,
+          '验收员指出的具体问题：',
+          ...problemLines,
+          '先把这些检查加成测试用例（期望值按目标原话写），再改实现，直到它们全绿。',
+        ].join('\n')
       // 返工账本要留下这一笔：预算计数和后续复核的 floor 都只认 rework。
       const reworkNote = store.appendMessage(roomId, {
         kind: 'rework',

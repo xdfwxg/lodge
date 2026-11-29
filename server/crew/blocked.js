@@ -13,8 +13,8 @@ const COPY = {
   [BLOCKED_REASON['read-boundary']]: { human: false },
   [BLOCKED_REASON.timeout]: {
     human: true,
-    label: ({ names }) => (names === '' ? '执行超时' : `执行超时：${names}停下了`),
-    detail: () => '退回重做，或叫停后重新派活。',
+    label: ({ names }) => (names === '' ? '这一步超时了' : `${names}超时了`),
+    detail: () => '再试一次，或者退回重做这一步。',
   },
   [BLOCKED_REASON.plan]: {
     human: true,
@@ -28,16 +28,16 @@ const COPY = {
   },
   [BLOCKED_REASON.boundary]: {
     human: true,
-    label: () => '越界改动没能退回',
-    detail: () => '退回重做，或叫停后重新派活。',
+    label: () => '这一步改到了不该改的文件',
+    detail: () => '再试一次，或者退回重做这一步。',
   },
 }
 
-// 没登记的理由不当成“执行超时”去糊弄：如实说“停住了”，人仍然有退回重做的出路。
+// 没登记的理由不当成“超时”去糊弄：如实说“停住了”，人仍然有退回重做的出路。
 const UNKNOWN = {
   human: true,
   label: () => '这一步停住了',
-  detail: () => '退回重做，或叫停后重新派活。',
+  detail: () => '再试一次，或者退回重做这一步。',
 }
 
 export const blockedCopyOf = reason => COPY[reason] ?? (reason === undefined ? null : UNKNOWN)

@@ -64,7 +64,16 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
       updateAssignment(store, item.id, { flags: { ...(item.flags ?? {}), integrated: true } })
     }
     // 回合采集已经送过审时不再写第二份证据，否则验收员会收到两次复核请求。
-    if (alreadyReviewed) {
+    // 同一个 head 已经有结果时也一样：单执行官的回合采集先落了结果，集成又跑了一遍，
+    // 房间里就会出现两条一模一样的“结果好了，请复核”。
+    const alreadyAtHead = store.readMessages(roomId).some(message => (
+      message.kind === 'evidence' &&
+      message.meta?.kind === 'result' &&
+      message.meta?.stage === stageIndex &&
+      message.meta?.head === head &&
+      message.meta?.reviewRequested === true
+    ))
+    if (alreadyReviewed || alreadyAtHead) {
       clearBlocked(stageIndex)
       markProgress()
       return

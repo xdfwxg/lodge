@@ -55,6 +55,19 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
     // 跑红（命令跑完、非零退出）才是反例；超时、执行端口出错只是“没跑成”，
     // 不能拿平台的一次没跑完去否决交付。
     const failed = runs.filter(item => item.run.status === 'failed')
+    // 执行端口没起来（403、边界拒绝、端口挂了）：平台没跑成，不是验收员的命令写得不对。
+    // 不催、不改判，只把这条平台事实记进证据——冤枉一次会让验收员整轮重做。
+    const blocked = runs.filter(item => item.run.status === 'error')
+    if (blocked.length > 0) {
+      return {
+        replace: {
+          ...judgment,
+          falsifyRuns: runs,
+          falsifyUnverified: true,
+          falsifyPlatformError: sanitizeUntrusted(String(blocked[0].run.output ?? '').slice(0, 300), 300),
+        },
+      }
+    }
     const unrun = runs.filter(item => item.run.status !== 'passed' && item.run.status !== 'failed')
     if (failed.length > 0 && pending.falsifyRedNudged !== true) {
       return {

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { rejectMeta, proofCall, makeRoom, fakeStore } from './live-turn-fixtures.test.js'
 import { createHandoff } from '../delivery/handoff.js'
 import { createStageIntegrator } from '../delivery/integration.js'
@@ -8,6 +11,7 @@ import { createStageStarter } from '../plan/stage.js'
 import { createLiveTurns } from './turns.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'
 import { DEFAULT_HUMAN_NAME } from '../../../../../shared/human-profile.js'
+import { closeDecisionHandoff } from './planner-turn.js'
 
 test('a rejected stage routes the planner decision to the executor or the human', async () => {
   const room = makeRoom({
@@ -134,6 +138,103 @@ test('a planner gate call decides without parsing the reply', async () => {
   assert.equal(sent.length, 0)
 })
 
+test('a planner answer closes the decision handoff that carried it', async () => {
+  // 真房：规划师改完契约，派给它的那份答复交接还挂在 sent——界面以为平台还在干活，
+  // 这一步停住了 18 分钟也不亮卡。回合被用掉，交接就该结束。
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+      { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
+    ],
+    workers: ['executor'],
+  })
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-decision', roomId: 'room-1', stageIndex: 0, fromMemberId: 'system', toMemberId: 'planner',
+    reason: 'decision', roomType: 'studio', brief: {}, status: 'sent', context: {}, flags: {},
+  })
+  store.writeAssignment({
+    id: 'as-dispatch', roomId: 'room-1', stageIndex: 0, fromMemberId: 'planner', toMemberId: 'executor',
+    reason: 'dispatch', roomType: 'studio', brief: {}, status: 'sent', context: {}, flags: {},
+  })
+  closeDecisionHandoff({ store, roomId: 'room-1', stageIndex: 0, memberId: 'planner', turnId: 't-amend' })
+  assert.equal(store.readAssignment('as-decision').status, 'reported')
+  // 别人的交接不动。
+  assert.equal(store.readAssignment('as-dispatch').status, 'sent')
+})
+
+test('an amended example that the delivery does not meet goes back to the executor', async () => {
+  // 真房：规划师把例子改成“退出码 0”这种句子、又换成 md5sum，平台照单全收，
+  // 然后要等一步复核才发现对不上，来回两趟白跑四分钟。改契约的那一刻就验。
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-amend-probe-'))
+  writeFileSync(join(dir, 'slug.mjs'), 'console.log("a-b")\n')
+  registerWorkspaceProvider('test-amend-probe', {
+    capabilities: () => ({}),
+    isolatedCopy: () => ({ path: dir }),
+    removeIsolatedCopy: () => {},
+  })
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    stages: [{ title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it', clauseIds: ['c1'], assignees: ['executor'] }],
+    plan: {
+      contract: {
+        outcomes: [{
+          id: 'c1',
+          statement: '空格变成 -',
+          observable: 'slugify("a b") 得 a-b',
+          acceptance: { kind: 'evidence', examples: [{ input: 'node slug.mjs', expect: 'a-b' }] },
+        }],
+      },
+    },
+    workers: ['executor'],
+    repoPath: dir,
+    workspace: { provider: 'test-amend-probe' },
+    worktrees: { verifier: dir },
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+      { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
+    ],
+  })
+  const store = fakeStore(room)
+  const sent = []
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+    runCommand: async () => ({ status: 'passed', exit: 0, stdout: 'a-b\n', output: '', durationMs: 1 }),
+  })
+  turns.trackTool({
+    kind: 'activity',
+    turnId: 't-amend',
+    tool: {
+      id: 'call-amend',
+      name: 'mcp__lodge_gate__amend_acceptance',
+      input: JSON.stringify({
+        outcomeId: 'c1',
+        kind: 'evidence',
+        examples: [{ input: 'node slug.mjs', expect: 'b-a' }],
+      }),
+    },
+  })
+  await turns.captureTurn({ reply: '改了', turnId: 't-amend', toolCalls: 1 }, 'bot-plan')
+  await new Promise(resolve => setTimeout(resolve, 20))
+  rmSync(dir, { recursive: true, force: true })
+  // 例子对不上现在的交付：退回执行官，而不是再起一轮复核。
+  assert.ok(store.messages.some(message => message.meta?.kind === 'example_unmet'))
+  assert.ok(store.events.some(event => event.type === 'contract.example_mismatch'))
+  assert.ok(sent.some(item => item.memberId === 'executor'))
+  assert.equal(sent.some(item => item.memberId === 'verifier'), false)
+})
+
 test('a lead plan call hands the proposal to the platform without an @', async () => {
   const room = makeRoom({
     stages: [{ title: '目标对齐', kind: 'decision', spine: true, state: 'active' }],
@@ -164,7 +265,7 @@ test('a lead plan call hands the proposal to the platform without an @', async (
       name: 'mcp__lodge_gate__submit_plan',
       input: JSON.stringify({
         contract: {
-          outcomes: [{ id: 'run', statement: '能跑', observable: '测试退出码为 0' }],
+          outcomes: [{ id: 'run', statement: '能跑', observable: '测试退出码为 0', acceptance: { kind: 'evidence', example: { input: 'a b', expect: 'a-b' } } }],
           boundaries: ['不改接口'],
           nonGoals: ['不加新功能'],
         },
@@ -184,7 +285,8 @@ test('a lead plan call hands the proposal to the platform without an @', async (
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(applied.length, 1)
   assert.equal(applied[0].roomId, 'room-1')
-  assert.equal(applied[0].result.proposal.crew.verifiers[0].engine, 'pi')
+  assert.equal(applied[0].result.proposal.crew.executors[0].engine, 'claude')
+  assert.equal('verifiers' in applied[0].result.proposal.crew, false)
   assert.equal(sent.length, 0)
   assert.equal(store.readRoom('room-1').blocked, null)
 })

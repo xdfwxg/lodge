@@ -61,6 +61,25 @@ export const createRoundActions = deps => {
       if (text === '' && attachments.length === 0) return fail('invalid', '消息不能为空，且不超过 8000 字')
       if (text.length > 8000) return fail('invalid', '消息不能为空，且不超过 8000 字')
       room = readRoom(room.id) ?? room
+      // 人自己按的暂停，一开口就是继续：先恢复房间，再把这句话按原来的路交出去。
+      // 只说“继续”时不需要再派一次活——resume 会把断点上的那一棒接回来。
+      if (room.state === ROOM_STATE.paused && room.pauseReason === 'user' && room.live === true) {
+        const resumed = store.updateRoom(room.id, current => {
+          if (current.state !== ROOM_STATE.paused || current.pauseReason !== 'user') return null
+          current.state = ROOM_STATE.active
+          current.pauseReason = null
+          current.noProgress = 0
+          return { events: [{ type: 'room.resumed', payload: { reason: 'user-message' } }] }
+        })
+        if (resumed === null) return fail('conflict', '房间状态刚变过，再试一次')
+        room = readRoom(roomId) ?? resumed
+        emit('room', room)
+        try { await live.resume?.(room.id) } catch {}
+        if (/^(继续|接着做|continue)[。.!！]?$/i.test(text)) return accepted({ accepted: true })
+      }
+      // 停止、成员出错等其它暂停不接受输入：那不是“说句话就能继续”的暂停。
+      if (room.state === ROOM_STATE.stopped) return fail('conflict', '房间已停止')
+      if (room.state === ROOM_STATE.paused) return fail('conflict', '房间已暂停')
       const mentions = Array.isArray(body.mentions)
         ? body.mentions.filter(id => typeof id === 'string' && id !== '').slice(0, 8)
         : []

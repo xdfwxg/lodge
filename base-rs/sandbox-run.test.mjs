@@ -70,9 +70,12 @@ try {
   assert.match(ok.payload.stdout, /ok/)
   assert.ok(ok.payload.stdout.includes(work) || ok.payload.stdout.includes(`/private${work}`))
 
-  // 2. 根外目录一律拒绝。
+  // 2. 根外目录一律拒绝，并且说清允许的根——不然人只能去翻代码才知道该声明什么。
   const outside = await run({ work: home, command: 'echo nope' })
   assert.equal(outside.status, 403)
+  assert.match(String(outside.payload?.error ?? ''), /允许的根/)
+  // 列出来的是声明过的根（不是这次的工作目录）：根就是 root。
+  assert.ok(String(outside.payload?.error ?? '').includes(root) || String(outside.payload?.error ?? '').includes(`/private${root}`))
 
   // 3. 平台凭据不进入子进程；PATH 照常。
   const env = await run({ work, command: 'printenv GITHUB_TOKEN || true; printenv PATH >/dev/null && echo path-ok' })

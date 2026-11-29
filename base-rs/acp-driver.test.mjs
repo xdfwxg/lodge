@@ -106,6 +106,24 @@ try {
   assert.equal(autoDigest.stopReason, 'completed', 'auto 租约下权限请求不等人')
   assert.equal(autoDigest.receipt.submissions[0]?.submissionId, 'sub-acp-1')
 
+  // 4. 空闲预算：一直不出字就停，不等墙上时间（这里是一分钟）。
+  const idleBot = await bot({ lease: { scope: { read: [], write: [], exec: false, network: [] }, budget: { idleMs: 1200, maxMs: 60_000 } } })
+  const idleGroup = (await client.createGroup({ name: 'ACP 静默房', memberIds: [idleBot.id] })).group
+  await client.setupGroup(idleGroup.id, {
+    action: 'complete',
+    cwd: dataDir,
+    bulletin: 'acp idle',
+    defaultResponder: { kind: 'member', botId: idleBot.id },
+    followMentions: false,
+  })
+  const idleMessages = async () => (await client.threadMessages(idleGroup.threadId)).messages
+  from = (await idleMessages()).length
+  await client.sendGroupMessage(idleGroup.id, '慢')
+  await waitFor(async () => (await idleMessages()).slice(from).some(message => message.kind === 'stopped'
+    && String(message.text).includes('没有动静')), 'idle budget stops a silent acp turn')
+  const idleDigest = (await idleMessages()).slice(from).find(message => message.kind === 'digest')?.digest
+  assert.equal(idleDigest?.stopReason, 'stopped')
+
   console.log('base-rs acp driver: ok')
 } finally {
   child.kill('SIGTERM')

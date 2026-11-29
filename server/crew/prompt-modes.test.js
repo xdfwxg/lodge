@@ -8,6 +8,10 @@ test('the three role prompts are the latest contract', () => {
   assert.match(lead, /你是规划师，对接执行官、验收员/)
   assert.match(lead, /不写文件、不验收/)
   assert.match(lead, /任务很小就一步交付，不为流程硬拆阶段/)
+  // 规划师不写验收命令：验收方式只有 evidence（带输入→输出例子）和 judgment（带理由）两种。
+  assert.match(lead, /写 evidence，并给一组能原样重跑的例子/)
+  assert.match(lead, /命令由执行官交回时给/)
+  assert.doesNotMatch(lead, /能机器判定的写命令/)
   const worker = ROLE_DEFINITIONS.worker.prompt
   assert.match(worker, /你是执行官，交付给验收员/)
   assert.match(worker, /卡住找规划师/)

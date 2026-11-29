@@ -79,6 +79,8 @@ pub struct TurnInputs {
     pub engine_binary: Option<PathBuf>,
     /// 这回合要连的本机端口（MCP 提供方，比如电脑操作桥）；只在这些端口上放行回环。
     pub local_ports: Vec<u16>,
+    /// 引擎自己的会话目录：跨回合保留，落在基座数据目录里；只放开这一份。
+    pub session_home: Option<PathBuf>,
 }
 
 /// 一次回合的边界。值一旦建好就不再变，反序列化不了也不需要。
@@ -116,6 +118,10 @@ pub struct TurnSandbox {
     engine_binary: Option<PathBuf>,
     /// 走代理时额外放行的本机端口（MCP 提供方）；整轮不出网时不放行任何本机端口。
     local_ports: Vec<u16>,
+    /// 引擎自己的会话目录：在基座数据目录里，规则里排在最后单独放开。
+    session_home: Option<PathBuf>,
+    /// 被 deny 盖住但确实可写的根：规则里排在 deny 之后重新放开。
+    late_allow: Vec<PathBuf>,
 }
 
 impl TurnSandbox {
@@ -127,7 +133,20 @@ impl TurnSandbox {
         };
         let scratch_root = std::env::temp_dir().join("lodge-turns");
         let scratch = Scratch::create(scratch_root.join(&inputs.turn_id))?;
-        let writable = writable_roots(&work, scratch.path(), inputs.allow_work_write);
+        let mut writable = writable_roots(&work, scratch.path(), inputs.allow_work_write);
+        // 引擎会话目录：建出来，写进去；只放开这一个目录，基座数据目录其余部分仍然读不到。
+        let session_home = match &inputs.session_home {
+            Some(dir) => {
+                std::fs::create_dir_all(dir)
+                    .map_err(|error| format!("引擎会话目录建不起来：{error}"))?;
+                let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.clone());
+                if !writable.contains(&real) {
+                    writable.push(real.clone());
+                }
+                Some(real)
+            }
+            None => None,
+        };
         let mut candidates: Vec<PathBuf> = inputs.other_worktrees.iter().map(PathBuf::from).collect();
         if !inputs.base_dir.trim().is_empty() {
             candidates.push(PathBuf::from(&inputs.base_dir));
@@ -137,7 +156,16 @@ impl TurnSandbox {
                 candidates.push(home.join(relative));
             }
         }
-        let read_deny = deny_roots(candidates, &work, &writable);
+        let read_deny = deny_roots(candidates, &work);
+        // 被 deny 盖住、又确实可写的那些根：规则里排在 deny 之后重新放开（最后匹配生效）。
+        // 工作副本（在 HOME 或基座目录下时）、引擎会话目录（在基座数据目录里）都走这一条。
+        let mut late_allow: Vec<PathBuf> = writable
+            .iter()
+            .filter(|root| read_deny.iter().any(|deny| root.starts_with(deny) && *root != deny))
+            .cloned()
+            .collect();
+        late_allow.sort();
+        late_allow.dedup();
         let scratch_deny = path_forms(&scratch_root);
         let scratch_allow = path_forms(scratch.path());
         let git_deny = git_deny_roots(&work);
@@ -217,6 +245,8 @@ impl TurnSandbox {
             engine_home,
             engine_binary: inputs.engine_binary.clone(),
             local_ports,
+            session_home,
+            late_allow,
         })
     }
 
@@ -312,6 +342,17 @@ impl TurnSandbox {
         self.engine_home.as_deref()
     }
 
+    /// 引擎会话目录：跨回合保留，规则里最后单独放开。
+    pub fn session_home(&self) -> Option<&Path> {
+        self.session_home.as_deref()
+    }
+
+    /// 排在 deny 之后放开的可写根：工作副本（在 HOME/基座目录下时）和引擎会话目录。
+    #[cfg_attr(windows, allow(dead_code))]
+    pub fn late_allow(&self) -> &[PathBuf] {
+        &self.late_allow
+    }
+
     /// 引擎入口：Windows 沙箱按它给专用账户授权读。
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn engine_binary(&self) -> Option<&Path> {
@@ -366,7 +407,7 @@ fn writable_roots(work: &Path, scratch: &Path, allow_work_write: bool) -> Vec<Pa
 /// 读不到：别人的工作副本、基座数据目录、用户密钥目录。
 /// 一条规则如果会挡住自己（目标包含某个可写根，或者就是工作副本本身），不成立也不收：
 /// 它挡不住别人，只会弄坏自己的回合。
-fn deny_roots(candidates: Vec<PathBuf>, work: &Path, writable: &[PathBuf]) -> Vec<PathBuf> {
+fn deny_roots(candidates: Vec<PathBuf>, work: &Path) -> Vec<PathBuf> {
     let mut deny = Vec::new();
     for candidate in candidates {
         if candidate.as_os_str().is_empty() {
@@ -377,12 +418,8 @@ fn deny_roots(candidates: Vec<PathBuf>, work: &Path, writable: &[PathBuf]) -> Ve
         if forms.iter().all(|form| form == work) {
             continue;
         }
-        if forms
-            .iter()
-            .any(|form| writable.iter().any(|root| root.starts_with(form)))
-        {
-            continue;
-        }
+        // 整个候选照挡，不因为里面某个子目录可写就整片放过——那会把基座数据目录一起放开，
+        // 连同库和别的成员的会话。确实要写的那几份从 `late_allow` 里排在 deny 之后单独放开。
         deny.extend(forms);
     }
     canonical_dedup(deny)
@@ -528,33 +565,47 @@ mod tests {
     }
 
     #[test]
-    fn a_deny_rule_that_would_block_the_work_copy_is_dropped() {
-        let writable = vec![PathBuf::from("/tmp/work")];
-        let denied = deny_roots(
-            vec![
-                PathBuf::from("/tmp/work"),
-                PathBuf::from("/tmp"),
-                PathBuf::from("/tmp/sibling"),
-            ],
-            Path::new("/tmp/work"),
-            &writable,
-        );
-        assert!(!denied.contains(&PathBuf::from("/tmp/work")), "the work copy itself");
-        assert!(!denied.contains(&PathBuf::from("/tmp")), "an ancestor of the work copy");
-        assert!(denied.contains(&PathBuf::from("/tmp/sibling")), "a sibling stays denied");
+    fn a_work_copy_inside_a_denied_dir_is_re_allowed_after_the_deny() {
+        // 工作副本落在被挡的目录（HOME、基座数据目录）里：整片照挡，工作副本单独放回来。
+        // 以前是“有子目录可写就整片不挡”，那会把基座数据目录（库、别的成员的会话）一起放开。
+        let root = temp_root("late-allow");
+        let base = root.join("base");
+        let work = base.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&base).unwrap();
+        let plan = TurnSandbox::plan(TurnInputs {
+            turn_id: format!("late-allow-{}", std::process::id()),
+            work: work.display().to_string(),
+            other_worktrees: Vec::new(),
+            base_dir: base.display().to_string(),
+            home: None,
+            network: Network::Open,
+            file_bytes: None,
+            processes: None,
+            strict: false,
+            allow_work_write: true,
+            engine_binary: None,
+            local_ports: Vec::new(),
+            session_home: None,
+        })
+        .unwrap();
+        let base_real = std::fs::canonicalize(&base).unwrap();
+        let work_real = std::fs::canonicalize(&work).unwrap();
+        assert!(plan.read_deny().contains(&base_real), "the data dir stays denied");
+        assert!(plan.late_allow().contains(&work_real), "the work copy is re-allowed after the deny");
+        drop(plan);
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
-    fn the_base_dir_and_secrets_are_denied_but_never_the_work_copy_inside_them() {
+    fn secrets_are_denied_and_the_work_copy_outside_them_is_not() {
         let home = PathBuf::from("/Users/someone");
-        let writable = vec![home.join("repo")];
         let denied = deny_roots(
             vec![home.join(".ssh"), PathBuf::from("/Users/someone")],
-            &home.join("repo"),
-            &writable,
+            Path::new("/Users/someone/repo"),
         );
         assert!(denied.contains(&home.join(".ssh")));
-        assert!(!denied.iter().any(|path| home.join("repo").starts_with(path)));
+        assert!(denied.contains(&home), "the home root itself is denied; the repo comes back late");
     }
 
     #[test]
@@ -601,15 +652,41 @@ mod tests {
     }
 
     #[test]
-    fn a_deny_rule_is_dropped_when_only_the_realpath_form_contains_the_work_copy() {
-        // 工作目录以 realpath 给进来，基座目录是 /var 字面路径：不能把自己挡死。
+    fn a_sibling_worktree_under_temp_is_denied_even_though_temp_is_writable() {
+        // 房间副本就算落在 /tmp 下，别人的副本也必须是不可读写：
+        // 只读角色不能靠“临时目录可写”绕过去改队友的工作树。
+        let root = temp_root("sibling-temp");
+        let work = root.join("area").join("one");
+        let sibling = root.join("area").join("two");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&sibling).unwrap();
+        let scratch = root.join("scratch");
+        let roots = writable_roots(&work, &scratch, false);
+        assert!(
+            roots.iter().any(|path| path == &std::env::temp_dir() || path == std::path::Path::new("/tmp")),
+            "temp itself is still writable for caches and sockets"
+        );
+        let deny = deny_roots(vec![sibling.clone()], &work);
+        assert!(deny.contains(&sibling), "a sibling copy under temp stays denied");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn the_work_copy_stays_usable_under_both_path_forms() {
+        // 工作目录以 realpath 给进来，基座目录是 /var 字面路径：挡照样挡，放回来的必须两种形态都在。
         let root = temp_root("deny-forms");
         let work = root.join("work");
         std::fs::create_dir_all(&work).unwrap();
         let real_work = std::fs::canonicalize(&work).unwrap();
         let writable = writable_roots(&real_work, &root.join("scratch"), true);
-        let denied = deny_roots(vec![root.clone()], &real_work, &writable);
-        assert!(denied.is_empty(), "an ancestor of the real work copy must not be denied");
+        let denied = deny_roots(vec![root.clone()], &real_work);
+        assert!(denied.iter().any(|path| real_work.starts_with(path)), "the parent is denied");
+        let late: Vec<PathBuf> = writable
+            .iter()
+            .filter(|candidate| denied.iter().any(|path| candidate.starts_with(path) && *candidate != path))
+            .cloned()
+            .collect();
+        assert!(late.contains(&real_work), "the work copy comes back after the deny");
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -644,6 +721,7 @@ mod tests {
             allow_work_write: true,
             engine_binary: None,
             local_ports: Vec::new(),
+            session_home: None,
         })
         .unwrap();
         for relative in SECRET_PATHS {
@@ -653,6 +731,42 @@ mod tests {
                 "{relative} must be readable-denied"
             );
         }
+        drop(plan);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_member_session_dir_is_created_and_writable_inside_the_denied_data_dir() {
+        let root = temp_root("session-home");
+        let work = root.join("work");
+        let base = root.join("base");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&base).unwrap();
+        let session = base.join("engines").join("bot-1");
+        let plan = TurnSandbox::plan(TurnInputs {
+            turn_id: format!("sessions-{}", std::process::id()),
+            work: work.display().to_string(),
+            other_worktrees: Vec::new(),
+            base_dir: base.display().to_string(),
+            home: None,
+            network: Network::Open,
+            file_bytes: None,
+            processes: None,
+            strict: false,
+            allow_work_write: true,
+            engine_binary: None,
+            local_ports: Vec::new(),
+            session_home: Some(session.clone()),
+        })
+        .unwrap();
+        assert!(session.is_dir(), "the session dir is created for the CLI");
+        let real = std::fs::canonicalize(&session).unwrap();
+        assert!(plan.session_home().is_some());
+        assert!(plan.writable().contains(&real), "the engine may write its own session");
+        // 基座数据目录整体仍然读不到；只放开这一份。
+        let base_real = std::fs::canonicalize(&base).unwrap();
+        assert!(plan.read_deny().contains(&base_real));
+        assert!(plan.late_allow().contains(&real));
         drop(plan);
         std::fs::remove_dir_all(&root).ok();
     }
@@ -672,6 +786,7 @@ mod tests {
             allow_work_write: true,
             engine_binary: None,
             local_ports: Vec::new(),
+            session_home: None,
         })
         .unwrap();
         let scratch = plan.scratch().to_path_buf();

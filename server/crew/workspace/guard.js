@@ -1,13 +1,26 @@
-import { restoreWorktree, snapshotWorktrees } from './git.js'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { changedFilesOf, readChangedContents, restoreWorktree, revertPaths, snapshotWorktrees } from './git.js'
 
 // 成员 shell 的工作副本边界：一个人说话时，别人的工作树应当保持原样。
-// 基座没有 OS 沙箱时，这里在每回合结束后对账；越界改动退回，并留下一条系统消息。
+// 沙箱之外的第二道网：每回合收结果时对账，越界改动退回，并留下一条系统消息。
+// 基线在**每回合结束后**重拍（turn-capture），不是只在开阶段/发起复核时拍——
+// 否则执行官返工一轮之后，规划师那几秒的回合会拿旧快照比，把执行官的改动算成越界。
 // 它挡不住家目录和房间之外的绝对路径，只守住房间自己的工作树。
 const baselines = new Map()
 
+const snapshotWithChanges = room => {
+  const entries = snapshotWorktrees(room)
+  for (const entry of entries.values()) {
+    entry.changes = changedFilesOf(entry.path)
+    entry.contents = readChangedContents(entry.path, [...entry.changes.keys()])
+  }
+  return entries
+}
+
 export const beginWriteGuard = room => {
   if (room?.workspace?.provider !== 'git') return
-  const entries = snapshotWorktrees(room)
+  const entries = snapshotWithChanges(room)
   if (entries.size > 0) baselines.set(room.id, entries)
 }
 
@@ -40,7 +53,7 @@ export const guardTurn = (room, actingMemberId, { others = true } = {}) => {
   if (current.size === 0) return []
   const baseline = baselines.get(room.id)
   if (baseline === undefined) {
-    baselines.set(room.id, current)
+    baselines.set(room.id, snapshotWithChanges(room))
     return []
   }
   const violations = []
@@ -52,12 +65,16 @@ export const guardTurn = (room, actingMemberId, { others = true } = {}) => {
     if (before === undefined) continue
     if (now.head === before.head && now.status === before.status) continue
     let reverted = false
-    // 基线是干净的才敢回退；本来就带着改动的工作树，交给人看。
     if (before.status === '' && now.head === before.head) {
+      // 对手副本本来是干净的：整树退回最省事。
       try {
         restoreWorktree(now.path, before.head)
         reverted = true
       } catch {}
+    } else {
+      // 对方副本本来就有未提交的改动：只退这一回合多出来的那几处，
+      // 它自己没提交的版本按基线内容原样写回去。分不清（内容没收下、写回失败）才交给人。
+      reverted = revertTouchedPaths({ now, before })
     }
     violations.push({
       memberId,
@@ -66,6 +83,42 @@ export const guardTurn = (room, actingMemberId, { others = true } = {}) => {
       reverted,
     })
   }
-  baselines.set(room.id, snapshotWorktrees(room))
+  baselines.set(room.id, snapshotWithChanges(room))
   return violations
+}
+
+// 只回退“和基线不一样”的文件：基线里有内容的写回内容，基线里没有的按未跟踪/HEAD 处理。
+const revertTouchedPaths = ({ now, before }) => {
+  const currentChanges = changedFilesOf(now.path)
+  const touched = [...currentChanges.entries()]
+    .filter(([file, hash]) => {
+      const old = before.changes?.get(file)
+      return old === undefined || old !== hash
+    })
+    .map(([file]) => file)
+  if (touched.length === 0) return true
+  let ok = true
+  const checkout = []
+  for (const file of touched) {
+    const content = before.contents?.get(file)
+    if (content !== undefined) {
+      try {
+        writeFileSync(join(now.path, file), content)
+      } catch {
+        ok = false
+      }
+      continue
+    }
+    // 基线里本来就有这个改动、但内容没收下（太大/读不了）：不知道原来是什么，交给人。
+    if (before.changes?.has(file)) {
+      ok = false
+      continue
+    }
+    checkout.push(file)
+  }
+  if (checkout.length > 0) {
+    const result = revertPaths({ path: now.path, files: checkout })
+    if (result.failed.length > 0) ok = false
+  }
+  return ok
 }

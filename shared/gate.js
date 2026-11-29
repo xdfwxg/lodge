@@ -1,6 +1,7 @@
 import { judgmentFromGate } from './judgment.js'
 import { normalizeAskDecision } from './decision.js'
 import { normalizeCrewProposal } from './crew-proposal.js'
+import { clauseIdOf, evidenceExamplesOf, proseExpectOf } from './contract.js'
 
 // 房间内置工具只用这一个 MCP 服务；规划和验收拿它提交判定，不拿外部工具。
 export const GATE_SERVER_NAME = 'lodge_gate'
@@ -18,6 +19,7 @@ export const GATE_TOOL_NAMES = Object.freeze({
 const REWIND_TOOL = 'rewind_stage'
 const STOP_TOOL = 'stop_round'
 const RESUME_TOOL = 'resume_round'
+const AMEND_TOOL = 'amend_acceptance'
 
 const qualifiedNames = tool => [
   `${GATE_SERVER_NAME}_${tool}`,
@@ -50,7 +52,7 @@ const containsToolName = (text, tool) => {
 
 export const isGateToolName = name => {
   const text = String(name ?? '')
-  return [...Object.keys(GATE_TOOL_NAMES), REWIND_TOOL, STOP_TOOL, RESUME_TOOL].some(tool => containsToolName(text, tool))
+  return [...Object.keys(GATE_TOOL_NAMES), REWIND_TOOL, STOP_TOOL, RESUME_TOOL, AMEND_TOOL].some(tool => containsToolName(text, tool))
 }
 
 const parseInput = value => {
@@ -137,7 +139,27 @@ export const workSubmissionOf = calls => {
       .filter(item => item !== '')
       .slice(0, 50)
     if (summary === '' || files.length === 0) continue
-    return { summary, files }
+    // 执行官认领这一步的哪几条契约要求：平台拿它和阶段的 clauseIds 做集合对账，
+    // 不靠验收员从整段 diff 里反推“做没做”。
+    // 契约 id 是归一化过的（小写、去重）；执行官写 `C1`/`c-1` 也认成同一条。
+    const outcomes = [...new Set((Array.isArray(input.outcomes) ? input.outcomes : [])
+      .map(item => (typeof item === 'string' ? clauseIdOf(item) : ''))
+      .filter(item => item !== '')
+      .slice(0, 50))]
+    // 每条要求怎么证明：执行官给一条命令，平台在起点和交付上各跑一次。
+    const seen = new Set()
+    const checks = []
+    for (const item of Array.isArray(input.checks) ? input.checks : []) {
+      const outcomeId = typeof item?.outcomeId === 'string' ? clauseIdOf(item.outcomeId) : ''
+      const command = typeof item?.command === 'string' ? item.command.trim().slice(0, 300) : ''
+      if (outcomeId === '' || command === '') continue
+      const key = `${outcomeId}\n${command}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      checks.push({ outcomeId, command })
+      if (checks.length >= 50) break
+    }
+    return { summary, files, outcomes, checks }
   }
   return null
 }
@@ -166,6 +188,39 @@ export const submitPlanOf = calls => {
     const input = parseInput(call?.input)
     if (input === null) return { error: '方案的 JSON 读不出来' }
     return normalizeCrewProposal(input)
+  }
+  return null
+}
+
+// 验收员指出某条要求既没被检查盯住、也不该交给人时，规划师改这条要求的验收方式。
+export const amendAcceptanceOf = calls => {
+  if (!Array.isArray(calls)) return null
+  for (const call of [...calls].reverse()) {
+    if (!exactToolName(call?.name, AMEND_TOOL) || refused(call)) continue
+    const input = parseInput(call?.input)
+    if (input === null) return { error: '改契约的 JSON 读不出来' }
+    const outcomeId = String(input.outcomeId ?? '').trim().slice(0, 40)
+    if (outcomeId === '') return { error: '缺少 outcomeId：要改契约里的哪条要求' }
+    if (input.kind === 'evidence') {
+      const examples = evidenceExamplesOf({
+        examples: Array.isArray(input.examples)
+          ? input.examples
+          : (input.input === undefined && input.expect === undefined ? undefined : [{ input: input.input, expect: input.expect }]),
+      })
+      if (examples === null) return { error: '改成要检查证明时，要给一组例子：examples 里每项写 input（一条能原样重跑的命令）和 expect（它应得的输出）' }
+      // expect 是命令打出来的字，不是描述；写成句子在平台上永远对不上。
+      const prose = examples.map(item => proseExpectOf(item.expect)).find(value => value !== '')
+      if (prose !== undefined) {
+        return { error: `例子的 expect 写成了描述：「${prose}」。expect 必须是命令原样打印出来的内容；描述性的句子对不上。` }
+      }
+      return { outcomeId, acceptance: { kind: 'evidence', examples } }
+    }
+    if (input.kind === 'judgment') {
+      const why = String(input.why ?? '').trim().slice(0, 300)
+      if (why === '') return { error: 'judgment 需要写清为什么机器判不了' }
+      return { outcomeId, acceptance: { kind: 'judgment', why } }
+    }
+    return { error: 'kind 只能是 evidence 或 judgment' }
   }
   return null
 }

@@ -31,6 +31,15 @@ test('contract coverage takes the clause id, or the requirement text when the id
     requirements,
     coverage: [{ item: '导出能用', evidence: '点了导出，下载到 CSV' }],
   }), [])
+  // id 自己起了个名字、说的话是这条要求：也算覆盖——判定的是工作，不是标签。
+  assert.deepEqual(coverageGapsOf({
+    requirements,
+    coverage: [{ clauseId: 'myslug', item: '导出能用', evidence: '点了导出，下载到 CSV' }],
+  }), [])
+  assert.deepEqual(coverageGapsOf({
+    requirements,
+    coverage: [{ clauseId: 'myslug', item: '另一件事', evidence: '无关' }],
+  }).length, requirements.length)
   // 写的是另一件事（哪怕相关）：还是缺口。
   assert.deepEqual(coverageGapsOf({
     requirements,

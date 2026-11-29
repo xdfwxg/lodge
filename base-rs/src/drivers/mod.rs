@@ -461,10 +461,33 @@ pub(crate) async fn wait_ask(
 /// 驱动每轮把房间最近的对话带上：两个 CLI 驱动都靠这一条共享事实，
 /// 不依赖 CLI 自己的会话，模型换代或会话结束都不影响房间记忆。
 pub(crate) fn thread_context(app: &App, thread_id: &str) -> String {
+    thread_context_since(app, thread_id, None, None, 12).0
+}
+
+/// 接着上一回合说时只补它没见过的消息：`after` 是上一回合提示词里最后带上的一条消息 id。
+/// 返回（正文, 水位）：水位是这次看到的最后一条消息，下次接着往前推。
+/// `self_id` 是正在说话的成员：续跑时它自己的话不再重复带给它；`limit` 是带几条成员文本。
+pub(crate) fn thread_context_since(
+    app: &App,
+    thread_id: &str,
+    after: Option<&str>,
+    self_id: Option<&str>,
+    limit: usize,
+) -> (String, Option<String>) {
     // 活动与 digest 也占行数，所以多取一些，再只留最近 12 条成员文本。
     let Ok(messages) = app.store.thread_messages(thread_id, 60) else {
-        return String::new();
+        return (String::new(), None);
     };
+    // 水位：这一回合提示词里最后带上的一条消息；下一回合只补它之后的。
+    let watermark = messages
+        .iter()
+        .filter_map(|message| message.get("id").and_then(serde_json::Value::as_str))
+        .next_back()
+        .map(str::to_string);
+    let start = after.and_then(|id| messages.iter().position(|message| {
+        message.get("id").and_then(serde_json::Value::as_str) == Some(id)
+    })).map(|index| index + 1).unwrap_or(0);
+    let messages = messages.into_iter().skip(start).collect::<Vec<_>>();
     let names: std::collections::HashMap<String, String> = app
         .store
         .bots()
@@ -495,11 +518,16 @@ pub(crate) fn thread_context(app: &App, thread_id: &str) -> String {
             .and_then(|from| from.get("botId"))
             .and_then(serde_json::Value::as_str)
             .unwrap_or("");
+        // 接着自己上一回合说时，自己的话已经在那段会话里，不再重复带。
+        if self_id.is_some() && Some(bot_id) == self_id {
+            continue;
+        }
         let name = names.get(bot_id).map(String::as_str).unwrap_or("成员");
         let text: String = text.chars().take(400).collect();
         lines.push(format!("{name}：{text}"));
     }
-    lines.join("\n")
+    let text = lines.into_iter().rev().take(limit).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+    (text, watermark)
 }
 
 /// 进程没有给出终态就退出时的原因：优先用 stderr 尾巴，没有才用兜底句。
@@ -523,5 +551,102 @@ pub(crate) fn time_limit_text(max_ms: u64) -> String {
         format!("{} 分钟", max_ms / 60_000)
     } else {
         format!("{:.1} 秒", max_ms as f64 / 1000.0)
+    }
+}
+
+/// 一回合到点的三种原因：整回合超时、连续没输出、还是某个工具一直没回音。
+pub(crate) enum ClockExpiry {
+    Idle(String),
+    Tool(String),
+    Wall(String),
+}
+
+/// 一个工具能安静地跑多久：构建、测试这类命令本来就不出声，
+/// 不能拿“没有输出”当成模型卡住；但也不能无限等。真房：执行官一条命令挂了一刻钟，
+/// 房间十七分钟什么都没有。五分钟没有回音就停，停的时候写清是“卡在一条命令上”。
+const TOOL_GRACE_MS: u64 = 5 * 60_000;
+
+/// 一回合的时间闸：墙上时间、连续没输出、工具在跑三条，所有驱动读同一份规则。
+/// 以前只有 pi 看空闲时间；claude / codex 挂住时要等墙上预算（四小时）才收口，
+/// 房间的复核超时先到，只能替它收尸——一个静默的回合挂了一小时。
+pub(crate) struct TurnClock {
+    deadline: tokio::time::Instant,
+    idle_deadline: tokio::time::Instant,
+    tool_deadline: Option<tokio::time::Instant>,
+    open_tools: usize,
+}
+
+impl TurnClock {
+    pub(crate) fn start(budget: &crate::model::TurnBudget) -> Self {
+        let now = tokio::time::Instant::now();
+        Self {
+            deadline: now + Duration::from_millis(budget.max_ms),
+            idle_deadline: now + Duration::from_millis(budget.idle_ms),
+            tool_deadline: None,
+            open_tools: 0,
+        }
+    }
+
+    /// 下一次读超时等哪一刻：工具在跑时只等工具的回音上限，不再按“模型没动静”算。
+    pub(crate) fn wait_until(&self) -> tokio::time::Instant {
+        match self.tool_deadline {
+            Some(tool_deadline) => self.deadline.min(tool_deadline),
+            None => self.deadline.min(self.idle_deadline),
+        }
+    }
+
+    /// 读到一行输出：空闲计时重新开始，墙上时间不重置。
+    /// 等人回答审批卡的时间不算“没动静”：等待结束后也要 touch 一次。
+    pub(crate) fn touch(&mut self, budget: &crate::model::TurnBudget) {
+        if self.open_tools == 0 {
+            self.idle_deadline = tokio::time::Instant::now() + Duration::from_millis(budget.idle_ms);
+        }
+    }
+
+    /// 一个工具开始了：这段时间里的安静是命令在跑，不是模型卡住。
+    pub(crate) fn open_tool(&mut self) {
+        self.open_tools += 1;
+        if self.tool_deadline.is_none() {
+            self.tool_deadline =
+                Some(tokio::time::Instant::now() + Duration::from_millis(TOOL_GRACE_MS));
+        }
+    }
+
+    /// 工具回来了：最后一件工具收尾时重新开始空闲计时。
+    pub(crate) fn close_tool(&mut self, budget: &crate::model::TurnBudget) {
+        self.open_tools = self.open_tools.saturating_sub(1);
+        if self.open_tools == 0 {
+            self.tool_deadline = None;
+            self.touch(budget);
+        }
+    }
+
+    /// 到点了，说清是哪一条：把“模型卡住”写成“预算用完”，房间会按错的方法修。
+    pub(crate) fn expired(&self, budget: &crate::model::TurnBudget) -> ClockExpiry {
+        let now = tokio::time::Instant::now();
+        if now >= self.deadline {
+            return ClockExpiry::Wall(format!(
+                "这一回合超过时间上限（{}）；停在半路。",
+                time_limit_text(budget.max_ms)
+            ));
+        }
+        if let Some(tool_deadline) = self.tool_deadline {
+            if now >= tool_deadline {
+                return ClockExpiry::Tool(format!(
+                    "一个工具跑了 {} 分钟没有回音；这一回合先停。",
+                    TOOL_GRACE_MS / 60_000
+                ));
+            }
+        }
+        if budget.idle_ms >= 60_000 {
+            return ClockExpiry::Idle(format!(
+                "Agent {} 分钟没有动静；这一回合先停。",
+                budget.idle_ms / 60_000
+            ));
+        }
+        ClockExpiry::Idle(format!(
+            "Agent {} 秒没有动静；这一回合先停。",
+            budget.idle_ms as f64 / 1000.0
+        ))
     }
 }

@@ -11,6 +11,7 @@ import {
   transitionAssignment,
 } from '../../../assignments.js'
 import { leadMemberOf, workerIds } from '../../../room-members.js'
+import { closeDecisionHandoff } from './planner-turn.js'
 import { systemNotice } from '../../../notices.js'
 import { MAX_STAGE_REWORKS } from '../delivery/relay.js'
 import { PLANNER_DECISION_KIND } from '../../../../../shared/states.js'
@@ -129,6 +130,14 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
     store.updateRound(roomId, current => {
       current.lastPlannerDecision = { stage: stageIndex, verdictId, kind: judgment.decision, judgment, at: Date.now() }
       return { events: [] }
+    })
+    // 这次答复用掉了派给规划师的那份交接：不结掉，界面会一直以为平台手上还有活。
+    closeDecisionHandoff({
+      store,
+      roomId,
+      stageIndex,
+      memberId: lead ?? '',
+      turnId: turn?.turnId ?? null,
     })
     // 合并冲突要人拍板；规划师自动返工会把冲突清掉，等于替人做了决定。
     if (room.mergeConflict?.stage === stageIndex) return true

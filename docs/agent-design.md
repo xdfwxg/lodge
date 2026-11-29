@@ -70,6 +70,7 @@
 | 交接棒由系统递，模型不决定下一棒 | 工作室由 `rooms/studio/delivery/relay.js` 决定，聊天室按公平顺序（每人先说一次，再立场互补，最后随机）；`@` 只在 `kernel/live/bus.js` 的 `send` 里生成；两种房间建房时基座 `followMentions: false` | `relay.test.js`、`planner-flow.test.js`、`review-flow.test.js`、`worker-capture.test.js`、`integration-flow.test.js`、`live-chat-room.test.js`、`engine.test.js`、`room-create.test.js` |
 | 非法状态跃迁写不进去 | `shared/states.js` + `assignments.js` + `kernel/round.js` | `states.test.js`、`assignments.test.js` |
 | 阶段最多 3 步、每一步要有交付物、成员增删有约束 | `rooms/create/input.js`、`members/add.js`、`members/remove.js` | `rooms/create/room-create.test.js`、`members/add.test.js`、`members/remove.test.js` |
+| 契约的每条要求都有验收方式：能亲眼看到的带「输入 → 输出」例子，只能人判的写理由；没有例子的方案在提交时退回 | `shared/contract.js`、`shared/crew-proposal.js`、`gate/mcp-server.js` | `contract.test.js`、`crew-proposal.test.js`、`mcp-server.test.js` |
 | 验收要有结果证据、覆盖表、亲手验过的工具痕迹和 quorum | `rooms/studio/acceptance/gates.js`、`verifiers.js`、`coverage.js`、`verification-proof.js`、`runtime/result.js` | `gates.test.js`、`verifiers.test.js`、`coverage.test.js`、`verification-proof.test.js` |
 | 高风险默认双厂商验收；误放率高的模型不进验收员池 | `rooms/studio/plan/apply-plan.js`、`shared/verifier-pool.js` | `apply-plan.test.js`、`verifier-pool.test.js` |
 | 退回必须挂到一条会失败的检查；没有 check 的 blocker/major 降为 minor | `shared/judgment.js`、`gate/mcp-server.js`、`review-prompts.js` | `judgment.test.js`、`mcp-server.test.js` |

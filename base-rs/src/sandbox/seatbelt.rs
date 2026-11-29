@@ -28,6 +28,7 @@ pub fn render(
     scratch_deny: &[PathBuf],
     scratch_allow: &[PathBuf],
     git_deny: &[PathBuf],
+    late_allow: &[PathBuf],
     network: &Network,
     local_ports: &[u16],
 ) -> String {
@@ -89,6 +90,12 @@ pub fn render(
         .iter()
         .map(|path| format!("(allow file-read* file-write* (subpath \"{}\"))\n", escape(path)))
         .collect::<String>();
+    // 被 deny 盖住、又确实可写的根（工作副本、引擎会话目录）：排在最后重新放开。
+    // 别的成员、基座的库仍然读不到——只放开这几份。
+    let late_allow_rules = late_allow
+        .iter()
+        .map(|path| format!("(allow file-read* file-write* (subpath \"{}\"))\n", escape(path)))
+        .collect::<String>();
     format!(
         "(version 1)\n\
          (deny default)\n\
@@ -105,7 +112,8 @@ pub fn render(
          {git_rules}\
          {scratch_deny_rules}\
          {scratch_root_literal}\
-         {scratch_allow_rules}",
+         {scratch_allow_rules}\
+         {late_allow_rules}",
     )
 }
 
@@ -162,6 +170,7 @@ mod tests {
             &[PathBuf::from("/tmp/lodge-turns")],
             &[PathBuf::from("/tmp/lodge-turns/turn-1")],
             &[PathBuf::from("/tmp/work/.git")],
+            &[],
             &network,
             &[],
         )
@@ -185,6 +194,32 @@ mod tests {
     }
 
     #[test]
+    fn the_member_session_dir_is_allowed_after_the_base_dir_deny() {
+        // 引擎的会话目录在基座数据目录里：先整片拒绝，再单独放开这一份。
+        let base = PathBuf::from("/tmp/base");
+        let session = PathBuf::from("/tmp/base/engines/bot-1");
+        let text = render(
+            &[PathBuf::from("/tmp/work")],
+            &[base.clone()],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[session.clone()],
+            &Network::Open,
+            &[],
+        );
+        let deny = text
+            .find("(deny file-read* file-write* (subpath \"/tmp/base\"))")
+            .expect("the data dir is denied");
+        let allow = text
+            .find("(allow file-read* file-write* (subpath \"/tmp/base/engines/bot-1\"))")
+            .expect("the session dir is allowed");
+        assert!(allow > deny, "last match wins: the session dir must come after the deny");
+    }
+
+    #[test]
     fn the_network_rule_follows_the_plan() {
         let proxied = sample(Vec::new(), Network::Proxy { port: 4567 });
         assert!(proxied.contains("(deny network-outbound)"));
@@ -199,6 +234,7 @@ mod tests {
     fn declared_local_services_are_reachable_without_opening_the_network() {
         let text = render(
             &[PathBuf::from("/tmp/work")],
+            &[],
             &[],
             &[],
             &[],
@@ -224,7 +260,7 @@ mod tests {
     #[test]
     fn quotes_and_backslashes_cannot_break_out_of_a_rule() {
         let odd = PathBuf::from("/tmp/we\"ird\\name");
-        let text = render(&[odd], &[], &[], &[], &[], &[], &[], &Network::Open, &[]);
+        let text = render(&[odd], &[], &[], &[], &[], &[], &[], &[], &Network::Open, &[]);
         assert!(text.contains("we\\\"ird\\\\name"));
     }
 }

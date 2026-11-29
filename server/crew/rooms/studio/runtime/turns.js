@@ -14,6 +14,19 @@ import { stopAdviceReady } from '../plan/stop-advice.js'
 import { systemNotice } from '../../../notices.js'
 import { leadMemberOf } from '../../../room-members.js'
 import { conflictRepairPrompt } from '../delivery/conflict-repair.js'
+import { invalidatesChecks } from '../../../../../shared/contract.js'
+import { probeExamples } from '../acceptance/acceptance-checks.js'
+import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
+
+// 改契约的那一刻先验例子：在验收员的复核副本上跑一遍。
+// 拿不到副本就不验（不能凭空判死），拿到就以命令打出来的字为准。
+const probeAmendedExamples = async ({ room, acceptance, runCommand }) => {
+  const verifier = (room.members ?? []).find(member => member.roleKind === 'verifier')
+  const cwd = verifier === undefined ? undefined : room.worktrees?.[verifier.id]
+  if (typeof cwd !== 'string' || cwd === '') return null
+  const summary = await probeExamples({ examples: acceptance.examples, cwd, ...(typeof runCommand === 'function' ? { runCommand } : {}) })
+  return summary?.status === 'mismatched' ? summary : null
+}
 
 // 实时房间的回合副作用：证据捕获、验收命令、复核请求。
 export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMember, askPlanner = null, files, expireCards = null, writeDiagnostic = null, confirmStage = null, applyPlan = null, adjustModel = null, rewindStage = null, stopRound = null, resumeRound = null, screenshots = null, attachments = null, setMembers = null, runCommand = null }) => {
@@ -64,6 +77,95 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     advanceStage: confirmStage,
     ...(runCommand === null ? {} : { runCommand }),
   })
+  // 验收员指出某条要求既没被检查盯住、也不该交给人时，规划师改这条要求的验收方式；
+  // 平台按新方式重新复核（要检查的要求会先退回执行官补命令）。
+  const amendAcceptance = async ({ outcomeId, acceptance }) => {
+    const room = store.readRoom(roomId)
+    if (room === null) return { ok: false, error: '房间不在' }
+    const stageIndex = deliverableStageIndex(room)
+    // 只换了例子（kind 仍是 evidence）：旧命令照旧算数，验收员对同一份交付的通过也还能沿用。
+    let reusePass = false
+    const updated = store.updateRound(roomId, current => {
+      const outcome = (current.plan?.contract?.outcomes ?? []).find(item => item?.id === outcomeId)
+      if (outcome === undefined) return null
+      const previousAcceptance = outcome.acceptance
+      outcome.acceptance = acceptance
+      // 从“人判断”改成“要检查证明”：这条要求之前没有命令，等执行官给一条。
+      // 本来就是 evidence、只换了例子：旧命令照旧算数——例子由平台自己跑，
+      // 检查负责的是绑定这次改动，两件事不互相作废。
+      if (invalidatesChecks(previousAcceptance, acceptance)) {
+        current.checkFloors = { ...(current.checkFloors ?? {}), [outcomeId]: Date.now() }
+      } else {
+        reusePass = previousAcceptance?.kind === 'evidence' && acceptance.kind === 'evidence'
+      }
+      // 交回的形状重开了，可以再提醒一次补认领/补检查。
+      current.claimNudges = { ...(current.claimNudges ?? {}), [stageIndex]: 0 }
+      return { events: [{ type: 'contract.amended', payload: { outcomeId, kind: acceptance.kind, stage: stageIndex } }] }
+    })
+    if (updated === null) return { ok: false, error: '契约里没有这条要求，或契约刚变过' }
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: `验收方式已更新：[${outcomeId}] ${acceptance.kind === 'judgment' ? `改由人判断：${acceptance.why}` : '改由检查证明'}`,
+    })
+    emit?.('room', updated)
+    // 例子验真：改契约的这一刻就在现在的交付上跑一遍。
+    // 对不上只有两种结局——交付错了（退回执行官）或例子写错了（规划师必须照实改）。
+    // 不验，就只能等下一步复核再猜一次：真房为此来回两趟、白跑四分钟。
+    const probed = acceptance.kind === 'evidence' && Array.isArray(acceptance.examples)
+      ? await probeAmendedExamples({ room: updated, acceptance, runCommand })
+      : null
+    if (probed !== null) {
+      const failures = probed.failures.slice(0, 3)
+      store.appendEvent(roomId, 'contract.example_mismatch', {
+        outcomeId,
+        stage: stageIndex,
+        failures,
+      })
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: [
+          '契约已更新；按新的例子，现在的交付对不上：',
+          ...failures.map(item => `- ${sanitizeUntrusted(item.input, 200)}：期望「${sanitizeUntrusted(item.expect, 200)}」，实际「${sanitizeUntrusted(item.actual, 200)}」`),
+          '退回执行官按例子改。',
+        ].join('\n'),
+        meta: { kind: 'example_unmet', stage: stageIndex, outcomeId },
+      })
+      // 和复核退回同一条路：交付没变，实施要对上新例子。
+      const stage = updated.stages?.[stageIndex]
+      const targets = (Array.isArray(stage?.assignees) ? stage.assignees : [])
+        .filter(id => (updated.members ?? []).some(member => member.id === id && member.role === 'worker'))
+      const workers = targets.length > 0 ? targets : (updated.members ?? [])
+        .filter(member => member.role === 'worker').map(member => member.id)
+      const note = [
+        `契约里的例子改了，现在的交付对不上：`,
+        ...failures.map(item => `- ${sanitizeUntrusted(item.input, 200)}：期望「${sanitizeUntrusted(item.expect, 200)}」，实际「${sanitizeUntrusted(item.actual, 200)}」`),
+        '按例子改实现；交回时附上能复现这些例子的检查。',
+      ].join('\n')
+      for (const worker of workers) {
+        void Promise.resolve(handoff.trigger({
+          room: updated,
+          stage,
+          index: stageIndex,
+          from: leadMemberOf(updated)?.id ?? 'you',
+          to: worker,
+          reason: 'rework',
+          prompt: note,
+          rework: true,
+          nonce: `amend-example-${outcomeId}-${failures.map(item => item.input).join('|')}`,
+        })).catch(error => {
+          systemNotice({ store, roomId, text: '契约例子对不上，但重做没能交给执行官；待处理。', error })
+        })
+      }
+      return { ok: true, rework: true }
+    }
+    try {
+      await review.request(stageIndex, { recheck: true, reusePass })
+    } catch (error) {
+      systemNotice({ store, roomId, text: '契约已更新，但没能重新发起复核；待处理。', error })
+      return { ok: false, error: String(error?.message ?? error) }
+    }
+    return { ok: true }
+  }
   const plannerNudges = new Set()
   const planNudges = new Set()
   const result = createResultMarker({
@@ -164,7 +266,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     return maybeStop()
   }
 
-  const capture = createTurnCapture({ store, roomId, emit, files, state, integrator, review, routePlannerDecision, markResultReady: result.markResultReady, confirmStage, applyPlan, adjustModel, rewindStage, adviseStop, resumeRound, writeDiagnostic, setMembers, sendToMember, planNudges })
+  const capture = createTurnCapture({ store, roomId, emit, files, state, integrator, review, routePlannerDecision, markResultReady: result.markResultReady, confirmStage, applyPlan, adjustModel, rewindStage, adviseStop, resumeRound, writeDiagnostic, setMembers, sendToMember, planNudges, amendAcceptance, retryStage: stageStarter.startStage })
 
   // 每个回合结束后都看一眼：建议停下的那一轮，等最后一位在跑的成员交回后再停。
   const captureTurn = (...args) => {
@@ -177,7 +279,17 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
   }
 
   // 服务重启后以已落盘的消息为准续跑：缺回合就重新派发，待复核就重发请求，待集成就先合并。
-  const resumeOnce = createResume({ store, roomId, emit, sendToMember, integrator, review, stageStarter, markResultReady: result.markResultReady })
+  const resumeOnce = createResume({
+    store,
+    roomId,
+    emit,
+    sendToMember,
+    integrator,
+    review,
+    stageStarter,
+    markResultReady: result.markResultReady,
+    confirmStage,
+  })
 
   const resume = async options => {
     try {

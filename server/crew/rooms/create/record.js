@@ -28,6 +28,7 @@ export const buildRoomRecord = ({
   align,
   gate = null,
   policy = null,
+  verifierPreference = null,
 }) => {
   const mode = roomModeForType(roomType.id)
   const shape = mode.record({
@@ -49,6 +50,7 @@ export const buildRoomRecord = ({
   templateId,
   plan,
   independence,
+  ...(verifierPreference === null || verifierPreference === undefined ? {} : { verifierPreference }),
   members,
   chatRoom,
   ...(chatHost === null ? {} : { chatHost }),

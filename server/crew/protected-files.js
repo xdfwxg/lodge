@@ -1,5 +1,10 @@
 // 受保护文件：依赖清单、锁文件、CI/构建配置和环境文件。
 // 它们能改变整条流水线，单靠验收员“看一眼”不够；要 PASS 必须逐条确认。
+// “哪些文件算测试”在 shared/test-paths.js 定义一次；计划期也读同一份。
+import { isTestPath, normalizePath } from '../../shared/test-paths.js'
+
+export { isTestPath }
+
 const PROTECTED = [
   /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock)$/i,
   /(^|\/)(package\.json|pyproject\.toml|requirements\.txt|Cargo\.toml|go\.mod|pom\.xml|build\.gradle(?:\.kts)?|Gemfile)$/i,
@@ -16,16 +21,6 @@ const PROTECTED = [
 
 // 既有测试也是判分标准：改断言、删检查等同于改判卷的尺子。
 // 新增测试不在内——补测试是正常 TDD，削弱既有检查才是要人确认的动作。
-const TEST_FILE = /(^|\/)(?:[^/]+\.(?:test|spec)\.[cm]?[jt]sx?|[^/]+_test\.(?:go|py|rb)|test_[^/]+\.py)$/i
-const TEST_DIR = /(^|\/)(?:__tests__|tests?)\//i
-
-export const normalizePath = value => String(value ?? '').trim().replaceAll('\\', '/').replace(/^\.\//, '')
-
-export const isTestPath = value => {
-  const path = normalizePath(value)
-  return path !== '' && (TEST_DIR.test(path) || TEST_FILE.test(path))
-}
-
 // 从 diff 里取“既有测试”的改动；没有 diff（工作区不是 git）时保守地把测试文件都算上。
 const HEADER = 'diff --git '
 

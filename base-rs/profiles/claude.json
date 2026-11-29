@@ -63,6 +63,7 @@
     "--output-format",
     "stream-json",
     "--verbose",
+    "{resume}",
     "{tools}",
     "--model",
     "{model}",
@@ -72,10 +73,13 @@
     "--",
     "{prompt}"
   ],
-  "env": {},
+  "env": {
+    "CLAUDE_CONFIG_DIR": "{session_home}"
+  },
   "skills": "skill-mcp",
   "mcp": "json-file",
   "system": "append-flag",
   "credentials": [],
-  "failurePrefix": "claude 报告失败"
+  "failurePrefix": "claude 报告失败",
+  "resume": "--resume"
 }

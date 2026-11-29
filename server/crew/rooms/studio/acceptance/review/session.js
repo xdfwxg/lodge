@@ -38,11 +38,14 @@ export const createReviewSession = ({ store, roomId, deliver }) => {
     if (waiting().length === 0) {
       round.finished = true
       const invalid = round.finishReason === 'invalid'
+      const platform = round.finishReason === 'platform'
       store.appendMessage(roomId, {
         kind: 'system',
-        text: invalid
-          ? `这次复核没有拿到有效结论：${round.passed}/${round.total} 位验收员通过。可以再叫一次复核，或退回重做。`
-          : `这次复核到时间了：${round.passed}/${round.total} 位验收员通过；其余未回报，不能确认。可以重新发起复核。`,
+        text: platform
+          ? `这次复核没能完成：平台自己没跑成检查。${round.passed}/${round.total} 位验收员通过。执行端口恢复后再叫一次复核。`
+          : invalid
+            ? `这次复核没有拿到有效结论：${round.passed}/${round.total} 位验收员通过。可以再叫一次复核，或退回重做。`
+            : `这次复核到时间了：${round.passed}/${round.total} 位验收员通过；其余未回报，不能确认。可以重新发起复核。`,
         meta: { kind: 'review_timeout', stage: round.stage, verifiers: round.timedOut, reason: round.finishReason },
       })
     }

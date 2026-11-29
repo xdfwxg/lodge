@@ -1,4 +1,6 @@
 import { buildMemberHandoff } from '../delivery/member-handoff.js'
+import { readAcceptanceSuite } from '../acceptance/suite.js'
+import { runSuiteChecks } from './suite-run.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { alignmentPrompt, directPrompt } from '../../create/prompts.js'
 import { memberDisplayName } from '../../../members/labels.js'
@@ -31,8 +33,14 @@ export const startInitialStage = async ({
     if (activeStage >= 0) await live.startStage(room, activeStage)
   } else {
     const targetMember = align ? lead : worker
+    // 项目套件先跑一遍：规划师看到的是这些检查在当前版本上的真实结果，不是一张清单。
+    let savedChecks = []
+    if (align) {
+      const suite = readAcceptanceSuite(room.defaultProjectId ?? room.projectId)
+      savedChecks = suite.length === 0 ? [] : await runSuiteChecks({ room, suite })
+    }
     const opening = align
-      ? alignmentPrompt(goal, room.handoffBrief, engines)
+      ? alignmentPrompt(goal, room.handoffBrief, engines, savedChecks)
       : directPrompt(goal, roster.length === 1, room.handoffBrief)
     // 规划师开口前先看一眼这间房里的旧决策和旧结论；只读、同房间、按本轮话检索。
     const history = align
@@ -75,7 +83,8 @@ export const startInitialStage = async ({
       })
     }
     if (sent.messageId !== null) {
-      const updated = store.updateRound(room.id, current => {
+      // 隐藏名单是房间级的（聊天室也写房间）：写进轮次视图读不到，内部提示会出现在时间线里。
+      const updated = store.updateRoom(room.id, current => {
         current.hiddenBaseMessages = [...(current.hiddenBaseMessages ?? []), sent.messageId].slice(-50)
         return { events: [] }
       })

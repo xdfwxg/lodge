@@ -4,6 +4,7 @@
 // 两处都只负责把 blocker 翻成给人看的一句话，不各自再判断一遍。
 // 加一条规则只改这里，别在调用方补一个 if。
 import { verdictPassed } from '../../../../../shared/judgment.js'
+import { proofBoundOf } from './proofs.js'
 import { resultEvidenceFor, reviewState } from './verifiers.js'
 import { verifierIds } from '../../../room-members.js'
 import { PROOF_DIR, PROOF_FILE } from '../../../../../shared/proof.js'
@@ -71,7 +72,7 @@ export const requiresProofOf = ({ room, stage, stageIndex }) => {
 }
 
 // 交付自身的 blocker：这些问题出在交付上，和谁来验收无关。
-export const deliveryBlockersOf = ({ facts, requireProof = false, proofIsDeliverable = false }) => {
+export const deliveryBlockersOf = ({ facts, requireProof = false, proofIsDeliverable = false, acceptanceBound = false }) => {
   const blockers = []
   const { files, reverted } = facts.outOfBounds
   if (files.length > 0 && reverted.length < files.length) {
@@ -97,7 +98,9 @@ export const deliveryBlockersOf = ({ facts, requireProof = false, proofIsDeliver
   }
   // 证明在改动前也绿 = 没有绑定这次改动；只有 verified 的证明才谈得上“证明这一步”。
   // 这一步本身就是交证明文件的，不谈这一条。
-  if (proof.status === 'verified' && proof.weak === true && !proofIsDeliverable) {
+  // 但平台自己跑的契约检查已经在改动前红、交付上绿，那它就是这次改动的绑定证据：
+  // 弱 proof 不再单独挡签收，规则的真相只留一份（contract check）。
+  if (proof.status === 'verified' && proof.weak === true && !proofIsDeliverable && acceptanceBound !== true) {
     blockers.push({
       code: 'proof-weak',
       reason: 'conflict',
@@ -161,11 +164,22 @@ export const acceptanceOf = ({ room, stageIndex, messages, evidence, floor = 0, 
   }
   // 严格的那份永远算一遍：它同时说明“人这一次是不是在越过退回”。
   const strict = verdictBlockersOf(verdictArgs)
+  // 平台跑过、改动前会红的契约检查就是这次改动的绑定证据；有它，弱 proof 不再单独挡签收。
+  const acceptanceBound = ordered.some(message => (
+    message?.kind === 'verdict' &&
+    (message.meta?.stage ?? 0) === stageIndex &&
+    (message.seq ?? 0) > floor &&
+    message.meta?.pass === true &&
+    Array.isArray(message.meta?.acceptanceChecks) &&
+    // 证明红没红只有一份定义（proofs.js）：检查跑绿、绑住了这次改动、契约例子也没被推翻。
+    message.meta.acceptanceChecks.some(proofBoundOf)
+  ))
   const blockers = [
     ...deliveryBlockersOf({
       facts,
       requireProof: requiresProofOf({ room, stage, stageIndex }),
       proofIsDeliverable: deliversProofOf(stage),
+      acceptanceBound,
     }),
     ...(allowHumanRelease === true ? verdictBlockersOf({ ...verdictArgs, allowHumanRelease }) : strict),
   ]

@@ -22,7 +22,6 @@ const room = over => ({
 const render = (roomValue, handlers = {}) => renderToStaticMarkup(h(PromiseCard, {
   room: roomValue,
   onRun: () => {},
-  onPause: () => {},
   onResume: () => {},
   onStop: () => {},
   ...handlers,
@@ -34,22 +33,23 @@ test('the promise card shows what was said and when it comes back', () => {
   assert.match(html, /每周挑 5 个值得看的 GitHub 项目/)
   assert.match(html, /每周五 18:00/)
   assert.match(html, /下次/)
-  assert.match(html, /现在跑一次/)
-  assert.match(html, /暂停/)
+  assert.match(html, /现在做一次/)
+  // 暂停只留房间输入条那一个入口；这里只有“改说好的事”和“不做了”。
+  assert.doesNotMatch(html, />暂停</)
   assert.match(html, /不做了/)
 })
 
 test('a paused promise offers resume instead of run', () => {
   const html = render(room({ promise: { ...room().promise, status: 'paused' } }))
   assert.match(html, /恢复/)
-  assert.doesNotMatch(html, /现在跑一次/)
+  assert.doesNotMatch(html, /现在做一次/)
   assert.match(html, /暂停了/)
 })
 
 test('a stopped promise can start again', () => {
   const html = render(room({ promise: { ...room().promise, status: 'stopped' } }))
   assert.match(html, /重新开始/)
-  assert.doesNotMatch(html, /不做了/)
+  assert.doesNotMatch(html, /crew-promise-menu/)
 })
 
 test('a delivered issue says whether it changed', () => {

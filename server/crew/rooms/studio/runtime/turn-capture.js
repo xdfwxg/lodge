@@ -5,7 +5,7 @@ import { createTurnDiagnostics } from './diagnostics.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { closureToolsOf, receiptIssueOf } from '../../../../../shared/turn-receipt.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
-import { ASSIGNMENT_TERMINAL, OPEN_ROUND_STATUSES, STAGE_STATE } from '../../../../../shared/states.js'
+import { ASSIGNMENT_TERMINAL, OPEN_ROUND_STATUSES, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 import { askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf, modelAdjustmentOf } from '../../../../../shared/gate.js'
 import {
   activeDispatchAssignments as activeDispatch,
@@ -24,7 +24,7 @@ import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { hasLaterWorkStage } from '../acceptance/review-policy.js'
 import { cancelAssignmentLease } from '../plan/assignment-lease.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
-import { guardTurn, unreturnedReadOnlyViolations } from '../../../workspace/guard.js'
+import { beginWriteGuard, guardTurn, unreturnedReadOnlyViolations } from '../../../workspace/guard.js'
 import { foreignReadsOf } from '../acceptance/read-boundary.js'
 import { parkPackageProof } from '../delivery/proof-assembly.js'
 import { enforceWriteBoundary } from './result.js'
@@ -51,8 +51,10 @@ export const createTurnCapture = ({
   setMembers = null,
   sendToMember = null,
   planNudges = null,
+  amendAcceptance = null,
+  retryStage = null,
 }) => {
-  const captureTurn = async (turn, authorRef) => {
+  const captureTurnBody = async (turn, authorRef) => {
     const turnId = turn?.turnId
     if (typeof turnId !== 'string' || state.capturedTurns.has(turnId)) return
     const room = store.readRoom(roomId)
@@ -154,9 +156,10 @@ export const createTurnCapture = ({
         store, roomId, emit, state, room, memberId, turn, turnId, calls, role, leadTurn,
         leadId: leadMemberOf(room)?.id ?? null,
         sendToMember, planNudges, resumeRound, adviseStop, rewindStage, applyPlan, adjustModel,
-        setMembers, confirmStage, roundOpen,
+        setMembers, confirmStage, roundOpen, amendAcceptance,
       })
-      if (handled === true) return
+      // 处理掉的分支返回 undefined，没处理才返回 false；只认这一个出口。
+      if (handled !== false) return
     }
     const stageIndex = room === null ? 0 : deliverableStageIndex(room)
     const dispatch = room === null ? null : dispatchOf(store, roomId, stageIndex)
@@ -189,6 +192,19 @@ export const createTurnCapture = ({
     const writeTurnDiagnostic = createTurnDiagnostics({ store, roomId, writeDiagnostic })
     const writeTurn = (outcome, extra = {}) => writeTurnDiagnostic({ room, stageIndex, memberId, role, turn, outcome, extra })
     writeTurn('captured')
+    // 这一步的时间只记事实：谁、花了多久、哪一步；收盘时据此说清慢在哪。
+    if (Number.isFinite(turn?.durationMs) && turn.durationMs >= 0 && memberId !== null && room !== null) {
+      const roleKind = memberOf(room, memberId)?.roleKind ?? role ?? 'member'
+      const at = Number.isFinite(turn?.at) ? turn.at : Date.now()
+      // 记时间只是复盘用的事实；轮次已经收了（迟到的回合）就记不上，也不该因此弄坏这一拍。
+      try {
+        store.updateRound(roomId, current => {
+          const times = Array.isArray(current.stageTimes) ? current.stageTimes : []
+          current.stageTimes = [...times, { stage: stageIndex, memberId, roleKind, ms: turn.durationMs, at }].slice(-60)
+          return {}
+        })
+      } catch {}
+    }
     const pendingForMember = role === 'worker' &&
       assignment !== null &&
       ['created', 'sent', 'working'].includes(assignment.status) &&
@@ -247,6 +263,18 @@ export const createTurnCapture = ({
     if (stopReason !== '' && stopReason !== 'completed') {
       state.capturedTurns.add(turnId)
       state.turns.delete(turnId)
+      // 人按了暂停：这不是失败，也不是“没交回”。交接留在原地，继续时按断点续上；
+      // 标成 failed 会让 resume 以为这一步已经死了，房间就再也接不回来。
+      const pausedRoom = store.readRoom(roomId)
+      if (pausedRoom?.state === ROOM_STATE.paused && pausedRoom?.pauseReason === 'user') {
+        writeTurn('paused', { stopReason })
+        store.appendEvent(roomId, 'turn.paused', { turnId, memberId, stage: stageIndex })
+        if (assignment !== null && ['created', 'sent', 'working'].includes(assignment.status)) {
+          updateAssignment(store, assignment.id, { flags: { ...(assignment.flags ?? {}), paused: true } })
+        }
+        emit?.('room', pausedRoom)
+        return
+      }
       writeTurn('stopped', { stopReason })
       store.appendEvent(roomId, 'turn.stopped', { turnId, memberId, stage: stageIndex, stopReason })
       // 没交回是一次可以马上纠正的事实：先提醒一次交点东西，不立刻判死。
@@ -304,6 +332,43 @@ export const createTurnCapture = ({
             void integrator.enqueue(() => integrator.integrate({ ...done, workers: remaining, turnId }))
           }
         }
+      }
+      // 派活失败先由平台自己补一次：一次抖动不该变成一张要人点的卡。
+      // 只补单人的派活；并行阶段交给整合器，不在这里各派一次。
+      const stageAssignees = Array.isArray(room?.stages?.[stageIndex]?.assignees)
+        ? room.stages[stageIndex].assignees
+        : []
+      const retryable = assignment !== null &&
+        ['dispatch', 'rework', 'retry'].includes(assignment.reason) &&
+        typeof retryStage === 'function' &&
+        stageAssignees.length <= 1 &&
+        room?.orchestration !== 'parallel' &&
+        (room?.dispatchRetries?.[stageIndex] ?? 0) < 1
+      if (retryable) {
+        store.updateRound(roomId, current => {
+          current.dispatchRetries = {
+            ...(current.dispatchRetries ?? {}),
+            [stageIndex]: (current.dispatchRetries?.[stageIndex] ?? 0) + 1,
+          }
+          return { events: [{ type: 'stage.retried', payload: { stage: stageIndex, memberId } }] }
+        })
+        store.appendMessage(roomId, {
+          kind: 'system',
+          text: `${memberDisplayName(room, memberId)} 这一回合没有跑完；平台再派一次。`,
+          meta: { kind: 'turn_retried', turnId },
+        })
+        try {
+          // 派出去再结束这一拍：房间看到的“在跑”和基座真的收到的是同一刻。
+          await retryStage(store.readRoom(roomId), stageIndex, {
+            only: [memberId],
+            rework: assignment.reason === 'rework',
+          })
+        } catch (error) {
+          systemNotice({ store, roomId, text: '平台重派也没成功；这一步等你处理。', error })
+        }
+        emit?.('room', store.readRoom(roomId))
+        state.recordTurn(false)
+        return
       }
       // 回合已经结束，这个人的交接不能继续挂着：界面会一直显示“正在安排”，
       // 房间也不会再有人推它。没收口的一律标成失败，交给后面的卡和审计说话。
@@ -388,6 +453,17 @@ export const createTurnCapture = ({
       room, memberId, turn, turnId, calls, stageIndex, dispatch, parallel,
       assignment, pendingForMember, writeTurn,
     })
+  }
+
+  // 一回合的所有写入都落定之后再拍基线：包括平台自己的候选提交和证明落盘。
+  // 拍早了，下一回合（比如规划师那几秒的决定）会把平台造成的改动算成越界。
+  const captureTurn = async (turn, authorRef) => {
+    try {
+      return await captureTurnBody(turn, authorRef)
+    } finally {
+      const current = store.readRoom(roomId)
+      if (current !== null) beginWriteGuard(current)
+    }
   }
 
   return captureTurn

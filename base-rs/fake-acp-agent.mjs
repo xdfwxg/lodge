@@ -32,6 +32,10 @@ rl.on('line', line => {
   }
   if (method === 'session/prompt') {
     const text = (params?.prompt ?? []).map(part => part.text ?? '').join('')
+    if (text.includes('慢')) {
+      // 静默回合：什么都不回，让驱动自己按预算收口。
+      return
+    }
     if (text.includes('审批')) {
       // 先请求人点头，等客户端回答再继续。
       send({

@@ -61,6 +61,13 @@ test('a running turn shows one stop square in the send position', async () => {
   assert.equal(button.props['data-stop'], 'true')
 })
 
+test('a studio stop square says it pauses the room, because it stops the whole round', async () => {
+  const { StopReply } = await load()
+  const button = render(StopReply({ room: room(), label: '暂停房间', onInterrupt: () => {} }))
+  assert.equal(button.props['aria-label'], '暂停房间')
+  assert.equal(button.props.title, '暂停房间')
+})
+
 test('the stop square interrupts immediately, without a confirmation step', async () => {
   const { StopReply } = await load()
   let interrupted = 0

@@ -66,7 +66,16 @@ pub async fn run(
         return Err(fail(StatusCode::BAD_REQUEST, "工作目录不是一个目录"));
     }
     if !roots.iter().any(|root| crate::platform::path_under(&work, root)) {
-        return Err(fail(StatusCode::FORBIDDEN, "工作目录不在声明范围内"));
+        // 拒绝要说清允许哪些根：只写“不在范围内”，人得去翻代码才知道该声明什么。
+        let allowed = roots
+            .iter()
+            .map(|root| root.display().to_string())
+            .collect::<Vec<_>>()
+            .join("、");
+        return Err(fail(
+            StatusCode::FORBIDDEN,
+            &format!("工作目录不在声明范围内；允许的根：{allowed}"),
+        ));
     }
     let timeout = Duration::from_millis(body.timeout_ms.unwrap_or(120_000).clamp(1_000, 600_000));
 
@@ -97,6 +106,8 @@ pub async fn run(
         allow_work_write: true,
         engine_binary: None,
         local_ports: Vec::new(),
+        // 平台自己跑检查，不带引擎会话。
+        session_home: None,
     })
     .map_err(|reason| {
         fail(

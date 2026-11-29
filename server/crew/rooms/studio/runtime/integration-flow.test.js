@@ -7,6 +7,38 @@ import { createStageStarter } from '../plan/stage.js'
 import { createLiveTurns } from './turns.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'
 
+test('a merged result at the same head does not write a second result', async () => {
+  registerWorkspaceProvider('test-same-head', {
+    capabilities: () => ({ merge: true, candidate: false, vcs: 'git' }),
+    integrate: () => ({ ok: true }),
+    head: () => 'same-head',
+  })
+  const room = makeRoom({
+    workspace: { provider: 'test-same-head' },
+    repoPath: '/integration',
+    primaryBranch: 'crew/abc/integration',
+    branches: { executor: 'crew/abc/executor' },
+    worktrees: { executor: '/worker' },
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    authorId: 'system',
+    text: '结果已经好了。',
+    meta: { kind: 'result', stage: 0, head: 'same-head', changedFiles: ['a.txt'], reviewRequested: true },
+  })
+  const integrator = createStageIntegrator({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    markProgress: () => {},
+    requestReview: async () => {},
+  })
+  await integrator.integrate({ stageIndex: 0, workers: ['executor'], base: 'base', turnId: 't1' })
+  const results = store.messages.filter(message => message.kind === 'evidence' && message.meta?.kind === 'result')
+  assert.equal(results.length, 1, '同一个 head 只留一份结果，不重复请验收')
+})
+
 test('an exhausted rework budget asks the human instead of reworking again', async () => {
   const room = makeRoom({
     leadMemberId: 'planner',

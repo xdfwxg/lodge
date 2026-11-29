@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { gateRefusalsOf, gateSubmissionOf, isGateToolName, rewindRequestOf, resumeRequestOf, stopRequestOf, workSubmissionOf } from './gate.js'
+import { amendAcceptanceOf, gateRefusalsOf, gateSubmissionOf, isGateToolName, rewindRequestOf, resumeRequestOf, stopRequestOf, workSubmissionOf } from './gate.js'
 import { judgmentFromGate } from './judgment.js'
 
 const verdict = overrides => ({
@@ -20,13 +20,38 @@ test('a work submission is the last valid submit_work call, and only that', () =
     { name: 'mcp__lodge_gate__submit_work', input: '{"summary":"新","files":["b.txt"]}' },
     { name: 'mcp__lodge_gate__submit_plan', input: '{"plan":{"stages":[]}}' },
   ]
-  assert.deepEqual(workSubmissionOf(calls), { summary: '新', files: ['b.txt'] })
+  assert.deepEqual(workSubmissionOf(calls), { summary: '新', files: ['b.txt'], outcomes: [], checks: [] })
+  // 执行官认领的契约要求：去重、丢空值；没写就是没有认领。
+  assert.deepEqual(
+    workSubmissionOf([{
+      name: 'mcp__lodge_gate__submit_work',
+      input: '{"summary":"交了","files":["a.txt"],"outcomes":["c1"," c1 ","",3]}',
+    }]),
+    { summary: '交了', files: ['a.txt'], outcomes: ['c1'], checks: [] },
+  )
   // 被工具拒掉的调用不是提交。
   assert.equal(workSubmissionOf([{ name: 'mcp__lodge_gate__submit_work', ok: false, input: '{"summary":"x","files":["a"]}' }]), null)
   // 缺文件或缺摘要都不算交回。
   assert.equal(workSubmissionOf([{ name: 'mcp__lodge_gate__submit_work', input: '{"summary":"x","files":[]}' }]), null)
   assert.equal(workSubmissionOf([{ name: 'mcp__lodge_gate__submit_work', input: '{"summary":"  ","files":["a"]}' }]), null)
   assert.equal(workSubmissionOf([]), null)
+})
+
+test('amending an example to a sentence is refused with the reason', () => {
+  const call = input => ({ name: 'mcp__lodge_gate__amend_acceptance', input: JSON.stringify(input) })
+  const prose = amendAcceptanceOf([call({
+    outcomeId: 'c1',
+    kind: 'evidence',
+    examples: [{ input: 'node tools/check.mjs', expect: '退出码 0' }],
+  })])
+  assert.match(prose.error, /expect 必须是/)
+  const real = amendAcceptanceOf([call({
+    outcomeId: 'c1',
+    kind: 'evidence',
+    examples: [{ input: 'node tools/check.mjs', expect: 'ok' }],
+  })])
+  assert.equal(real.error, undefined)
+  assert.equal(real.acceptance.examples[0].expect, 'ok')
 })
 
 test('a gate verdict arrives without parsing the reply text', () => {
@@ -246,4 +271,18 @@ test('a planner stop request carries one reason', () => {
 test('a planner resume request is recognised by tool name', () => {
   assert.notEqual(resumeRequestOf([{ name: 'mcp__lodge_gate__resume_round', input: '{}' }]), null)
   assert.equal(resumeRequestOf([{ name: 'mcp__lodge_gate__stop_round', input: '{}' }]), null)
+})
+
+test('executor-written outcome ids are normalized like the contract ids', () => {
+  const submission = workSubmissionOf([{
+    name: 'mcp__lodge_gate__submit_work',
+    input: JSON.stringify({
+      summary: '交了',
+      files: ['a.txt'],
+      outcomes: ['C1', 'c-2'],
+      checks: [{ outcomeId: 'C1', command: 'npm test' }],
+    }),
+  }])
+  assert.deepEqual(submission.outcomes, ['c1', 'c-2'])
+  assert.deepEqual(submission.checks, [{ outcomeId: 'c1', command: 'npm test' }])
 })

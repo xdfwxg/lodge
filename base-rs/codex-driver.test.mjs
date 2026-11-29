@@ -110,6 +110,10 @@ try {
   const noResultBot = await bot('无终态成员')
   const errorItemBot = await bot('错误项成员')
   const budgetBot = await bot('预算成员', { lease: { budget: { maxMs: 1500 } } })
+  // 一直不出字：不等墙上预算（一分钟够长），空闲窗口一到就停。
+  const idleBot = await bot('静默成员', { lease: { budget: { idleMs: 1200, maxMs: 60_000 } } })
+  // 工具在跑、期间没有输出：这是命令在干活，不是模型卡住，不能被空闲窗口停掉。
+  const longToolBot = await bot('长工具成员', { lease: { budget: { idleMs: 1200, maxMs: 60_000 } } })
   const keyBot = await bot('凭据成员')
   // 技能正文不进提示词：清单进提示词，正文由一个只有 use_skill 的 MCP 服务器现取。
   await client.importLibrarySkill('---\nname: lodge-build\n---\n# Build\n先跑最小切片。正文标记 SKILL-BODY-6260')
@@ -128,7 +132,7 @@ try {
 
   const group = (await client.createGroup({
     name: 'codex 契约房',
-    memberIds: [echoBot.id, errorBot.id, noResultBot.id, errorItemBot.id, budgetBot.id, keyBot.id, skillBot.id, toolBot.id, mcpBot.id],
+    memberIds: [echoBot.id, errorBot.id, noResultBot.id, errorItemBot.id, budgetBot.id, idleBot.id, longToolBot.id, keyBot.id, skillBot.id, toolBot.id, mcpBot.id],
   })).group
   await client.setupGroup(group.id, {
     action: 'complete',
@@ -262,6 +266,20 @@ try {
     && String(message.text).includes('1.5 秒')), 'time budget stops a silent codex turn', 100)
   assert.equal((await digestSince(from)).digest.stopReason, 'stopped')
   await waitFor(() => countFakeCodex() === 0, 'budgeted codex processes exit', 80)
+
+  // 8b. 空闲预算：一直不出字就停，不再等到墙上时间。
+  from = (await messages()).length
+  await send('慢', idleBot)
+  await waitSince(from, list => list.some(message => message.kind === 'stopped'
+    && String(message.text).includes('没有动静')), 'idle budget stops a silent codex turn', 100)
+  assert.equal((await digestSince(from)).digest.stopReason, 'stopped')
+  await waitFor(() => countFakeCodex() === 0, 'idle codex processes exit', 80)
+
+  // 8c. 一个工具安静地跑了两秒（大于空闲窗口）：回合照常完成，不算“没动静”。
+  from = (await messages()).length
+  await send('慢工具', longToolBot)
+  await waitSince(from, list => list.some(message => message.kind === 'digest'), 'a long tool does not look like a stuck model', 150)
+  assert.equal((await digestSince(from)).digest.stopReason, 'completed')
 
   // 9. SIGKILL 整个进程组：回合 failed，不留孤儿。
   from = (await messages()).length

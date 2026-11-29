@@ -6,7 +6,7 @@ import { needsAction } from '../needs.js'
 const DECISION_KINDS = new Set([
   'decision', 'question', 'rework', 'merge', 'parallel',
   'review-timeout', 'approval', 'error', 'mcp',
-  'blocked', 'connection', 'budget',
+  'blocked', 'stalled', 'connection', 'budget',
 ])
 
 const DECISION_TONE = {
@@ -15,6 +15,7 @@ const DECISION_TONE = {
   merge: 'paused',
   parallel: 'paused',
   'review-timeout': 'paused',
+  stalled: 'paused',
   error: 'paused',
   mcp: 'paused',
 }
@@ -36,16 +37,17 @@ const withStage = (label, text) => (
 const decisionText = (kind, label, fallback) => {
   switch (kind) {
     case 'decision': return label === '' ? '有一处要你拍板' : `${label}有一处要你拍板`
-    case 'question': return '成员问了一个问题'
+    case 'question': return fallback === undefined || fallback === '' ? '有人在等你回答' : fallback
     case 'rework': return label === '' ? '有一步被退回了' : `${label}被验收退回了`
     case 'merge': return label === '' ? '合并没合上' : `${label}合并没合上`
     case 'parallel': return withStage(label, fallback === undefined || fallback === '' ? '这一步卡住了' : fallback)
-    case 'review-timeout': return withStage(label, fallback === undefined || fallback === '' ? '复核没按时回来' : fallback)
+    case 'review-timeout': return withStage(label, fallback === undefined || fallback === '' ? '我没能把这步验收完' : fallback)
     case 'approval': return '有一个操作要你点头'
     case 'error': return fallback === undefined || fallback === '' ? '有成员出错了' : fallback
     case 'mcp': return '连接断了'
     case 'connection': return fallback === undefined || fallback === '' ? '连接断了' : fallback
-    case 'blocked': return withStage(label, fallback === undefined || fallback === '' ? '执行超时' : fallback)
+    case 'blocked': return withStage(label, fallback === undefined || fallback === '' ? '这一步停住了' : fallback)
+    case 'stalled': return withStage(label, fallback === undefined || fallback === '' ? '这一步停住了' : fallback)
     default: return fallback ?? '待处理'
   }
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assertLease, hostLease, turnLeaseFor } from './turn-lease.js'
+import { assertLease, hostLease, turnLeaseFor, VERIFIER_BUDGET } from './turn-lease.js'
 
 const executor = {
   roleKind: 'executor',
@@ -80,4 +80,19 @@ test('a misspelled lease is refused at construction, not silently weakened', () 
   assert.throws(() => assertLease({ ...base, closure: { mode: 'required', tools: ['submit_other'] } }), /闭环工具/)
   assert.throws(() => assertLease({ ...base, closure: { mode: 'required', tools: [] } }), /闭环工具/)
   assert.throws(() => assertLease({ ...base, tools: { ...base.tools, native: 'read' } }), /tools\.native/)
+})
+
+
+test('a verifier gets a smaller budget than an executor: it only judges what the platform cannot', () => {
+  const verifier = turnLeaseFor({
+    member: { roleKind: 'verifier', permissions: { read: true, exec: true } },
+    engine: 'claude',
+  })
+  assert.equal(verifier.budget.toolCalls, VERIFIER_BUDGET.toolCalls)
+  assert.equal(verifier.budget.maxMs, 5 * 60_000)
+  assert.ok(verifier.budget.toolCalls < 100, '验收员不该有执行官的预算')
+  const worker = turnLeaseFor({ member: executor, engine: 'pi' })
+  assert.ok(worker.budget.toolCalls > verifier.budget.toolCalls)
+  // 卡住的复核最坏三分钟就收口，不再挂十分钟。
+  assert.ok(verifier.budget.maxMs <= 5 * 60_000)
 })

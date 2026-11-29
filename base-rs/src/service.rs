@@ -309,6 +309,9 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             allow_work_write: work_copy_writable(&settings),
             engine_binary: engine_binary.clone(),
             local_ports,
+            // 每位成员一份会话目录：同一个线程的下一个回合接着上一回合说。
+            // 它在基座数据目录里；沙箱只放开这一份，其余仍读不到。
+            session_home: Some(app.store.dir().join("engines").join(&bot_id)),
         }) {
             Ok(sandbox) => Some(sandbox),
             Err(reason) => {

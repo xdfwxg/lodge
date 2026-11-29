@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { normalizeAskDecision } from '../../../shared/decision.js'
@@ -8,6 +10,42 @@ import { writeGateSubmission } from './spool.js'
 
 // 房间内置的判定工具：只接结构化字段，不碰文件、网络或外部服务。
 // Lodge 从回合活动里读取工具入参，因此这里只负责校验并回执。
+// 复核上下文由 Lodge 写在验收员自己的副本里（.crew/gate-context.json）：这一阶段要覆盖的契约要求。
+// 有了它，覆盖表写错 clauseId 能在同一个回合里被当场退回，不用等回合结束、房间再起一回合。
+const gateContextOf = () => {
+  try {
+    const file = join(process.cwd(), '.crew', 'gate-context.json')
+    if (!existsSync(file)) return null
+    const parsed = JSON.parse(readFileSync(file, 'utf8'))
+    return Array.isArray(parsed?.requirements) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+const normalizeCoverage = value => String(value ?? '')
+  .normalize('NFKC')
+  .toLowerCase()
+  .replace(/[\s`*_#~\-—–·.,，。；;：:!?！？、'"“”‘’()（）[\]【】{}「」《》<>/\\|]+/g, '')
+
+const sameRequirement = (entry, statement) => {
+  const item = normalizeCoverage(entry?.item)
+  const target = normalizeCoverage(statement)
+  return item.length >= 2 && target.length >= 2 && (item.includes(target) || target.includes(item))
+}
+
+const coverageIdOf = value => String(value ?? '').trim().toLowerCase()
+  .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+
+// 契约要求里没被覆盖的那几条：id 对得上，或说的话对得上，都算覆盖。
+const missingRequirementsOf = (context, coverage) => {
+  const entries = Array.isArray(coverage) ? coverage : []
+  return (Array.isArray(context?.requirements) ? context.requirements : []).filter(requirement => !entries.some(entry => {
+    const id = coverageIdOf(entry?.clauseId)
+    return (id !== '' && id === coverageIdOf(requirement.id)) || sameRequirement(entry, requirement.statement)
+  }))
+}
+
 const FINDING_SCHEMA = {
   type: 'object',
   properties: {
@@ -29,6 +67,29 @@ const COVERAGE_SCHEMA = {
     evidence: { type: 'string', maxLength: 500, description: '你实际读了哪个文件、跑了哪条检查、看到什么。' },
   },
   required: ['item', 'evidence'],
+  additionalProperties: false,
+}
+
+// 只能人判断的要求：验收员逐条给结论和证据，平台按这份表检查有没有漏判。
+const JUDGMENTS_SCHEMA = {
+  type: 'object',
+  properties: {
+    clauseId: { type: 'string', maxLength: 40, description: '契约要求的 id。' },
+    decision: { type: 'string', enum: ['pass', 'fail'] },
+    evidence: { type: 'string', maxLength: 500, description: '你依据什么判断；写清看到的结果或读到的内容。' },
+  },
+  required: ['clauseId', 'decision', 'evidence'],
+  additionalProperties: false,
+}
+
+// 覆盖缺口：不是“实现不对”，而是“这条要求没有被检查盯住”。
+const COVERAGE_GAP_SCHEMA = {
+  type: 'object',
+  properties: {
+    clauseId: { type: 'string', maxLength: 40, description: '契约要求的 id。' },
+    why: { type: 'string', maxLength: 500, description: '现有检查为什么覆盖不到这条要求。' },
+  },
+  required: ['clauseId', 'why'],
   additionalProperties: false,
 }
 
@@ -59,7 +120,7 @@ const VISUAL_SCHEMA = {
 export const GATE_TOOLS = Object.freeze([
   {
     name: 'submit_verdict',
-    description: '提交这一步的验收判定：通过 或 不通过。验收方法由你按目标决定。通过必须带 coverage，逐条写清目标或交付物里的要求和你实际核对的证据；不通过至少要有一条带 check 的 blocker/major（你实际跑的哪条检查或目标哪一行会因它失败）；只有 minor 的问题请判通过。调用后不用再把 JSON 写进回复。',
+    description: '提交这一步的验收判定：通过 或 不通过。你的职责只有两件事：检查有没有覆盖目标；契约里只能人判断的要求成不成立。平台的验收检查会先跑一遍；任何一条没跑绿，判通过会被改判退回。通过必须带 coverage（逐条写要求和你核对的证据），并在 judgments 里逐条判断契约里只能人判断的要求和有例子的要求（pass/fail + 证据；例子写你亲手跑出来的结果）；检查覆盖不到的要求写进 coverageGaps，有覆盖缺口不能判通过。不通过必须落在契约检查/例子在交付上没通过、judgments 的 fail，或 coverageGaps（契约漏了行为）上；只凭“我看代码不对”的退回无效。调用后不用再把 JSON 写进回复。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -72,6 +133,18 @@ export const GATE_TOOLS = Object.freeze([
           maxItems: 12,
           items: COVERAGE_SCHEMA,
           description: '通过必填：逐条列出目标/交付物里的要求，以及你实际核对过的文件、检查或输出。',
+        },
+        judgments: {
+          type: 'array',
+          maxItems: 6,
+          items: JUDGMENTS_SCHEMA,
+          description: '只能人判断的要求，以及契约给了例子的要求：逐条写 pass/fail 和证据（例子写你亲手跑出来的结果）；通过时这些必须全部 pass。',
+        },
+        coverageGaps: {
+          type: 'array',
+          maxItems: 6,
+          items: COVERAGE_GAP_SCHEMA,
+          description: '检查覆盖不到的要求：写清哪条要求、为什么现有检查盯不住它。有缺口不能判通过。',
         },
         falsify: {
           type: 'array',
@@ -123,7 +196,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'submit_work',
-    description: '交回这一步的结果：一句摘要 + 这次改动的文件清单（相对仓库根）。平台以这次提交为准，不用回复里的文字当结果；没有调用它，这一回合就不算交回。交付物没齐、被卡住时不要调用，直接在回复里说明卡在哪。',
+    description: '交回这一步的结果：一句摘要 + 这次改动的文件清单（相对仓库根）+ 你做到的契约要求 id + 每条 evidence 要求的一条检查命令。平台以这次提交为准，不用回复里的文字当结果；没有调用它，这一回合就不算交回。交付物没齐、被卡住时不要调用，直接在回复里说明卡在哪。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -134,6 +207,26 @@ export const GATE_TOOLS = Object.freeze([
           maxItems: 50,
           items: { type: 'string', minLength: 1, maxLength: 400 },
         },
+        outcomes: {
+          type: 'array',
+          maxItems: 50,
+          items: { type: 'string', minLength: 1, maxLength: 40 },
+          description: '这一步的契约要求 id 里，你这次做到的几条（工作包上写的 clauseIds）。',
+        },
+        checks: {
+          type: 'array',
+          maxItems: 50,
+          description: '每条 evidence 要求一条命令：在改动前会失败、在交付上通过。平台会在起点和交付上各跑一次，起点也绿、或把实现退回后仍绿的不算检查。',
+          items: {
+            type: 'object',
+            properties: {
+              outcomeId: { type: 'string', minLength: 1, maxLength: 40 },
+              command: { type: 'string', minLength: 1, maxLength: 300 },
+            },
+            required: ['outcomeId', 'command'],
+            additionalProperties: false,
+          },
+        },
       },
       required: ['summary', 'files'],
       additionalProperties: false,
@@ -141,7 +234,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'submit_plan',
-    description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包、执行官与验收员（含 engine/model）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。不写验收命令；验收方法由验收员按目标决定。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
+    description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（含 engine/model）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界，平台在交付副本里逐条跑、把输出和 expect 比；执行官照它写检查（检查命令仍由执行官交回时给）；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -161,6 +254,29 @@ export const GATE_TOOLS = Object.freeze([
                   id: { type: 'string', maxLength: 40 },
                   statement: { type: 'string', maxLength: 300 },
                   observable: { type: 'string', maxLength: 300 },
+                  acceptance: {
+                    type: 'object',
+                    properties: {
+                      kind: { type: 'string', enum: ['evidence', 'judgment'] },
+                      why: { type: 'string', maxLength: 300 },
+                      examples: {
+                        type: 'array',
+                        minItems: 1,
+                        maxItems: 4,
+                        items: {
+                          type: 'object',
+                          properties: {
+                            input: { type: 'string', maxLength: 200 },
+                            expect: { type: 'string', maxLength: 200 },
+                          },
+                          required: ['input', 'expect'],
+                          additionalProperties: false,
+                        },
+                      },
+                    },
+                    required: ['kind'],
+                    additionalProperties: false,
+                  },
                 },
                 required: ['statement', 'observable'],
                 additionalProperties: false,
@@ -229,23 +345,8 @@ export const GATE_TOOLS = Object.freeze([
                 additionalProperties: false,
               },
             },
-            verifiers: {
-              type: 'array',
-              minItems: 1,
-              maxItems: 3,
-              items: {
-                type: 'object',
-                properties: {
-                  name: { type: 'string', maxLength: 32 },
-                  engine: { type: 'string', maxLength: 80 },
-                  model: { type: 'string', maxLength: 160 },
-                },
-                required: ['engine', 'model'],
-                additionalProperties: false,
-              },
-            },
           },
-          required: ['executors', 'verifiers'],
+          required: ['executors'],
           additionalProperties: false,
         },
       },
@@ -265,6 +366,35 @@ export const GATE_TOOLS = Object.freeze([
         why: { type: 'string', maxLength: 300 },
       },
       required: ['member', 'engine', 'model'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'amend_acceptance',
+    description: '验收员指出某条要求既没被检查盯住、也不该交给人时，用它改这条要求的验收方式：能亲眼看到就写 evidence 并给一组 examples（每项 input 和 expect，平台逐条跑；一条正常路径、几条边界），只能人判就写 judgment 并写清理由。平台会按新要求重新复核；不要改实现。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        outcomeId: { type: 'string', maxLength: 40, description: '要改的契约要求 id。' },
+        kind: { type: 'string', enum: ['evidence', 'judgment'] },
+        why: { type: 'string', maxLength: 300, description: 'kind=judgment 时写清为什么机器判不了。' },
+        examples: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 4,
+          description: 'kind=evidence 时的例子组：每项 input（能原样重跑的命令）和 expect（应得的输出）。',
+          items: {
+            type: 'object',
+            properties: {
+              input: { type: 'string', maxLength: 200 },
+              expect: { type: 'string', maxLength: 200 },
+            },
+            required: ['input', 'expect'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['outcomeId', 'kind'],
       additionalProperties: false,
     },
   },
@@ -384,6 +514,28 @@ const callTool = (id, params) => {
     return toolOk(id, `已收到换模型请求：${member} → ${model}`, { ok: true, member, engine: engineId, model })
   }
   if (name === 'resume_round') return toolOk(id, '已收到继续请求。', { ok: true })
+  if (name === 'amend_acceptance') {
+    const outcomeId = String(args.outcomeId ?? '').trim().slice(0, 40)
+    if (outcomeId === '') return toolFailure(id, '缺少 outcomeId：要改契约里的哪条要求。')
+    if (args.kind === 'evidence') {
+      // 一组例子：老的单条写法也认，归一化后一律是数组。
+      const raw = Array.isArray(args.examples)
+        ? args.examples
+        : (args.input === undefined && args.expect === undefined ? [] : [{ input: args.input, expect: args.expect }])
+      const examples = raw
+        .map(item => ({ input: String(item?.input ?? '').trim().slice(0, 200), expect: String(item?.expect ?? '').trim().slice(0, 200) }))
+        .filter(item => item.input !== '' && item.expect !== '')
+        .slice(0, 4)
+      if (examples.length === 0) return toolFailure(id, 'kind=evidence 要给例子：examples 里每项写 input 和 expect。')
+      return toolOk(id, `已收到契约修改：[${outcomeId}] 改为要检查证明（${examples.length} 个例子）`, { ok: true, kind: 'contract', outcomeId })
+    }
+    if (args.kind === 'judgment') {
+      const why = String(args.why ?? '').trim().slice(0, 300)
+      if (why === '') return toolFailure(id, 'kind=judgment 需要写清 why。')
+      return toolOk(id, `已收到契约修改：[${outcomeId}] 改为人工判断`, { ok: true, kind: 'contract', outcomeId })
+    }
+    return toolFailure(id, 'kind 只能是 evidence 或 judgment。')
+  }
   if (name === 'submit_plan') {
     const plan = args?.plan
     const crew = args?.crew
@@ -392,9 +544,6 @@ const callTool = (id, params) => {
     }
     if (!Array.isArray(crew?.executors) || crew.executors.length === 0) {
       return toolFailure(id, '缺少 crew.executors：至少写一位执行官。')
-    }
-    if (!Array.isArray(crew?.verifiers) || crew.verifiers.length === 0 || crew.verifiers.some(item => item === null || typeof item !== 'object')) {
-      return toolFailure(id, '缺少 crew.verifiers：至少写一位验收员；默认一位，最多三位。')
     }
     // 纯形状与契约校验当场拒绝：规划师在同一个回合里就能改，不用等平台回头再说。
     // 模型、厂商和“目标点名的文件有没有落进包”要看房间和引擎，仍由平台异步校验。
@@ -412,7 +561,9 @@ const callTool = (id, params) => {
     if (files.length === 0 || files.length !== raw.length) {
       return toolFailure(id, '缺少 files：写清这次改动的文件路径（相对仓库根），一个也不能是空的。')
     }
-    return toolOk(id, `已交回：${summary.slice(0, 80)}`, { ok: true, kind: 'work' })
+    const claimed = Array.isArray(args.outcomes) ? args.outcomes.filter(item => typeof item === 'string' && item.trim() !== '') : []
+    const checks = Array.isArray(args.checks) ? args.checks : []
+    return toolOk(id, `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}${checks.length === 0 ? '' : `（${checks.length} 条检查）`}`, { ok: true, kind: 'work' })
   }
   const reason = String(args.reason ?? args.note ?? '').trim()
   if (reason === '') return toolFailure(id, '缺少 reason：请用一句话说明判定依据。')
@@ -435,6 +586,16 @@ const callTool = (id, params) => {
       ))
       if (raw.length === 0 || valid.length !== raw.length) {
         return toolFailure(id, '通过必须带 coverage：逐条写清目标或交付物里的要求原文（item）和你实际读过的文件、跑过的检查或看到的结果（evidence）。')
+      }
+      const context = gateContextOf()
+      if (context !== null) {
+        const missing = missingRequirementsOf(context, raw)
+        if (missing.length > 0) {
+          return toolFailure(id, [
+            '覆盖表还差这几条契约要求（clauseId 或要求原文原样写进 coverage.item）：',
+            ...missing.map(item => `- [${item.id}] ${item.statement}`),
+          ].join('\n'))
+        }
       }
     }
     const findings = Array.isArray(args.findings) ? args.findings.slice(0, 10) : []

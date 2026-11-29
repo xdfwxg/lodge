@@ -56,7 +56,8 @@ test('the handoffBrief is part of the bulletin and the opening prompt', () => {
   // 对齐回合提交方案和队伍，不再手写一份计划再 @ 下一位。
   assert.match(aligned, /lodge_gate_submit_plan/)
   assert.match(aligned, /工作包/)
-  assert.match(aligned, /执行官和验收员/)
+  assert.match(aligned, /执行官们（含 engine\/model）/)
+  assert.match(aligned, /验收员由平台按阶段结构开/)
   assert.match(aligned, /不要 @ 任何人/)
   assert.match(aligned, /平台会校验/)
   assert.doesNotMatch(aligned, /系统会把计划交给执行官/)
@@ -64,6 +65,12 @@ test('the handoffBrief is part of the bulletin and the opening prompt', () => {
   const direct = directPrompt('发布检查清单', true, handoffBrief)
   assert.match(direct, /交接简报/)
   assert.match(direct, /约束：单文件/)
+})
+
+test('the project acceptance suite reaches the planner', () => {
+  const aligned = alignmentPrompt('发布检查', null, [], [{ statement: '能跑', command: 'npm test' }])
+  assert.match(aligned, /这个项目已经验证过的检查/)
+  assert.match(aligned, /npm test — 能跑/)
 })
 
 test('without a handoffBrief the opening prompt stays short', () => {

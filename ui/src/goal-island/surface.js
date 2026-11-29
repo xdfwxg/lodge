@@ -160,7 +160,8 @@ function GoalClosed({ view, room, actions, compact = false, plan = false, mini =
 function GoalSignal({ signal, mode, actions }) {
   const inside = event => event.currentTarget.contains(event.relatedTarget)
   const reviewTimeout = signal.needs === 'review-timeout'
-  const blocked = signal.needs === 'blocked'
+  // 点一下就是再试一次：卡住、停住、并行没产出，平台都会真的重新派活。
+  const retryable = ['blocked', 'stalled', 'parallel'].includes(signal.needs)
   const dot = h('span', { className: 'bt-goal-signal-dot', 'aria-hidden': true })
   const text = h('span', { className: 'bt-goal-signal-text' }, signal.title)
   return h('div', {
@@ -183,11 +184,11 @@ function GoalSignal({ signal, mode, actions }) {
       type: 'button',
       className: 'bt-goal-signal-main',
       title: signal.detail,
-      onClick: () => actions.actSignal(blocked ? 'retry' : undefined),
+      onClick: () => actions.actSignal(retryable ? 'retry' : undefined),
     }, dot, text, h('span', { className: 'bt-goal-signal-go' }, signal.needs === 'connection'
       ? '重试'
-      : blocked
-        ? (signal.stageKind === 'deliverable' ? '退回重做' : '让它再试一次')
+      : retryable
+        ? '再试一次'
         : signal.kind === 'decision' ? '去处理' : '查看')),
   reviewTimeout
     ? h('div', { className: 'bt-goal-signal-actions' },
@@ -196,12 +197,12 @@ function GoalSignal({ signal, mode, actions }) {
         className: 'bt-goal-signal-action',
         'data-primary': 'true',
         onClick: () => actions.actSignal('verify'),
-      }, '再叫一次复核'),
+      }, '再试一次'),
       h('button', {
         type: 'button',
         className: 'bt-goal-signal-action',
-        onClick: () => actions.actSignal('rework'),
-      }, '退回重做'))
+        onClick: () => actions.actSignal('mine'),
+      }, '交给我看看'))
     : null,
   mode === 'decision'
     ? h('button', {

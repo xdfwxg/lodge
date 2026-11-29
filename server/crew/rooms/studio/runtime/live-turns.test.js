@@ -331,3 +331,67 @@ test('a turn replayed after the round closed changes nothing instead of crashing
   assert.equal(events.some(item => item.kind === 'turn.after_round_closed'), true)
   assert.equal(events.some(item => item.kind === 'turn.after_round_closed' && item.payload.turnId === 'turn-old'), true)
 })
+
+test('a worker turn the driver stopped is dispatched once more before asking the human', async () => {
+  const sent = []
+  const room = {
+    id: 'room-1',
+    roomType: 'studio',
+    state: 'active',
+    live: true,
+    leadMemberId: 'planner',
+    stages: [{ title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it', clauseIds: ['c1'], assignees: ['worker'] }],
+    members: [
+      { id: 'planner', role: 'lead', name: '规划师', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'worker', role: 'worker', name: '执行官', roleKind: 'executor', body: { kind: 'base', ref: 'bot-worker', name: 'Worker' } },
+      { id: 'verifier', role: 'verifier', name: '验收员', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
+    ],
+    workers: ['worker'],
+    verifiers: ['verifier'],
+    workRound: { id: 'round-1', plan: { contract: { outcomes: [] } } },
+  }
+  // 和真 store 一样：轮次字段写在轮次上，读房间时投影回来。
+  const roundState = { id: 'round-1', plan: { contract: { outcomes: [] } } }
+  const store = withAssignments({
+    readRoom: () => ({ ...room, ...roundState }),
+    readMessages: () => store.messages,
+    readRooms: () => [],
+    updateRoom: () => null,
+    updateRound: (_roomId, mutate) => {
+      const result = mutate(roundState)
+      return result === null ? null : roundState
+    },
+    appendEvent: () => {},
+    appendMessage: (roomId, message) => {
+      const stored = { id: `m${store.messages.length + 1}`, ...message }
+      store.messages.push(stored)
+      return stored
+    },
+    messages: [],
+  })
+  store.writeAssignment({
+    id: 'a1', roomId: 'room-1', stageIndex: 0, toMemberId: 'worker', fromMemberId: 'planner',
+    reason: 'dispatch', status: 'sent', sentAt: 1,
+  })
+  const turns = createLiveTurns({
+    store,
+    engine: {},
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (member) => {
+      sent.push(member)
+      return { messageId: `m${sent.length}` }
+    },
+    files: ports.files,
+  })
+  const workerSends = () => sent.filter(member => member === 'worker').length
+  await turns.captureTurn({ reply: '', turnId: 't-worker-1', toolCalls: 1, stopReason: 'stopped', startedAt: 1000 }, 'bot-worker')
+  // 第一次没跑完：平台自己补派一次，房间不亮卡。
+  assert.equal(workerSends(), 1)
+  assert.ok(store.messages.some(message => message.meta?.kind === 'turn_retried'))
+
+  // 补派的那一回合也没跑完：不再自己重试，如实收口交给人。
+  await turns.captureTurn({ reply: '', turnId: 't-worker-2', toolCalls: 1, stopReason: 'stopped', startedAt: 1000 }, 'bot-worker')
+  assert.equal(workerSends(), 1)
+  assert.ok(store.messages.some(message => message.meta?.kind === 'turn_stopped'))
+})

@@ -7,7 +7,6 @@ import { uiKindOfRoom } from '../room/kinds.js'
 import { roleLabelOf } from '../room/member-options.js'
 import { uiModeOfRoom } from './room-modes.js'
 import { ArrowDownIcon } from '../icons.js'
-import { humanErrorText } from '../error-text.js'
 import { MENTION_ALL } from '../../../shared/mentions.js'
 import { stagesCompletedOf } from '../../../shared/room-status.js'
 
@@ -168,7 +167,8 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const locked = room.state === 'paused' || room.state === 'stopped'
+  // 人自己按的暂停不是锁：想说“继续”或下一句，直接在输入框里说。
+  const locked = room.state === 'stopped' || (room.state === 'paused' && room.pauseReason !== 'user')
   const members = useMemo(() => {
     if (Array.isArray(room.members) && room.members.length > 0) return room.members
     return state.roles ?? []
@@ -256,6 +256,8 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
     ? h(StopReply, {
       key: `stop-${room.id}`,
       room,
+      label: mode.stopLabel ?? '停止回复',
+      ...(mode.stopIcon === undefined ? {} : { icon: mode.stopIcon }),
       onInterrupt: () => store.interruptRoom(),
     })
     : null
@@ -339,7 +341,8 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
           mode.transcript(viewCtx),
           mode.presence(viewCtx),
           typing),
-        state.error ? h('div', { className: 'crew-error', role: 'alert' }, humanErrorText(state.error)) : null),
+        // 动作失败由底部那条提示统一说（App 的 errorToast），这里不重复一遍。
+        ),
       !atBottom && (room.messages?.length ?? 0) > 0
         ? h('button', {
           type: 'button',
@@ -349,14 +352,22 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
           onClick: followBottom,
         }, h(ArrowDownIcon))
         : null,
+      // 规划师问的话要能看见：岛上只给一句话，问题本身得在房间里。
+      // 只在房间还在跑时显示：停掉/结束的轮次里那句话已经没人等，回答也发不出去。
+      room.state === 'active' && typeof room.openQuestion === 'string' && room.openQuestion.trim() !== ''
+        ? h('div', { className: 'crew-open-question', 'data-room-decision': 'true' },
+          h('span', { className: 'crew-open-question-kicker' }, '规划师在等你的回答'),
+          h('p', { className: 'crew-open-question-text' }, room.openQuestion))
+        : null,
       h('div', { ref: composerRef, className: 'dsb-composer' },
         h(Composer, {
           members: mentionMembers,
           draftKey: room.id,
           brand: room.lodge === true,
           onSent: followBottom,
-          placeholder: room.state === 'paused'
-            ? '已暂停 · 继续后才能派新活'
+          // 人自己按的暂停不换文案：岛已经说了“已暂停”，输入框就是他平时说话的地方。
+          placeholder: room.state === 'paused' && room.pauseReason !== 'user'
+            ? '已暂停 · 先处理上面的事'
             : room.state === 'stopped'
               ? '已停止 · 不会再派新活'
               : composerPlaceholder,

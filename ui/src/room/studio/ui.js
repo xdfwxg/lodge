@@ -1,6 +1,6 @@
 import { createElement as h } from 'react'
 import { roomTypeMeta } from '../../../../shared/room-types.js'
-import { TargetIcon } from '../../icons.js'
+import { PauseIcon, TargetIcon } from '../../icons.js'
 import { StudioIcon } from '../type-icons.js'
 import { buildStudioRequest, DEFAULT_STUDIO_MEMBERS } from './create.js'
 
@@ -16,6 +16,9 @@ export const studioUi = {
   membersCanBeAdded: false,
   membersInSidebar: false,
   hasHistory: true,
+  // 工作室的停止键停的是整轮，不是一次回复；继续会从断点接上。
+  stopLabel: '暂停房间',
+  stopIcon: PauseIcon,
   startMode: 'direct',
   cta: '开工',
   goalLabel: '要做什么？',

@@ -132,13 +132,14 @@ export function GoalIslandHeader({ room, goal: goalOverride = null, status = nul
     toggleGoal: () => (open ? activity.onClose() : activity.onOpen()),
     closeGoal: activity.onClose,
     openSignal: () => {
-      // 规划师只问一个问题时没有卡片，落点是房间输入框：直接在下面回答。
-      const composer = typeof document === 'undefined' || activity.signal?.needs !== 'question'
-        ? null
-        : document.querySelector('[aria-label="房间消息"]')
-      if (composer instanceof HTMLElement) {
-        composer.scrollIntoView({ block: 'center' })
-        composer.focus({ preventScroll: true })
+      // 问话的落点是房间里那张问题卡（读得到问题本身），再把光标放进输入框。
+      if (activity.signal?.needs === 'question') {
+        const card = typeof document === 'undefined' ? null : document.querySelector('[data-room-decision]')
+        if (card instanceof HTMLElement) card.scrollIntoView({ block: 'center' })
+        const composer = typeof document === 'undefined' ? null : document.querySelector('[aria-label="房间消息"]')
+        if (composer instanceof HTMLElement) composer.focus({ preventScroll: true })
+        if (card !== null || composer !== null) return
+        activity.onOpen()
         return
       }
       const target = typeof document === 'undefined'

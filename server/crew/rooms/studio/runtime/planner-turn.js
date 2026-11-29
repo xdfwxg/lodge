@@ -6,18 +6,34 @@ import { memberDisplayName } from '../../../members/labels.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { OPEN_ROUND_STATUSES, STAGE_STATE } from '../../../../../shared/states.js'
-import { askDecisionOf, askQuestionOf, modelAdjustmentOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
+import { amendAcceptanceOf, askDecisionOf, askQuestionOf, modelAdjustmentOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
 import { dispatchOf } from '../../../assignment-projections.js'
 import { hasLaterWorkStage } from '../acceptance/review-policy.js'
 import { systemNotice } from '../../../notices.js'
 import { deliverableStageIndex } from './turn-utils.js'
 import { leadMemberOf } from '../../../room-members.js'
+import { transitionAssignment } from '../../../assignments.js'
+
+// 规划师把这一回合用掉了：派给它的那份答复交接也就结束了。
+// 不结掉的话，界面会一直以为“平台手上还有活”，这一步停住也不亮卡（真房：例子没对上停了 18 分钟）。
+export const closeDecisionHandoff = ({ store, roomId, stageIndex, memberId, turnId }) => {
+  const pending = (store.readAssignments(roomId, { stage: stageIndex, limit: 200 }) ?? [])
+    .filter(item => (
+      item.reason === 'decision' &&
+      item.toMemberId === memberId &&
+      ['created', 'sent', 'working'].includes(item.status)
+    ))
+    .at(-1)
+  if (pending !== undefined) {
+    transitionAssignment(store, pending.id, 'reported', { turnId, resultText: '规划师给了答复' })
+  }
+}
 
 export const handlePlannerTurn = async (deps) => {
   const {
     store, roomId, emit, state, room, memberId, turn, turnId, calls, role, leadTurn,
     sendToMember, planNudges, resumeRound, adviseStop, rewindStage, applyPlan, adjustModel,
-    setMembers, confirmStage, roundOpen,
+    setMembers, confirmStage, roundOpen, amendAcceptance,
   } = deps
   const leadId = deps.leadId
     // 控制动作先于一切：停下、接回、退回的回合不再走自动确认和派活。
@@ -65,6 +81,32 @@ export const handlePlannerTurn = async (deps) => {
       state.turns.delete(turnId)
       state.recordTurn(false)
       return
+    }
+    // 验收员指出覆盖缺口：规划师改契约里这一条的验收方式，平台按新标准重跑检查、重新复核。
+    if (role === 'lead' && memberId !== null && memberId === leadMemberOf(room)?.id) {
+      const amend = amendAcceptanceOf(calls)
+      if (amend !== null && typeof amendAcceptance === 'function') {
+        state.capturedTurns.add(turnId)
+        closeDecisionHandoff({
+          store,
+          roomId,
+          stageIndex: room === null ? 0 : deliverableStageIndex(room),
+          memberId,
+          turnId,
+        })
+        if (amend.error !== undefined) {
+          store.appendMessage(roomId, { kind: 'system', text: `契约没改成：${amend.error}。` })
+          state.recordTurn(false)
+          return
+        }
+        state.recordTurn(true)
+        void Promise.resolve(amendAcceptance(amend)).then(result => {
+          if (result?.ok === false) systemNotice({ store, roomId, text: `契约没改成：${result.error ?? '再试一次'}` })
+        }).catch(error => {
+          systemNotice({ store, roomId, text: '契约没改成；待处理。', error })
+        })
+        return
+      }
     }
     // 规划师交了方案和队伍：平台校验并开通成员，然后由它接上第一步。
     if (role === 'lead' && memberId !== null && memberId === leadMemberOf(room)?.id) {

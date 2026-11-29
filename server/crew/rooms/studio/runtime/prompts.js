@@ -36,7 +36,20 @@ export const studioWorkerPrompt = ({
       ? []
       : [
         '这一步要对上的契约：',
-        ...clauses.map(outcome => `- [${sanitizeUntrusted(outcome.id, 40)}] ${sanitizeUntrusted(outcome.statement, 300)}（看到什么算做到：${sanitizeUntrusted(outcome.observable, 300)}）`),
+        ...clauses.map(outcome => [
+          `- [${sanitizeUntrusted(outcome.id, 40)}] ${sanitizeUntrusted(outcome.statement, 300)}（看到什么算做到：${sanitizeUntrusted(outcome.observable, 300)}）`,
+          ...(outcome.acceptance?.kind === 'evidence'
+            ? [
+              '  交回时给这条要求一条检查命令（checks）：在改动前会失败、在交付上通过；平台两边各跑一次，起点也绿的不算。',
+              ...(outcome.acceptance.examples === undefined
+                ? []
+                : [`  契约给的例子（${outcome.acceptance.examples.length} 条），检查要覆盖它们：${outcome.acceptance.examples.map(example => `${sanitizeUntrusted(example.input, 200)} → ${sanitizeUntrusted(example.expect, 200)}`).join('；')}`]),
+            ]
+            : []),
+          ...(outcome.acceptance?.kind === 'judgment'
+            ? [`  人怎么判：${sanitizeUntrusted(outcome.acceptance.why, 300)}`]
+            : []),
+        ].join('\n')),
         ...((contract.boundaries ?? []).length === 0 ? [] : [`边界：${contract.boundaries.map(item => sanitizeUntrusted(item, 200)).join('；')}`]),
         ...((contract.nonGoals ?? []).length === 0 ? [] : [`不做：${contract.nonGoals.map(item => sanitizeUntrusted(item, 200)).join('；')}`]),
         ...((contract.assumptions ?? []).length === 0 ? [] : [`前提假设：${contract.assumptions.map(item => sanitizeUntrusted(item, 200)).join('；')}；哪条不成立就停下来说明`]),
@@ -49,6 +62,12 @@ export const studioWorkerPrompt = ({
       ? '这一步要保持原有行为：证明在改动前后都应该通过，不能为了让它变红而改坏旧行为。'
       : '这一步要改变行为：证明必须在改动前的版本上失败、在交付上通过；在旧版本上也绿的检查证明不了这次改动。',
     '写不出可执行证明就如实说明，不要伪造。',
+    // 检查由执行官写，但不由执行官说了算：平台在起点和交付上各跑一次，绑不住的检查不算数。
+    ...(clauses.some(outcome => outcome.acceptance?.kind === 'evidence')
+      ? ['每条 evidence 要求交一条能被平台重跑的命令：在改动前的版本上会失败、在交付上通过；把实现退回后仍然绿的也不算。写不出这样的检查就如实说明卡在哪。']
+      : []),
+    // 实现和测试一起犯错时测试会跟着绿：期望值只能来自目标原话，不能从自己的实现倒推。
+    '先把目标或契约的每句话翻成具体的「输入 → 期望输出」，再把它们写成测试；测试写目标，不写实现。目标说“去掉/删除 X”，就是结果里不出现 X，也不要拿别的字符顶替；验收会按这句话亲手跑。',
     rework
       ? `${humanLabelOf()}说上一轮结果不对：${note === '' ? '没有补充说明，请重新对照目标。' : sanitizeUntrusted(note, 2000)}。先重读目标、done 和约束；如果目标理解有误，先在回复里指出并停止；否则按新要求重做。`
       : '',

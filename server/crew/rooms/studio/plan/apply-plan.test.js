@@ -85,7 +85,6 @@ const proposal = (over = {}) => ({
     },
     crew: {
       executors: [{ engine: 'claude', model: 'x', name: '执行官甲' }],
-      verifiers: [{ engine: 'pi', model: 'y', name: '验收员' }],
     },
     ...over,
   },
@@ -157,7 +156,7 @@ test('a writing stage is applied with its deliverable, not a check', async () =>
   assert.deepEqual(ctx.sent, [])
 })
 
-test('the planner can open more than one verifier', async () => {
+test('a normal step gets one verifier, even if the proposal asked for two', async () => {
   const ctx = setup()
   await ctx.applier('room-1', proposal({
     crew: {
@@ -168,22 +167,18 @@ test('the planner can open more than one verifier', async () => {
       ],
     },
   }))
-  assert.equal(ctx.room.members.filter(member => member.role === 'verifier').length, 2)
-  assert.equal(ctx.room.members.length, 4)
+  const verifiers = ctx.room.members.filter(member => member.role === 'verifier')
+  assert.equal(verifiers.length, 1)
+  assert.equal(verifiers[0].body.engine, 'pi')
   assert.deepEqual(ctx.started, [1])
 })
 
-test('the same vendor for the verifier is refused before opening anyone', async () => {
+test('the platform picks a verifier from a different vendor than the executor', async () => {
   const ctx = setup()
-  await ctx.applier('room-1', proposal({
-    crew: {
-      executors: [{ engine: 'claude', model: 'x', name: '执行官甲' }],
-      verifiers: [{ engine: 'claude', model: 'x2', name: '验收员' }],
-    },
-  }))
-  assert.equal(ctx.room.members.length, 1)
-  assert.match(ctx.sent.at(-1).text, /不同厂商/)
-  assert.deepEqual(ctx.started, [])
+  await ctx.applier('room-1', proposal())
+  const verifier = ctx.room.members.find(member => member.role === 'verifier')
+  assert.equal(verifier.body.engine, 'pi')
+  assert.deepEqual(ctx.started, [1])
 })
 
 test('two independent packages need two executors', async () => {
@@ -262,36 +257,22 @@ test('a parallel plan writes orchestration through the round instead of the room
   assert.deepEqual(ctx.started, [1])
 })
 
-test('a high-risk stage needs two verifiers from different vendors', async () => {
-  const single = setup()
-  await single.applier('room-1', proposal({
-    plan: {
-      done: ['依赖更新'],
-      stages: [{ title: '升级依赖', deliverable: '锁文件已更新', clauseIds: ['out'], packages: [{ title: '升级', files: ['package.json'], clauseIds: ['out'] }] }],
-    },
-  }))
-  assert.deepEqual(single.started, [])
-  assert.match(single.sent.at(-1).text, /高风险默认开两位验收员/)
-
-  const sameVendor = setup([
+test('a high-risk stage gets two verifiers from different vendors', async () => {
+  const ctx = setup([
     { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
     { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
+    { id: 'kimi', engine: 'kimi', available: true, name: 'Kimi', models: { default: 'z', options: ['z'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
   ])
-  await sameVendor.applier('room-1', proposal({
+  await ctx.applier('room-1', proposal({
     plan: {
       done: ['依赖更新'],
       stages: [{ title: '升级依赖', deliverable: '锁文件已更新', clauseIds: ['out'], packages: [{ title: '升级', files: ['package.json'], clauseIds: ['out'] }] }],
     },
-    crew: {
-      executors: [{ engine: 'claude', model: 'x', name: '执行官甲' }],
-      verifiers: [
-        { engine: 'pi', model: 'y', name: '验收员甲' },
-        { engine: 'pi', model: 'y', name: '验收员乙' },
-      ],
-    },
   }))
-  assert.deepEqual(sameVendor.started, [])
-  assert.match(sameVendor.sent.at(-1).text, /不同厂商/)
+  const verifiers = ctx.room.members.filter(member => member.role === 'verifier')
+  assert.equal(verifiers.length, 2)
+  assert.notEqual(verifiers[0].body.engine, verifiers[1].body.engine)
+  assert.deepEqual(ctx.started, [1])
 })
 
 test('a high-risk stage on a single-vendor machine is labelled self-review', async () => {
@@ -303,16 +284,14 @@ test('a high-risk stage on a single-vendor machine is labelled self-review', asy
       done: ['依赖更新'],
       stages: [{ title: '升级依赖', deliverable: '锁文件已更新', clauseIds: ['out'], packages: [{ title: '升级', files: ['package.json'], clauseIds: ['out'] }] }],
     },
-    crew: {
-      executors: [{ engine: 'claude', model: 'x', name: '执行官甲' }],
-      verifiers: [{ engine: 'claude', model: 'x', name: '验收员' }],
-    },
   }))
   assert.equal(ctx.room.stages[1].state, 'active')
-  assert.ok(ctx.messages.some(message => /高风险/.test(message.text ?? '') && /只能自查/.test(message.text ?? '')))
+  assert.equal(ctx.room.members.filter(member => member.role === 'verifier').length, 1)
+  assert.ok(ctx.messages.some(message => /高风险/.test(message.text ?? '') && /现有成员/.test(message.text ?? '')))
+  assert.ok(ctx.messages.some(message => /模型自查/.test(message.text ?? '')))
 })
 
-test('a verifier model kept out of the probe pool cannot open the crew', async () => {
+test('a verifier model kept out of the probe pool is not opened; another usable model is', async () => {
   const ctx = setup(undefined, {
     verifierPool: {
       version: 1,
@@ -320,9 +299,10 @@ test('a verifier model kept out of the probe pool cannot open the crew', async (
     },
   })
   await ctx.applier('room-1', proposal())
-  assert.equal(ctx.room.members.length, 1)
-  assert.deepEqual(ctx.started, [])
-  assert.match(ctx.sent.at(-1).text, /误放率/)
+  const verifier = ctx.room.members.find(member => member.role === 'verifier')
+  assert.equal(verifier.body.engine, 'claude')
+  assert.ok(ctx.messages.some(message => /模型自查/.test(message.text ?? '')))
+  assert.deepEqual(ctx.started, [1])
 })
 
 test('rejected plans count toward the retry limit on the round', async () => {

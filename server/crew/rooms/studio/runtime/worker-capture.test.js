@@ -47,7 +47,7 @@ test('a plan that never lands leaves the room waiting visibly, not "running"', a
   assert.equal(store.readRoom('room-1').blocked?.reason, 'setup')
 })
 
-test('a changed existing test must be acknowledged, an added test does not', async () => {
+test('a changed config file must be acknowledged; test changes are covered by mutation', async () => {
   const room = makeRoom({ verifiers: ['verifier'] })
   const store = fakeStore(room)
   const diff = [
@@ -63,6 +63,13 @@ test('a changed existing test must be acknowledged, an added test does not', asy
     '--- /dev/null',
     '+++ b/test/new.test.js',
     '+expect(true).toBe(true)',
+    'diff --git a/package.json b/package.json',
+    'index 333..444 100644',
+    '--- a/package.json',
+    '+++ b/package.json',
+    '@@ -1 +1 @@',
+    '-"test": "node --test"',
+    '+"test": "node --test test/"',
   ].join('\n')
   store.appendMessage('room-1', {
     kind: 'evidence',
@@ -71,7 +78,7 @@ test('a changed existing test must be acknowledged, an added test does not', asy
       stage: 0,
       kind: 'result',
       diff,
-      changedFiles: ['test/initials.test.js', 'test/new.test.js'],
+      changedFiles: ['test/initials.test.js', 'test/new.test.js', 'package.json'],
     },
   })
   const sent = []
@@ -88,7 +95,7 @@ test('a changed existing test must be acknowledged, an added test does not', asy
   })
   await review.request(0)
   const call = input => ({ name: 'mcp__lodge_gate__submit_verdict', input: JSON.stringify(input) })
-  // 只确认新增测试不够：既有断言被改写，必须逐条确认。
+  // 测试文件的改动由变异测试兜住；但 package.json 这种机械检查盖不住的文件，必须逐条确认。
   assert.equal(await review.consume({
     turn: { reply: '' },
     memberId: 'verifier',
@@ -97,13 +104,14 @@ test('a changed existing test must be acknowledged, an added test does not', asy
     calls: [call({ decision: 'PASS', reason: '改好了', outsideDiff: '无', coverage: [{ item: 'ship it', evidence: '读了改动文件' }], protectedFiles: ['test/new.test.js'] }), proofCall],
   }), true)
   assert.ok(!store.messages.some(message => message.kind === 'verdict'))
-  assert.match(sent.at(-1).prompt, /test\/initials\.test\.js/)
+  assert.match(sent.at(-1).prompt, /package\.json/)
+  assert.doesNotMatch(sent.at(-1).prompt, /test\/initials\.test\.js/)
   assert.equal(await review.consume({
     turn: { reply: '' },
     memberId: 'verifier',
     turnId: 't2',
     room,
-    calls: [call({ decision: 'PASS', reason: '改好了', outsideDiff: '无', coverage: [{ item: 'ship it', evidence: '读了改动文件' }], protectedFiles: ['test/initials.test.js'], falsify: [{ command: 'node --test' }] }), proofCall],
+    calls: [call({ decision: 'PASS', reason: '改好了', outsideDiff: '无', coverage: [{ item: 'ship it', evidence: '读了改动文件' }], protectedFiles: ['package.json'], falsify: [{ command: 'node --test' }] }), proofCall],
   }), true)
   assert.equal(store.messages.find(message => message.kind === 'verdict')?.meta?.pass, true)
 })

@@ -11,6 +11,8 @@ import { DeliveryCard } from './delivery-card.js'
 import { ApprovalCard } from '../../approval-card.js'
 import { ProcessGroup } from './process-group.js'
 import { RoomReview } from '../room-review.js'
+import { IconAction } from '../../primitives.js'
+import { DownloadIcon } from '../../icons.js'
 import { scopeIsValid } from '../../../../shared/attempt.js'
 import { stagesCompletedOf } from '../../../../shared/room-status.js'
 import { messageOrderOf } from '../../../../shared/message-order.js'
@@ -169,13 +171,15 @@ export function StudioTranscript({
     approval,
     onDecide: decision => onApproval?.(approval.id, decision),
   }))
+  // 下载是次要动作：和聊天室结论卡的复制键一样，悬停才出现，平时不占一条。
   const closingActions = delivery === null
-    ? h('div', { key: 'room-actions', className: 'studio-room-closing studio-room-actions' },
-      h('button', {
-        type: 'button',
-        className: 'crew-link',
-        onClick: () => { downloadDeliveryRecord(room) },
-      }, '下载交付记录'))
+    ? h('div', { key: 'room-actions', className: 'studio-room-closing-wrap crew-msg-wrap studio-room-closing-only' },
+      h('div', { className: 'crew-hover-actions crew-conclusion-actions' },
+        h(IconAction, {
+          icon: DownloadIcon,
+          label: '下载交付记录',
+          onClick: () => { downloadDeliveryRecord(room) },
+        })))
     : null
   // 结果就是这一轮时间线的最后一条；看完结果可以直接在下面开下一轮。
   if (finished) {
@@ -183,17 +187,16 @@ export function StudioTranscript({
       ...items,
       h(RoomReview, { key: 'room-review', room, finished: true }),
       h('div', { key: 'room-closing', className: 'studio-result' },
-        h('div', { className: 'studio-room-closing-wrap' },
-          delivery === null
-            ? h('div', { className: 'studio-room-closing' }, h('span', null, '已交付'))
-            : h(DeliveryCard, {
+        delivery === null
+          ? closingActions
+          : h('div', { className: 'studio-room-closing-wrap crew-msg-wrap' },
+            h(DeliveryCard, {
               delivery,
               onDiscussChat,
               onKeepPromise,
               onDownload: () => { downloadDeliveryRecord(room) },
               onRead: onReadArtifact,
-            }),
-          closingActions)))
+            }))))
   }
   return h(Fragment, null,
     h('div', { className: 'studio-timeline' }, ...items),

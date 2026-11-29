@@ -5,7 +5,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { PROOF_DIR, PROOF_FILE, normalizeProof } from '../../../../../shared/proof.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
-import { runCommand } from '../../../command-runner.js'
+import { CHECK_ORIGINS, runCheck } from '../checks/runner.js'
 import { workspaceOf } from '../runtime/workspace.js'
 
 const TIMEOUT_MS = 120_000
@@ -49,37 +49,15 @@ const readProofAt = (root, file) => {
   }
 }
 
-// 命令由基座在边界里跑；这里只把结果翻译成条目。
+// 交付自带的证明走同一个执行器；这里只把结果翻译成证明条目的形状。
 const execute = async (command, cwd) => {
-  const startedAt = Date.now()
-  try {
-    const result = await runCommand({ cwd, command })
-    return {
-      exit: Number.isInteger(result?.code) ? result.code : null,
-      timedOut: result?.timedOut === true,
-      output: redactSecrets(tail([result?.stdout, result?.stderr].filter(Boolean).join('\n'))),
-      durationMs: Number.isInteger(result?.durationMs) ? result.durationMs : Date.now() - startedAt,
-    }
-  } catch (error) {
-    return {
-      exit: null,
-      timedOut: false,
-      output: redactSecrets(`执行端口不可用：${String(error?.message ?? error)}`),
-      durationMs: Date.now() - startedAt,
-    }
+  const result = await runCheck({ origin: CHECK_ORIGINS.delivered, command, cwd })
+  return {
+    exit: result.exit,
+    timedOut: result.status === 'timeout',
+    output: redactSecrets(tail(result.output)),
+    durationMs: result.durationMs,
   }
-}
-
-// 反例尝试也由平台在复核副本里执行；跑红（非 0）就是找到了反例。
-export const runCommandInPath = async ({ cwd, command }) => {
-  if (typeof cwd !== 'string' || cwd === '' || typeof command !== 'string' || command.trim() === '') {
-    return { status: 'missing', exit: null, output: '' }
-  }
-  const result = await execute(command, cwd)
-  const status = result.timedOut
-    ? 'timeout'
-    : result.exit === 0 ? 'passed' : result.exit === null ? 'error' : 'failed'
-  return { status, ...result }
 }
 
 const baselineStatusOf = result => (

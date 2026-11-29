@@ -160,7 +160,9 @@ export function createStore() {
     events.addEventListener('open', () => {
       if (stopped) return
       const reconnected = state.phase === 'reconnecting'
-      patch({ phase: 'live', error: null })
+      // 重连只恢复连接状态：期间用户操作失败的提示有自己的寿命（几秒自动消失），
+      // 不该被一次 SSE 打开顺手抹掉，否则人刚看到的“没保存上”会凭空消失。
+      patch({ phase: 'live' })
       if (reconnected) void refreshRooms()
     })
     events.addEventListener('msg', event => {
@@ -334,6 +336,7 @@ export function createStore() {
     select: activeId => (rememberRoom(activeId), patch({ activeId })),
     // 一次动作失败要让人看见，不能点了没反应；下一条成功加载会把它清掉。
     notice: text => patch({ error: String(text ?? '') === '' ? null : String(text) }),
+    clearError: () => patch({ error: null }),
     send: async (text, options = {}) => {
       // 所有房间都走同一条入口；主持决定开房时，响应里带着新房间，界面跟着进去。
       const data = await post(`/api/rooms/${state.activeId}/messages`, {

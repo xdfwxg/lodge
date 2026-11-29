@@ -29,6 +29,8 @@ test('every delivery problem is one blocker with a sentence the room can show', 
   // 这一步自己就在交证明文件时，证明不可能“改动前也失败”；不谈这一条，
   // 否则执行官只能把同一份证明再交一遍（真房连退三次）。
   assert.deepEqual(codes(deliveryBlockersOf({ facts: weak, proofIsDeliverable: true })), [])
+  // 平台自己跑过、改动前会红的契约检查已经绑定了这次改动，弱 proof 不单独挡签收。
+  assert.deepEqual(codes(deliveryBlockersOf({ facts: weak, acceptanceBound: true })), [])
 })
 
 test('a record with no proof is only a blocker when the step declares requirements', () => {
@@ -50,6 +52,45 @@ test('a record with no proof is only a blocker when the step declares requiremen
   }
   assert.equal(requiresProofOf({ room: split, stage: split.stages[0], stageIndex: 0 }), false)
   assert.equal(requiresProofOf({ room: split, stage: split.stages[1], stageIndex: 1 }), true)
+})
+
+test('platform checks that went red before the change can carry a weak proof', () => {
+  const room = {
+    goal: 'ship it',
+    stages: [{ title: 'impl', state: 'active', clauseIds: ['c1'] }],
+    members: [{ id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier' }],
+    verifiers: ['verifier'],
+  }
+  const weak = evidence({ proof: { status: 'verified', weak: true }, changedFiles: ['hello.txt'] })
+  const pass = {
+    id: 'v-1',
+    kind: 'verdict',
+    authorId: 'verifier',
+    seq: 11,
+    meta: {
+      stage: 0,
+      pass: true,
+      evidenceId: 'e-1',
+      judgment: { decision: 'pass', stage: 0, evidenceId: 'e-1' },
+      acceptanceChecks: [{ id: 'c1', status: 'passed', exit: 0, vacuous: false }],
+    },
+  }
+  const bound = acceptanceOf({ room, stageIndex: 0, messages: [weak, pass], evidence: weak })
+  assert.equal(bound.ok, true)
+  // 只有改动前也绿的检查时，它绑不住这次改动，弱 proof 仍然挡住签收。
+  const vacuousOnly = {
+    ...pass,
+    meta: { ...pass.meta, acceptanceChecks: [{ id: 'c1', status: 'passed', exit: 0, vacuous: true }] },
+  }
+  const unbound = acceptanceOf({ room, stageIndex: 0, messages: [weak, vacuousOnly], evidence: weak })
+  assert.deepEqual(codes(unbound.blockers), ['proof-weak'])
+  // 执行官写的检查常带新测试：起点上绿、把实现退回后会红，同样算绑住了这次改动。
+  const killed = {
+    ...pass,
+    meta: { ...pass.meta, acceptanceChecks: [{ id: 'c1', status: 'passed', exit: 0, vacuous: true, mutation: 'killed' }] },
+  }
+  const killedBound = acceptanceOf({ room, stageIndex: 0, messages: [weak, killed], evidence: weak })
+  assert.equal(killedBound.ok, true)
 })
 
 test('acceptance is one decision: delivery facts plus the verdict', () => {

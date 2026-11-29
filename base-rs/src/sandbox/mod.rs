@@ -134,6 +134,7 @@ impl TurnSandbox {
                     self.scratch_deny(),
                     self.scratch_allow(),
                     self.git_deny(),
+                    self.late_allow(),
                     self.network(),
                     self.local_ports(),
                 ),
@@ -174,7 +175,13 @@ impl TurnSandbox {
                 self.scratch(),
                 // 只授权成员副本和回合临时目录；`writable()` 里还有整片用户临时目录，
                 // 在 Windows 上那等于把整个 AppData\Local 交给专用账户，不能照搬。
-                vec![self.work().to_path_buf(), self.scratch().to_path_buf()],
+                {
+                    let mut roots = vec![self.work().to_path_buf(), self.scratch().to_path_buf()];
+                    if let Some(home) = self.session_home() {
+                        roots.push(home.to_path_buf());
+                    }
+                    roots
+                },
                 self.network(),
                 self.local_ports(),
                 &win_plan::user_name(),

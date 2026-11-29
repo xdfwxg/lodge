@@ -3,6 +3,7 @@ import { mentionNamesOf, renderSharedMessage, resolveMember } from '../message-v
 import { ChatLine, Speaker } from '../../message-cards.js'
 import { QuestionCard } from '../question-card.js'
 import { splitVerdictText } from './verdict-text.js'
+import { ChecksLine } from './checks-view.js'
 import { cardStateOf } from '../../../../shared/attempt.js'
 import { judgmentOf } from '../../../../shared/judgment.js'
 import { homeRelative } from '../../home-path.js'
@@ -90,18 +91,21 @@ export const renderStudioMessage = ({
       h('div', { className: 'crew-msg-body' },
         h(Speaker, { member, ts: message.ts, time: false, station: false }),
         h('div', { className: 'crew-verdict-card', 'data-pass': passed ? 'true' : 'false' },
-          h('span', { className: 'crew-verdict-tag' }, passed ? '通过' : '退回'),
-          h('span', { className: 'crew-verdict-text' }, text,
-            findings.length === 0
-              ? null
-              : h('span', { className: 'crew-verdict-findings' },
-                findings.slice(0, 3).map(finding => h('span', {
-                  key: `${finding.title}-${finding.severity}`,
-                  className: 'crew-verdict-finding',
-                }, `${SEVERITY_LABEL[finding.severity] ?? finding.severity} · ${finding.title}`))),
-            protectedFiles.length === 0
-              ? null
-              : h('span', { className: 'crew-verdict-protected' }, `关键文件已确认：${protectedFiles.join('、')}`))),
+          h('div', { className: 'crew-verdict-head' },
+            h('span', { className: 'crew-verdict-tag' }, passed ? '通过' : '退回'),
+            h('span', { className: 'crew-verdict-text' }, text,
+              findings.length === 0
+                ? null
+                : h('span', { className: 'crew-verdict-findings' },
+                  findings.slice(0, 3).map(finding => h('span', {
+                    key: `${finding.title}-${finding.severity}`,
+                    className: 'crew-verdict-finding',
+                  }, `${SEVERITY_LABEL[finding.severity] ?? finding.severity} · ${finding.title}`))),
+              protectedFiles.length === 0
+                ? null
+                : h('span', { className: 'crew-verdict-protected' }, `关键文件已确认：${protectedFiles.join('、')}`))),
+          // 检查结果是这一票的正文，不再只藏在提示词里。
+          h(ChecksLine, { checks: message.meta?.acceptanceChecks ?? [] })),
         fold('理由', verdict.detail || (needsAction ? `要你做：${action}` : ''))))
   }
 

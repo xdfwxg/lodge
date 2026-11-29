@@ -1,4 +1,5 @@
 import { stageStatusOf } from '../../../../../shared/room-status.js'
+import { slowStepTextOf } from '../../../../../shared/step-time.js'
 import { ISSUE_STATE, STAGE_STATUS } from '../../../../../shared/states.js'
 
 const ISSUE_STATE_OF = Object.freeze({
@@ -63,6 +64,11 @@ export const studioRetroOf = (room, messages = []) => {
       text: `被边界挡下 ${frictions.length} 次${where}`,
       suggestion: '看一眼挡在哪儿；确实挡错了再放宽边界。',
     })
+  }
+  // 慢在哪：只报超过两分钟的那一步和占比最大的角色；快的一步不解释自己。
+  const slow = slowStepTextOf({ stages: room?.stages ?? [], times: room?.stageTimes ?? [] })
+  if (slow !== '') {
+    items.push({ kind: 'time', text: slow, suggestion: '' })
   }
   const trimmed = items.slice(0, 3)
   return {

@@ -19,12 +19,12 @@ const room = {
 
 test('every stopped reason has exactly one sentence, and the vocabulary has no dead entries', () => {
   assert.deepEqual([...BLOCKED_COPY_REASONS].sort(), Object.values(BLOCKED_REASON).sort())
-  assert.equal(blockedSignalOf(room).label, '执行超时：执行官停下了')
-  assert.equal(blockedSignalOf({ ...room, blocked: { stage: 0, reason: BLOCKED_REASON.boundary } }).label, '越界改动没能退回')
+  assert.equal(blockedSignalOf(room).label, '执行官超时了')
+  assert.equal(blockedSignalOf({ ...room, blocked: { stage: 0, reason: BLOCKED_REASON.boundary } }).label, '这一步改到了不该改的文件')
   assert.equal(blockedSignalOf({ ...room, blocked: { stage: 0, reason: BLOCKED_REASON.plan } }).label, '规划师还没给出方案')
   // 读别人的副本不是等人的停：平台停的是那一位成员。
   assert.equal(blockedSignalOf({ ...room, blocked: { stage: 0, reason: BLOCKED_REASON['read-boundary'] } }), null)
-  // 没登记的理由不冒充“执行超时”。
+  // 没登记的理由不冒充“超时”。
   assert.equal(blockedSignalOf({ ...room, blocked: { stage: 0, reason: 'old-thing' } }).label, '这一步停住了')
   assert.equal(blockedSignalOf({ ...room, blocked: undefined }), null)
 })

@@ -1,6 +1,6 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { GATE_TOOLS, handleMessage } from './mcp-server.js'
@@ -24,7 +24,7 @@ test('the gate server speaks the minimal MCP handshake', () => {
 
 test('the gate server lists the judgment tools and the planner rewind tool', () => {
   const response = handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'submit_plan', 'adjust_member_model', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round'])
+  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'submit_plan', 'adjust_member_model', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round'])
   assert.equal(GATE_TOOLS[0].inputSchema.required.includes('reason'), true)
 })
 
@@ -208,7 +208,7 @@ test('a plan needs a stage, an executor and a verifier', () => {
     jsonrpc: '2.0', id: 500, method: 'tools/call',
     params: { name: 'submit_plan', arguments: {
       contract: {
-        outcomes: [{ id: 'run', statement: '能跑', observable: '命令退出码为 0' }],
+        outcomes: [{ id: 'run', statement: '能跑', observable: '命令退出码为 0', acceptance: { kind: 'evidence', example: { input: 'a b', expect: 'a-b' } } }],
         boundaries: ['只改 src/run.js'],
         nonGoals: ['不做界面'],
       },
@@ -238,8 +238,8 @@ test('a plan that leaves a contract clause uncovered is refused synchronously', 
     params: { name: 'submit_plan', arguments: {
       contract: {
         outcomes: [
-          { id: 'run', statement: '能跑', observable: '命令退出码为 0' },
-          { id: 'docs', statement: '有说明', observable: 'README 有一节' },
+          { id: 'run', statement: '能跑', observable: '命令退出码为 0', acceptance: { kind: 'evidence', example: { input: 'a b', expect: 'a-b' } } },
+          { id: 'docs', statement: '有说明', observable: 'README 有一节', acceptance: { kind: 'judgment', why: '读 README' } },
         ],
         boundaries: ['只改 src/run.js'],
         nonGoals: ['不做界面'],
@@ -264,9 +264,9 @@ test('a successful plan keeps its full arguments even when the activity preview 
   const args = {
     contract: {
       outcomes: [
-        { id: 'title-size-28', statement: '标题 28px', observable: '.title 的 font-size 为 28px' },
-        { id: 'figure-radius-8', statement: '图区 8px 圆角', observable: '.figure 有 8px 圆角' },
-        { id: 'others-unchanged', statement: '其余不变', observable: '其余样式与结构不变' },
+        { id: 'title-size-28', statement: '标题 28px', observable: '.title 的 font-size 为 28px', acceptance: { kind: 'evidence', example: { input: 'a b', expect: 'a-b' } } },
+        { id: 'figure-radius-8', statement: '图区 8px 圆角', observable: '.figure 有 8px 圆角', acceptance: { kind: 'judgment', why: '看样式块' } },
+        { id: 'others-unchanged', statement: '其余不变', observable: '其余样式与结构不变', acceptance: { kind: 'judgment', why: '对比改动前后的样式块' } },
       ],
       boundaries: ['只改 draft/report.html 的样式块'],
       nonGoals: ['不改结构'],
@@ -412,4 +412,55 @@ test('ask_question carries exactly one question and refuses an empty one', () =>
     params: { name: 'ask_question', arguments: { question: '  ' } },
   })
   assert.equal(bad.result.isError, true)
+})
+
+test('a PASS that misses a contract requirement is refused in the same turn', () => {
+  // 复核上下文写在验收员自己的副本里；gate 当场核对，模型在同一个回合里补齐。
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-context-'))
+  mkdirSync(join(dir, '.crew'), { recursive: true })
+  writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
+    stage: 0,
+    requirements: [{ id: 'space-to-dash', statement: '空格变成 -' }],
+  }))
+  const previous = process.cwd()
+  process.chdir(dir)
+  try {
+    const refused = handleMessage({
+      jsonrpc: '2.0',
+      id: 90,
+      method: 'tools/call',
+      params: {
+        name: 'submit_verdict',
+        arguments: {
+          decision: '通过',
+          reason: '看过了',
+          outsideDiff: '无',
+          coverage: [{ clauseId: 'myslug', item: '另一件事', evidence: '读了文件' }],
+        },
+      },
+    })
+    assert.equal(refused.result.isError, true)
+    assert.match(refused.result.content[0].text, /覆盖表还差/)
+    assert.match(refused.result.content[0].text, /space-to-dash/)
+
+    // id 自己起名、说的话对得上：算覆盖，当场放行。
+    const accepted = handleMessage({
+      jsonrpc: '2.0',
+      id: 91,
+      method: 'tools/call',
+      params: {
+        name: 'submit_verdict',
+        arguments: {
+          decision: '通过',
+          reason: '看过了',
+          outsideDiff: '无',
+          coverage: [{ clauseId: 'myslug', item: '空格变成 -', evidence: '跑了例子' }],
+        },
+      },
+    })
+    assert.notEqual(accepted.result.isError, true)
+  } finally {
+    process.chdir(previous)
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

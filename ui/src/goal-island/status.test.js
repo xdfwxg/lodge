@@ -41,6 +41,18 @@ test('a studio with a live round is working, not idle', () => {
   assert.equal(islandStatusOf(studio({ state: 'idle', activeRoundId: null })).barLabel, '空闲中')
 })
 
+test('a pause with a concrete reason shows the reason, not a generic “paused”', () => {
+  const waiting = islandStatusOf(studio({
+    state: 'paused',
+    pauseReason: 'approval',
+    needsYou: { kind: 'approval' },
+  }))
+  assert.equal(waiting.key, 'waiting')
+  assert.equal(waiting.barLabel, '待确认')
+  // 人自己按的暂停仍然是“已暂停”，不被别的提醒盖掉。
+  assert.equal(islandStatusOf(studio({ state: 'paused', pauseReason: 'user' })).barLabel, '已暂停')
+})
+
 test('a chat derives the same state keys with its own words', () => {
   assert.equal(islandStatusOf(chat(), 'chat').key, 'idle')
   assert.equal(islandStatusOf(chat(), 'chat').barLabel, '还没开始聊')
@@ -48,6 +60,10 @@ test('a chat derives the same state keys with its own words', () => {
   assert.equal(islandStatusOf(chat({ chat: { phase: 'summarizing' } }), 'chat').barLabel, '正在收一下')
   assert.equal(islandStatusOf(chat({ chat: { phase: 'concluded' } }), 'chat').barLabel, '聊到这儿了')
   assert.equal(islandStatusOf(chat({ state: 'paused' }), 'chat').barLabel, '已暂停，随时接着聊')
+  // 房间没暂停，只是这一轮停下了：不要说成“已暂停”。
+  const interrupted = islandStatusOf(chat({ chat: { phase: 'discussing', interrupted: true } }), 'chat')
+  assert.equal(interrupted.key, 'interrupted')
+  assert.equal(interrupted.barLabel, '这一轮停下了')
   assert.equal(islandStatusOf(chat({ archivedAt: 1, chat: { phase: 'discussing', running: true } }), 'chat').key, 'archived')
   assert.equal(islandStatusOf(chat({ archivedAt: 1 }), 'chat').barLabel, '已归档')
 })

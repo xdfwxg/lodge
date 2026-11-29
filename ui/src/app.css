@@ -28,6 +28,8 @@ body[data-side=open] .crew-side-scrim{opacity:1;pointer-events:auto}
 .dsb-main{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bt-main)}
 .crew-room{background:var(--bt-chat-bg)}
 .crew-jump-latest{position:absolute;left:50%;bottom:calc(var(--crew-composer-h, 70px) + 8px);z-index:25;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:1px solid var(--bt-line-2);border-radius:50%;background:var(--bt-card);color:var(--bt-ink-3);opacity:.78;cursor:pointer;transform:translateX(-50%);transition:color .12s ease,background-color .12s ease,opacity .12s ease,transform .12s ease}
+/* 问题卡占了输入框上方的位置：回到最新的按钮跟着抬起来，不压在卡片上。 */
+.dsb-main:has(.crew-open-question) .crew-jump-latest{bottom:calc(var(--crew-composer-h, 70px) + 76px)}
 .crew-jump-latest:hover{color:var(--bt-ink);background:var(--bt-card);opacity:1}
 .crew-jump-latest:active{transform:translateX(-50%) scale(.94)}
 .crew-jump-latest svg{width:14px;height:14px}

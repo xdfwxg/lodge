@@ -204,7 +204,7 @@ test('only the host summarizing gets a typing line', () => {
   assert.doesNotMatch(html, /crew-msg-avatar/)
 })
 
-test('a stopped chat round offers to continue it', () => {
+test('a stopped chat round is resumed by typing, not by a second button', () => {
   const html = renderToStaticMarkup(chatView.transcript({
     room: {
       id: 'room-chat',
@@ -215,6 +215,6 @@ test('a stopped chat round offers to continue it', () => {
     members: [],
     actions,
   }))
-  assert.match(html, /这一轮停下了/)
-  assert.match(html, /继续这一轮/)
+  assert.doesNotMatch(html, /这一轮停下了/)
+  assert.doesNotMatch(html, /继续这一轮/)
 })

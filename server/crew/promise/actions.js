@@ -24,7 +24,7 @@ const textOf = (body, fallback = '') => (
 
 // 三个动作只做“说好/改口/现在做”，真正开一轮在 runtime 里。
 // 状态变化由房间顶部那一行体现，不再往时间线塞系统消息。
-export const createPromiseActions = ({ store, emit, emailReady = () => true }) => ({
+export const createPromiseActions = ({ store, emit, emailReady = () => true, stopRound = null, live = null }) => ({
   promise: async ({ room, readBody }) => {
     if (!canHoldPromise(room)) return fail('invalid', '这间房还不能接常驻的事；先在工作间里做一次')
     if (room.state === ROOM_STATE.paused || room.state === ROOM_STATE.stopped) {
@@ -110,6 +110,17 @@ export const createPromiseActions = ({ store, emit, emailReady = () => true }) =
       armPromise({ store, roomId: room.id, promise: nextPromise })
     }
     emit('room', updated)
+    // 暂停/停止这件事，就是连它现在正在跑的那一轮一起停；
+    // 只停未来的到点，用户会看到“点了暂停，人还在跑”。
+    if (status !== PROMISE_STATUS.active && promise.status === PROMISE_STATUS.active) {
+      try {
+        if (typeof stopRound === 'function' && typeof room.activeRoundId === 'string' && room.activeRoundId !== '') {
+          await stopRound({ store, live, emit, room: updated, reason: '用户暂停了这件事' })
+        } else if (live !== null && typeof live.cancel === 'function') {
+          await live.cancel({ roomId: room.id })
+        }
+      } catch {}
+    }
     return accepted({ room: updated })
   },
 

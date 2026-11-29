@@ -77,8 +77,8 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     store.appendMessage(roomId, {
       kind: 'system',
       text: completed.length > 0
-        ? `执行超时：${waiting} 已停下；已完成的部分继续合并。`
-        : `执行超时：${waiting} 已停下；这一步请退回重做。`,
+        ? `这一步超时了：${waiting} 已停下；已完成的部分继续合并。`
+        : `这一步超时了：${waiting} 已停下；这一步请退回重做。`,
     })
     const updated = store.updateRound(roomId, current => {
       current.blocked = {
@@ -119,7 +119,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     for (const assignment of activeDispatchAssignments(store, roomId, stageIndex)) {
       if (!dispatch.pending.includes(assignment.toMemberId)) continue
       transitionAssignment(store, assignment.id, 'failed', {
-        resultText: '执行超时，已停止。',
+        resultText: '这一步超时了，已停下。',
         flags: { ...(assignment.flags ?? {}), timedOut: true },
       })
     }
@@ -204,7 +204,8 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     if (usageBudgetExceeded(room)) {
       store.appendMessage(roomId, { kind: 'system', text: '这一轮的额度用完了；先停下，等你决定要不要继续。' })
       store.appendEvent(roomId, 'round.budget_exceeded', { stage: index })
-      const paused = store.updateRound(roomId, current => {
+      // 暂停是房间的状态，不是轮次的：写进轮次视图读不到，房间会假装还在跑。
+      const paused = store.updateRoom(roomId, current => {
         current.state = ROOM_STATE.paused
         current.pauseReason = 'budget'
         current.idle = false

@@ -17,6 +17,15 @@ import {
 
 const cleanText = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
+// 建房时可以点名一位验收员（评测、专用机器）；不点名就由平台按阶段结构挑。
+const normalizeVerifier = value => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  const engine = typeof value.engine === 'string' ? value.engine.trim().slice(0, 40) : ''
+  if (engine === '') return null
+  const model = typeof value.model === 'string' ? value.model.trim().slice(0, 80) : ''
+  return { engine, ...(model === '' ? {} : { model }) }
+}
+
 const normalizeProject = value => {
   if (value === null || typeof value !== 'object') return null
   const northStar = cleanText(value.northStar, 1000)
@@ -66,6 +75,7 @@ export const normalizeRequest = body => {
     sourceName,
     bootstrap,
     policy,
+    verifier: normalizeVerifier(body.verifier),
   }
 }
 

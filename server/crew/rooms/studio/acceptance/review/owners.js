@@ -1,0 +1,48 @@
+// 一次复核结束，失败只有这几种事实，每种登记一个主人。
+// 这张表是“谁修”的唯一出处：平台只产出事实，settle 只按主人分路。
+// 加一种证明 = 在这里加一行事实，不去 settle 里加一个 if。
+export const OWNER = Object.freeze({
+  executor: 'executor',
+  planner: 'planner',
+  verifier: 'verifier',
+  human: 'human',
+})
+
+export const REJECT_FACTS = Object.freeze({
+  // 交付本身不成立：执行官能改。
+  'check-red': OWNER.executor,
+  'judgment-fail': OWNER.executor,
+  'proof-red': OWNER.executor,
+  'falsify-red': OWNER.executor,
+  'binding-weak': OWNER.executor,
+  // 契约和交付打架，或者契约漏了行为：只有契约的主人能改。
+  'example-mismatch': OWNER.planner,
+  'coverage-gap': OWNER.planner,
+  // 重做预算用完、合并冲突：规划师决定再重做一次还是交给人。
+  'rework-budget': OWNER.planner,
+})
+
+// 这一拍落下的事实。只登记“是真的”，不在这里判断该谁修。
+export const rejectionFactsOf = ({
+  platformRejected = '',
+  redAcceptance = false,
+  judgmentFailed = false,
+  gapCount = 0,
+  relay = 'rework',
+}) => [
+  ...(platformRejected === 'example' ? ['example-mismatch'] : []),
+  ...(platformRejected !== '' && platformRejected !== 'example' ? ['check-red'] : []),
+  ...(redAcceptance ? ['check-red'] : []),
+  ...(judgmentFailed ? ['judgment-fail'] : []),
+  ...(gapCount > 0 ? ['coverage-gap'] : []),
+  ...(relay !== 'rework' ? ['rework-budget'] : []),
+]
+
+// 有交付本身的问题先修交付（执行官）；只剩契约问题时才落到规划师。
+// 两条同时成立时（检查红 + 缺口），执行官先动：契约要不要改，等交付真的对了再说。
+export const ownerOfFacts = facts => {
+  const owners = (Array.isArray(facts) ? facts : []).map(kind => REJECT_FACTS[kind]).filter(Boolean)
+  if (owners.includes(OWNER.executor)) return OWNER.executor
+  if (owners.includes(OWNER.planner)) return OWNER.planner
+  return OWNER.planner
+}

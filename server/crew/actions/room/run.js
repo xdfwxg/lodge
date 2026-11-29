@@ -1,12 +1,37 @@
 import * as log from '../../log.js'
 import { memberOf } from '../../room-members.js'
 import { accepted, BusinessError, fail, ok } from '../../result.js'
-import { cancelOpenAssignments } from '../../assignments.js'
 import { ROOM_STATE } from '../../../../shared/states.js'
 
 // 运行中的动作：确认、恢复、停下当前回合、复核、排队和叫停成员。
 export const createRunActions = deps => {
   const { store, live, emit, stages, readRoom } = deps
+
+  // 房间级暂停：先把房间置为暂停，再取消在跑的回合。
+  // 顺序不能反——回合结束时 capture 看到 paused，才会把交接留到“继续”再续上。
+  const pauseRoom = async room => {
+    if (room.state !== ROOM_STATE.active) return fail('conflict', '房间没有在跑')
+    if (room.live !== true || live.isAttached?.(room.id) !== true) {
+      return fail('conflict', '房间现在没有连上，稍后再试')
+    }
+    const updated = deps.updateRoom(room.id, current => {
+      if (current.state !== ROOM_STATE.active) return null
+      current.state = ROOM_STATE.paused
+      current.pauseReason = 'user'
+      current.idle = false
+      return { events: [{ type: 'room.paused', payload: { reason: 'user' } }] }
+    })
+    if (updated === null) return fail('conflict', '房间状态刚变过，再试一次')
+    let cancelled = null
+    try {
+      cancelled = await live.cancel?.({ roomId: room.id })
+    } catch (error) {
+      log.warn(`room pause cancel failed: ${room.id} ${error?.message ?? error}`)
+    }
+    const current = readRoom(room.id) ?? updated
+    emit('room', current)
+    return ok({ room: current, cancelled: cancelled?.cancelled === true })
+  }
 
   return {
     approvals: async ({ room, readBody }) => {
@@ -64,17 +89,12 @@ export const createRunActions = deps => {
       if (room.live !== true || live.isAttached?.(room.id) !== true) {
         return fail('conflict', '房间现在没有连上，稍后再试')
       }
+      // 工作室没有“一次回复”这个单位：停就是暂停整轮，继续时从断点续上。
+      if (room.roomType === 'studio') return pauseRoom(room)
       const cancelled = await live.cancel?.({ roomId: room.id })
-      const cancelledAssignments = room.roomType === 'studio'
-        ? cancelOpenAssignments(store, room.id, { reason: '用户停下了这次回复' })
-        : 0
       const updated = readRoom(room.id) ?? room
       emit('room', updated)
-      return ok({
-        room: updated,
-        cancelled: cancelled?.cancelled === true,
-        assignments: cancelledAssignments,
-      })
+      return ok({ room: updated, cancelled: cancelled?.cancelled === true, assignments: 0 })
     },
 
     verify: async ({ room, readBody }) => {

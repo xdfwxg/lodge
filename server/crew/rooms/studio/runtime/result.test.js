@@ -59,13 +59,36 @@ const setup = (proof, options = {}) => {
   const marker = createResultMarker({
     store,
     roomId: room.id,
-    review: { request: async () => ({ requested: true }) },
+    review: options.review ?? { request: async () => ({ requested: true }) },
     markProgress: () => {},
     // 和组合根一样走文件端口：证明正文从工作副本里读，不直接碰 node:fs。
     filePort: { read: path => readFileSync(path) },
   })
   return { room, source, messages, marker }
 }
+
+test('a result the review entry sent back is requested again after the executor fixes it', async () => {
+  // 复核入口因为“没认领 / 没检查”退回时，交接并没有发生；
+  // 执行官补齐后再交同一份结果，复核必须重新发起，不能被“同一 HEAD 不再送审”吞掉。
+  const calls = []
+  const ctx = setup({ entry: 'node ok.mjs', steps: [] }, {
+    review: {
+      request: async () => {
+        calls.push(Date.now())
+        return calls.length === 1 ? { requested: false, reason: 'handoff' } : { requested: true }
+      },
+    },
+  })
+  try {
+    ctx.room.members.push({ id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier' })
+    ctx.room.verifiers = ['verifier']
+    await ctx.marker.markResultReady(ctx.room, 0, 't1', true, 'done', 'executor')
+    await ctx.marker.markResultReady(ctx.room, 0, 't2', true, 'done', 'executor')
+    assert.equal(calls.length, 2)
+  } finally {
+    rmSync(ctx.source, { recursive: true, force: true })
+  }
+})
 
 test('a worker proof is carried into the delivered evidence as commands', async () => {
   const ctx = setup({ entry: 'node ok.mjs', steps: ['node ok.mjs'] })
@@ -178,6 +201,33 @@ test('a missing worktree is reported instead of taking the process down', async 
   try {
     await ctx.marker.markResultReady(ctx.room, 0, 't-gone', true, 'done', 'executor')
     assert.match(String(ctx.messages.at(-1)?.text ?? ''), /工作副本不见了/)
+  } finally {
+    rmSync(ctx.source, { recursive: true, force: true })
+  }
+})
+
+test('a resubmission after a rejection is re-reviewed as a recheck, even on the same head', async () => {
+  // 规划师改了契约、执行官补了检查：同一份结果必须按新判据重新复核，
+  // 不能被“同一 HEAD 不再送审”和“验收退了先重做”两道门一起挡死。
+  const calls = []
+  const ctx = setup({ entry: 'node ok.mjs', steps: [] }, {
+    review: {
+      request: async (_stage, options = {}) => {
+        calls.push(options)
+        return { requested: true }
+      },
+    },
+  })
+  try {
+    ctx.room.members.push({ id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier' })
+    ctx.room.verifiers = ['verifier']
+    ctx.messages.push(
+      { id: 'e0', kind: 'evidence', seq: 1, ts: Date.now() - 5000, meta: { stage: 0, kind: 'result', head: 'head' } },
+      { id: 'v0', kind: 'verdict', seq: 2, ts: Date.now() - 4000, authorId: 'verifier', meta: { stage: 0, pass: false } },
+    )
+    await ctx.marker.markResultReady(ctx.room, 0, 't9', true, 'done', 'executor')
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].recheck, true)
   } finally {
     rmSync(ctx.source, { recursive: true, force: true })
   }

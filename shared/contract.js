@@ -1,5 +1,6 @@
 // 这一轮的“做到什么算完成”：可观察结果、边界、非目标和关键假设。
-// 契约只写标准，不写验收方法；验收方法仍归验收员。
+// 每条结果带一种验收方式：有人能亲眼看到的写 evidence，只能人判断的写理由。
+// 命令由知道代码的执行官在交回时给；规划师只定“怎么算做到”，不猜代码里的命令。
 const CONTRACT_VERSION = 1
 
 const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
@@ -15,6 +16,57 @@ const idOf = (value, index) => {
   return slug === '' ? `o${index + 1}` : slug
 }
 
+// 一条结果怎么算做到：
+// - evidence：能亲眼看到的结果；带一组「输入 → 输出」例子，平台逐条跑，执行官照它写检查，
+//   验收员亲眼核对；至少一个走正常路径，其余挑边界（空串、标点、全角、下划线……）；
+// - judgment：机器判不了，交给验收员按理由看。
+// 例子由规划师给（他离目标最近），命令仍由执行官给（他离代码最近）。
+export const MAX_EXAMPLES = 4
+
+const exampleOf = item => {
+  const input = text(item?.input, 200)
+  const expect = text(item?.expect, 200)
+  return input === '' || expect === '' ? null : { input, expect }
+}
+
+// expect 必须是一条命令原样打出来的字，不是一句描述。
+// 真房：规划师写了「…均存在」「退出码 0」，平台拿命令的输出去比，永远对不上，
+// 于是把一份对的交付判成错的。这不是语义判断，是形状：描述句和状态说明一眼就能认出来。
+const PROSE_EXPECT = /[。；]$|退出码|均存在|应该是|应该为|^期望[:：]?/
+export const proseExpectOf = expect => {
+  const value = text(expect, 200)
+  return value !== '' && PROSE_EXPECT.test(value) ? value : ''
+}
+
+// 只接受一种输出形状：examples 数组。输入容一个 example 单值（模型顺手写错时不必重排一轮），
+// 归一化后一律是数组——平台、提示词、套件读到的都是同一份。
+export const evidenceExamplesOf = value => {
+  const raw = Array.isArray(value?.examples)
+    ? value.examples
+    : (value?.example === undefined ? [] : [value.example])
+  const examples = raw.map(exampleOf).filter(Boolean).slice(0, MAX_EXAMPLES)
+  return examples.length === 0 ? null : examples
+}
+
+// 换验收方式时，执行官交过的命令还算不算数：只有“从人判断改成要检查证明”才作废。
+// 本来就是 evidence、只换了例子时旧命令照旧算数——例子由平台自己跑，命令管的是绑定这次改动，
+// 两件事不互相作废，不然改一个写错的例子会白让执行官再交一轮检查。
+export const invalidatesChecks = (before, after) =>
+  after?.kind === 'evidence' && before?.kind !== 'evidence'
+
+const acceptanceOf = value => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  if (value.kind === 'evidence') {
+    const examples = evidenceExamplesOf(value)
+    return examples === null ? { kind: 'evidence' } : { kind: 'evidence', examples }
+  }
+  if (value.kind === 'judgment') {
+    const why = text(value.why, 300)
+    return why === '' ? null : { kind: 'judgment', why }
+  }
+  return null
+}
+
 export const normalizeContract = value => {
   if (value === null || value === undefined) return null
   if (typeof value !== 'object' || Array.isArray(value)) return null
@@ -28,7 +80,8 @@ export const normalizeContract = value => {
     let id = idOf(item.id, index)
     while (used.has(id)) id = `${id}-${index + 1}`
     used.add(id)
-    outcomes.push({ id, statement, observable })
+    const acceptance = acceptanceOf(item.acceptance)
+    outcomes.push({ id, statement, observable, ...(acceptance === null ? {} : { acceptance }) })
     if (outcomes.length >= 6) break
   }
   if (outcomes.length === 0) return null

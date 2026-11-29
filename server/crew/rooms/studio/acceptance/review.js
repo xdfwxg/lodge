@@ -1,4 +1,5 @@
-import { runCommandInPath } from '../delivery/proof-runner.js'
+import { runCheck } from '../checks/runner.js'
+import { transitionAssignment } from '../../../assignments.js'
 import { createReviewSession } from './review/session.js'
 import { startReview } from './review/request.js'
 import { consumeVerdict } from './review/verdict.js'
@@ -16,7 +17,7 @@ export const createReviewCoordinator = ({
   previews = null,
   attachments = null,
   advanceStage = null,
-  runCommand = runCommandInPath,
+  runCommand = runCheck,
 }) => {
   const handoffTrigger = handoff?.trigger ?? (async ({ to, prompt, privateRoom }) => sendToMember(
     to,
@@ -34,16 +35,43 @@ export const createReviewCoordinator = ({
   })
 
   return {
-    request: stageIndex => startReview({
-      store, roomId, session, stageIndex, handoffTrigger, previews, attachments,
+    request: (stageIndex, options = {}) => startReview({
+      ...options,
+      store, roomId, session, stageIndex, handoffTrigger, previews, attachments, advanceStage, sendToMember,
     }),
     consume: params => consumeVerdict({
       store, roomId, session, runCommand, advanceStage, handoffTrigger, ...params,
     }),
     // 验收员这一回合没跑完（被停下、失败）：复核不能就这么挂着等人等到超时。
+    // 一次抖动不等于一次停摆：平台先把这一拍重发一次（同一位验收员、同一份证据），
+    // 连续失败才如实收口交给人。用户不该为一次网络抖动点“再叫一次复核”。
     fail: ({ memberId, reason = '' }) => {
       const pending = session.requestOf(memberId)
       if (pending === undefined || pending.expired === true) return false
+      const round = session.current()
+      if (round?.retried !== true) {
+        if (pending.assignment?.id !== undefined && pending.assignment?.id !== null &&
+          ['sent', 'working'].includes(pending.assignment.status)) {
+          transitionAssignment(store, pending.assignment.id, 'failed', { resultText: '复核回合没有跑完，平台重发一次' })
+        }
+        store.appendEvent(roomId, 'review.retried', { stage: pending.stage, verifier: memberId })
+        store.appendMessage(roomId, { kind: 'system', text: '验收员这一回合没有跑完；平台再叫一次。' })
+        session.dropRound()
+        void startReview({
+          store,
+          roomId,
+          session,
+          stageIndex: pending.stage,
+          handoffTrigger,
+          previews,
+          attachments,
+          retried: true,
+          sendToMember,
+        }).catch(() => {
+          store.appendMessage(roomId, { kind: 'system', text: '平台重发复核也没成功；这一步等你处理。' })
+        })
+        return true
+      }
       session.expire(pending, reason === '' ? '复核回合没有跑完；这一轮仍未通过。' : reason)
       return true
     },

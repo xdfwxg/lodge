@@ -1,5 +1,6 @@
 import { evidenceView } from '../../../evidence.js'
 import { reviewState, reworkFloor } from '../acceptance/verifiers.js'
+import { hasLaterWorkStage } from '../acceptance/review-policy.js'
 import { isWorkStage } from './turn-utils.js'
 import {
   activeDispatchAssignments as activeDispatch,
@@ -10,7 +11,7 @@ import { dispatchOf } from '../../../assignment-projections.js'
 import { leadMemberOf, workerIds } from '../../../room-members.js'
 import { workspaceOf } from './workspace.js'
 import { systemNotice } from '../../../notices.js'
-import { PLANNER_DECISION_KIND, REVIEW_STATE, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
+import { PLANNER_DECISION_KIND, REVIEW_STATE, ROOM_STATE, ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
 
 export const createResume = ({
   store,
@@ -21,6 +22,7 @@ export const createResume = ({
   review,
   stageStarter,
   markResultReady,
+  confirmStage = null,
 }) => {
   const resumeOnce = async () => {
     const room = store.readRoom(roomId)
@@ -28,7 +30,18 @@ export const createResume = ({
     if (room.live !== true || room.state !== ROOM_STATE.active) return
     if ((room.busyMembers ?? []).length > 0 || workerIds(room).length === 0) return
     const stageIndex = room.stages.findIndex(stage => stage.state === STAGE_STATE.active)
-    if (stageIndex < 0) return
+    if (stageIndex < 0) {
+      // 所有阶段都 passed、整轮还开着：这是没落地的收口，继续时补一次完成。
+      const allPassed = room.stages.length > 0 && room.stages.every(stage => stage.state === STAGE_STATE.passed)
+      if (allPassed && room.workRound?.status === ROUND_STATUS.active && typeof confirmStage === 'function') {
+        try {
+          await confirmStage(roomId, room.stages.length - 1, { by: 'system' })
+        } catch (error) {
+          systemNotice({ store, roomId, text: '验收已经通过，但没能自动交付；待处理。', error })
+        }
+      }
+      return
+    }
     const stage = room.stages[stageIndex]
     if (!isWorkStage(stage)) return
     // 规划师已经把它交给人：重启不替人继续派活。
@@ -150,6 +163,18 @@ export const createResume = ({
           await review.request(stageIndex)
         } catch (error) {
           systemNotice({ store, roomId, text: '这一步上次没做完，已经停了；待处理。', error })
+        }
+        return
+      }
+      // 已经验收通过、只差系统收口的房间，继续时补上签收；不能停在“已暂停”里假装没通过。
+      if (outcome.state === REVIEW_STATE.pass && !hasLaterWorkStage(room, stageIndex) && typeof confirmStage === 'function') {
+        try {
+          const result = await confirmStage(roomId, stageIndex, { by: 'system' })
+          if (result !== null && result?.ok === false) {
+            systemNotice({ store, roomId, text: `验收已经通过，但没能自动交付：${result.error ?? '待处理'}。` })
+          }
+        } catch (error) {
+          systemNotice({ store, roomId, text: '验收已经通过，但没能自动交付；待处理。', error })
         }
       }
       return

@@ -173,6 +173,18 @@ test('a message without a mention goes to the host', async () => {
   assert.deepEqual(ctx.sent, [])
 })
 
+test('typing 继续 resumes an interrupted chat round without asking the host', async () => {
+  const ctx = setup()
+  ctx.room().chat = { ...ctx.room().chat, phase: 'discussing', running: false, interrupted: true }
+  const result = await ctx.chat.handleMessage(ctx.room(), { text: '继续', mentions: [] })
+  assert.equal(result.ok, true)
+  assert.equal(ctx.room().chat.running, true)
+  assert.equal(ctx.room().chat.interrupted, false)
+  // “继续”是命令，不是一条聊天内容，不写进时间线。
+  assert.equal(ctx.messages.some(message => message.text === '继续'), false)
+  assert.deepEqual(ctx.calls.at(-1), { roomId: 'room-chat', note: '', resume: true })
+})
+
 test('@everyone opens a round when the room is open', async () => {
   const ctx = setup()
   ctx.room().members = [{ id: 'a', name: '甲' }, { id: 'b', name: '乙' }]

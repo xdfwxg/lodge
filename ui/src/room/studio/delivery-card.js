@@ -4,10 +4,11 @@ import { openPath as openTarget } from '../../system.js'
 import { dateTimeOf } from '../../view-format.js'
 import { errorSuffix } from '../../error-text.js'
 import { artifactKindOf } from '../../../../shared/artifact.js'
+import { ChecksLine, uniqueChecksOf } from './checks-view.js'
 import { stripAttachmentTags } from '../../../../shared/attachments.js'
 import { IconAction } from '../../primitives.js'
 import { ChatIcon } from '../type-icons.js'
-import { InfoIcon, MoreIcon } from '../../icons.js'
+import { DownloadIcon, InfoIcon, MoreIcon } from '../../icons.js'
 
 const isAbsolutePath = value => value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value)
 const joinPath = (base, file) => isAbsolutePath(file) ? file : `${base.replace(/\/$/, '')}/${file}`
@@ -82,6 +83,9 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
   const delivery = goalDelivery
   const stages = delivery.stages ?? []
   const verdicts = stages.flatMap(stage => stage.verdicts ?? [])
+  // 结果卡只重复最后一轮交付的检查：前面各步在自己的判定卡里已经说过。
+  const deliveredStage = [...stages].reverse().find(stage => (stage.verdicts ?? []).length > 0)
+  const deliveredChecks = uniqueChecksOf(deliveredStage?.verdicts ?? [])
   // 一个人只算一位；同一验收员的多次判定不能把“几位通过”抬高。
   const byAuthor = list => [...new Map(list.map(verdict => [
     verdict.authorId ?? verdict.id ?? '',
@@ -223,7 +227,8 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                 : '有验收没通过')
               : h('span', { className: 'crew-field-hint' }, primaryArtifact !== null
                 ? `结果在 ${primaryArtifact.relativePath ?? primaryArtifact.path}。`
-                : '结果已交付'))
+                : '结果已交付'),
+            h(ChecksLine, { checks: deliveredChecks }))
           : null,
         metrics === '' || hasPreview ? null : h('p', { className: 'crew-delivery-metrics' }, metrics),
         (() => {
@@ -386,12 +391,12 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                     }, '打开'))
                   : null))))
             : null,
-          onDownload === null
-            ? null
-            : h('div', { className: 'crew-delivery-download' },
-              h('button', { type: 'button', className: 'crew-link', onClick: onDownload }, '下载交付记录')))),
+          )),
       h('div', { className: 'crew-card-foot crew-delivery-foot' },
         h('div', { className: 'crew-hover-actions crew-delivery-actions' },
+          onDownload === null
+            ? null
+            : h(IconAction, { icon: DownloadIcon, label: '下载交付记录', onClick: onDownload }),
           onDiscussChat === null
             ? null
             : h(IconAction, { icon: ChatIcon, label: '聊一聊这次成果', onClick: onDiscussChat }),

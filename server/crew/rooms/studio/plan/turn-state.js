@@ -15,7 +15,8 @@ export const createTurnState = ({ store, roomId, emit }) => {
   const seed = messages => {
     for (const message of messages) {
       const meta = message.meta ?? {}
-      if ((message.kind === 'evidence' || message.kind === 'verdict' || meta.kind === 'turn_stopped') &&
+      if ((message.kind === 'evidence' || message.kind === 'verdict' ||
+        meta.kind === 'turn_stopped' || meta.kind === 'turn_retried') &&
         typeof meta.turnId === 'string') {
         capturedTurns.add(meta.turnId)
       }

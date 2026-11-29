@@ -97,6 +97,8 @@ pub struct Profile {
     pub credentials: &'static [(&'static str, &'static str, &'static str)],
     /// 失败原因的前缀，例如“codex 报告失败”。
     pub failure_prefix: &'static str,
+    /// 会话续跑的旗标（claude 的 `--resume`）；空就是这台引擎不支持接着上一回合说。
+    pub resume_flag: &'static str,
 }
 
 static PROFILES: OnceLock<std::sync::RwLock<Vec<&'static Profile>>> = OnceLock::new();
@@ -388,6 +390,13 @@ fn parse(text: &str) -> Option<&'static Profile> {
                 .get("failurePrefix")
                 .and_then(Value::as_str)
                 .unwrap_or("引擎报告失败")
+                .to_string(),
+        ),
+        resume_flag: leak(
+            value
+                .get("resume")
+                .and_then(Value::as_str)
+                .unwrap_or("")
                 .to_string(),
         ),
     })))

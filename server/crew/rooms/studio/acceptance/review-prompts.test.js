@@ -97,6 +97,39 @@ test('the contract boundaries, non-goals and assumptions reach the verifier too'
   assert.match(prompt, /契约假设：[\s\S]*浏览器支持下载/)
 })
 
+test('the platform-run contract checks and their failure output reach the verifier', () => {
+  const prompt = verifierPromptOf({
+    room,
+    stage: room.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence: { id: 'e1' },
+    meta: {},
+    messages: [],
+    acceptance: [
+      { id: 'slug', command: 'node check.mjs', status: 'failed', exit: 1, output: '你好，世界 → 你好-世界' },
+      { id: 'run', command: 'npm test', status: 'passed', exit: 0, output: '' },
+      { id: 'weak', command: 'test -f a', status: 'passed', exit: 0, output: '', vacuous: true },
+      { id: 'survived', command: 'node survived.mjs', status: 'passed', exit: 0, output: '', mutation: 'survived' },
+      { id: 'killed', command: 'node killed.mjs', status: 'passed', exit: 0, output: '', mutation: 'killed' },
+      { id: 'example-red', command: 'npm test -- slug', status: 'passed', exit: 0, output: '', exampleProbe: { status: 'mismatched', total: 1, matched: 0, failures: [{ input: 'slugify(...)', expect: 'ab1c中', actual: 'a-b-1-c中' }] } },
+      { id: 'example-broken', command: 'node probe.mjs', status: 'passed', exit: 0, output: '', exampleProbe: { status: 'unrunnable', total: 1, matched: 0, failures: [] } },
+    ],
+  })
+  assert.match(prompt, /验收检查已经由平台在交付副本里跑过/)
+  assert.match(prompt, /node check\.mjs · 没跑绿 · 退出码 1/)
+  assert.match(prompt, /你好，世界 → 你好-世界/)
+  assert.match(prompt, /test -f a · 跑绿了 · 退出码 0 · 改动前也绿/)
+  assert.match(prompt, /node survived\.mjs · 跑绿了 · 退出码 0 · 把实现退回后仍绿/)
+  assert.match(prompt, /node killed\.mjs · 跑绿了 · 退出码 0 · 把实现退回后会红/)
+  // 契约自己那份证明：对上了、没对上、跑不起来，三种都如实交给验收员。
+  assert.match(prompt, /契约例子没对上 1\/1 条（期望 ab1c中，实际 a-b-1-c中）/)
+  assert.match(prompt, /契约例子跑不起来/)
+  assert.match(prompt, /任何一条没跑绿、或契约例子没对上，判通过会被平台直接改判退回/)
+})
+
 test('a human decision is shared with the verifier, even in a blind review', () => {
   const decidedRoom = {
     ...room,
@@ -156,4 +189,20 @@ test('a long proof entry reaches the verifier whole, not cut into a broken comma
   })
   assert.ok(prompt.includes(entry))
   assert.match(prompt, /以你复核副本里的 lodge-proof\.json 或 lodge-proof\/<n>\.json 为准/)
+})
+
+
+test('the verifier derives cases from the goal and treats delivered tests as the object under review', () => {
+  const prompt = verifierPromptOf({
+    room: { id: 'room-1', goal: '把 X 去掉', members: [] },
+    stage: { title: 'impl', kind: 'deliverable' },
+    stageIndex: 0,
+    verifier: { id: 'verifier', name: '验收员' },
+    messages: [],
+    evidence: { id: 'e1', meta: { kind: 'result', diff: '' } },
+    calls: [],
+    shots: [],
+  })
+  assert.match(prompt, /全绿不能当通过理由/)
+  assert.match(prompt, /目标写“去掉 X”/)
 })

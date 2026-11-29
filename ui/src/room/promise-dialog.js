@@ -70,7 +70,7 @@ export function PromiseDialog({ promise, onSave, onClose }) {
     className: 'crew-dialog crew-promise-dialog',
     role: 'dialog',
     'aria-modal': 'true',
-    'aria-label': '改一下说好的事',
+    'aria-label': '改说好的事',
     onClick: event => event.stopPropagation(),
   },
   h('div', { className: 'crew-dialog-heading' },

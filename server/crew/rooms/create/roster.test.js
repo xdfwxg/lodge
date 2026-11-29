@@ -208,7 +208,7 @@ test('a custom roster can carry parallel workers', () => {
   assert.doesNotThrow(() => validateRoster(roster))
 })
 
-test('a custom roster carries at most three verifiers', () => {
+test('a custom roster carries at most two verifiers', () => {
   const roster = rosterFromRoles([
     { role: 'worker', name: '实现' },
     { role: 'verifier', name: '复核一' },
@@ -220,7 +220,6 @@ test('a custom roster carries at most three verifiers', () => {
     { role: 'verifier', name: '复核一' },
     { role: 'verifier', name: '复核二' },
     { role: 'verifier', name: '复核三' },
-    { role: 'verifier', name: '复核四' },
   ])
-  assert.throws(() => validateRoster(tooMany), /at most three verifiers/)
+  assert.throws(() => validateRoster(tooMany), /at most two verifiers/)
 })

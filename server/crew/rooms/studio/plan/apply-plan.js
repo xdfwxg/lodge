@@ -6,8 +6,9 @@ import { workspaceOf } from '../runtime/workspace.js'
 import { systemNotice } from '../../../notices.js'
 import { leadMemberOf } from '../../../room-members.js'
 import { memberDisplayName } from '../../../members/labels.js'
-import { isProtectedPath } from '../../../protected-files.js'
 import { verifierPoolIssue } from '../../../../../shared/verifier-pool.js'
+import { planVerifierCrew } from './verifier-crew.js'
+import { activateStage } from './stage-transitions.js'
 import { readVerifierPool } from '../../../verifier-pool.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
 import { instancesAtNeed } from '../../../instances.js'
@@ -135,7 +136,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     const instance = byId.get(member.engine)
     return instance !== undefined && ready.includes(instance)
   }
-  for (const member of [...proposal.crew.executors, ...proposal.crew.verifiers]) {
+  for (const member of proposal.crew.executors) {
     // 名字写错、或者写的是装了但这一版还不能动手的引擎（claude/codex v1），都按同一件事处理：
     // 这台机器只有一条路时直接改对并说明；有多条路时引擎是规划真正的选择，要退回。
     if (!workable(member)) {
@@ -150,31 +151,11 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     normalizeModel(member)
   }
   const pool = verifierPool === undefined ? readVerifierPool() : verifierPool
-  const poolWarnings = []
-  for (const verifier of proposal.crew.verifiers) {
-    const issue = verifierPoolIssue({ pool, engine: verifier.engine, model: verifier.model })
-    if (issue.error !== undefined) { await reject(issue.error); return }
-    if (issue.warning !== undefined) poolWarnings.push(issue.warning)
-  }
-  const vendorOf = member => byId.get(member.engine)?.engine ?? member.engine
-  // 厂商多样性只数真能干活的引擎；装了但不能动手的（codex/claude v1）不凑成“另一家”。
-  const vendors = new Set(ready.map(item => item.engine ?? item.id))
-  const executorVendors = new Set(proposal.crew.executors.map(vendorOf))
-  const crossVendor = proposal.crew.verifiers.every(verifier => !executorVendors.has(vendorOf(verifier)))
-  if (!crossVendor && vendors.size >= 2) {
-    await reject('每一位验收员都要和所有执行官用不同厂商的模型；换一位验收员。')
-    return
-  }
   // 装好了但这一版还不能动手的引擎也是事实：说“只装了一家”会骗人。
   const idleNames = instances
     .filter(item => item?.available === true && !ready.includes(item))
     .map(item => item.name ?? item.id)
   const idleText = idleNames.length === 0 ? '' : `${idleNames.join('、')} 已装好，但现在还不能在工作室干活。`
-  const selfCheckText = `这台电脑能动手的只有 ${ready.map(item => item.name ?? item.id).join('、') || '一家'}；这一轮的验收是同一位模型自查，不算独立复核。${idleText}`
-  if (!crossVendor) {
-    // 只有一家能动手：不挡开工，但要如实说清这一轮是模型自查，不算独立复核。
-    store.appendMessage(roomId, { kind: 'system', text: selfCheckText })
-  }
   const needed = executorsNeeded(proposal.plan.stages)
   if (proposal.crew.executors.length !== needed) {
     await reject(needed === 1
@@ -186,26 +167,47 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     await reject('这个工作文件夹不能合并改动；把工作包并成一位执行官能做的一步。')
     return
   }
-  const highRisk = proposal.plan.stages.some(stage => (
-    (Array.isArray(stage.packages) ? stage.packages.length : 0) >= 2 ||
-    (Array.isArray(stage.packages) ? stage.packages : []).some(item => (
-      (Array.isArray(item.files) ? item.files : []).some(isProtectedPath)
-    ))
-  ))
-  if (highRisk && vendors.size >= 2) {
-    if (proposal.crew.verifiers.length < 2) {
-      await reject('这一步会并行改动或改到受保护文件；高风险默认开两位验收员。')
-      return
-    }
-    const verifierVendors = new Set(proposal.crew.verifiers.map(vendorOf))
-    if (verifierVendors.size < 2) {
-      await reject('高风险这一步的两位验收员要来自不同厂商；换一位验收员。')
-      return
-    }
+  // 验收员由平台按阶段结构开：普通一位，高风险两位，优先和执行官不同厂商。
+  // 规划师不再选，少一次猜、少一轮退回，也不会出现“两位却互相抵消”的局面。
+  const verifierPlan = planVerifierCrew({
+    stages: proposal.plan.stages,
+    executors: proposal.crew.executors,
+    instances,
+    pool,
+    prefer: room.verifierPreference ?? null,
+  })
+  if (verifierPlan.error !== undefined) {
+    await reject(verifierPlan.error)
+    return
   }
-  if (highRisk && vendors.size < 2) {
-    store.appendMessage(roomId, { kind: 'system', text: `这一步属于高风险；这台电脑能动手的只有一家，只能自查，不算独立复核。${idleText}` })
+  const verifierCrew = verifierPlan.verifiers
+  // 点名要用的验收员用不上时说出来，不悄悄换一个（评测会以为量的是那个模型）。
+  const wantedVerifier = room.verifierPreference ?? null
+  if (wantedVerifier !== null && !verifierCrew.some(item => item.engine === wantedVerifier.engine)) {
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: `点名要用的验收员（${wantedVerifier.engine}）在这台机器上用不了；这一轮按规则挑了别的。`,
+    })
   }
+  const poolWarnings = []
+  for (const verifier of verifierCrew) {
+    const issue = verifierPoolIssue({ pool, engine: verifier.engine, model: verifier.model })
+    if (issue.error !== undefined) { await reject(issue.error); return }
+    if (issue.warning !== undefined) poolWarnings.push(issue.warning)
+  }
+  if (verifierCrew.length < verifierPlan.slots) {
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: `这一步是高风险，但只有 ${verifierCrew.length} 位可用的独立验收员；这一轮按现有成员验收。${idleText}`,
+    })
+  }
+  if (verifierPlan.selfReview) {
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: `验收员和执行官来自同一厂商；这一轮是模型自查，不算独立复核。${idleText}`,
+    })
+  }
+  for (const warning of poolWarnings) store.appendMessage(roomId, { kind: 'system', text: warning })
 
   const added = []
   const rollback = async () => {
@@ -232,7 +234,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     added.push(addedResult.body.memberId)
     crew.push({ role: '执行官', ...executor, memberId: addedResult.body.memberId })
   }
-  for (const verifier of proposal.crew.verifiers) {
+  for (const verifier of verifierCrew) {
     const verifierResult = await memberAdd.add(store.readRoom(roomId), {
       role: 'verifier',
       name: verifier.name ?? '',
@@ -303,7 +305,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   store.updateRound(roomId, round => {
     round.plan = planForStages
     round.stages = stages
-    if (workIndex >= 0) round.stages[workIndex].state = STAGE_STATE.active
+    if (workIndex >= 0) activateStage(round, workIndex)
     return { events: [{ type: 'plan.applied', payload: { members: crew.map(item => item.memberId), stages: stages.length } }] }
   })
   // 有独立工作包时，这一轮按并行派发；单个包仍按流水线。orchestration 属于轮次。

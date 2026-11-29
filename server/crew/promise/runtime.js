@@ -73,7 +73,7 @@ export const createPromiseRunner = ({ store, live, emit, startRound, roomFiles }
     if (updated !== null) {
       armPromise({ store, roomId: room.id, promise: updated.promise })
       notice(store, room.id, stopped
-        ? `连续 ${PROMISE_MAX_MISSES} 次没能开起来，这件事停了；要跑就重新开始。`
+        ? `连续 ${PROMISE_MAX_MISSES} 次没做成，这件事停了；想接着做就说一声。`
         : '这一期房间还在忙，跳过了；下次到点再来。')
       emit('room', updated)
     } else {
@@ -112,7 +112,7 @@ export const createPromiseRunner = ({ store, live, emit, startRound, roomFiles }
         nextAt,
         lastRunAt: now,
         lastRunStatus: 'failed',
-        lastError: String(result?.error ?? '这一期没有开起来').slice(0, 300),
+        lastError: String(result?.error ?? '这一期没做成').slice(0, 300),
         misses,
         ...(stopped ? { status: PROMISE_STATUS.stopped, stoppedAt: now, stoppedReason: 'misses' } : {}),
       },
@@ -122,8 +122,8 @@ export const createPromiseRunner = ({ store, live, emit, startRound, roomFiles }
     if (updated !== null) {
       armPromise({ store, roomId: room.id, promise: updated.promise })
       notice(store, room.id, stopped
-        ? `连续 ${PROMISE_MAX_MISSES} 次没能开起来，这件事停了；要跑就重新开始。`
-        : `这一期没开起来：${result?.error ?? '先看看房间状态'}`)
+        ? `连续 ${PROMISE_MAX_MISSES} 次没做成，这件事停了；想接着做就说一声。`
+        : `这一期没做成：${result?.error ?? '先看看房间状态'}`)
       emit('room', updated)
     } else {
       armLatest()

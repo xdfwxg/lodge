@@ -111,16 +111,19 @@ test('a platform checkout of a review copy is not counted as a member write', ()
   }
 })
 
-test('a worktree that was already dirty is reported, not reverted', () => {
+test('a dirty victim worktree loses only the intruder’s files, not its own work', () => {
+  // 对方自己没提交的改动要原样留着；只退回这一回合多出来的那几处。
   const ctx = setup()
   try {
-    writeFileSync(join(ctx.b, 'README.md'), '# repo changed\n')
+    writeFileSync(join(ctx.b, 'README.md'), '# b own work\n')
     beginWriteGuard(ctx.room)
+    writeFileSync(join(ctx.b, 'README.md'), '# tampered\n')
     writeFileSync(join(ctx.b, 'stray.txt'), 'not mine\n')
     const violations = guardTurn(ctx.room, 'a')
     assert.equal(violations.length, 1)
-    assert.equal(violations[0].reverted, false)
-    assert.equal(existsSync(join(ctx.b, 'stray.txt')), true)
+    assert.equal(violations[0].reverted, true)
+    assert.equal(readFileSync(join(ctx.b, 'README.md'), 'utf8'), '# b own work\n')
+    assert.equal(existsSync(join(ctx.b, 'stray.txt')), false)
   } finally {
     ctx.close()
   }
@@ -170,4 +173,28 @@ test('only a read-only role with an unreturned foreign write blocks the turn', (
 test('a room without git worktrees has nothing to guard', () => {
   assert.deepEqual(guardTurn({ id: 'room-1', workspace: { provider: 'direct' }, worktrees: {} }, 'a'), [])
   beginWriteGuard({ id: 'room-1', workspace: { provider: 'git' }, worktrees: {} })
+})
+
+test('a baseline refreshed after every turn does not blame the next member', () => {
+  // 真房：开阶段时拍的快照，执行官返工一轮之后，规划师那 9 秒的回合把执行官的改动
+  // 算成了越界。修法：每回合收结果时重拍基线（turn-capture 调 beginWriteGuard）。
+  const ctx = setup()
+  ctx.room.members = [
+    { id: 'a', roleKind: 'executor' },
+    { id: 'b', roleKind: 'verifier' },
+    { id: 'lead', roleKind: 'planner' },
+  ]
+  try {
+    beginWriteGuard(ctx.room)
+    writeFileSync(join(ctx.a, 'work.txt'), 'done\n')
+    git(ctx.a, ['add', 'work.txt'])
+    git(ctx.a, ['commit', '-qm', 'work'])
+    // 旧行为：不重拍就查，执行官的改动被算成规划师的越界。
+    assert.equal(guardTurn(ctx.room, 'lead').length, 1)
+    // 修法：这一回合收结果时重拍基线，再查就是干净的。
+    beginWriteGuard(ctx.room)
+    assert.deepEqual(guardTurn(ctx.room, 'lead'), [])
+  } finally {
+    ctx.close()
+  }
 })

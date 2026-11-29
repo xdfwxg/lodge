@@ -1,6 +1,7 @@
 import * as log from '../log.js'
+import { createHash } from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -113,6 +114,47 @@ export const snapshotWorktrees = room => {
     } catch {}
   }
   return entries
+}
+
+// 工作树里哪些文件带着改动、内容指纹是什么：写边界按“这一回合谁动过哪几个文件”回退。
+// 用内容指纹而不是只看文件名：受害者自己未提交的改动要原样留着，只退回别人动过的那几处。
+export const changedFilesOf = path => {
+  const out = new Map()
+  let text = ''
+  try {
+    // 不要 trim 整段：第一行的状态列可能是 " M"，去掉前导空格会把路径切错一位。
+    text = git(path, ['-c', 'core.quotePath=false', 'status', '--porcelain'])
+  } catch {
+    return out
+  }
+  for (const line of text.split('\n')) {
+    if (line.trim() === '') continue
+    const raw = line.slice(3).trim()
+    if (raw === '') continue
+    const target = raw.includes(' -> ') ? raw.split(' -> ').pop() : raw
+    const file = target.replace(/^"(.*)"$/, '$1')
+    try {
+      out.set(file, createHash('sha1').update(readFileSync(join(path, file))).digest('hex'))
+    } catch {
+      out.set(file, 'missing')
+    }
+    if (out.size >= 200) break
+  }
+  return out
+}
+
+// 基线里这些文件的内容：回退时把受害者自己未提交的版本原样写回去。
+// 单文件过大或读不了就不收内容，回退那一条会如实失败、交给人。
+export const readChangedContents = (path, files, { limit = 256 * 1024 } = {}) => {
+  const out = new Map()
+  for (const file of files) {
+    try {
+      const abs = join(path, file)
+      if (statSync(abs).size > limit) continue
+      out.set(file, readFileSync(abs))
+    } catch {}
+  }
+  return out
 }
 
 export const restoreWorktree = (path, head) => {

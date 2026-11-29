@@ -98,7 +98,7 @@ export const captureWorkerResult = async (deps) => {
         capturedAt: new Date().toISOString(),
         // 结果挂在工作项上：提交、判定和退回都以它为单位，不再靠消息反推。
         ...(assignment === null || assignment === undefined ? {} : { workItemId: assignment.id }),
-        ...(work === null ? {} : { submittedFiles: work.files }),
+        ...(work === null ? {} : { submittedFiles: work.files, claimedOutcomes: work.outcomes, checks: work.checks }),
         // 这一步实际跑在什么边界里：平台自己的事实，随结果一起进证据。
         ...(turn.grant === undefined ? {} : { grant: turn.grant }),
       },

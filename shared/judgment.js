@@ -1,6 +1,8 @@
 // 判定契约：模型给语义，首行锚点决定结论，JSON 明细承载理由与发现项。
 // 字段对齐 LoopForge 的 GateResult（MIT）：decision/reason/actionRequired/findings + 长度上限。
 // 服务端与 UI 只读这份结构，不再各自解析自然语言。
+import { clauseIdOf } from './contract.js'
+
 export const JUDGMENT_VERSION = 1
 
 export const LIMITS = Object.freeze({
@@ -15,6 +17,9 @@ export const LIMITS = Object.freeze({
   coverage: 12,
   coverageItem: 300,
   coverageEvidence: 500,
+  judgments: 6,
+  gaps: 6,
+  gapWhy: 500,
   falsify: 3,
   falsifyCommand: 500,
   falsifyNote: 300,
@@ -38,12 +43,58 @@ const normalizeCoverage = value => {
   const rows = []
   for (const item of value) {
     if (item === null || typeof item !== 'object') continue
-    const clauseId = clip(item.clauseId, 40)
+    const clauseId = clauseIdOf(item.clauseId)
     const requirement = clip(item.item, LIMITS.coverageItem)
     const evidence = clip(item.evidence, LIMITS.coverageEvidence)
     if (requirement === '' || evidence === '') continue
     rows.push({ ...(clauseId === '' ? {} : { clauseId }), item: requirement, evidence })
     if (rows.length >= LIMITS.coverage) break
+  }
+  return rows
+}
+
+// 验收员的两件事，结构化成两份表：
+// judgments：契约里“只能人判断”的要求，逐条 pass/fail + 证据；
+// coverageGaps：契约检查覆盖不到的要求——不是“实现不对”，而是“这条要求没有被检查盯住”。
+const JUDGMENT_DECISION = Object.freeze({
+  pass: 'pass',
+  通过: 'pass',
+  是: 'pass',
+  true: 'pass',
+  fail: 'fail',
+  不通过: 'fail',
+  没通过: 'fail',
+  否: 'fail',
+  false: 'fail',
+})
+
+const normalizeJudgments = value => {
+  if (!Array.isArray(value)) return []
+  const rows = []
+  for (const item of value) {
+    if (item === null || typeof item !== 'object') continue
+    // 契约 id 和阶段/检查用的是同一套归一化：`C1`、`[c1]`、`c-1` 都认成同一条。
+    const clauseId = clauseIdOf(item.clauseId)
+    // 模型常写中文判定；只认 pass/fail 会让整条被丢掉，规则就变成“永远没逐条判断”。
+    const decision = JUDGMENT_DECISION[String(item.decision ?? '').trim().toLowerCase()] ?? ''
+    const evidence = clip(item.evidence, LIMITS.coverageEvidence)
+    if (clauseId === '' || decision === '' || evidence === '') continue
+    rows.push({ clauseId, decision, evidence })
+    if (rows.length >= LIMITS.judgments) break
+  }
+  return rows
+}
+
+const normalizeCoverageGaps = value => {
+  if (!Array.isArray(value)) return []
+  const rows = []
+  for (const item of value) {
+    if (item === null || typeof item !== 'object') continue
+    const clauseId = clauseIdOf(item.clauseId)
+    const why = clip(item.why, LIMITS.gapWhy)
+    if (clauseId === '' || why === '') continue
+    rows.push({ clauseId, why })
+    if (rows.length >= LIMITS.gaps) break
   }
   return rows
 }
@@ -221,6 +272,8 @@ export const normalizeJudgment = ({ type, text, stage = null, evidenceId = null,
     visual: type === 'verdict' ? normalizeVisual(json?.visual) : null,
     outsideDiff: type === 'verdict' ? clip(json?.outsideDiff, LIMITS.outsideDiff) : '',
     coverage: type === 'verdict' ? normalizeCoverage(json?.coverage) : [],
+    judgments: type === 'verdict' ? normalizeJudgments(json?.judgments) : [],
+    coverageGaps: type === 'verdict' ? normalizeCoverageGaps(json?.coverageGaps) : [],
     falsify: type === 'verdict' ? normalizeFalsify(json?.falsify) : [],
     protectedFiles: type === 'verdict' ? normalizeProtectedFiles(json?.protectedFiles) : [],
     actionRequired: actionRequired !== '' ? actionRequired : (decision === 'human' ? reason : ''),
@@ -278,8 +331,12 @@ export const judgmentFromGate = ({
   // 和 gate MCP 的入口校验保持一致：PASS 不能绕过“diff 之外的一条风险”。
   if (type === 'verdict' && decision === 'pass' && outsideDiff === '') return null
   const coverage = type === 'verdict' ? normalizeCoverage(input.coverage) : []
+  const judgments = type === 'verdict' ? normalizeJudgments(input.judgments) : []
+  const coverageGaps = type === 'verdict' ? normalizeCoverageGaps(input.coverageGaps) : []
   // PASS 必须逐条写清它核对了哪条要求、看了什么；空覆盖表不算有效判定。
   if (type === 'verdict' && decision === 'pass' && coverage.length === 0) return null
+  // 有覆盖缺口就不能判通过：缺口本身就是“没被检查盯住”。
+  if (type === 'verdict' && decision === 'pass' && coverageGaps.length > 0) return null
   // 退回必须挂到一条会失败的检查：没有 check 的 blocker/major 只是意见，降为 minor。
   // 一条带 check 的阻塞项都没有，就不是一次有效的退回。
   const findings = type === 'verdict' ? normalizeFindings(input.findings).map(item => (
@@ -287,9 +344,10 @@ export const judgmentFromGate = ({
       ? { ...item, severity: 'minor' }
       : item
   )) : []
-  if (type === 'verdict' && decision === 'reject' && !findings.some(item => (
+  const scopedReject = findings.some(item => (
     (item.severity === 'blocker' || item.severity === 'major') && typeof item.check === 'string'
-  ))) return null
+  )) || judgments.some(item => item.decision === 'fail') || coverageGaps.length > 0
+  if (type === 'verdict' && decision === 'reject' && !scopedReject) return null
   const actionRequired = clip(input.actionRequired, LIMITS.actionRequired)
   return validateJudgment({
     version: JUDGMENT_VERSION,
@@ -300,6 +358,8 @@ export const judgmentFromGate = ({
     visual: type === 'verdict' ? normalizeVisual(input.visual) : null,
     outsideDiff,
     coverage,
+    judgments,
+    coverageGaps,
     falsify: type === 'verdict' ? normalizeFalsify(input.falsify) : [],
     protectedFiles: type === 'verdict' ? normalizeProtectedFiles(input.protectedFiles) : [],
     actionRequired: actionRequired !== '' ? actionRequired : (decision === 'human' ? reason : ''),
@@ -331,6 +391,8 @@ export const validateJudgment = value => {
     visual: type === 'verdict' ? normalizeVisual(value.visual) : null,
     outsideDiff: type === 'verdict' ? clip(value.outsideDiff, LIMITS.outsideDiff) : '',
     coverage: type === 'verdict' ? normalizeCoverage(value.coverage) : [],
+    judgments: type === 'verdict' ? normalizeJudgments(value.judgments) : [],
+    coverageGaps: type === 'verdict' ? normalizeCoverageGaps(value.coverageGaps) : [],
     falsify: type === 'verdict' ? normalizeFalsify(value.falsify) : [],
     protectedFiles: type === 'verdict' ? normalizeProtectedFiles(value.protectedFiles) : [],
     actionRequired: clip(value.actionRequired, LIMITS.actionRequired),
@@ -370,6 +432,6 @@ export const gateResultOf = judgment => {
   }
 }
 
-export const VERDICT_JSON_HINT = '第二行起附一段 ```json 代码块：{"reason":"一句话结论","coverage":[{"item":"目标或交付物里的要求原文","evidence":"你实际读了哪个文件、跑了什么、看到什么"}],"falsify":[{"clause":"契约 id","command":"能在复核副本里跑的反例检查","note":"想打穿什么"}],"findings":[{"title":"缺口","severity":"blocker","evidence":"具体证据","check":"你实际跑的哪条检查或目标哪一行会因它失败"}],"outsideDiff":"diff 之外最值得担心的一条风险；没有就写「无」"}；最多 3 条 findings/falsify，没有就写空数组。通过时必须带覆盖表和至少一次反例尝试；不通过至少要有一条带 check 的 blocker/major；只有 minor 的问题请判通过。'
+export const VERDICT_JSON_HINT = '第二行起附一段 ```json 代码块：{"reason":"一句话结论","coverage":[{"item":"目标或交付物里的要求原文","evidence":"你实际读了哪个文件、跑了什么、看到什么"}],"judgments":[{"clauseId":"契约 id","decision":"pass 或 fail","evidence":"依据"}],"coverageGaps":[{"clauseId":"契约 id","why":"现有检查为什么盯不住这条要求"}],"falsify":[{"clause":"契约 id","command":"能在复核副本里跑的反例检查","note":"想打穿什么"}],"findings":[{"title":"缺口","severity":"blocker","evidence":"具体证据","check":"你实际跑的哪条检查或目标哪一行会因它失败"}],"outsideDiff":"diff 之外最值得担心的一条风险；没有就写「无」"}；最多 3 条 findings/falsify，没有就写空数组。通过时必须带覆盖表和至少一次反例尝试；只能人判断的要求逐条写进 judgments 且全部 pass；有 coverageGaps 不能判通过；不通过要落在 judgments 的 fail、coverageGaps，或至少一条带 check 的 blocker/major 上。'
 
 export const DECISION_JSON_HINT = '第二行起附一段 ```json 代码块：{"reason":"怎么改 / 要人拍板什么","actionRequired":"要人做什么"}；“交给人”时 actionRequired 必填，缺失时用 reason 兜底。'

@@ -1,6 +1,20 @@
 import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor, workCopyFor } from './tool-scope.js'
 import { CLOSURE_TOOLS, closureToolsOf } from '../../shared/turn-receipt.js'
 import { TURN_BUDGET } from '../../shared/turn-budget.js'
+
+// 验收员只判平台判不了的那部分：读几个文件、跑两条命令、交判定。
+// 它和执行官共用一份大预算时，一个三十行的小改动也能看掉五六分钟；
+// 单独收紧到 40 次工具调用、5 分钟：判得完就交，判不完如实说“交给人”。
+// 五分钟是上限，不是目标——真空转由空闲窗口（两分钟没输出）先停。
+export const VERIFIER_BUDGET = Object.freeze({
+  ...TURN_BUDGET,
+  toolCalls: 40,
+  maxMs: 5 * 60_000,
+})
+
+const budgetFor = member => (
+  member?.roleKind === 'verifier' || member?.role === 'verifier' ? VERIFIER_BUDGET : TURN_BUDGET
+)
 import { approvalOf, networkModeOf } from '../../shared/room-policy.js'
 
 // 一回合的完整授权只有一个对象：工具面、副本读写、MCP、预算、档位、网络、审批。
@@ -92,7 +106,7 @@ export const turnLeaseFor = ({
   approval: policy === null
     ? (member?.approval ?? 'ask')
     : (supportsToolScoping(engine) ? approvalOf(policy) : 'ask'),
-  budget: TURN_BUDGET,
+  budget: budgetFor(member),
   profile: executionProfileFor(member, engine),
   limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
   network: policy === null ? 'proxy' : networkModeOf(policy),

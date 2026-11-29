@@ -52,12 +52,12 @@ test('a lost base connection and a timed-out stage both ask the human', () => {
   assert.deepEqual(roomNeedsYou(blocked, []), {
     kind: 'blocked',
     stage: 1,
-    label: '执行超时',
-    detail: '退回重做，或叫停后重新派活。',
+    label: '这一步超时了',
+    detail: '再试一次，或者退回重做这一步。',
   })
   blocked.blocked.reason = 'boundary'
-  assert.equal(roomNeedsYou(blocked, []).label, '越界改动没能退回')
-  // 没登记的理由不糊弄成“执行超时”：如实说停住了。
+  assert.equal(roomNeedsYou(blocked, []).label, '这一步改到了不该改的文件')
+  // 没登记的理由不糊弄成“超时”：如实说停住了。
   blocked.blocked.reason = 'something-new'
   assert.equal(roomNeedsYou(blocked, []).label, '这一步停住了')
 })
@@ -66,6 +66,8 @@ test('a member stopped for reading someone else’s copy is not a human decision
   const r = room()
   // 平台停的是这一位成员，接着用其余人的结果走；把它做成待办会让人等一件已经在发生的事。
   r.blocked = { stage: 1, reason: 'read-boundary', members: ['worker'] }
+  // 其余人还在做：平台手上有活，没有要人处理的事。
+  r.busyMembers = ['worker-2']
   assert.equal(roomNeedsYou(r, []), null)
 })
 
@@ -112,7 +114,7 @@ test('a budget pause names the round budget', () => {
 test('multiple verifiers report progress and require all PASS', () => {
   const r = room()
   r.members = [...r.members.filter(item => item.roleKind !== 'verifier'), member('v1', '验收一', 'verifier', 'verifier'), member('v2', '验收二', 'verifier', 'verifier')]
-  assert.deepEqual(roomNeedsYou(r, [evidence(), verdict(true, 11, 'v1')]), { kind: 'review-timeout', stage: 1, label: '复核没有开始', detail: '可以再叫一次复核，或退回重做。' })
+  assert.deepEqual(roomNeedsYou(r, [evidence(), verdict(true, 11, 'v1')]), { kind: 'review-timeout', stage: 1, label: '我没能把这步验收完', detail: '再试一次，或者交给你看看。' })
   assert.equal(roomNeedsYou(r, [evidence(), verdict(true, 11, 'v1'), verdict(true, 12, 'v2')]).kind, 'signoff')
   assert.equal(roomNeedsYou(r, [evidence(), verdict(true, 11, 'v1'), verdict(false, 12, 'v2')]).kind, 'rework')
 })
@@ -142,7 +144,7 @@ test('a planner handoff asks the human instead of showing rework', () => {
 test('result evidence with no review out says the review never started', () => {
   // 有结果、没有判定、也没有复核交接在外面：说“验收员在看”就是骗人。
   assert.equal(roomNeedsYou(room(), [evidence()]).kind, 'review-timeout')
-  assert.equal(roomNeedsYou(room(), [evidence()]).label, '复核没有开始')
+  assert.equal(roomNeedsYou(room(), [evidence()]).label, '我没能把这步验收完')
 })
 
 test('recent executor activity hides a stale review status', () => {
@@ -177,15 +179,15 @@ test('a timed-out or stalled parallel assignment asks the human', () => {
   assert.deepEqual(roomNeedsYou(timedOut, []), {
     kind: 'parallel',
     stage: 1,
-    label: '执行官并行执行超时',
-    detail: '退回重做，或只留一位执行官继续。',
+    label: '执行官超时了',
+    detail: '再试一次，或者退回重做这一步。',
   })
   const stalled = room({ assignments: [dispatchAssignment({ stalled: true })] })
   assert.deepEqual(roomNeedsYou(stalled, []), {
     kind: 'parallel',
     stage: 1,
-    label: '执行官卡住了，没有产出',
-    detail: '退回重做，或只留一位执行官继续。',
+    label: '执行官没有产出',
+    detail: '再试一次，或者退回重做这一步。',
   })
 })
 
@@ -217,12 +219,13 @@ test('an idle pause asks the human to speak', () => {
 test('the inbox holds only this room', () => {
   const items = roomAttention(room(), [evidence()])
   assert.equal(items.length, 1)
-  assert.deepEqual(items[0], { kind: 'review-timeout', stage: 1, label: '复核没有开始', detail: '可以再叫一次复核，或退回重做。' })
+  assert.deepEqual(items[0], { kind: 'review-timeout', stage: 1, label: '我没能把这步验收完', detail: '再试一次，或者交给你看看。' })
 })
 
 test('a question card from an earlier stage no longer asks', () => {
   const stale = { kind: 'question', seq: 2, meta: { card: { requestId: 'req-old', requestType: 'permission', scope: { stage: 0, floor: -1 } } } }
-  assert.equal(roomNeedsYou(room(), [stale]), null)
+  // 旧卡不再问；房间此刻“没人在跑、也没别的待办”，兜底会如实说它停住了。
+  assert.notEqual(roomNeedsYou(room(), [stale])?.kind, 'question')
   const fresh = { kind: 'question', seq: 2, meta: { card: { requestId: 'req-new', requestType: 'permission', scope: { stage: 1, floor: -1 } } } }
   assert.equal(roomNeedsYou(room(), [fresh]).kind, 'approval')
 })
@@ -232,7 +235,7 @@ test('a question card from an earlier rework round no longer asks', () => {
     { kind: 'rework', seq: 4, meta: { stage: 1 } },
     { kind: 'question', seq: 5, meta: { card: { requestId: 'req-old', requestType: 'permission', scope: { stage: 1, floor: -1 } } } },
   ]
-  assert.equal(roomNeedsYou(room(), messages), null)
+  assert.notEqual(roomNeedsYou(room(), messages)?.kind, 'question')
   const current = { kind: 'question', seq: 6, meta: { card: { requestId: 'req-new', requestType: 'permission', scope: { stage: 1, floor: 4 } } } }
   assert.equal(roomNeedsYou(room(), [...messages, current]).kind, 'approval')
 })
@@ -248,7 +251,7 @@ test('an approval from an earlier stage no longer asks', () => {
 test('a question card already answered on the room no longer asks', () => {
   const card = { kind: 'question', seq: 1, meta: { card: { requestId: 'req-1', requestType: 'permission' } } }
   assert.equal(roomNeedsYou(room(), [card]).kind, 'approval')
-  assert.equal(roomNeedsYou(room({ cardAnswers: ['req-1'] }), [card]), null)
+  assert.notEqual(roomNeedsYou(room({ cardAnswers: ['req-1'] }), [card])?.kind, 'approval')
 })
 
 test('an open decision card asks the user with the planner question', () => {

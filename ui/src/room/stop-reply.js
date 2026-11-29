@@ -15,7 +15,7 @@ export const turnRunning = room => {
 }
 
 // 输入条上的刹车：只停下这次回复，不改变房间状态，也不加确认步骤。
-export function StopReply({ room, onInterrupt = null }) {
+export function StopReply({ room, label = '停止回复', icon: Icon = StopIcon, onInterrupt = null }) {
   const [busy, setBusy] = useState(false)
   if (onInterrupt === null || !turnRunning(room)) return null
   const interrupt = async () => {
@@ -27,10 +27,10 @@ export function StopReply({ room, onInterrupt = null }) {
   return h('button', {
     type: 'button',
     className: 'crew-send',
-    'aria-label': '停止回复',
-    title: '停止回复',
+    'aria-label': label,
+    title: label,
     'data-stop': 'true',
     disabled: busy,
     onClick: () => void interrupt(),
-  }, h(StopIcon))
+  }, h(Icon))
 }

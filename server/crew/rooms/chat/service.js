@@ -174,6 +174,14 @@ export const createServiceChat = ({ store, live, emit }) => {
   // 通用房间动作只负责把 live 房间的消息送到这里，不再认识聊天策略。
   const handleMessage = async (room, { text = '', mentions = [] } = {}) => {
     const value = String(text ?? '').trim().slice(0, 8000)
+    // 停下的讨论，人一句“继续”就是接着这一轮；不必先点一次面板。
+    if (
+      /^(继续|接着聊|continue)[。.!！]?$/i.test(value) &&
+      room.chat?.interrupted === true &&
+      room.chat?.running !== true
+    ) {
+      return restart(room, { note: '' })
+    }
     // 用户的话先落进房间；主持的回复、开轮和点名都只是它之后的动作。
     if (value !== '') appendMessage(room.id, { kind: 'chat', authorId: 'you', text: value })
     const mode = chatModeOf(room)

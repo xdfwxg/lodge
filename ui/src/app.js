@@ -12,6 +12,7 @@ import { onCommand, onOpenRoom } from './system.js'
 import { NewRoomDialog } from './new-room-dialog.js'
 import { StatePanel } from './state-panel.js'
 import { startupNoticeOf } from './app/startup.js'
+import { humanErrorText } from './error-text.js'
 
 export function App() {
   const store = useMemo(createStore, [])
@@ -45,6 +46,26 @@ export function App() {
     : null
 
   const needsRegion = h('div', { className: 'visually-hidden', role: 'status', 'aria-live': 'polite' }, needsText)
+  // 动作被拒（复核还在跑、这一轮还没停稳）不能悄无声息：安静地说一句，几秒后自己收走。
+  const settled = state.phase === 'live' || state.phase === 'ready'
+  const actionError = settled && typeof state.error === 'string' && state.error !== ''
+    ? state.error
+    : ''
+  useEffect(() => {
+    if (actionError === '') return undefined
+    const timer = setTimeout(() => store.clearError(), 6000)
+    return () => clearTimeout(timer)
+  }, [actionError, store])
+  const errorToast = actionError === ''
+    ? null
+    : h('div', { className: 'crew-action-error', role: 'status' },
+      h('span', { className: 'crew-action-error-text' }, humanErrorText(actionError, '没做成，再试一次')),
+      h('button', {
+        type: 'button',
+        className: 'crew-action-error-close',
+        'aria-label': '知道了',
+        onClick: () => store.clearError(),
+      }, '×'))
 
   useEffect(() => {
     store.start()
@@ -130,6 +151,7 @@ export function App() {
       : null)
   return h('div', { className: 'dsb-frame', 'data-solo': firstRun ? 'true' : undefined },
     connectionBanner,
+    errorToast,
     firstRun
       ? null
       : h(Sidebar, {

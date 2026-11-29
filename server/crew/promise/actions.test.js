@@ -15,7 +15,7 @@ const makeRoom = (over = {}) => ({
   ...over,
 })
 
-const setup = (room = makeRoom()) => {
+const setup = (room = makeRoom(), extra = {}) => {
   const messages = []
   const work = []
   const cancelled = []
@@ -28,7 +28,7 @@ const setup = (room = makeRoom()) => {
     enqueueWork: item => { work.push(item); return item },
     cancelWork: id => { cancelled.push(id) },
   }
-  const actions = createPromiseActions({ store, emit: () => {} })
+  const actions = createPromiseActions({ store, emit: () => {}, ...extra })
   const call = (name, body = {}) => actions[name]({
     room,
     roomId: room.id,
@@ -73,6 +73,29 @@ test('a promise can be paused and resumed without losing its text', async () => 
   assert.equal(resumed.ok, true)
   assert.equal(ctx.room.promise.status, 'active')
   assert.equal(ctx.work.length, 1)
+})
+
+test('pausing a promise stops the round it was running', async () => {
+  const stopped = []
+  const ctx = setup(makeRoom({
+    state: 'active',
+    activeRoundId: 'round-1',
+    promise: {
+      text: '每周挑 5 个项目',
+      schedule: { every: 'week', weekday: 5, at: '18:00' },
+      status: 'active',
+      nextAt: Date.now() + 86_400_000,
+      version: 1,
+      runs: 0,
+    },
+  }), {
+    stopRound: async input => { stopped.push(input) },
+  })
+  const paused = await ctx.call('promise-update', { status: 'paused' })
+  assert.equal(paused.ok, true)
+  assert.equal(stopped.length, 1)
+  assert.equal(stopped[0].room.id, 'room-1')
+  assert.match(stopped[0].reason, /暂停/)
 })
 
 test('restarting a stopped promise clears its miss count', async () => {

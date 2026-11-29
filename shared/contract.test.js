@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { normalizeContract } from './contract.js'
+import { invalidatesChecks, normalizeContract } from './contract.js'
 
 test('a contract keeps observable outcomes and stable ids', () => {
   const contract = normalizeContract({
@@ -36,4 +36,58 @@ test('duplicate ids are made unique instead of overwriting', () => {
 
 test('an empty contract is not a contract', () => {
   assert.equal(normalizeContract({ boundaries: ['x'] }), null)
+})
+
+test('an outcome carries the way it will be checked', () => {
+  const contract = normalizeContract({
+    outcomes: [
+      { id: 'run', statement: '能跑', observable: '退出码 0', acceptance: { kind: 'evidence' } },
+      { id: 'tone', statement: '语气自然', observable: '读起来像人', acceptance: { kind: 'judgment', why: '机器判不了语气' } },
+    ],
+  })
+  // 命令由知道代码的执行官交回时给，规划师只定“怎么算做到”。
+  assert.deepEqual(contract.outcomes[0].acceptance, { kind: 'evidence' })
+  assert.deepEqual(contract.outcomes[1].acceptance, { kind: 'judgment', why: '机器判不了语气' })
+})
+
+test('a judgment with no reason, or an unknown kind, is dropped and the outcome stays', () => {
+  const contract = normalizeContract({
+    outcomes: [
+      { id: 'a', statement: 'A', observable: 'a', acceptance: { kind: 'check', command: 'npm test' } },
+      { id: 'b', statement: 'B', observable: 'b', acceptance: { kind: 'judgment' } },
+      { id: 'c', statement: 'C', observable: 'c', acceptance: { kind: 'other', why: 'x' } },
+    ],
+  })
+  assert.deepEqual(contract.outcomes.map(item => item.id), ['a', 'b', 'c'])
+  assert.equal('acceptance' in contract.outcomes[0], false)
+  assert.equal('acceptance' in contract.outcomes[1], false)
+  assert.equal('acceptance' in contract.outcomes[2], false)
+})
+
+test('changing a contract example does not invalidate the executor check', () => {
+  // 只有“从人判断改成要检查证明”才作废旧命令：例子由平台自己跑，命令管的是绑定这次改动。
+  const example = value => ({ kind: 'evidence', example: value })
+  assert.equal(invalidatesChecks({ kind: 'judgment', why: 'x' }, example({ input: 'a', expect: 'b' })), true)
+  assert.equal(invalidatesChecks(undefined, example({ input: 'a', expect: 'b' })), true)
+  assert.equal(invalidatesChecks(example({ input: 'a', expect: 'b' }), example({ input: 'c', expect: 'd' })), false)
+  assert.equal(invalidatesChecks(example({ input: 'a', expect: 'b' }), { kind: 'judgment', why: 'x' }), false)
+})
+
+test('an evidence outcome carries a set of examples, and the single shorthand still normalizes', () => {
+  const one = normalizeContract({
+    outcomes: [{ statement: 'A', observable: 'a', acceptance: { kind: 'evidence', example: { input: 'x', expect: 'y' } } }],
+  })
+  assert.deepEqual(one.outcomes[0].acceptance.examples, [{ input: 'x', expect: 'y' }])
+  const many = normalizeContract({
+    outcomes: [{
+      statement: 'A',
+      observable: 'a',
+      acceptance: { kind: 'evidence', examples: Array.from({ length: 6 }, (_, index) => ({ input: `i${index}`, expect: `o${index}` })) },
+    }],
+  })
+  assert.equal(many.outcomes[0].acceptance.examples.length, 4)
+  const empty = normalizeContract({
+    outcomes: [{ statement: 'A', observable: 'a', acceptance: { kind: 'evidence', examples: [{ input: '', expect: 'y' }] } }],
+  })
+  assert.deepEqual(empty.outcomes[0].acceptance, { kind: 'evidence' })
 })

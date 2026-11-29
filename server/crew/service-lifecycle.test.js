@@ -149,7 +149,7 @@ test('holding a member goes through the live runtime', async () => {
   assert.deepEqual(result.body.room.heldMembers, ['worker'])
 })
 
-test('interrupting a reply keeps the room active and cancels open work', async () => {
+test('the stop square pauses a studio round and keeps open work for resume', async () => {
   const calls = []
   const cancelled = []
   const ctx = setup(roomRecord({ live: true, roomType: 'studio' }), {
@@ -172,12 +172,36 @@ test('interrupting a reply keeps the room active and cancels open work', async (
   })
   const result = await ctx.service.roomRequest('r1', 'interrupt', post({}))
   assert.equal(result.ok, true)
-  assert.equal(result.body.room.state, 'active')
-  assert.equal(result.body.room.pauseReason, undefined)
+  // 工作室没有“一次回复”：停就是暂停整轮，交接留在原地，继续时按断点续上。
+  assert.equal(result.body.room.state, 'paused')
+  assert.equal(result.body.room.pauseReason, 'user')
   assert.equal(result.body.cancelled, true)
-  assert.equal(result.body.assignments, 1)
   assert.deepEqual(calls, ['r1'])
-  assert.deepEqual(cancelled, [{ id: 'a1', status: 'cancelled' }])
+  // 暂停不取消交接：取消会让 resume 以为这一步已经死了。
+  assert.deepEqual(cancelled, [])
+})
+
+test('a user-paused studio resumes when the user says 继续', async () => {
+  const resumed = []
+  const ctx = setup(roomRecord({ state: 'paused', pauseReason: 'user', live: true, roomType: 'studio' }), {
+    isAttached: () => true,
+    resume: async id => { resumed.push(id) },
+  })
+  const result = await ctx.service.roomRequest('r1', 'messages', post({ text: '继续' }))
+  assert.equal(result.ok, true)
+  assert.equal(ctx.room().state, 'active')
+  assert.equal(ctx.room().pauseReason, null)
+  assert.deepEqual(resumed, ['r1'])
+})
+
+test('a pause that needs a fix still refuses messages', async () => {
+  const ctx = setup(roomRecord({ state: 'paused', pauseReason: 'member_error', live: true }), {
+    isAttached: () => true,
+    resume: async () => {},
+  })
+  const result = await ctx.service.roomRequest('r1', 'messages', post({ text: '继续' }))
+  assert.equal(result.ok, false)
+  assert.match(result.error, /已暂停/)
 })
 
 test('a room that is not running cannot interrupt a reply', async () => {

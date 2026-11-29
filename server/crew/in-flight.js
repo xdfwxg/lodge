@@ -5,7 +5,8 @@
 export const platformBusy = room => (
   (room?.turnQueue ?? []).some(item => item?.state === 'running') ||
   (room?.busyMembers ?? []).length > 0 ||
-  (room?.assignments ?? []).some(item => ['sent', 'working'].includes(item.status))
+  // created 也算：交接已经建出来、正在发给成员的那一下也是平台手上的活。
+  (room?.assignments ?? []).some(item => ['created', 'sent', 'working'].includes(item.status))
 )
 
 // 基座的 working 标记有时比工具活动晚一拍；最近的工具活动也算这一回合还在跑。

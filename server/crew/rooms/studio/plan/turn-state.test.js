@@ -16,7 +16,7 @@ const state = () => createTurnState({ store: {}, roomId: 'room-1', emit: () => {
 test('a cut tool preview is replaced by the full submission the gate stored', () => {
   const args = {
     contract: {
-      outcomes: [{ id: 'title-size-28', statement: '标题 28px', observable: '.title 为 28px' }],
+      outcomes: [{ id: 'title-size-28', statement: '标题 28px', observable: '.title 为 28px', acceptance: { kind: 'judgment', why: '看渲染结果' } }],
       boundaries: ['只改样式'],
       nonGoals: ['不改结构'],
       assumptions: [],
@@ -48,7 +48,7 @@ test('a cut tool preview is replaced by the full submission the gate stored', ()
 test('a completed tool call replaces the started preview for the same item', () => {
   const args = {
     contract: {
-      outcomes: [{ id: 'title-size-28', statement: '标题 28px', observable: '.title 为 28px' }],
+      outcomes: [{ id: 'title-size-28', statement: '标题 28px', observable: '.title 为 28px', acceptance: { kind: 'judgment', why: '看渲染结果' } }],
       boundaries: ['只改样式'],
       nonGoals: ['不改结构'],
       assumptions: [],

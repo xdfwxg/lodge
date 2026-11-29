@@ -150,11 +150,13 @@ test('a review timeout puts the fix in the signal itself', () => {
     needs: 'review-timeout',
     stage: 1,
     tone: 'paused',
-    title: '第 2 步「查机票」复核没按时回来',
-    detail: '可以再叫一次复核，或退回重做。',
+    title: '第 2 步「查机票」我没能把这步验收完',
+    detail: '已经自动重试过一次；再试一次，或者交给你看看。',
   })
-  assert.match(html, /再叫一次复核/)
-  assert.match(html, /退回重做/)
+  // 平台已经自己重试过：这里只留两个用户真能做的动作，不出现内部名词。
+  assert.match(html, /再试一次/)
+  assert.match(html, /交给我看看/)
+  assert.doesNotMatch(html, /复核/)
   assert.doesNotMatch(html, /去处理/)
 })
 
@@ -226,13 +228,12 @@ test('a blocked signal offers the action the platform can actually run', () => {
     stage: 0,
     tone: 'paused',
     title: '第 1 步检查没通过',
-    detail: '让规划师安排重做，或退回重做这一步。',
+    detail: '再试一次，或者交给你看看。',
   }
-  // 还没开工的一步（等方案）：按钮催规划师再试一次。
+  // 停住的一步只有一个动作：再试一次。要不要退回重做，到房间里自己定。
   const waiting = render('decision', { ...signal, stageKind: 'decision' })
-  assert.match(waiting, /bt-goal-signal-go">让它再试一次/)
-  // 已有交付的一步：按钮就是退回重做，平台会真的重跑。
+  assert.match(waiting, /bt-goal-signal-go">再试一次/)
   const deliverable = render('decision', { ...signal, stageKind: 'deliverable' })
-  assert.match(deliverable, /bt-goal-signal-go">退回重做/)
+  assert.match(deliverable, /bt-goal-signal-go">再试一次/)
   assert.doesNotMatch(waiting, /bt-goal-signal-go">去处理/)
 })

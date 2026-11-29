@@ -162,5 +162,5 @@ test('a failed start is recorded and the next occurrence is armed', async () => 
   await ctx.runner({ roomId: 'room-1', kind: 'promise.tick', payload: { at: ctx.promise.nextAt } })
   assert.equal(ctx.room.promise.lastRunStatus, 'failed')
   assert.ok(ctx.work.some(item => item.availableAt === ctx.room.promise.nextAt))
-  assert.ok(ctx.messages.some(message => message.text.includes('没开起来')))
+  assert.ok(ctx.messages.some(message => message.text.includes('没做成')))
 })

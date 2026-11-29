@@ -20,6 +20,8 @@ export const ISLAND_STATUS = Object.freeze({
     waiting: Object.freeze({ barLabel: CHAT_STATE_WORD.concluded, stageLabel: CHAT_STATE_WORD.concluded, tone: 'waiting' }),
     idle: Object.freeze({ barLabel: CHAT_STATE_WORD.idle, stageLabel: CHAT_STATE_WORD.idle, tone: 'active' }),
     paused: Object.freeze({ barLabel: '已暂停，随时接着聊', stageLabel: '已暂停，随时接着聊', tone: 'waiting' }),
+    // 不是房间暂停：这一轮停下了，人一开口就继续。
+    interrupted: Object.freeze({ barLabel: '这一轮停下了', stageLabel: '', tone: 'waiting' }),
     stopped: Object.freeze({ barLabel: CHAT_STATE_WORD.stopped, stageLabel: CHAT_STATE_WORD.stopped, tone: 'stopped' }),
     archived: Object.freeze({ barLabel: CHAT_STATE_WORD.archived, stageLabel: CHAT_STATE_WORD.archived, tone: 'stopped' }),
   }),
@@ -36,7 +38,11 @@ const studioState = room => {
   const waiting = needsAction(room) !== null
   if (status === 'archived') return 'archived'
   if (status === 'stopped') return 'stopped'
-  if (status === 'paused') return 'paused'
+  // 人自己按的暂停才是“已暂停”；审批、提问、出错这类暂停有更准的词，不该被它盖掉。
+  if (status === 'paused') {
+    if (room?.pauseReason !== 'user' && waiting) return 'waiting'
+    return 'paused'
+  }
   // 只要这一轮还在跑，就不是“空闲中”；没有当前回合时让岛显示当前阶段。
   if (status === 'active') return waiting ? 'waiting' : 'running'
   if (waiting) return 'waiting'
@@ -46,7 +52,10 @@ const studioState = room => {
 const chatState = room => {
   const status = chatStatusOf(room)
   if (status === 'archived') return 'archived'
-  if (status === 'paused') return 'paused'
+  // 房间真的暂停了才说“已暂停”；只是这一轮被停下时，说“这一轮停下了”。
+  if (status === 'paused') {
+    return room?.state === 'paused' ? 'paused' : 'interrupted'
+  }
   if (status === 'stopped') return 'stopped'
   if (status === 'summarizing') return 'summarizing'
   if (status === 'concluded') return 'waiting'
@@ -66,7 +75,8 @@ const waitingWordOf = need => {
     case 'rework': return '待重做'
     case 'merge': return '合并冲突'
     case 'parallel': return '卡住了'
-    case 'review-timeout': return '复核超时'
+    case 'review-timeout': return '验收没完成'
+    case 'stalled': return '停住了'
     case 'connection': return '连接断了'
     case 'mcp': return '连接中断'
     case 'budget': return '额度用完了'

@@ -1,6 +1,7 @@
 // 规划师提交的“方案 + 队伍”只在这里归一化形状；模型是否存在、厂商是否独立、
 // 工作区能不能并行，都由服务端再校验，不把 structuredContent 当授权。
-import { clauseIdOf, normalizeContract } from './contract.js'
+import { clauseIdOf, normalizeContract, proseExpectOf } from './contract.js'
+import { isTestPath } from './test-paths.js'
 
 const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 const list = (value, max, each) => (Array.isArray(value) ? value.map(each).filter(item => item !== null).slice(0, max) : [])
@@ -61,6 +62,26 @@ export const normalizeCrewProposal = input => {
   if (contract === null) return { error: '方案里没有目标契约：写清可观察结果、边界、非目标和假设' }
   if (contract.boundaries.length === 0) return { error: '契约没有边界：写清这一步不能碰什么' }
   if (contract.nonGoals.length === 0) return { error: '契约没有非目标：写清这一步不做什么' }
+  // 每条要求都要在动手前定下怎么算做到；没有验收方式的要求，执行官写什么都会被放过。
+  const unchecked = contract.outcomes.find(item => item.acceptance === undefined)
+  if (unchecked !== undefined) {
+    return { error: `契约要求「${unchecked.id}」没有写怎么验收：加 acceptance——能亲眼看到的写 {kind:"evidence"}（执行官交回时会给一条命令，平台在起点和交付上各跑一次），只能人判断的写 {kind:"judgment",why}` }
+  }
+  // 能亲眼看到的要求要给一组例子：input 是平台会原样跑的命令，expect 是它应得的输出；
+  // 一个走正常路径，其余挑边界。没有例子，“怎么算做到”只剩一句抽象的话，实现和检查会一起跑偏。
+  const noExample = contract.outcomes.find(item => item.acceptance?.kind === 'evidence' && item.acceptance.examples === undefined)
+  if (noExample !== undefined) {
+    return { error: `契约要求「${noExample.id}」是能亲眼看到的，但没有给例子：acceptance 写成 {kind:"evidence", examples:[{input:"一条能原样重跑的命令", expect:"它应得的输出"}, {input:"一个边界输入", expect:"它应得的输出"}]}` }
+  }
+  // 例子写成描述（「…均存在」「退出码 0」）在平台上永远对不上：当场退回，别等复核时才发现。
+  for (const outcome of contract.outcomes) {
+    for (const example of outcome.acceptance?.examples ?? []) {
+      const prose = proseExpectOf(example.expect)
+      if (prose !== '') {
+        return { error: `契约要求「${outcome.id}」的例子把 expect 写成了描述：「${prose}」。expect 必须是「${example.input}」原样打印出来的内容（比如一行文件名、一行 hash、OK），描述性的句子对不上。` }
+      }
+    }
+  }
   const rawStages = Array.isArray(input.plan?.stages) ? input.plan.stages : []
   if (rawStages.length > 3) return { error: '方案最多拆成 3 步' }
   const stages = []
@@ -91,6 +112,15 @@ export const normalizeCrewProposal = input => {
       const unknown = pkg.clauseIds.filter(id => !stage.clauseIds.includes(id))
       if (unknown.length > 0) {
         return { error: `第 ${index + 1} 步的工作包引用了本阶段没有的要求：${unknown.join('、')}` }
+      }
+    }
+    // 测试和它验的代码是同一件交付物：分两个包并行时，写测试的那位在自己的工作副本里
+    // 看不到实现，只能去读别人的副本，被写边界拦停。合成一个包，一个人写完再跑测试。
+    const testOnly = stage.packages.filter(pkg => pkg.files.every(isTestPath))
+    const codePackages = stage.packages.filter(pkg => !pkg.files.every(isTestPath))
+    if (testOnly.length > 0 && codePackages.length > 0) {
+      return {
+        error: `第 ${index + 1} 步把测试单独拆成了一个工作包：测试要对着同一步正在写的代码写，两个包并行时看不到实现。把测试文件并进写实现的包，测试和代码一起交。`,
       }
     }
     const packageClauses = new Set(stage.packages.flatMap(pkg => pkg.clauseIds))
@@ -127,16 +157,13 @@ export const normalizeCrewProposal = input => {
   // done 是契约的投影，不再接受第二份 done 输入。
   const done = contract.outcomes.map(item => item.statement).slice(0, 6)
   const rawExecutors = Array.isArray(input.crew?.executors) ? input.crew.executors : []
-  const rawVerifiers = Array.isArray(input.crew?.verifiers) ? input.crew.verifiers : []
   if (rawExecutors.length > 3) return { error: '执行官最多 3 位' }
-  if (rawVerifiers.length > 3) return { error: '验收员最多 3 位' }
   const executors = rawExecutors.map(memberOf)
   if (executors.length === 0) return { error: '队伍里没有执行官' }
   if (executors.some(member => member === null)) return { error: '执行官缺 engine/model' }
-  const verifiers = rawVerifiers.map(memberOf)
-  if (verifiers.length === 0) return { error: '队伍里没有验收员，或验收员缺 engine/model' }
-  if (verifiers.some(member => member === null)) return { error: '验收员缺 engine/model' }
-  const names = [...verifiers, ...executors].map(member => (member.name ?? '').toLowerCase()).filter(Boolean)
+  // 验收员不在这里：开几位、开谁由平台按阶段结构派生——普通一位，高风险两位，
+  // 优先和执行官不同厂商。规划师只决定谁干活，不替平台算检票规则。
+  const names = executors.map(member => (member.name ?? '').toLowerCase()).filter(Boolean)
   if (new Set(names).size !== names.length) return { error: '成员名字不能重复' }
   return {
     proposal: {
@@ -145,7 +172,7 @@ export const normalizeCrewProposal = input => {
       notDoing: list(input.notDoing, 6, item => text(item, 300)).filter(Boolean),
       contract,
       plan: { done, stages: stages.map(({ index, ...stage }) => stage) },
-      crew: { executors, verifiers },
+      crew: { executors },
     },
   }
 }

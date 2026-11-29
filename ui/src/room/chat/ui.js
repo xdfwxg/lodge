@@ -17,6 +17,7 @@ export const chatUi = {
   // 成员从房间菜单里看：静音和换个执行者都在那一张成员面板里。
   membersInSidebar: false,
   hasHistory: false,
+  stopLabel: '停止回复',
   startMode: 'direct',
   cta: '开始讨论',
   goalLabel: '想聊什么？',

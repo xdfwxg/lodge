@@ -11,19 +11,19 @@ const whenTextOf = ts => {
 
 const statusTextOf = promise => {
   if (promise.status === 'paused') return '暂停了'
-  if (promise.status === 'stopped') return '已经停了'
-  if (promise.lastRunStatus === 'failed') return '上次没开起来'
-  if (promise.lastRunStatus === 'skipped') return '上次跳过'
+  if (promise.status === 'stopped') return '已经不做了'
+  if (promise.lastRunStatus === 'failed') return '上次没做成'
+  if (promise.lastRunStatus === 'skipped') return '上次没做'
   if (promise.lastChange === 'no') return '上次没变化'
   if (promise.lastChange === 'yes') return '上次有变化'
   if (promise.lastChange === 'first' && (promise.runs ?? 0) <= 1) return '第一期'
   if (Number.isFinite(promise.lastRunAt)) return `上次 ${whenTextOf(promise.lastRunAt)}`
-  return '还没跑过'
+  return '还没做过'
 }
 
 // 说好的一件事只占一行：它答应什么、下次什么时候、上次做到没有。
 // 结果仍在时间线里；这里只负责“这件事还在不在”。
-export function PromiseCard({ room, onRun, onPause, onResume, onStop, onUpdate = null }) {
+export function PromiseCard({ room, onRun, onResume, onStop, onUpdate = null }) {
   const [moreOpen, setMoreOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const promise = room?.promise ?? null
@@ -62,7 +62,7 @@ export function PromiseCard({ room, onRun, onPause, onResume, onStop, onUpdate =
       h('p', { className: 'crew-promise-meta' }, meta)),
     h('div', { className: 'crew-promise-actions' },
       active
-        ? h('button', { type: 'button', className: 'crew-link', onClick: onRun }, '现在跑一次')
+        ? h('button', { type: 'button', className: 'crew-link', onClick: onRun }, '现在做一次')
         : h('button', { type: 'button', className: 'crew-link', onClick: onResume }, promise.status === 'stopped' ? '重新开始' : '恢复'),
       promise.status === 'stopped'
         ? null
@@ -80,10 +80,7 @@ export function PromiseCard({ room, onRun, onPause, onResume, onStop, onUpdate =
                 type: 'button',
                 className: 'crew-promise-menu-item',
                 onClick: closeThen(() => setEditing(true)),
-              }, '改一下')
-              : null,
-            active
-              ? h('button', { type: 'button', className: 'crew-promise-menu-item', onClick: closeThen(onPause) }, '暂停')
+              }, '改说好的事')
               : null,
             h('button', { type: 'button', className: 'crew-promise-menu-item', onClick: closeThen(onStop) }, '不做了'))))),
     editing

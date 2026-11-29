@@ -450,3 +450,35 @@ test('finishing a round cancels its open assignments in the same transaction', (
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('round-scoped handoff state is visible on the room view, and does not leak into the next round', () => {
+  // 这些标记属于这一轮：留在房间上会跨轮生效（新一轮同一个步骤永远不催、旧检查永远作废）。
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({ id: 'room-1', name: '工作室', state: 'active', activeRoundId: 'round-1', members: [], roomType: 'studio' })
+    store.writeWorkRound({ id: 'round-1', roomId: 'room-1', goal: 'g', stages: [{ title: '实现', kind: 'deliverable', state: 'active' }] })
+    store.updateRound('room-1', current => {
+      current.claimNudges = { 0: 1 }
+      current.checkFloors = { c1: 1234 }
+      current.stageRepairs = { 0: { attempts: 2 } }
+      return { events: [] }
+    })
+    const view = store.readRoom('room-1')
+    assert.deepEqual(view.claimNudges, { 0: 1 })
+    assert.deepEqual(view.checkFloors, { c1: 1234 })
+    // 合并修复的次数只在轮次上：读不到就等于“修复次数永远从 0 算”，冲突修复没有上限。
+    assert.deepEqual(view.stageRepairs, { 0: { attempts: 2 } })
+
+    // 写在轮次上，不是房间上：换一轮这些标记从零开始，不会跨轮生效。
+    const rawRoom = JSON.parse(store.db.prepare('SELECT payload FROM room WHERE id = ?').get('room-1').payload)
+    assert.equal(rawRoom.claimNudges, undefined)
+    assert.equal(rawRoom.checkFloors, undefined)
+    assert.equal(rawRoom.stageRepairs, undefined)
+    const rawRound = JSON.parse(store.db.prepare('SELECT payload FROM work_round WHERE id = ?').get('round-1').payload)
+    assert.deepEqual(rawRound.claimNudges, { 0: 1 })
+    assert.deepEqual(rawRound.checkFloors, { c1: 1234 })
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

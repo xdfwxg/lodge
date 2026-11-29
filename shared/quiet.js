@@ -6,6 +6,7 @@ export const NOTIFY_KINDS = Object.freeze([
   'question',
   'decision',
   'blocked',
+  'stalled',
   'budget',
   'error',
   'connection',

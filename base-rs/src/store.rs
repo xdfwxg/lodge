@@ -141,6 +141,18 @@ impl Store {
                 payload TEXT NOT NULL,
                 at INTEGER NOT NULL
             );
+            -- 线程 × 成员 × 驱动的会话句柄：下一个回合接着上一回合说，而不是从零重来。
+            -- 线程在基座里可能是群里共用的，所以必须带上成员：两个人在同一个线程里
+            -- 不能接着对方的话说。watermark 是提示词里最后带上的那条消息 id。
+            CREATE TABLE IF NOT EXISTS sessions (
+                thread_id TEXT NOT NULL,
+                bot_id TEXT NOT NULL,
+                driver TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                watermark TEXT NOT NULL DEFAULT '',
+                at INTEGER NOT NULL,
+                PRIMARY KEY (thread_id, bot_id, driver)
+            );
             "#,
         )?;
         Ok(Self {
@@ -367,6 +379,48 @@ impl Store {
                     .ok_or_else(|| "事件缺少 message".to_string())
             })
             .collect()
+    }
+
+    // ---- sessions ----
+    /// 线程上这个驱动留下的会话：下一回合可以接着聊。
+    pub fn session_of(&self, thread_id: &str, bot_id: &str, driver: &str) -> StoreResult<Option<(String, String)>> {
+        let conn = self.conn();
+        let mut stmt = db(conn.prepare(
+            "SELECT session_id, watermark FROM sessions WHERE thread_id = ?1 AND bot_id = ?2 AND driver = ?3",
+        ))?;
+        let mut rows = db(stmt.query(params![thread_id, bot_id, driver]))?;
+        match db(rows.next())? {
+            Some(row) => Ok(Some((db(row.get(0))?, db(row.get(1))?))),
+            None => Ok(None),
+        }
+    }
+
+    pub fn put_session(
+        &self,
+        thread_id: &str,
+        bot_id: &str,
+        driver: &str,
+        session_id: &str,
+        watermark: &str,
+    ) -> StoreResult<()> {
+        let conn = self.conn();
+        db(conn.execute(
+            "INSERT INTO sessions (thread_id, bot_id, driver, session_id, watermark, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(thread_id, bot_id, driver) DO UPDATE SET
+                session_id = excluded.session_id, watermark = excluded.watermark, at = excluded.at",
+            params![thread_id, bot_id, driver, session_id, watermark, now()],
+        ))?;
+        Ok(())
+    }
+
+    pub fn clear_session(&self, thread_id: &str, bot_id: &str, driver: &str) -> StoreResult<()> {
+        let conn = self.conn();
+        db(conn.execute(
+            "DELETE FROM sessions WHERE thread_id = ?1 AND bot_id = ?2 AND driver = ?3",
+            params![thread_id, bot_id, driver],
+        ))?;
+        Ok(())
     }
 
     // ---- turns ----

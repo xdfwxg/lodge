@@ -128,7 +128,22 @@ const main = () => {
   run()
 }
 const run = () => {
-  if (mode === 'tools' || body.includes('交回方案')) {
+  if (mode === 'tool-slow' || body.includes('慢工具')) {
+    // 命令在跑、期间没有输出：驱动要按工具计时，不能当成模型卡住。
+    started()
+    write({
+      type: 'item.started',
+      item: { id: 'item_slow', type: 'command_execution', command: 'sleep 2', status: 'in_progress' },
+    })
+    setTimeout(() => {
+      write({
+        type: 'item.completed',
+        item: { id: 'item_slow', type: 'command_execution', command: 'sleep 2', aggregated_output: 'ok', exit_code: 0, status: 'completed' },
+      })
+      write({ type: 'item.completed', item: { id: 'item_done', type: 'agent_message', text: '工具回来了' } })
+      write({ type: 'turn.completed', usage })
+    }, 2500)
+  } else if (mode === 'tools' || body.includes('交回方案')) {
   toolTurn()
 } else if (mode === 'slow' || body.includes('慢') || body.includes('被杀')) {
     // 预算或外部 SIGKILL 收口；不给 turn.completed，句柄由驱动/看门人收掉。

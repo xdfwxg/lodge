@@ -86,3 +86,34 @@ test('a merge conflict signal hands back to the panel so it scrolls to its card'
   const island = tree.props.children.find(node => typeof node?.props?.onSignalAction === 'function')
   assert.equal(island.props.onSignalAction({ needs: 'merge', stage: 1 }, {}), false)
 })
+
+test('a review-timeout signal really asks for a review or a redo', () => {
+  // 岛上那两个按钮以前被“决策类信号”的分支吞掉：点击后什么都不发生。
+  const calls = []
+  const tree = studioView.header({
+    room: { id: 'room-studio', name: '写欢迎语', state: 'active', live: true, stages: [], messages: [] },
+    actions: {
+      ...actions,
+      verify: stage => calls.push(['verify', stage]),
+      rework: (stage, note) => calls.push(['rework', stage, note]),
+    },
+  })
+  const island = tree.props.children.find(node => typeof node?.props?.onSignalAction === 'function')
+  const signal = { kind: 'decision', needs: 'review-timeout', stage: 1 }
+  assert.equal(island.props.onSignalAction(signal, 'verify'), true)
+  assert.equal(island.props.onSignalAction(signal, 'rework'), true)
+  assert.deepEqual(calls, [['verify', 1], ['rework', 1, '']])
+})
+
+test('a stalled step sends the user to retry, not nowhere', () => {
+  const calls = []
+  const tree = studioView.header({
+    room: { id: 'room-studio', name: '写欢迎语', state: 'active', live: true, stages: [], messages: [] },
+    actions: { ...actions, retry: async stage => { calls.push(['retry', stage]); return { ok: true } }, send: text => calls.push(['send', text]) },
+  })
+  const island = tree.props.children.find(node => typeof node?.props?.onSignalAction === 'function')
+  assert.equal(island.props.onSignalAction({ kind: 'decision', needs: 'stalled', stage: 0, stageKind: 'deliverable' }, undefined), true)
+  return Promise.resolve().then(() => {
+    assert.deepEqual(calls, [['retry', 0]])
+  })
+})

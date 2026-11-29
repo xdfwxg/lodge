@@ -129,6 +129,38 @@ test('a gate REJECT must point at a check that would fail', () => {
   ])
 })
 
+test('a gate REJECT can land on a judgment or a coverage gap, not only a checked finding', () => {
+  const gate = input => judgmentFromGate({ type: 'verdict', input, stage: 1, actorId: 'v1' })
+  const base = { decision: 'REJECT', reason: '还不行', coverage: [{ item: 'x', evidence: 'y' }], outsideDiff: '无' }
+  const onJudgment = gate({
+    ...base,
+    judgments: [{ clauseId: 'c2', decision: 'fail', evidence: '读起来像模板' }],
+  })
+  assert.equal(onJudgment.decision, 'reject')
+  assert.deepEqual(onJudgment.judgments, [{ clauseId: 'c2', decision: 'fail', evidence: '读起来像模板' }])
+  const onGap = gate({ ...base, coverageGaps: [{ clauseId: 'c2', why: '没有检查盯语气' }] })
+  assert.equal(onGap.decision, 'reject')
+  assert.deepEqual(onGap.coverageGaps, [{ clauseId: 'c2', why: '没有检查盯语气' }])
+  // 只说“我看不对”，没有落到任何结构化地方：不是有效判定。
+  assert.equal(gate(base), null)
+})
+
+test('a PASS cannot carry a coverage gap', () => {
+  const out = judgmentFromGate({
+    type: 'verdict',
+    input: {
+      decision: 'PASS',
+      reason: '看起来可以',
+      outsideDiff: '无',
+      coverage: [{ item: 'x', evidence: 'y' }],
+      coverageGaps: [{ clauseId: 'c2', why: '没有检查盯语气' }],
+    },
+    stage: 1,
+    actorId: 'v1',
+  })
+  assert.equal(out, null)
+})
+
 test('a planner gate decision keeps structured human options', () => {
   const judgment = judgmentFromGate({
     type: 'planner',
@@ -228,4 +260,34 @@ test('a room planner decision reads its stored contract', () => {
   const judgment = normalizeJudgment({ type: 'planner', text: '返工\n再试一次', stage: 0 })
   assert.equal(plannerDecisionOf({ lastPlannerDecision: { judgment } }).decision, 'rework')
   assert.equal(plannerDecisionOf({}), null)
+})
+
+test('verdict clause ids are normalized the way the contract writes them', () => {
+  // 验收员写 `C1`、`[c1]`、`c-1` 也要认成契约里的同一条；否则“逐条判断”永远判缺。
+  const gate = input => judgmentFromGate({ type: 'verdict', input, stage: 1, actorId: 'v1' })
+  const judgment = gate({
+    decision: 'PASS',
+    reason: '都核过了',
+    outsideDiff: '无',
+    coverage: [{ clauseId: '[C1]', item: '空格变 -', evidence: '跑了 npm test' }],
+    judgments: [
+      { clauseId: 'C1', decision: 'pass', evidence: '例子通过' },
+      { clauseId: '[C-2]', decision: 'pass', evidence: '例子通过' },
+    ],
+    coverageGaps: [],
+  })
+  assert.deepEqual(judgment.judgments.map(item => item.clauseId), ['c1', 'c-2'])
+})
+
+test('a judgment written in Chinese is understood, not silently dropped', () => {
+  const gate = input => judgmentFromGate({ type: 'verdict', input, stage: 1, actorId: 'v1' })
+  const judgment = gate({
+    decision: 'PASS',
+    reason: '都核过了',
+    outsideDiff: '无',
+    coverage: [{ item: '空格变 -', evidence: '跑了 npm test' }],
+    judgments: [{ clauseId: 'c1', decision: '通过', evidence: '例子通过' }],
+    coverageGaps: [],
+  })
+  assert.deepEqual(judgment.judgments, [{ clauseId: 'c1', decision: 'pass', evidence: '例子通过' }])
 })

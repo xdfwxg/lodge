@@ -187,18 +187,32 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     })
 
     // 同一 HEAD 上没有新结果时不重复送审；重做后的同一结果仍要重新送审。
-    // 复核待启动是一条事实：证据落地就打标，复核真正开始时清掉。
-    store.updateRound?.(roomId, current => {
-      current.reviewDue = { stage: stageIndex, at: Date.now() }
-      return { events: [] }
-    })
     const messages = store.readMessages(roomId)
     const floor = reworkFloor(messages, stageIndex)
     const prior = evidenceView(messages).resultForStage(stageIndex)
     const afterRework = prior !== undefined && (prior.seq ?? 0) > floor
     const covered = afterRework ? (prior?.meta?.candidate ?? prior?.meta?.head ?? null) : null
+    // 这一拍的复核如果是退回、又没有重做账（规划师改了契约、执行官补了检查）：
+    // 同一份结果要按新判据重新复核，不能当成“同一 HEAD 不再送审”。
+    const lastVerdict = [...messages].reverse().find(message => (
+      message.kind === 'verdict' &&
+      (message.meta?.stage ?? 0) === stageIndex &&
+      (message.seq ?? 0) > floor
+    ))
+    const recheck = lastVerdict !== undefined && lastVerdict.meta?.pass !== true
+    // 退回之后的一次空回合（没调工具、没产出、HEAD 没变）不能把正在进行的复核重开一遍。
+    if (recheck && !worked && covered !== null && covered === acceptedRef) return
     if (afterRework) {
-      if (covered !== null && acceptedRef !== null && covered === acceptedRef) return
+      if (!recheck && covered !== null && acceptedRef !== null && covered === acceptedRef) {
+        // 同一份结果已经真的送过复核，才算覆盖：复核入口退回（没认领、没检查）时交接没发生，
+        // 执行官补齐后再交同一份结果，复核必须重新发起。
+        const requested = messages.some(message => (
+          message.meta?.kind === 'handoff' &&
+          message.meta?.reason === 'review' &&
+          (message.seq ?? 0) > (prior?.seq ?? 0)
+        ))
+        if (requested) return
+      }
       if (!worked && covered === null) return
     }
 
@@ -225,6 +239,8 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         repoPath,
         simulated: false,
         capturedAt: new Date().toISOString(),
+        // 这份结果是不是已经由平台送审：并行路径不送，等合并后再统一送。
+        reviewRequested: !parallel && hasVerifier,
         // 这一步实际跑在什么边界里：平台自己的事实，复核员看得到。
         ...(grant === null || grant === undefined ? {} : { grant }),
       },
@@ -233,7 +249,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     // 并行时每个执行官只交自己那一份；等合并后的集成证据再统一复核，避免半成品先送审。
     if (!hasVerifier || parallel) return
     try {
-      await review.request(stageIndex)
+      await review.request(stageIndex, recheck ? { recheck: true } : {})
     } catch (error) {
       systemNotice({ store, roomId, text: '结果已经好了，但没能叫验收员来看；待处理。', error })
     }

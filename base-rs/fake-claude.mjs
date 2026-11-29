@@ -3,6 +3,8 @@
 // 模式按提示词关键字分支，也可以用 CLAUDE_FAKE_MODE 直接指定。
 
 import { createInterface } from 'node:readline'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const argv = process.argv.slice(2)
 if (argv.includes('--help') || argv.includes('-h')) {
@@ -21,6 +23,17 @@ const argValue = name => {
   return index >= 0 ? argv[index + 1] : undefined
 }
 const prompt = argv[argv.length - 1] ?? ''
+// 真 CLI 把会话写在配置目录里；假 CLI 也写一份，驱动才找得到、下一回合才敢续。
+// 同时在同一个目录留一行调用记录：测试据此断言续跑旗标和补发的上下文。
+const configDir = process.env.CLAUDE_CONFIG_DIR
+if (typeof configDir === 'string' && configDir !== '') {
+  try {
+    const project = join(configDir, 'projects', 'fake-project')
+    mkdirSync(project, { recursive: true })
+    writeFileSync(join(project, 'fake-claude-session.jsonl'), '{}\n')
+    appendFileSync(join(configDir, 'invocations.log'), `${JSON.stringify({ argv, prompt })}\n`)
+  } catch {}
+}
 // 驱动会在前面加房间上下文；这一轮真正的内容在【这一轮】之后。
 const body = prompt.includes('【这一轮】') ? prompt.split('【这一轮】').pop().trim() : prompt
 
@@ -59,7 +72,29 @@ const reply = text => {
   result({ result: text })
 }
 
-if (mode === 'slow' || body.includes('慢') || body.includes('被杀')) {
+if (mode === 'tool-slow' || body.includes('慢工具')) {
+  // 工具在跑、期间没有输出：驱动要按“工具”计时，不能当成模型卡住。
+  init()
+  write({
+    type: 'assistant',
+    session_id: 'fake-claude-session',
+    message: {
+      role: 'assistant',
+      content: [{ type: 'tool_use', id: 'tool-slow-1', name: 'Bash', input: { command: 'sleep 2' } }],
+    },
+  })
+  setTimeout(() => {
+    write({
+      type: 'user',
+      session_id: 'fake-claude-session',
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 'tool-slow-1', is_error: false, content: [{ type: 'text', text: 'ok' }] }],
+      },
+    })
+    result({ result: '工具回来了' })
+  }, 2500)
+} else if (mode === 'slow' || body.includes('慢') || body.includes('被杀')) {
   // 预算或外部 SIGKILL 收口；不给 result，句柄由驱动/看门人收掉。
   init()
   setInterval(() => {}, 1000)

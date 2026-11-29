@@ -1,7 +1,7 @@
 // claude 驱动映射：用 fake-claude 说同一套 stream-json 帧，确定性地验证终态、用量、失败、预算与进程组。
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -113,6 +113,19 @@ try {
     modelSelection: { instanceId: 'claude', model: '' },
     settings: {  ...baseSettings, lease: { budget: { maxMs: 1500 } } },
   })).bot
+  // 一直不出字：不等墙上预算（一分钟够长），空闲窗口一到就停。
+  // 真房：验收员的 claude 回合静默挂了 62 分钟，房间的复核超时只能替它收尸。
+  const idleBot = (await client.createBot({
+    name: '静默成员',
+    modelSelection: { instanceId: 'claude', model: '' },
+    settings: { ...baseSettings, lease: { budget: { idleMs: 1200, maxMs: 60_000 } } },
+  })).bot
+  // 工具在跑、期间没有输出：这是命令在干活，不是模型卡住，不能被空闲窗口停掉。
+  const longToolBot = (await client.createBot({
+    name: '长工具成员',
+    modelSelection: { instanceId: 'claude', model: '' },
+    settings: { ...baseSettings, lease: { ...baseSettings.lease, tools: { native: ['bash'] }, budget: { idleMs: 1200, maxMs: 60_000 } } },
+  })).bot
   const modelBot = (await client.createBot({
     name: '指定模型成员',
     modelSelection: { instanceId: 'claude', model: 'fake-model' },
@@ -148,9 +161,22 @@ try {
 
 
 
+  // 第一次说话的新成员：整段线程上下文随提示词带上。
+  const contextBot = (await client.createBot({
+    name: '第一次说话的成员',
+    modelSelection: { instanceId: 'claude', model: '' },
+    settings: { ...baseSettings, soul: '你是第一次来的人。' },
+  })).bot
+  // 会话续跑：同一个成员连着两回合，第二回合应当接着上一回合说，而不是从零重来。
+  const resumeBot = (await client.createBot({
+    name: '续跑成员',
+    modelSelection: { instanceId: 'claude', model: '' },
+    settings: { ...baseSettings, soul: '你是记住上下文的人。' },
+  })).bot
+
   const group = (await client.createGroup({
     name: 'claude 契约房',
-    memberIds: [echoBot.id, errorBot.id, noResultBot.id, budgetBot.id, modelBot.id, skillBot.id, argsBot.id, toolBot.id],
+    memberIds: [echoBot.id, errorBot.id, noResultBot.id, budgetBot.id, idleBot.id, longToolBot.id, modelBot.id, skillBot.id, argsBot.id, toolBot.id, contextBot.id, resumeBot.id],
   })).group
   await client.setupGroup(group.id, {
     action: 'complete',
@@ -187,8 +213,9 @@ try {
   await send('系统', echoBot)
   await waitSince(from, list => list.some(message => message.kind === 'text' && message.text === 'system:你是小陈，说话简短。'), 'soul reaches claude')
 
+  // 第一次说话才整段带房间上下文；同一成员的下一次接着自己的会话说，只补新消息（见第 8 条）。
   from = (await messages()).length
-  await send('上下文', echoBot)
+  await send('上下文', contextBot)
   await waitSince(from, list => list.some(message => message.kind === 'text'
     && String(message.text).includes('【房间最近的对话】')
     && String(message.text).includes('claude: hello')), 'thread context reaches claude')
@@ -274,6 +301,20 @@ try {
   assert.equal((await digestSince(from)).digest.stopReason, 'stopped')
   await waitFor(() => countFakeClaude() === 0, 'budgeted claude processes exit', 80)
 
+  // 6b. 空闲预算：一直不出字就停，不再等到墙上时间（这里是一分钟）。
+  from = (await messages()).length
+  await send('慢', idleBot)
+  await waitSince(from, list => list.some(message => message.kind === 'stopped'
+    && String(message.text).includes('没有动静')), 'idle budget stops a silent claude turn', 100)
+  assert.equal((await digestSince(from)).digest.stopReason, 'stopped')
+  await waitFor(() => countFakeClaude() === 0, 'idle claude processes exit', 80)
+
+  // 6c. 一个工具安静地跑了两秒（大于空闲窗口）：回合照常完成，不算“没动静”。
+  from = (await messages()).length
+  await send('慢工具', longToolBot)
+  await waitSince(from, list => list.some(message => message.kind === 'digest'), 'a long tool does not look like a stuck model', 150)
+  assert.equal((await digestSince(from)).digest.stopReason, 'completed')
+
   // 7. SIGKILL 整个进程组：回合 failed，不留孤儿。
   from = (await messages()).length
   await send('慢', echoBot)
@@ -285,6 +326,34 @@ try {
   assert.equal((await digestSince(from)).digest.stopReason, 'failed')
   await waitFor(() => countFakeClaude() === 0, 'no claude orphan after SIGKILL', 80)
   assert.ok(pid > 0 && pgid > 0)
+
+  // 8. 会话续跑：同一个成员的第二回合带 --resume，只补它没见过的消息；
+  //    另一个成员在同一个线程里不接着别人的话说。
+  //    会话目录在基座数据目录里，沙箱只放开这一份——假 CLI 能把会话写进去，这一条才成立。
+  const resumeLog = join(dataDir, 'engines', resumeBot.id, 'invocations.log')
+  const resumeCalls = () => (existsSync(resumeLog)
+    ? readFileSync(resumeLog, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+    : [])
+  from = (await messages()).length
+  await send('第一回合', resumeBot)
+  await waitSince(from, list => list.some(message => message.kind === 'digest'), 'resume turn one', 150)
+  await waitFor(() => resumeCalls().length === 1, 'turn one logged')
+  assert.equal(resumeCalls()[0].argv.includes('--resume'), false, 'the first turn starts from zero')
+  from = (await messages()).length
+  await send('第二回合', resumeBot)
+  await waitSince(from, list => list.some(message => message.kind === 'digest'), 'resume turn two', 150)
+  await waitFor(() => resumeCalls().length === 2, 'turn two logged')
+  const second = resumeCalls()[1]
+  const resumeAt = second.argv.indexOf('--resume')
+  assert.ok(resumeAt >= 0, 'the second turn resumes the session')
+  assert.equal(second.argv[resumeAt + 1], 'fake-claude-session')
+  // 续跑时不再重发它自己上一回合说过的话：那段对话已经在会话里，只补新消息。
+  assert.equal(second.prompt.includes('claude: 第一回合'), false, 'a resumed turn never replays its own words')
+  // 同一线程里第一次说话的成员不带续跑旗标，整段上下文照带。
+  const contextCalls = readFileSync(join(dataDir, 'engines', contextBot.id, 'invocations.log'), 'utf8')
+    .trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+  assert.equal(contextCalls[0].argv.includes('--resume'), false)
+  assert.equal(contextCalls[0].prompt.includes('【房间最近的对话】'), true)
 
   // 正常完结也不留进程。
   await waitFor(() => countFakeClaude() === 0, 'claude processes exit after turns', 80)

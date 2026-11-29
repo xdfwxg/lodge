@@ -31,6 +31,33 @@ export const StopIcon = () => h('svg', {
   fill: 'currentColor',
 }, h('rect', { x: 4, y: 4, width: 12, height: 12, rx: 2.5 }))
 
+export const DownloadIcon = () => h('svg', {
+  width: 18,
+  height: 18,
+  viewBox: '0 0 20 20',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.5,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+  'aria-hidden': true,
+}, [
+  h('path', { key: 'a', d: 'M10 3v9' }),
+  h('path', { key: 'b', d: 'M6.5 8.5 10 12l3.5-3.5' }),
+  h('path', { key: 'c', d: 'M4 15.5h12' }),
+])
+
+export const PauseIcon = () => h('svg', {
+  width: 18,
+  height: 18,
+  viewBox: '0 0 20 20',
+  'aria-hidden': true,
+  fill: 'currentColor',
+}, [
+  h('rect', { key: 'a', x: 5, y: 4, width: 3.5, height: 12, rx: 1.5 }),
+  h('rect', { key: 'b', x: 11.5, y: 4, width: 3.5, height: 12, rx: 1.5 }),
+])
+
 export const ArrowDownIcon = () => h('svg', {
   width: 18,
   height: 18,

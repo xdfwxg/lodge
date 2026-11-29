@@ -11,6 +11,7 @@ export const CLOSURE_TOOLS = Object.freeze({
     'resume_round',
     'rewind_stage',
     'adjust_member_model',
+    'amend_acceptance',
   ],
   executor: ['submit_work'],
   verifier: ['submit_verdict'],

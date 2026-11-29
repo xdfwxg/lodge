@@ -46,6 +46,7 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     sourceName,
     bootstrap,
     policy,
+    verifier,
   } = request
   const mode = roomModeForType(roomType.id)
   const capabilities = engine.capabilities()
@@ -258,6 +259,7 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       builtStages,
       align: initialAlign,
       policy,
+      verifierPreference: verifier,
       gate: gateRecordOf({
         review: gate,
         humanReviewed: handoffBriefReviewed,

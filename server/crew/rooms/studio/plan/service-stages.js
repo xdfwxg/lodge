@@ -3,14 +3,14 @@ import { activeDispatchAssignments, transitionAssignment } from '../../../assign
 import { compactRoom } from '../../../assignment-history.js'
 import { gateFor } from '../acceptance/gates.js'
 import { fail, ok } from '../../../result.js'
-import { FINAL_TITLE } from './stage-plan.js'
 import { reworkFloor } from '../acceptance/verifiers.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { systemNotice } from '../../../notices.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { isWorkStage } from '../runtime/turn-utils.js'
 import { appendHumanContext } from '../../../human-context.js'
-import { ASSIGNMENT_STATUS, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
+import { ASSIGNMENT_STATUS, ROOM_STATE, ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
+import { passStage, rewindTo } from './stage-transitions.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
 
 export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles, workspace = null }) => {
@@ -92,7 +92,17 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     const allowHumanRelease = body?.humanRelease === true && body?.by !== 'system'
     const target = room.stages?.[index]
     // 卡片的注意力会有一瞬间的旧快照：这一步已经过了就当确认成功，别再报错。
-    if (target !== undefined && target.state === STAGE_STATE.passed) return ok({ room })
+    // 但如果所有阶段都过了、整轮还开着，这就是没落地的收口：补一次完成，不把房间留在 active。
+    if (target !== undefined && target.state === STAGE_STATE.passed) {
+      const allPassed = room.stages.length > 0 && room.stages.every(stage => stage.state === STAGE_STATE.passed)
+      const roundOpen = room.workRound?.status === ROUND_STATUS.active
+      if (allPassed && roundOpen) {
+        const completed = completeRoom(room) ?? room
+        emit('room', completed)
+        return ok({ room: completed })
+      }
+      return ok({ room })
+    }
     const refusal = commandRefusal({
       command: 'accept',
       room,
@@ -108,28 +118,16 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     const updated = updateRound(room.id, current => {
       gate = gateFor(current, index, readMessages(room.id), readEvidence?.(room.id), { allowHumanRelease })
       if (!gate.ok) return null
-      const stage = current.stages[index]
-      stage.state = STAGE_STATE.passed
-      next = current.stages.findIndex(item => item.state === STAGE_STATE.pending)
-      // 最后一道「验收与结论」是系统收尾阶段：签掉最后一个工作阶段时一起确认，
-      // 不再让用户为同一个判断点两次。
-      if (next >= 0 && next === current.stages.length - 1 && current.stages[next].title === FINAL_TITLE) {
-        mergedFinal = next
-        current.stages[next].state = STAGE_STATE.passed
-        next = -1
+      // 阶段怎么往前走只有 stage-transitions.js 一处说了算。
+      const moved = passStage(current, index, { by })
+      if (moved === null) {
+        // 这一步已经不 active 了（双击签收、另一条路径先走完）：说清楚，不要报成“没有这个房间”。
+        transitionError = '这一步已经不在等你确认了；刷新后再看。'
+        return null
       }
-      if (next >= 0) {
-        current.stages[next].state = STAGE_STATE.active
-        current.stages[next].activatedAt = Date.now()
-      }
-      return {
-        events: [
-          { type: 'stage.passed', payload: { stage: index, kind: stage.kind, by } },
-          ...(mergedFinal < 0
-            ? []
-            : [{ type: 'stage.passed', payload: { stage: mergedFinal, kind: current.stages[mergedFinal].kind, by } }]),
-        ],
-      }
+      next = moved.next
+      mergedFinal = moved.mergedFinal
+      return { events: moved.events }
     })
     if (gate !== null && gate.ok === false) return fail(gate.reason, gate.error)
     if (transitionError !== null) return fail('conflict', transitionError)
@@ -265,13 +263,9 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     }
     if (note === '') return fail('invalid', '写一句要补的上下文，或要改什么')
     const updated = updateRound(room.id, current => {
-      const target = current.stages?.[index]
-      if (target === undefined || target.state === STAGE_STATE.pending) return null
-      for (let at = index; at < current.stages.length; at += 1) {
-        current.stages[at].state = at === index ? STAGE_STATE.active : STAGE_STATE.pending
-        if (at === index) current.stages[at].activatedAt = Date.now()
-        else delete current.stages[at].activatedAt
-      }
+      // 退回也是阶段转移：状态怎么走只有 stage-transitions.js 一处。
+      const moved = rewindTo(current, index)
+      if (moved === null) return null
       // 后面的阶段重新开始时从当时的 HEAD 取起点；目标步骤自己的起点要保留。
       for (const key of Object.keys(current.stageBases ?? {})) {
         if (Number(key) > index) delete current.stageBases[key]

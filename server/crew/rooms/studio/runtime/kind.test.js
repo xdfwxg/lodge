@@ -44,7 +44,9 @@ test('reworking a step clears its old review timeout', () => {
   }
   assert.equal(stopOf(room, [evidence, timeout]).kind, 'review-timeout')
   const rework = { id: 'r1', kind: 'rework', seq: 3, ts: 3000, meta: { stage: 0 } }
-  assert.equal(stopOf(room, [evidence, timeout, rework]), null)
+  // 重做已经派出去：平台手上有活，旧的复核超时不再算待办。
+  const dispatched = { ...room, assignments: [{ stageIndex: 0, reason: 'rework', status: 'sent', toMemberId: 'worker' }] }
+  assert.equal(stopOf(dispatched, [evidence, timeout, rework]), null)
 })
 
 test('a rework the platform already dispatched is not a card for the user', () => {
@@ -66,8 +68,9 @@ test('a rework the platform already dispatched is not a card for the user', () =
     { id: 'v1-r', kind: 'verdict', authorId: 'v1', seq: 4, ts: 1300, meta: { stage: 0, pass: false, evidenceId: 'e2' } },
   ]
   assert.equal(stopOf(room, messages), null)
-  // 返工账已经落下：就算派工还没建出来，也不是“待人”——返工已经派给执行官了。
-  assert.equal(stopOf({ ...room, assignments: [] }, messages), null)
+  // 返工账落了但派工不在（handoff 没发出去、回合没起来）：不能装作“还在做”，
+  // 如实说停住了，给人一条“继续”的出路。
+  assert.equal(stopOf({ ...room, assignments: [] }, messages)?.kind, 'stalled')
   // 退回之后返工账没落下（路由没走通），才是需要人处理的“待重做”。
   const unrouted = messages.filter(message => message.kind !== 'rework')
   assert.equal(stopOf({ ...room, assignments: [] }, unrouted)?.kind, 'rework')
@@ -87,7 +90,7 @@ test('a repeated review timeout names the verifier once', () => {
     ts: 2000,
     meta: { kind: 'review_timeout', stage: 0, verifiers: ['verifier', 'verifier'] },
   }
-  assert.equal(stopOf(room, [evidence, timeout]).label, '验收员的复核没按时回来')
+  assert.equal(stopOf(room, [evidence, timeout]).label, '我没能把这步验收完')
 })
 
 test('the alignment round keeps only the planner in the base room chat', () => {
@@ -126,7 +129,7 @@ test('a finished review is shown even when a member is still marked busy', () =>
   }
   const need = stopOf(room, [timeout])
   assert.equal(need?.kind, 'review-timeout')
-  assert.equal(need?.label, '验收员的复核没按时回来')
+  assert.equal(need?.label, '我没能把这步验收完')
 })
 
 test('a review that never got a valid verdict says so in its own words', () => {
@@ -145,8 +148,8 @@ test('a review that never got a valid verdict says so in its own words', () => {
   }
   const need = stopOf(room, [timeout])
   assert.equal(need?.kind, 'review-timeout')
-  assert.equal(need?.label, '复核没有给出有效结论')
-  assert.match(need?.detail ?? '', /再叫一次复核/)
+  assert.equal(need?.label, '我没能把这步验收完')
+  assert.match(need?.detail ?? '', /再试一次/)
 })
 
 test('a stage whose handoff failed hands the room back instead of sitting on 待处理', () => {
@@ -171,12 +174,28 @@ test('a stage whose handoff failed hands the room back instead of sitting on 待
   const need = stopOf(room, [])
   assert.equal(need?.kind, 'blocked')
   assert.equal(need?.stage, 0)
-  assert.equal(need?.label, '执行官这一回合没有跑完')
-  assert.match(need?.detail ?? '', /再派一次/)
+  assert.equal(need?.label, '执行官这一步没跑完')
+  assert.match(need?.detail ?? '', /再试一次/)
 
   // 有了这一步的结果就不再催：交接失败只说明这一拍没交回。
   const evidence = { id: 'e1', kind: 'evidence', seq: 1, ts: 2000, meta: { stage: 0, kind: 'result' } }
   assert.notEqual(stopOf(room, [evidence])?.kind, 'blocked')
+
+  // 平台已经派了返工：旧那一拍失败是过去的事，正在做的这一拍不该再挂“卡住了”。
+  room.assignments.push({
+    id: 'a2',
+    stageIndex: 0,
+    toMemberId: 'executor',
+    reason: 'rework',
+    status: 'sent',
+    createdAt: 3000,
+  })
+  assert.equal(stopOf(room, []), null)
+
+  // 返工那一拍已经交回、平台正要催它补交：旧那一拍的失败也不该冒成“没跑完”。
+  // 真实评测 verify-catch：返工回合结束后被误判成停住，无人值守的运行就此收工。
+  room.assignments.at(-1).status = 'reported'
+  assert.notEqual(stopOf(room, [])?.kind, 'blocked')
 })
 
 test('a review that never started says so instead of "the verifier is looking"', () => {
@@ -194,7 +213,7 @@ test('a review that never started says so instead of "the verifier is looking"',
   // 有结果、没有判定、也没有任何复核交接在外面：这不是“在看”，是“没开始”。
   const need = stopOf(room, [evidence])
   assert.equal(need?.kind, 'review-timeout')
-  assert.equal(need?.label, '复核没有开始')
+  assert.equal(need?.label, '我没能把这步验收完')
 
   // 复核真的派出去了才算“在看”。
   const reviewing = {
@@ -214,10 +233,46 @@ test('a result that just landed does not flash "review never started"', () => {
     assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', status: 'reported', reason: 'dispatch' }],
   }
   const fresh = { id: 'e1', kind: 'evidence', seq: 1, ts: Date.now(), meta: { stage: 0, kind: 'result' } }
-  // 证据落地时平台记下“复核待启动”：等待期内不制造假停。
-  assert.equal(stopOf({ ...room, reviewDue: { stage: 0, at: Date.now() } }, [fresh]), null)
-  // 待启动超过等待上限还没人接手，才如实说“复核没开始”。
-  assert.equal(stopOf({ ...room, reviewDue: { stage: 0, at: Date.now() - 90_000 } }, [fresh])?.label, '复核没有开始')
-  // 没有任何待启动标记：平台本来就没打算开复核，直接说清楚。
-  assert.equal(stopOf(room, [fresh])?.label, '复核没有开始')
+  // 刚落地：等待复核启动的宽限期内不制造假停（从结果证据推，不靠标记）。
+  assert.equal(stopOf(room, [fresh]), null)
+  // 超过等待上限还是一次复核尝试都没有：如实说“复核没开始”。
+  assert.equal(stopOf(room, [{ ...fresh, ts: Date.now() - 90_000 }])?.label, '我没能把这步验收完')
+  // 复核交接已经发出去（哪怕还没回报）：平台手上有活，不是待办。
+  const sent = {
+    ...room,
+    assignments: [...room.assignments, { id: 'a2', stageIndex: 0, toMemberId: 'v1', status: 'sent', reason: 'review', createdAt: Date.now() }],
+  }
+  assert.equal(stopOf(sent, [fresh]), null)
+})
+
+test('an active step with nobody working and nothing waiting is a visible stall, not silence', () => {
+  // 房间的不变量：要么有人/派工在跑，要么有一件要人处理的事。
+  // 以前这里返回 null，界面什么都不显示，人只能干等（真房两次半小时）。
+  const room = {
+    state: 'active',
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
+    members: [{ id: 'verifier', name: '验收员', role: 'verifier' }],
+    verifiers: ['verifier'],
+  }
+  const need = stopOf(room, [])
+  assert.equal(need.kind, 'stalled')
+  assert.equal(need.stage, 0)
+  assert.match(need.detail, /继续/)
+
+  // 有人在跑就不算停住。
+  assert.equal(stopOf({ ...room, busyMembers: ['worker'] }, []), null)
+  assert.equal(stopOf({ ...room, assignments: [{ stageIndex: 0, reason: 'dispatch', status: 'sent', toMemberId: 'worker' }] }, []), null)
+})
+
+test('a turn that just ended is not called stalled while the platform folds its result', () => {
+  const room = {
+    state: 'active',
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
+    verifiers: ['v1'],
+    members: [{ id: 'worker', name: '执行官', role: 'worker' }, { id: 'v1', name: '验收员', role: 'verifier' }],
+  }
+  const activity = { id: 'a1', kind: 'activity', authorId: 'worker', seq: 1, ts: Date.now(), meta: {} }
+  assert.equal(stopOf(room, [activity]), null)
+  // 活动是两分钟以前的：安静期过了，如实说停住。
+  assert.equal(stopOf(room, [{ ...activity, ts: Date.now() - 3 * 60_000 }])?.kind, 'stalled')
 })

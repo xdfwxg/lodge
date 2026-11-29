@@ -3,7 +3,7 @@ import { evidenceView } from '../../../evidence.js'
 // 「停没停」的总规则在 crew/stop.js；这里只回答“工作室的阶段此刻缺什么”。
 import { memberDisplayName } from '../../../members/labels.js'
 import { dispatchFrom } from '../../../assignment-projections.js'
-import { recentlyActive } from '../../../in-flight.js'
+import { platformBusy, recentlyActive } from '../../../in-flight.js'
 import { latestReviewTimeout, reviewState, reworkFloor, verifierIds } from '../acceptance/verifiers.js'
 import { REVIEW_START_TIMEOUT } from './turn-utils.js'
 import { DECISION_STATUS } from '../../../../../shared/decision.js'
@@ -47,20 +47,13 @@ export const studioStop = (room, messages = []) => {
       (timeout.ts ?? 0) > (lastVerdict?.ts ?? 0) &&
       (timeout.ts ?? 0) > (lastRework?.ts ?? 0)
     ) {
-      const names = [...new Set(Array.isArray(timeout.meta?.verifiers) ? timeout.meta.verifiers : [])]
-        .map(id => memberDisplayName(room, id)).join('、')
-      const invalid = timeout.meta?.reason === 'invalid'
+      // 平台先把能自己做的做完了（基座会停在挂住的回合，复核失败会自动重发一次）；
+      // 到这里说明它已经试过，用户只该看到一个能做的决定，不该看到内部名词。
       return {
         kind: 'review-timeout',
         stage: index,
-        label: invalid
-          ? '复核没有给出有效结论'
-          : names === '' ? '复核没按时回来' : `${names}的复核没按时回来`,
-        detail: invalid
-          ? '可以再叫一次复核，或退回重做。'
-          : room.independence === 'none'
-            ? '只有一家厂商，复核其实是自查；再装一个 Agent 才算独立复核。'
-            : '可以再叫一次复核，或退回重做。',
+        label: '我没能把这步验收完',
+        detail: '已经自动重试过一次；再试一次，或者交给你看看。',
       }
     }
   }
@@ -91,8 +84,8 @@ export const studioStop = (room, messages = []) => {
     return {
       kind: 'parallel',
       stage: index,
-      label: names === '' ? '并行执行没有产出' : `${names}卡住了，没有产出`,
-      detail: '退回重做，或只留一位执行官继续。',
+      label: names === '' ? '有成员没有产出' : `${names}没有产出`,
+      detail: '再试一次，或者退回重做这一步。',
     }
   }
   if (dispatch?.stage === index && dispatch?.timedOut === true) {
@@ -100,24 +93,29 @@ export const studioStop = (room, messages = []) => {
     return {
       kind: 'parallel',
       stage: index,
-      label: names === '' ? '并行执行超时' : `${names}并行执行超时`,
-      detail: '退回重做，或只留一位执行官继续。',
+      label: names === '' ? '有成员超时了' : `${names}超时了`,
+      detail: '再试一次，或者退回重做这一步。',
     }
   }
+  // 退回之后平台已经派了新的返工：旧那一拍“失败”是事实，但现在有人在做，不该再挂“卡住了”。
+  // “有没有活”只读 in-flight.js 那一份，不再在这里各写一个状态集合。
+  if (platformBusy(room)) return null
   // 这一步的交接已经失败（回合被停下、没有产出）、也没有谁在跑：给一个能点的出路。
   // 只留一句“待处理”的房间等于停住了却交不回人手里。
-  const failed = (Array.isArray(room.assignments) ? room.assignments : [])
-    .filter(item => item.stageIndex === index && item.status === 'failed' &&
-      ['dispatch', 'rework', 'retry'].includes(item.reason))
+  // 只看最近一拍：退回时旧那一拍会被记成失败，之后返工的那一拍才是“现在有没有跑完”。
+  // 以前把所有失败过的交接都算进来，返工回合刚结束、平台正在催交回的那几秒里，
+  // 旧那一拍的失败会被当成“这一步没跑完”——无人值守的评测就停在这张假卡上。
+  const lastHandoff = (Array.isArray(room.assignments) ? room.assignments : [])
+    .filter(item => item.stageIndex === index && ['dispatch', 'rework', 'retry'].includes(item.reason))
     .at(-1)
   const hasResult = evidenceView(messages).forStage(index, { after: floor }) !== undefined
-  if (failed !== undefined && !hasResult) {
-    const name = memberDisplayName(room, failed.toMemberId)
+  if (lastHandoff?.status === 'failed' && !hasResult) {
+    const name = memberDisplayName(room, lastHandoff.toMemberId)
     return {
       kind: 'blocked',
       stage: index,
-      label: `${name}这一回合没有跑完`,
-      detail: '再派一次，或退回重做这一步。',
+      label: `${name}这一步没跑完`,
+      detail: '再试一次，或者交给你看看。',
     }
   }
   if (verifierIds(room).length === 0) return null
@@ -127,22 +125,31 @@ export const studioStop = (room, messages = []) => {
   // 没落下才说明路由没走通——那时才让人看见“待重做”。
   if (outcome.state === 'reject') {
     if (active) return null
-    return latestForStage(messages, 'rework', index) === undefined
-      ? { kind: 'rework', stage: index, label: '待重做' }
-      : null
-  }
-  if (outcome.state === 'pass') return { kind: 'signoff', stage: index, label: '', actionable: false }
-  if (outcome.state === REVIEW_STATE.pending) {
+    // 返工那一笔还没落下：这是“待重做”，交给人。
+    // 落下了但返工没派出去（handoff 失败、回合没起来）：往下走，让兜底如实说它停住了。
+    if (latestForStage(messages, 'rework', index) === undefined) {
+      return { kind: 'rework', stage: index, label: '待重做' }
+    }
+  } else if (outcome.state === 'pass') {
+    return { kind: 'signoff', stage: index, label: '', actionable: false }
+  } else if (outcome.state === REVIEW_STATE.pending) {
     if (active) return null
-    // 复核待启动是平台自己记下的事实：证据落地时打标，复核开始时清除。
-    // 还没超过等待上限就不算“没开始”，超过才算——不再拿证据时间戳猜。
-    const due = room.reviewDue
-    if (
-      due !== null && typeof due === 'object' &&
-      due.stage === index &&
-      Number.isFinite(due.at) &&
-      Date.now() - due.at < REVIEW_START_TIMEOUT
-    ) return null
+    // 复核有没有开始，从事实推：结果已经落地，这一步还没有任何一次复核尝试。
+    // 以前靠一个 reviewDue 标记（证据落地时打、复核开始时清），忘了清就让人一直等；
+    // 现在不记这个标记，只读结果证据和复核交接。
+    const result = [...messages].reverse().find(message => (
+      message.kind === 'evidence' &&
+      (message.meta?.stage ?? 0) === index &&
+      (message.seq ?? 0) > floor &&
+      message.meta?.kind === 'result'
+    ))
+    const attempted = (room.assignments ?? []).some(item => (
+      item.stageIndex === index &&
+      item.reason === 'review' &&
+      (item.createdAt ?? 0) >= (result?.ts ?? Number.POSITIVE_INFINITY)
+    ))
+    // 还没超过等待上限就不算“没开始”。
+    if (result !== undefined && !attempted && Date.now() - (result.ts ?? 0) < REVIEW_START_TIMEOUT) return null
     // 没有任何复核交接在外面：这不是“验收员在看”，是“复核没开始”。
     // 说成前者会让人一直等一个不会发生的结论（真房：第 3 步这样停了半小时）。
     const reviewing = (room.assignments ?? []).some(item => (
@@ -152,7 +159,19 @@ export const studioStop = (room, messages = []) => {
     ))
     return reviewing
       ? { kind: 'review', stage: index, label: '验收员在看', detail: '验收员还在核对结果。', actionable: false }
-      : { kind: 'review-timeout', stage: index, label: '复核没有开始', detail: '可以再叫一次复核，或退回重做。' }
+      : { kind: 'review-timeout', stage: index, label: '我没能把这步验收完', detail: '再试一次，或者交给你看看。' }
   }
-  return null
+  // 兜底：这一步还开着，平台手上没有活，也没有别的待办——这就是停住了。
+  // 以前这里返回 null，界面什么都不显示，人只能干等（真房两次半小时）。
+  // 房间的不变量：要么有人在跑，要么有一件要人处理的事；第三种状态不该存在。
+  // 但回合刚落地、平台还在收结果（写边界、候选、检查）的那几秒不算停住：
+  // 最近的工具活动说明这一步刚有人动过，给它一个安静期。
+  if (platformBusy(room)) return null
+  if (active) return null
+  return {
+    kind: 'stalled',
+    stage: index,
+    label: '这一步停住了',
+    detail: '点“继续”，我再派一次。',
+  }
 }

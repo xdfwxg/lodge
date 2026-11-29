@@ -34,6 +34,22 @@ test('reworks quote the latest reason', () => {
   assert.match(retro.items[0].suggestion, /验收/)
 })
 
+test('a slow step says where the time went, and a fast one stays quiet', () => {
+  const room = {
+    stages: [{ title: '实现' }],
+    stageTimes: [
+      { stage: 0, roleKind: 'executor', ms: 37_000 },
+      { stage: 0, roleKind: 'verifier', ms: 135_000 },
+    ],
+  }
+  const retro = studioRetroOf(room, [])
+  assert.equal(retro.items[0].kind, 'time')
+  assert.equal(retro.items[0].text, '第 1 步用了 2 分 52 秒，其中验收 2 分 15 秒')
+  // 快的一步不解释自己：复盘里只有摩擦，没有秒表。
+  const fast = studioRetroOf({ stages: [{ title: '实现' }], stageTimes: [{ stage: 0, roleKind: 'executor', ms: 25_000 }] }, [])
+  assert.deepEqual(fast.items, [])
+})
+
 test('timeouts are their own friction item', () => {
   const retro = studioRetroOf({}, [{ kind: 'review_timeout' }])
   assert.deepEqual(retro.items.map(item => item.kind), ['timeout'])

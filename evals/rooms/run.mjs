@@ -15,7 +15,9 @@ const root = dirname(fileURLToPath(import.meta.url))
 const args = process.argv.slice(2)
 const option = (name, fallback) => {
   const at = args.indexOf(name)
-  return at >= 0 ? args[at + 1] : fallback
+  const value = at >= 0 ? args[at + 1] : undefined
+  // 下一个参数是旗标时不能当成值：`--verifier-engine --keep` 不是“引擎叫 --keep”。
+  return typeof value === 'string' && !value.startsWith('--') ? value : fallback
 }
 const flag = name => args.includes(name)
 const list = value => value.split(',').map(item => item.trim()).filter(item => item !== '')
@@ -25,6 +27,13 @@ const only = option('--case', '')
 const timeoutMs = Math.max(60, Number(option('--timeout', '1200')) || 1200) * 1000
 const engines = list(option('--engine', ''))
 const models = list(option('--model', ''))
+// 点名验收员：默认由平台按阶段结构挑，评测想固定一台机器/一个模型时才传。
+const verifierEngine = option('--verifier-engine', '')
+const verifierModel = option('--verifier-model', '')
+if (verifierModel !== '' && verifierEngine === '') {
+  console.error('--verifier-model 要配合 --verifier-engine 一起用')
+  process.exit(2)
+}
 const memories = list(option('--memory', 'off'))
 const dataDir = resolve(option('--data-dir', process.env.CREW_DATA_DIR ?? join(root, '..', '..', '.data')))
 const baselinePath = option('--baseline', '')
@@ -303,6 +312,7 @@ for (const testCase of cases) {
           verify: 'test',
           acceptance: testCase.acceptance,
           repoPath: repo,
+          ...(verifierEngine === '' ? {} : { verifier: { engine: verifierEngine, ...(verifierModel === '' ? {} : { model: verifierModel }) } }),
         }
         const members = membersOf(variant)
         if (members !== undefined) body.members = members

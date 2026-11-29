@@ -125,7 +125,16 @@ export const consumeVerdict = async ({
       judgment = hit.replace
       continue
     }
-    if (pending[hit.flag] !== true) {
+    // 平台自己没跑成：这一票不算数，但也不催模型改——催它改命令是冤枉人。
+    if (hit.stall !== undefined) {
+      session.expire(pending, hit.stall, 'platform')
+      return true
+    }
+    // 催两次再作废：弱一点的模型经常第一次只补了正文、没把覆盖表补全。
+    const attemptsKey = `${hit.flag}Attempts`
+    const attempts = Number(pending[attemptsKey] ?? 0) + 1
+    pending[attemptsKey] = attempts
+    if (attempts <= 2) {
       pending[hit.flag] = true
       clearTimeout(pending.reminder)
       void session.deliver(pending, hit.nudge).catch(() => {})
@@ -171,6 +180,23 @@ export const consumeVerdict = async ({
       verifier: pending.verifier,
       turnId,
       simulated: false,
+      // 平台跑过的契约检查留在判定上：签收时用它证明这次改动被绑定了，
+      // 不再要求交付自带的 proof 单独完成这件事。
+      ...(Array.isArray(pending.acceptance) && pending.acceptance.length > 0
+        ? {
+          acceptanceChecks: pending.acceptance.map(item => ({
+            id: item.id,
+            statement: item.statement,
+            command: item.command,
+            status: item.status,
+            exit: item.exit,
+            vacuous: item.vacuous === true,
+            mutation: item.mutation ?? 'unknown',
+            // 契约例子跑没跑、对不对得上，和检查一样是判定那一刻的平台事实。
+            ...(item.exampleProbe === undefined ? {} : { exampleProbe: item.exampleProbe }),
+          })),
+        }
+        : {}),
       ...(visualMissing ? { visualMissing: true } : {}),
       ...(coverageMissing ? { coverageMissing: true } : {}),
       ...(late ? { late: true } : {}),

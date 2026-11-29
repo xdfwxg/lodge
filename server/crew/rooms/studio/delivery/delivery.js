@@ -95,6 +95,8 @@ export const buildDelivery = (room, messages = []) => {
         pass: verdictPassed(message),
         text: judgmentOf(message)?.reason || message.text || '',
         evidenceId: message.meta?.evidenceId ?? null,
+        // 平台跑过的契约检查：结果卡直接引用这一份，不另存第二份。
+        checks: Array.isArray(message.meta?.acceptanceChecks) ? message.meta.acceptanceChecks : [],
       }))
     return {
       index,

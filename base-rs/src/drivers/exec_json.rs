@@ -13,7 +13,10 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
 use super::profiles::{Dialect, McpMode, Profile, SkillsMode, SystemMode};
-use super::{activity_message, stderr_reason, submission_of, thread_context, time_limit_text, DriverContext};
+use super::{
+    activity_message, stderr_reason, submission_of, thread_context_since, ClockExpiry,
+    DriverContext, TurnClock,
+};
 use crate::events::message_frame;
 use crate::model::{TurnOutcome, TurnUsage};
 use crate::state::App;
@@ -78,7 +81,25 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     let mut command = crate::platform::command_for(&binary);
 
     let system = system_text(ctx, profile);
-    let prompt = prompt_text(app, ctx, profile, &system);
+    // 接着上一回合说：同一线程、同一驱动留下的会话还在，就只补它没见过的消息。
+    // 会话丢了（临时目录被清、CLI 换了版本）就不续，下一回合从完整上下文重来。
+    let session = resume_of(app, ctx, profile, sandbox);
+    let stored_watermark = app
+        .store
+        .session_of(&ctx.thread_id, &ctx.bot_id, profile.id)
+        .ok()
+        .flatten()
+        .map(|(_, watermark)| watermark)
+        .unwrap_or_default();
+    let after = session.as_ref().map(|_| stored_watermark.as_str()).filter(|value| !value.is_empty());
+    let (context, watermark) = thread_context_since(app, &ctx.thread_id, after, session.as_ref().map(|_| ctx.bot_id.as_str()), 12);
+    let prompt = prompt_text(profile, &system, &context, &ctx.prompt);
+    let resume_args: Vec<String> = match &session {
+        Some(session_id) if !profile.resume_flag.is_empty() => {
+            vec![profile.resume_flag.to_string(), session_id.clone()]
+        }
+        _ => Vec::new(),
+    };
     let mcp = mcp_args(ctx, profile, sandbox);
     let tool_args = tools_args(profile, ctx);
     let model = if ctx.model.trim().is_empty() {
@@ -88,7 +109,18 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     };
     let sandbox_mode = if ctx.sandbox.is_some() { "danger-full-access" } else { "read-only" };
     let scratch = sandbox.scratch().display().to_string();
-    for arg in expand_args(profile, &model, sandbox_mode, &scratch, &prompt, &system, &mcp, &tool_args) {
+    for arg in expand_args(
+        profile,
+        &model,
+        sandbox_mode,
+        &scratch,
+        &prompt,
+        &system,
+        &mcp,
+        &tool_args,
+        &resume_args,
+        sandbox.session_home(),
+    ) {
         command.arg(arg);
     }
     if profile.skills == SkillsMode::CodexSkills && !ctx.skills.is_empty() {
@@ -109,10 +141,24 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     crate::sandbox::scrub_env(&mut command);
     // 画像声明的环境变量在清扫之后注入，否则会被一起清掉。
     for (key, value) in profile.env {
-        let expanded = replace_all(value, &model, sandbox_mode, &scratch, &prompt, &system);
-        // 画像里声明的目录（CODEX_HOME 之类）先建出来：CLI 不会替我们建。
-        if value.contains("{scratch}") {
+        let expanded = replace_all(
+            value,
+            &model,
+            sandbox_mode,
+            &scratch,
+            &prompt,
+            &system,
+            sandbox.session_home(),
+        );
+        // 画像里声明的目录（CODEX_HOME、CLAUDE_CONFIG_DIR 之类）先建出来：CLI 不会替我们建。
+        if value.contains("{scratch}") || value.contains("{session_home}") {
             let _ = std::fs::create_dir_all(&expanded);
+        }
+        // 会话目录第一次用时把用户自己的设置带进来：CLI 从那里读端点和令牌。
+        if value.contains("{session_home}") {
+            if let Some(dir) = sandbox.session_home() {
+                seed_session_home(dir);
+            }
         }
         command.env(key, expanded);
     }
@@ -201,7 +247,7 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
             read_codex_stream(app, ctx, profile, stdout, stderr_tail).await;
         }
         Dialect::ClaudeStreamJson => {
-            read_claude_stream(app, ctx, profile, stdout, stderr_tail).await;
+            read_claude_stream(app, ctx, profile, stdout, stderr_tail, watermark, session.is_some()).await;
         }
         Dialect::PlainText => {
             read_plain_text(app, ctx, profile, stdout).await;
@@ -210,37 +256,88 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
 }
 
 /// 提示词：角色 + 技能清单 + 房间上下文 + 这一轮。前缀式和系统提示参数共用同一份正文。
+/// 这个线程上这个驱动留下的会话句柄；会话文件不在了就不续（顺手把句柄清掉）。
+fn resume_of(
+    app: &App,
+    ctx: &DriverContext,
+    profile: &Profile,
+    sandbox: &crate::sandbox::TurnSandbox,
+) -> Option<String> {
+    if profile.resume_flag.is_empty() {
+        return None;
+    }
+    let dir = sandbox.session_home()?;
+    let (session_id, _) = app.store.session_of(&ctx.thread_id, &ctx.bot_id, profile.id).ok().flatten()?;
+    if !session_file_exists(dir, &session_id) {
+        let _ = app.store.clear_session(&ctx.thread_id, &ctx.bot_id, profile.id);
+        return None;
+    }
+    Some(session_id)
+}
+
+/// 引擎把会话写在 `<配置目录>/projects/<工作目录的编码>/<会话>.jsonl`；
+/// 编码规则不归我们定，只找这个名字，不自己拼路径。
+fn session_file_exists(dir: &std::path::Path, session_id: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir.join("projects")) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .any(|entry| entry.path().join(format!("{session_id}.jsonl")).is_file())
+}
+
+/// 第一次用会话目录时，把用户自己的设置和凭据带进来：CLI 从配置目录读端点和令牌。
+/// 已经有了就不覆盖——那是 CLI 自己维护的那一份。
+fn seed_session_home(dir: &std::path::Path) {
+    let Some(home) = crate::platform::home_dir() else {
+        return;
+    };
+    for (from, to) in [
+        (home.join(".claude").join("settings.json"), dir.join("settings.json")),
+        (home.join(".claude").join(".credentials.json"), dir.join(".credentials.json")),
+    ] {
+        if from.is_file() && !to.exists() {
+            let _ = std::fs::copy(&from, &to);
+        }
+    }
+}
+
 fn system_text(ctx: &DriverContext, profile: &Profile) -> String {
     match profile.system {
-        SystemMode::PromptPrefix => ctx.system.clone(),
+        SystemMode::PromptPrefix => {
+            // 技能正文由 CLI 自己按目录发现时，提示词里不再重复一份清单；
+            // 没有内存里技能通道的引擎（最低档）才把清单写进角色那一段。
+            format!(
+                "{}{}",
+                ctx.system,
+                if profile.skills == SkillsMode::CatalogOnly {
+                    crate::drivers::skill_catalog(&ctx.skills)
+                } else {
+                    String::new()
+                }
+            )
+        }
         SystemMode::AppendFlag => {
             format!("{}{}", ctx.system, crate::drivers::skill_catalog(&ctx.skills))
         }
     }
 }
 
-fn prompt_text(app: &App, ctx: &DriverContext, profile: &Profile, system: &str) -> String {
-    let context = thread_context(app, &ctx.thread_id);
+fn prompt_text(profile: &Profile, system: &str, context: &str, turn: &str) -> String {
     let mut prompt = String::new();
     // 系统提示走参数的引擎：角色不进正文，正文只有房间上下文和这一轮。
-    if profile.system == SystemMode::PromptPrefix && (!system.is_empty() || !ctx.skills.is_empty()) {
+    if profile.system == SystemMode::PromptPrefix && !system.is_empty() {
         prompt.push_str("【你的角色】\n");
         prompt.push_str(system);
         prompt.push('\n');
-        // 技能正文由 CLI 自己按目录发现时，提示词里不再重复一份清单；
-        // 没有内存里技能通道的引擎（最低档）才把清单写进提示词。
-        if profile.skills == SkillsMode::CatalogOnly && !ctx.skills.is_empty() {
-            prompt.push_str(&crate::drivers::skill_catalog(&ctx.skills));
-            prompt.push('\n');
-        }
     }
     if !context.is_empty() {
         prompt.push_str("【房间最近的对话】\n");
-        prompt.push_str(&context);
+        prompt.push_str(context);
         prompt.push_str("\n\n");
     }
     prompt.push_str("【这一轮】\n");
-    prompt.push_str(&ctx.prompt);
+    prompt.push_str(turn);
     prompt
 }
 
@@ -254,12 +351,16 @@ fn expand_args(
     system: &str,
     mcp: &[String],
     tools: &[String],
+    resume: &[String],
+    session_home: Option<&std::path::Path>,
 ) -> Vec<String> {
     let mut args = Vec::new();
     for template in profile.args {
         match *template {
             "{mcp}" => args.extend(mcp.iter().cloned()),
             "{tools}" => args.extend(tools.iter().cloned()),
+            // 续跑旗标加会话 id；没有会话就整条丢掉，不留一个悬空参数。
+            "{resume}" => args.extend(resume.iter().cloned()),
             other => {
                 // 没指定模型时（模型由 CLI 自己的配置决定）`--model` 整条丢掉。
                 if other == "{model}" && model.is_empty() {
@@ -268,7 +369,7 @@ fn expand_args(
                     }
                     continue;
                 }
-                args.push(replace_all(other, model, sandbox_mode, scratch, prompt, system));
+                args.push(replace_all(other, model, sandbox_mode, scratch, prompt, system, session_home));
             }
         }
     }
@@ -282,6 +383,7 @@ fn replace_all(
     scratch: &str,
     prompt: &str,
     system: &str,
+    session_home: Option<&std::path::Path>,
 ) -> String {
     template
         .replace("{model}", model)
@@ -289,6 +391,10 @@ fn replace_all(
         .replace("{scratch}", scratch)
         .replace("{prompt}", prompt)
         .replace("{system}", system)
+        .replace(
+            "{session_home}",
+            &session_home.map(|dir| dir.display().to_string()).unwrap_or_default(),
+        )
 }
 
 /// 租约里的原生工具翻成这台引擎的工具名；没声明就是空档（不是“全部工具”）。
@@ -455,18 +561,29 @@ async fn read_plain_text(
 ) {
     let mut lines = BufReader::new(stdout).lines();
     let mut text = String::new();
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(ctx.budget.max_ms);
+    let mut clock = TurnClock::start(&ctx.budget);
     loop {
         if ctx.cancel.is_cancelled() {
             return;
         }
-        match tokio::time::timeout_at(deadline, lines.next_line()).await {
+        match tokio::time::timeout_at(clock.wait_until(), lines.next_line()).await {
             Ok(Ok(Some(line))) => {
+                clock.touch(&ctx.budget);
                 text.push_str(&line);
                 text.push('\n');
             }
             Ok(Ok(None)) => break,
-            Ok(Err(_)) | Err(_) => break,
+            Ok(Err(_)) => break,
+            // 到点就是到点：不能把“卡住了”收成“完成”。
+            Err(_) => {
+                let reason = match clock.expired(&ctx.budget) {
+                    ClockExpiry::Idle(reason)
+                    | ClockExpiry::Tool(reason)
+                    | ClockExpiry::Wall(reason) => reason,
+                };
+                settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, &TurnUsage::default());
+                return;
+            }
         }
     }
     settle_turn(app, ctx, profile, TurnOutcome::Completed, text.trim_end(), &TurnUsage::default());
@@ -486,13 +603,13 @@ async fn read_codex_stream(
     let mut tool_calls: u64 = 0;
     let mut tool_items: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut usage = TurnUsage::default();
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(ctx.budget.max_ms);
+    let mut clock = TurnClock::start(&ctx.budget);
 
     loop {
         if ctx.cancel.is_cancelled() {
             return;
         }
-        let line = match tokio::time::timeout_at(deadline, lines.next_line()).await {
+        let line = match tokio::time::timeout_at(clock.wait_until(), lines.next_line()).await {
             Ok(Ok(Some(line))) => line,
             Ok(Ok(None)) => break,
             Ok(Err(error)) => {
@@ -501,14 +618,16 @@ async fn read_codex_stream(
                 return;
             }
             Err(_) => {
-                let reason = format!(
-                    "这一回合超过时间上限（{}）；停在半路。",
-                    time_limit_text(ctx.budget.max_ms)
-                );
+                let reason = match clock.expired(&ctx.budget) {
+                    ClockExpiry::Idle(reason)
+                    | ClockExpiry::Tool(reason)
+                    | ClockExpiry::Wall(reason) => reason,
+                };
                 settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, &TurnUsage::default());
                 return;
             }
         };
+        clock.touch(&ctx.budget);
         let Ok(frame) = serde_json::from_str::<Value>(&line) else { continue };
         match frame.get("type").and_then(Value::as_str).unwrap_or("") {
             "thread.started" => {
@@ -522,6 +641,8 @@ async fn read_codex_stream(
                 if !count_tool(app, ctx, profile, &mut tool_calls, &mut usage, &mut tool_items, &tool.id) {
                     return;
                 }
+                // 命令在跑的时候不出声是正常的；这段时间不按“模型没动静”计时。
+                clock.open_tool();
                 app.events.emit(message_frame(
                     &ctx.thread_id,
                     activity_message(ctx, &tool.id, &tool.name, &tool.input, None, None, None),
@@ -534,6 +655,7 @@ async fn read_codex_stream(
                         return;
                     }
                     let submission = submission_of(&tool.output);
+                    clock.close_tool(&ctx.budget);
                     app.turns.note_tool(&ctx.turn_id, &tool.name, tool.ok, submission.as_deref());
                     app.events.emit(message_frame(
                         &ctx.thread_id,
@@ -614,19 +736,21 @@ async fn read_claude_stream(
     profile: &Profile,
     stdout: tokio::process::ChildStdout,
     stderr_tail: Arc<std::sync::Mutex<String>>,
+    watermark: Option<String>,
+    resumed: bool,
 ) {
     let mut lines = BufReader::new(stdout).lines();
     let mut text = String::new();
     let mut tool_calls: u64 = 0;
     let mut tool_items: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut usage = TurnUsage::default();
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(ctx.budget.max_ms);
+    let mut clock = TurnClock::start(&ctx.budget);
 
     loop {
         if ctx.cancel.is_cancelled() {
             return;
         }
-        let line = match tokio::time::timeout_at(deadline, lines.next_line()).await {
+        let line = match tokio::time::timeout_at(clock.wait_until(), lines.next_line()).await {
             Ok(Ok(Some(line))) => line,
             Ok(Ok(None)) => break,
             Ok(Err(error)) => {
@@ -635,19 +759,32 @@ async fn read_claude_stream(
                 return;
             }
             Err(_) => {
-                let reason = format!(
-                    "这一回合超过时间上限（{}）；停在半路。",
-                    time_limit_text(ctx.budget.max_ms)
-                );
+                let reason = match clock.expired(&ctx.budget) {
+                    ClockExpiry::Idle(reason)
+                    | ClockExpiry::Tool(reason)
+                    | ClockExpiry::Wall(reason) => reason,
+                };
                 settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, &TurnUsage::default());
                 return;
             }
         };
+        clock.touch(&ctx.budget);
         let Ok(frame) = serde_json::from_str::<Value>(&line) else { continue };
         match frame.get("type").and_then(Value::as_str).unwrap_or("") {
             "system" => {
                 if let Some(session) = frame.get("session_id").and_then(Value::as_str) {
                     eprintln!("lodge-base-slice: {} session {session}", profile.id);
+                    // 记下会话句柄：同一线程下一回合从它接着走，只补它没见过的消息。
+                    // 水位是这一回合提示词里最后带上的那条消息；回合没跑完的由下面的失败分支清掉。
+                    if !session.is_empty() {
+                        let _ = app.store.put_session(
+                            &ctx.thread_id,
+                            &ctx.bot_id,
+                            profile.id,
+                            session,
+                            watermark.as_deref().unwrap_or(""),
+                        );
+                    }
                 }
             }
             "assistant" => {
@@ -657,6 +794,8 @@ async fn read_claude_stream(
                         return;
                     }
                     tool_items.insert(call.id.clone(), call.name.clone());
+                    // 命令在跑的时候不出声是正常的；这段时间不按“模型没动静”计时。
+                    clock.open_tool();
                     app.events.emit(message_frame(
                         &ctx.thread_id,
                         activity_message(ctx, &call.id, &call.name, &call.input, None, None, None),
@@ -671,6 +810,7 @@ async fn read_claude_stream(
                         .unwrap_or_else(|| "工具".to_string());
                     let input = String::new();
                     let submission = submission_of(&result.output);
+                    clock.close_tool(&ctx.budget);
                     app.turns.note_tool(&ctx.turn_id, &name, !result.is_error, submission.as_deref());
                     app.events.emit(message_frame(
                         &ctx.thread_id,
@@ -691,6 +831,10 @@ async fn read_claude_stream(
                 usage.tool_calls = tool_calls;
                 match claude_failure_of(&frame) {
                     Some(detail) => {
+                        // 续跑的会话没能接上（CLI 说找不到会话）：丢掉句柄，下一回合从完整上下文重来。
+                        if resumed {
+                            let _ = app.store.clear_session(&ctx.thread_id, &ctx.bot_id, profile.id);
+                        }
                         settle_turn(app, ctx, profile, TurnOutcome::Failed, &failure_reason(profile, &detail), &usage);
                     }
                     None => {
@@ -712,6 +856,9 @@ async fn read_claude_stream(
         return;
     }
     let reason = stderr_reason(&stderr_tail, &format!("{} 没有给出终态就退出了", profile.id));
+    if resumed {
+        let _ = app.store.clear_session(&ctx.thread_id, &ctx.bot_id, profile.id);
+    }
     settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &TurnUsage::default());
 }
 

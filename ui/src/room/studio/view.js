@@ -41,12 +41,22 @@ export const studioView = {
         room,
         onOpenRoom: actions.selectRoom,
         onSignalAction: (signal, action) => {
+          // 拍板只有一个地方：岛上的“去处理”把人带到那张卡，动作留在卡上。
+          // 只认真正的拍板信号（needs）；kind 是所有决策类信号的家族名，
+          // 拿它判断会把复核超时、卡住这些也一起吞掉，按钮就“点了没反应”。
+          if (signal?.needs === 'decision') {
+            const card = typeof document === 'undefined' ? null : document.querySelector('[data-room-decision]')
+            if (card === null) return false
+            card.scrollIntoView({ block: 'center', behavior: 'smooth' })
+            card.querySelector('button:not([disabled]), textarea, input')?.focus?.({ preventScroll: true })
+            return true
+          }
           // 连不上模型服务时，按钮就是“重试”：立刻再连一次，不等下一轮自动重连。
           if (signal?.needs === 'connection' && typeof actions.resume === 'function') {
             actions.resume()
             return true
           }
-          if ((signal?.needs === 'blocked' || signal?.needs === 'parallel') && Number.isInteger(signal.stage)) {
+          if (['blocked', 'parallel', 'stalled'].includes(signal?.needs) && Number.isInteger(signal.stage)) {
             // 交付型的一步能真的重跑；还没开工的一步（等方案）只能把话带到规划师那儿。
             if (signal.stageKind === 'deliverable' || signal.needs === 'parallel') void retryStage(signal.stage)
             else void actions.send('继续')
@@ -55,6 +65,8 @@ export const studioView = {
           // 合并冲突有自己的卡片：交回去，让「去处理」滚到那张卡上。
           if (signal?.needs === 'merge') return false
           if (signal?.needs !== 'review-timeout' || !Number.isInteger(signal.stage)) return false
+          // 交给我看看：不碰房间，把人带到房间里要处理的位置。
+          if (action === 'mine') return false
           if (action === 'rework') actions.rework(signal.stage, '')
           else actions.verify(signal.stage)
           return true
@@ -68,7 +80,6 @@ export const studioView = {
       h(PromiseCard, {
         room,
         onRun: () => actions.runPromise(),
-        onPause: () => actions.updatePromise({ status: 'paused' }),
         onResume: () => actions.updatePromise({ status: 'active' }),
         onStop: () => actions.updatePromise({ status: 'stopped' }),
         onUpdate: input => actions.updatePromise(input),

@@ -8,7 +8,8 @@ import { ROOM_STATE } from '../../../shared/states.js'
 
 // 一轮工作被暂停/停止拦住；房间自身的动作和运行中动作不受这条门禁影响。
 const ROUND_ACTIONS = new Set([
-  'rounds', 'messages', 'human-choice', 'decision', 'chat-continue', 'chat-resume', 'chat-review',
+  // messages 不在这里：人自己按的暂停，一开口就是继续；停止/其它暂停由 messages 处理器自己拒绝。
+  'rounds', 'human-choice', 'decision', 'chat-continue', 'chat-resume', 'chat-review',
   'reject-plan', 'stop-round', 'fail-round', 'supersede-round', 'resolve-merge',
   'rework', 'retry', 'rewind',
 ])

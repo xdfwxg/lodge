@@ -9,6 +9,11 @@
       "id": "unknown-skill-workspace-leak",
       "test": "server/crew/rooms/create/room-create.test.js",
       "note": "技能校验必须在准备工作区之前失败，避免留下半建 worktree"
+    },
+    {
+      "id": "tests-split-from-implementation",
+      "test": "shared/crew-proposal.test.js",
+      "note": "测试和实现拆成两个并行包时，写测试的执行官在自己的副本里看不到实现，只能去读别人的副本并被写边界拦停（真实评测 verify-catch）"
     }
   ]
 }

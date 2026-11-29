@@ -69,7 +69,7 @@ test('a stage deadline measures silence: a member that keeps working is not stop
     await new Promise(resolve => setTimeout(resolve, 140))
     assert.equal(ctx.store.readAssignment(assignment.id).status, 'sent')
     assert.equal(ctx.store.readRoom('room-1').blocked, undefined)
-    assert.ok(!ctx.store.readMessages('room-1').some(message => /执行超时/.test(message.text ?? '')))
+    assert.ok(!ctx.store.readMessages('room-1').some(message => /超时了/.test(message.text ?? '')))
     assert.ok(
       ctx.store.readWork('room-1').some(item => item.kind === 'stage.deadline' && item.status === 'pending' && /:1$/.test(item.id)),
       '续期排了一条新的截止项',
@@ -139,7 +139,7 @@ test('a timed-out stage fails the open assignment and blocks for the human', asy
     const room = ctx.store.readRoom('room-1')
     assert.equal(room.blocked.reason, 'timeout')
     assert.equal(room.blocked.stage, 0)
-    assert.ok(ctx.store.readMessages('room-1').some(message => /执行超时/.test(message.text ?? '')))
+    assert.ok(ctx.store.readMessages('room-1').some(message => /超时了/.test(message.text ?? '')))
   } finally {
     ctx.store.db.close()
     rmSync(ctx.dataDir, { recursive: true, force: true })
@@ -253,5 +253,32 @@ test('a timed-out stage integrates the members that did report', async () => {
     ctx.store.db.close()
     rmSync(ctx.dataDir, { recursive: true, force: true })
     rmSync(ctx.repo, { recursive: true, force: true })
+  }
+})
+
+test('running out of budget pauses the room, not just the round', async () => {
+  const { dataDir, repo, store } = setup()
+  try {
+    store.updateRound('room-1', current => {
+      current.budgetMicroUsd = 1000
+      current.usage = { costMicroUsd: 1000, costStatus: 'known' }
+      return { events: [] }
+    })
+    // 额度用完时暂停的是房间；这条只守住“真的暂停了”，写在哪一层由 store 的路由决定。
+    const starter = createStageStarter({
+      store,
+      roomId: 'room-1',
+      emit: () => {},
+      integrate: async () => {},
+      enqueue: fn => fn(),
+    })
+    await starter.startStage(store.readRoom('room-1'), 0)
+    const room = store.readRoom('room-1')
+    assert.equal(room.state, 'paused')
+    assert.equal(room.pauseReason, 'budget')
+  } finally {
+    store.db.close()
+    rmSync(dataDir, { recursive: true, force: true })
+    rmSync(repo, { recursive: true, force: true })
   }
 })

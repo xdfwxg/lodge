@@ -19,7 +19,7 @@ use tokio::process::Command;
 use super::profiles::Profile;
 use super::{
     activity_message, emit_question, prepare_ask, stderr_reason, submission_of, thread_context,
-    time_limit_text, wait_ask, AskOutcome, DriverContext,
+    wait_ask, AskOutcome, ClockExpiry, DriverContext, TurnClock,
 };
 use crate::events::message_frame;
 use crate::model::{TurnOutcome, TurnUsage};
@@ -223,10 +223,12 @@ async fn turn(
     }))
     .await;
 
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(ctx.budget.max_ms);
+    let mut clock = TurnClock::start(&ctx.budget);
     let mut text = String::new();
     let mut tool_calls: u64 = 0;
     let mut tool_names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    // 工具在跑的时候 agent 不出声是正常的：按工具而不是按“没输出”计时。
+    let mut open_tools: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut usage = TurnUsage::default();
     loop {
         if ctx.cancel.is_cancelled() {
@@ -235,7 +237,7 @@ async fn turn(
                 .await;
             return None;
         }
-        let line = match tokio::time::timeout_at(deadline, rpc.lines.next_line()).await {
+        let line = match tokio::time::timeout_at(clock.wait_until(), rpc.lines.next_line()).await {
             Ok(Ok(Some(line))) => line,
             Ok(Ok(None)) => {
                 let reason = stderr_reason(&stderr_tail, &format!("{} 没有给出终态就退出了", profile.id));
@@ -245,13 +247,19 @@ async fn turn(
                 return Some((TurnOutcome::Failed, format!("{} 输出中断：{error}", profile.id), TurnUsage::default()));
             }
             Err(_) => {
+                let reason = match clock.expired(&ctx.budget) {
+                    ClockExpiry::Idle(reason)
+                    | ClockExpiry::Tool(reason)
+                    | ClockExpiry::Wall(reason) => reason,
+                };
                 return Some((
                     TurnOutcome::Stopped,
-                    format!("这一回合超过时间上限（{}）；停在半路。", time_limit_text(ctx.budget.max_ms)),
+                    reason,
                     usage,
                 ));
             }
         };
+        clock.touch(&ctx.budget);
         let Ok(frame) = serde_json::from_str::<Value>(&line) else { continue };
         let method = frame.get("method").and_then(Value::as_str).unwrap_or("");
 
@@ -333,6 +341,8 @@ async fn turn(
                     }
                 }
             };
+            // 等人回答审批卡的时间不算“没动静”：人想多久都不该被当成模型卡住。
+            clock.touch(&ctx.budget);
             let response = match option_id {
                 Some(option_id) => json!({
                     "jsonrpc": "2.0",
@@ -392,6 +402,13 @@ async fn turn(
                     }
                     let status = update.get("status").and_then(Value::as_str).unwrap_or("pending");
                     let done = matches!(status, "completed" | "failed");
+                    if done {
+                        if open_tools.remove(&id) {
+                            clock.close_tool(&ctx.budget);
+                        }
+                    } else if open_tools.insert(id.clone()) {
+                        clock.open_tool();
+                    }
                     let output = update
                         .get("rawOutput")
                         .map(Value::to_string)

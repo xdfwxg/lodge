@@ -44,9 +44,10 @@ export const coverageRequirementsOf = ({ room, stageIndex }) => {
 
 const covered = (entry, requirement) => {
   if (requirement !== null && typeof requirement === 'object') {
-    // 写了 clauseId 就按 id 认；只写了要求原文时按文本认——说的是同一条要求。
+    // id 对得上就是它；id 写错（模型自己起名）但说的话对得上，也算覆盖——
+    // 判定的是工作，不是标签。两条都不成立才算没覆盖。
     const id = clauseIdOf(entry?.clauseId)
-    if (id !== '') return id === requirement.id
+    if (id !== '' && id === requirement.id) return true
     return textMatches(entry, requirement.statement)
   }
   return textMatches(entry, requirement)
