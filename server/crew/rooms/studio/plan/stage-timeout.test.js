@@ -75,11 +75,16 @@ test('a platform retry sends the work again instead of asking the planner', asyn
       integrate: async () => {},
       enqueue: task => task(),
     })
-    await starter.startStage(ctx.store.readRoom('room-1'), 0, { only: ['worker'], rework: true })
+    await starter.startStage(ctx.store.readRoom('room-1'), 0, { only: ['worker'], rework: true, nonce: 'retry-0-0-worker-1' })
     assert.equal(calls.some(item => item.planner === true), false, 'no planner turn for a plain retry')
     const handoff = calls.find(item => item.to === 'worker')
     assert.ok(handoff, 'the retry really hands the work to the executor')
     assert.equal(handoff.reason, 'rework')
+    // 两次重派必须产生两个不同的交接键：空 nonce 会和老的那次撞上，被去重吞掉（真房）。
+    await starter.startStage(ctx.store.readRoom('room-1'), 0, { only: ['worker'], rework: true, nonce: 'retry-0-0-worker-2' })
+    const retries = calls.filter(item => item.to === 'worker')
+    assert.equal(retries.length, 2)
+    assert.notEqual(retries[0].nonce, retries[1].nonce)
   } finally {
     ctx.store.db.close()
     rmSync(ctx.dataDir, { recursive: true, force: true })

@@ -642,7 +642,7 @@ async fn read_codex_stream(
                     return;
                 }
                 // 命令在跑的时候不出声是正常的；这段时间不按“模型没动静”计时。
-                clock.open_tool();
+                clock.open_tool(&ctx.budget);
                 app.events.emit(message_frame(
                     &ctx.thread_id,
                     activity_message(ctx, &tool.id, &tool.name, &tool.input, None, None, None),
@@ -795,7 +795,7 @@ async fn read_claude_stream(
                     }
                     tool_items.insert(call.id.clone(), call.name.clone());
                     // 命令在跑的时候不出声是正常的；这段时间不按“模型没动静”计时。
-                    clock.open_tool();
+                    clock.open_tool(&ctx.budget);
                     app.events.emit(message_frame(
                         &ctx.thread_id,
                         activity_message(ctx, &call.id, &call.name, &call.input, None, None, None),

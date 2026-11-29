@@ -358,16 +358,20 @@ export const createTurnCapture = ({
           meta: { kind: 'turn_retried', turnId },
         })
         try {
+          const before = new Set((store.readAssignments(roomId, { stage: stageIndex, limit: 500 }) ?? []).map(item => item.id))
           // 派出去再结束这一拍：房间看到的“在跑”和基座真的收到的是同一刻。
           await retryStage(store.readRoom(roomId), stageIndex, {
             only: [memberId],
             rework: assignment.reason === 'rework',
+            // 每次重派都是一个新交接：带上补派次数，避免和上一拍撞键被去重吞掉。
+            nonce: `retry-${stageIndex}-${memberId}-${(store.readRoom(roomId)?.dispatchRetries?.[stageIndex] ?? 0)}`,
           })
-          // 重派必须真的落地：没有一份活的交接，这一步就是停住了，不能再让人干等。
-          // 真房两次：重派返回了，什么都没有发生，房间等到派活超时（十五分钟）。
-          const live = activeDispatch(store, roomId, stageIndex)
-            .some(item => ['created', 'sent', 'working'].includes(item.status))
-          if (!live) {
+          // 重派必须真的落地：这一拍之后必须有一份**新的**交接。原来的判据看“有没有活的交接”，
+          // 被去重退回旧那份（状态还是 reported）时也算“有”，房间于是干等 20 分钟。
+          const after = store.readAssignments(roomId, { stage: stageIndex, limit: 500 }) ?? []
+          const fresh = after.some(item => !before.has(item.id) &&
+            ['created', 'sent', 'working', 'reported'].includes(item.status))
+          if (!fresh) {
             store.appendEvent(roomId, 'stage.retry_lost', { stage: stageIndex, memberId })
             store.appendMessage(roomId, {
               kind: 'system',

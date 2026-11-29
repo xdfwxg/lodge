@@ -340,7 +340,9 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     if (room.worktrees?.[verifier] !== undefined && typeof reviewBranch === 'string' && reviewBranch !== '') {
       try {
         // 复核副本必须和刚才验收的那份一致：优先用证据里的候选提交，分支可能还没跟上。
-        workspaceOf(room).refreshReviewCopy({ path: room.worktrees[verifier], branch: reviewRef, source: room.sourceRepo, from: room.repoPath })
+        const copy = workspaceOf(room).refreshReviewCopy({ path: room.worktrees[verifier], branch: reviewRef, source: room.sourceRepo, from: room.repoPath })
+        // 副本的元数据丢了、平台把它重建回来了：留一条事实，别让下一次只看到“复核没开始”。
+        if (copy?.repaired === true) store.appendEvent(roomId, 'review.copy_repaired', { stage: stageIndex, verifier })
       } catch (error) {
         failures.push(`${verifierName}: 复核副本不可用（${error?.message ?? error}）`)
         systemNotice({ store, roomId, text: `${verifierName} 的复核没法开始；待处理。`, error })

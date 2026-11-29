@@ -98,6 +98,17 @@ test('an example whose expect is a sentence is refused at the gate, not at revie
     },
   })
   assert.match(normalizeCrewProposal(exitCode).error, /expect 必须是/)
+  // 一句话但确实是命令打出来的（检查脚本就打印中文句子）：不能因为带标点就判死。
+  const sentence = proposal({
+    contract: {
+      ...contract,
+      outcomes: [{
+        ...contract.outcomes[0],
+        acceptance: { kind: 'evidence', examples: [{ input: 'node tools/check.mjs', expect: '三张切片都在，尺寸正确。' }] },
+      }],
+    },
+  })
+  assert.equal(normalizeCrewProposal(sentence).error, undefined)
   // 真输出照收：一行文件名、一行 OK。
   const real = proposal({
     contract: {

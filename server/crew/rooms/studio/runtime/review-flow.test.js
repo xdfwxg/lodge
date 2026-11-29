@@ -151,7 +151,7 @@ test('a counterexample that runs red on the delivery is a reject, even if the ve
   const sent = []
   const review = createReviewCoordinator({
     runCommand: ({ command }) => (String(command).includes('rm -rf hello.txt')
-      ? { status: 'failed', exit: 1 }
+      ? { status: 'failed', exit: 2, output: 'sh: unexpected EOF while looking for matching quote' }
       : { status: 'passed', exit: 0 }),
     store,
     roomId: 'room-1',
@@ -181,6 +181,8 @@ test('a counterexample that runs red on the delivery is a reject, even if the ve
   assert.equal(await submit('t1'), true)
   assert.ok(!store.messages.some(message => message.kind === 'verdict'))
   assert.match(sent.at(-1).prompt, /跑红/)
+  // 只给退出码会让验收员去猜原因（真房猜成“引号被吃掉了”），原始输出一起给。
+  assert.match(sent.at(-1).prompt, /unexpected EOF/)
   // 第二次仍然红：按平台跑出来的事实拒收。
   assert.equal(await submit('t2'), true)
   const verdict = store.messages.find(message => message.kind === 'verdict')

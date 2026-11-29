@@ -16,16 +16,36 @@ import { leadMemberOf } from '../../../room-members.js'
 import { conflictRepairPrompt } from '../delivery/conflict-repair.js'
 import { invalidatesChecks } from '../../../../../shared/contract.js'
 import { probeExamples } from '../acceptance/acceptance-checks.js'
+import { workspaceOf } from './workspace.js'
+import { exampleWrittenUnmetPrompt } from '../acceptance/example-prompt.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 
-// 改契约的那一刻先验例子：在验收员的复核副本上跑一遍。
+// 改契约的那一刻先验例子：在**这份交付**的干净副本上跑一遍——和复核量的是同一份东西。
+// 以前在验收员的复核副本上跑：那份可能还停在改动前，例子会被判成“对不上”，
+// 平台拿一个假的不一致去问规划师（真房：规划师把 `ls assets` 改对了，平台却只看得到 sheet.png）。
 // 拿不到副本就不验（不能凭空判死），拿到就以命令打出来的字为准。
-const probeAmendedExamples = async ({ room, acceptance, runCommand }) => {
-  const verifier = (room.members ?? []).find(member => member.roleKind === 'verifier')
-  const cwd = verifier === undefined ? undefined : room.worktrees?.[verifier.id]
-  if (typeof cwd !== 'string' || cwd === '') return null
-  const summary = await probeExamples({ examples: acceptance.examples, cwd, ...(typeof runCommand === 'function' ? { runCommand } : {}) })
-  return summary?.status === 'mismatched' ? summary : null
+const probeAmendedExamples = async ({ room, messages, stageIndex, acceptance, runCommand }) => {
+  const workspace = workspaceOf(room)
+  const result = [...(messages ?? [])].reverse().find(message => (
+    message?.kind === 'evidence' &&
+    message.meta?.kind === 'result' &&
+    (message.meta?.stage ?? 0) === stageIndex
+  ))
+  const ref = result?.meta?.candidate ?? result?.meta?.head ?? null
+  const source = typeof room.sourceRepo === 'string' && room.sourceRepo !== '' ? room.sourceRepo : room.repoPath
+  if (typeof ref !== 'string' || ref === '' || typeof workspace.isolatedCopy !== 'function') return null
+  let copy = null
+  try {
+    copy = workspace.isolatedCopy({ source, ref })
+    const summary = await probeExamples({ examples: acceptance.examples, cwd: copy.path, ...(typeof runCommand === 'function' ? { runCommand } : {}) })
+    return summary?.status === 'mismatched' ? summary : null
+  } catch {
+    return null
+  } finally {
+    if (copy !== null) {
+      try { workspace.removeIsolatedCopy({ source, copy }) } catch {}
+    }
+  }
 }
 
 // 实时房间的回合副作用：证据捕获、验收命令、复核请求。
@@ -112,7 +132,13 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     // 对不上只有两种结局——交付错了（退回执行官）或例子写错了（规划师必须照实改）。
     // 不验，就只能等下一步复核再猜一次：真房为此来回两趟、白跑四分钟。
     const probed = acceptance.kind === 'evidence' && Array.isArray(acceptance.examples)
-      ? await probeAmendedExamples({ room: updated, acceptance, runCommand })
+      ? await probeAmendedExamples({
+        room: updated,
+        messages: store.readMessages(roomId),
+        stageIndex,
+        acceptance,
+        runCommand,
+      })
       : null
     if (probed !== null) {
       const failures = probed.failures.slice(0, 3)
@@ -121,41 +147,50 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
         stage: stageIndex,
         failures,
       })
+      // 交付从上次检查到现在没动过，例子是契约的主人刚写的：对不上，先让写它的人照实改。
+      // 真房：规划师把 900x300 写成「900 900」，平台却按「按例子改实现」派给执行官；
+      // 执行官为了找个说法去 `find /` 扫全盘，五分钟没有回音，整步白停。
+      // 事实归平台，判断归主人：平台给实测输出，规划师照实改例子，或认定交付错了再退回。
+      const lead = leadMemberOf(updated)?.id
+      const asked = (store.readMessages(roomId) ?? []).filter(message => (
+        message.meta?.kind === 'example_written_unmet' && message.meta?.outcomeId === outcomeId
+      )).length
+      if (typeof lead !== 'string' || lead === '' || asked >= 2) {
+        store.appendMessage(roomId, {
+          kind: 'system',
+          text: '新写的例子和现在的交付两次都对不上；这一步交给你定：让执行官重做，或把例子改成真实输出。',
+          meta: { kind: 'example_stuck', stage: stageIndex, outcomeId },
+        })
+        store.appendEvent(roomId, 'contract.example_stuck', { outcomeId, stage: stageIndex })
+        return { ok: false, error: '例子和现在的交付两次都对不上' }
+      }
       store.appendMessage(roomId, {
         kind: 'system',
         text: [
-          '契约已更新；按新的例子，现在的交付对不上：',
+          '新写的例子在现在的交付上跑了一遍，对不上：',
           ...failures.map(item => `- ${sanitizeUntrusted(item.input, 200)}：期望「${sanitizeUntrusted(item.expect, 200)}」，实际「${sanitizeUntrusted(item.actual, 200)}」`),
-          '退回执行官按例子改。',
+          '交给规划师照实改。',
         ].join('\n'),
-        meta: { kind: 'example_unmet', stage: stageIndex, outcomeId },
+        meta: { kind: 'example_written_unmet', stage: stageIndex, outcomeId },
       })
-      // 和复核退回同一条路：交付没变，实施要对上新例子。
       const stage = updated.stages?.[stageIndex]
-      const targets = (Array.isArray(stage?.assignees) ? stage.assignees : [])
-        .filter(id => (updated.members ?? []).some(member => member.id === id && member.role === 'worker'))
-      const workers = targets.length > 0 ? targets : (updated.members ?? [])
-        .filter(member => member.role === 'worker').map(member => member.id)
-      const note = [
-        `契约里的例子改了，现在的交付对不上：`,
-        ...failures.map(item => `- ${sanitizeUntrusted(item.input, 200)}：期望「${sanitizeUntrusted(item.expect, 200)}」，实际「${sanitizeUntrusted(item.actual, 200)}」`),
-        '按例子改实现；交回时附上能复现这些例子的检查。',
-      ].join('\n')
-      for (const worker of workers) {
-        void Promise.resolve(handoff.trigger({
-          room: updated,
-          stage,
-          index: stageIndex,
-          from: leadMemberOf(updated)?.id ?? 'you',
-          to: worker,
-          reason: 'rework',
-          prompt: note,
-          rework: true,
-          nonce: `amend-example-${outcomeId}-${failures.map(item => item.input).join('|')}`,
-        })).catch(error => {
-          systemNotice({ store, roomId, text: '契约例子对不上，但重做没能交给执行官；待处理。', error })
-        })
-      }
+      void Promise.resolve(handoff.trigger({
+        room: updated,
+        stage,
+        index: stageIndex,
+        from: 'system',
+        to: lead,
+        reason: 'decision',
+        prompt: exampleWrittenUnmetPrompt({
+          stageIndex,
+          stageTitle: stage?.title ?? '',
+          failures,
+        }),
+        // 同一份例子被改了又改：每次问都是新问题，不能被上一次的去重挡住。
+        nonce: `amend-example-${outcomeId}-${asked}`,
+      })).catch(error => {
+        systemNotice({ store, roomId, text: '例子和交付对不上，但没能交给规划师；待处理。', error })
+      })
       return { ok: true, rework: true }
     }
     try {

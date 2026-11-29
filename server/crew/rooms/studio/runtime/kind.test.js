@@ -76,6 +76,43 @@ test('a rework the platform already dispatched is not a card for the user', () =
   assert.equal(stopOf({ ...room, assignments: [] }, unrouted)?.kind, 'rework')
 })
 
+test('a handoff nobody picked up stops counting as work in progress', () => {
+  // 真房：重派被去重吞掉，交接停在 sent；房间以“进行中”晾了十五分钟才等到租约超时。
+  // “在做”是一份有到期时间的声明：两分钟没人接、没有动静，就不是在做。
+  const now = Date.now()
+  const room = {
+    state: 'active',
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
+    verifiers: ['v1'],
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead' },
+      { id: 'worker', name: '执行官', role: 'worker' },
+      { id: 'v1', name: '验收员', role: 'verifier' },
+    ],
+    busyMembers: [],
+  }
+  const sent = {
+    id: 'a1', stageIndex: 0, toMemberId: 'worker', status: 'sent', reason: 'dispatch',
+    sentAt: now - 5 * 60_000, createdAt: now - 5 * 60_000,
+  }
+  assert.equal(stopOf({ ...room, assignments: [sent] }, [])?.kind, 'stalled')
+  // 刚派出去的两分钟内不算：派活本身要几秒到几十秒。
+  assert.equal(stopOf({ ...room, assignments: [{ ...sent, sentAt: now - 10_000, createdAt: now - 10_000 }] }, []), null)
+  // 这位成员在忙，或者一分钟前还有动静：是真在做，不是丢了。
+  assert.equal(stopOf({ ...room, busyMembers: ['worker'], assignments: [sent] }, []), null)
+  assert.equal(stopOf({ ...room, assignments: [sent] }, [
+    { id: 'm1', kind: 'activity', authorId: 'worker', ts: now - 60_000, meta: {} },
+  ]), null)
+  // 回过一句、然后四分钟没动静：沉默从最后一次动静算起，这一拍同样算丢了。
+  // 只按“派出去之后出现过没有”算的话，一次回复就能把这一拍永久算成在做（真房：规划师回了一句没交回，房间晾住）。
+  assert.equal(stopOf({ ...room, assignments: [sent] }, [
+    { id: 'm1', kind: 'chat', authorId: 'worker', ts: now - 4 * 60_000, meta: {} },
+  ])?.kind, 'stalled')
+  // 问规划师的那一拍没人接（真房晾了十八分钟）：同样当场说出来。
+  const asked = { id: 'd1', stageIndex: 0, toMemberId: 'planner', status: 'sent', reason: 'decision', sentAt: now - 4 * 60_000 }
+  assert.equal(stopOf({ ...room, assignments: [asked] }, [])?.kind, 'stalled')
+})
+
 test('a repeated review timeout names the verifier once', () => {
   const room = {
     state: 'active',
@@ -188,7 +225,8 @@ test('a stage whose handoff failed hands the room back instead of sitting on 待
     toMemberId: 'executor',
     reason: 'rework',
     status: 'sent',
-    createdAt: 3000,
+    // 真实时间戳：交接有到期时间，刚派出去的不算“丢了”。
+    createdAt: Date.now(),
   })
   assert.equal(stopOf(room, []), null)
 

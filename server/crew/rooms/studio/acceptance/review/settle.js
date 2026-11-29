@@ -315,8 +315,18 @@ export const settleReview = ({
           parentAssignmentId: reviewAssignment?.id ?? null,
           // 问的是“这几条例子和交付对不上”：例子变了就是新问题，必须真的再问一次。
           // 只按证据 id 去重的话，规划师改完契约后平台会以为“已经问过”，一声不响地把房间晾住（真房 18 分钟）。
-          nonce: `example-${pending.evidenceId ?? pending.verifier}-${examplesFingerprint(examples)}`,
-        }).then(() => {
+          // 每问一次就是一个新问题：例子内容可能一模一样（项目刚改、例子还那样），
+          // 但“再问一次”本身是新的。只按内容去重会让第二次问被悄悄吞掉（真房：第二次没发出去，房间晾住）。
+          nonce: `example-${pending.evidenceId ?? pending.verifier}-${examplesFingerprint(examples)}-${asked}`,
+        }).then(sent => {
+          // 交接如果被去重吞掉（返回的是旧的那份），房间必须知道：否则它停在这里，没人看得见。
+          if (sent !== null && sent !== undefined && sent.status !== 'sent') {
+            store.appendMessage(roomId, {
+              kind: 'system',
+              text: '这次交接和之前一次完全相同，没有重复发出；这一步还停在这里。',
+              meta: { kind: 'handoff_deduped', stage: pending.stage },
+            })
+          }
           appendHandoffProjection({
             store,
             roomId,

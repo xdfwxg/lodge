@@ -4,7 +4,7 @@ import { isWorkStage } from '../runtime/turn-utils.js'
 import { vcsOf, workspaceOf } from '../runtime/workspace.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { systemNotice } from '../../../notices.js'
-import { STAGE_STATE } from '../../../../../shared/states.js'
+import { BLOCKED_REASON, STAGE_STATE } from '../../../../../shared/states.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
 import { activeDispatchAssignments, transitionAssignment, updateAssignment } from '../../../assignments.js'
 import { dispatchOf } from '../../../assignment-projections.js'
@@ -115,6 +115,13 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
     try {
       await requestReview(stageIndex)
     } catch (error) {
+      // 平台自己没把复核发出去：当场把这一步标成等人，别让房间继续显示“进行中”。
+      const updated = store.updateRound(roomId, current => {
+        if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON['review-start']) return null
+        current.blocked = { stage: stageIndex, reason: BLOCKED_REASON['review-start'], at: Date.now() }
+        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON['review-start'] } }] }
+      })
+      if (updated !== null) emit?.('room', updated)
       systemNotice({ store, roomId, text: '结果已经合到一起，但没能叫验收员来看；待处理。', error })
     }
   }

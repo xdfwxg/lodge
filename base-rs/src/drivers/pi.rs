@@ -564,7 +564,7 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                 let input = frame.get("args").map(Value::to_string).unwrap_or_default();
                 tool_args.insert(item.to_string(), input.clone());
                 // 命令在跑的时候不出声是正常的；这段时间不按“模型没动静”计时。
-                clock.open_tool();
+                clock.open_tool(&ctx.budget);
                 app.events.emit(message_frame(
                     &ctx.thread_id,
                     activity_message(ctx, item, name, &input, None, None, None),

@@ -9,6 +9,38 @@ export const platformBusy = room => (
   (room?.assignments ?? []).some(item => ['created', 'sent', 'working'].includes(item.status))
 )
 
+// 一条“在做”的声明也要有到期时间：交接发出去以后，那位成员要么在忙、要么这条之后有过动静。
+// 都没有、又过了远超正常派活的时间（正常是几秒），就不是“在做”，是丢了——
+// 不认这条，一份停住的交接会让房间一直显示进行中（真房：重派被去重吞掉，晾了十五分钟才等到租约超时）。
+export const LOST_DISPATCH_MS = 2 * 60_000
+
+export const lostAssignmentOf = (room, messages = [], now = Date.now()) => {
+  const busy = new Set(room?.busyMembers ?? [])
+  const running = new Set((room?.turnQueue ?? [])
+    .filter(item => item?.state === 'running')
+    .map(item => item?.memberId))
+  const open = (room?.assignments ?? []).filter(item => (
+    ['created', 'sent', 'working'].includes(item.status)
+  ))
+  for (const item of open) {
+    const at = Number(item.sentAt ?? item.createdAt) || 0
+    if (at <= 0 || now - at < LOST_DISPATCH_MS) continue
+    // 成员在忙、或者这一位确实有一个回合在跑：都是“接上了”。
+    if (typeof item.toMemberId === 'string' && (busy.has(item.toMemberId) || running.has(item.toMemberId))) continue
+    // 沉默从“最后一次动静”算起，不是从派活那一刻：成员回过一句、但没交回，也算还在动的那一阵；
+    // 之后一直没动静才叫丢了。只按“派出去之后有没有出现过”算，一次回复就能把这一拍永久算成在做。
+    const lastSign = messages
+      .filter(message => (
+        message?.authorId === item.toMemberId &&
+        Number(message.ts) >= at &&
+        message.meta?.authorKind !== 'system'
+      ))
+      .reduce((latest, message) => Math.max(latest, Number(message.ts) || 0), at)
+    if (now - lastSign >= LOST_DISPATCH_MS) return item
+  }
+  return null
+}
+
 // 基座的 working 标记有时比工具活动晚一拍；最近的工具活动也算这一回合还在跑。
 // 只用来压掉基于旧证据的“验收员在看/待重做”，不压人的交接、阻塞和超时。
 export const RECENT_ACTIVITY_MS = 2 * 60_000

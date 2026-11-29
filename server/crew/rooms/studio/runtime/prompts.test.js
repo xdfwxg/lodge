@@ -44,6 +44,42 @@ test('a worker is told which clauses its package owns, but the proof is just a c
   assert.match(prompt, /clauseIds：export/)
 })
 
+test('a rework brief carries what the platform measured on this delivery', () => {
+  // 真房：执行官被派回去时只拿到一句退回理由，不知道平台在交付上跑过什么。
+  // 平台手里的实测结果按契约条目带回去，执行官照着复现，不用猜。
+  const prompt = studioWorkerPrompt({
+    room,
+    messages: [{
+      id: 'v1',
+      kind: 'verdict',
+      meta: {
+        stage: 0,
+        pass: false,
+        acceptanceChecks: [{
+          id: 'export',
+          command: 'node tools/check.mjs',
+          status: 'failed',
+          exit: 1,
+          exampleProbe: {
+            status: 'mismatched',
+            failures: [{ input: 'node export.mjs --help', expect: 'CSV', actual: 'JSON' }],
+          },
+        }],
+      },
+    }],
+    memberId: 'executor',
+    stage: room.stages[0],
+    workPackage: room.stages[0].packages[0],
+    proofFile: 'lodge-proof.json',
+    index: 0,
+    workspace: {},
+  })
+  assert.match(prompt, /平台上次在这份交付上跑过：node tools\/check\.mjs → 没跑绿（退出码 1）/)
+  assert.match(prompt, /例子没对上：node export\.mjs --help → 期望「CSV」，实际「JSON」/)
+  // 没有实测结果的条目不会凭空多出一行。
+  assert.equal((prompt.match(/平台上次在这份交付上跑过/g) ?? []).length, 1)
+})
+
 test('a stage without package clauses keeps the entry-only prompt', () => {
   const prompt = studioWorkerPrompt({
     room,

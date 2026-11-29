@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { roomDir, roomRootOf, worktreeRoot } from '../paths.js'
 import { syncLocalEnvironment } from './fs.js'
@@ -520,12 +520,36 @@ export const resetMemberWorktree = ({ path, ref, source }) => {
   return true
 }
 
+// 复核副本是派生状态：worktree 的元数据丢了（真房：git 报 `not a git repository: …/.git/worktrees/verifier`），
+// 就从源仓库把这一份重建出来继续，而不是把整间房停成“待处理”、让做完的交付烂在那里。
+const rebuildWorktree = ({ path, branch, source }) => {
+  if (typeof source !== 'string' || source === '') return false
+  try {
+    git(source, ['worktree', 'prune'])
+    rmSync(path, { recursive: true, force: true })
+    git(source, ['worktree', 'add', '--detach', path, branch])
+    ensureLocalExcludes(path, dirname(path))
+    stripTrackedSecrets(path)
+    return true
+  } catch (error) {
+    log.warn(`[lodge] 复核副本重建失败：${error?.message ?? error}`)
+    return false
+  }
+}
+
 export const refreshReviewCopy = ({ path, branch, source }) => {
-  if (typeof path !== 'string' || path === '' || !isWithin(scratchRoot(), path)) return
-  git(path, ['checkout', '--detach', '--force', branch])
+  if (typeof path !== 'string' || path === '' || !isWithin(scratchRoot(), path)) return { repaired: false }
+  let repaired = false
+  try {
+    git(path, ['checkout', '--detach', '--force', branch])
+  } catch (error) {
+    if (!rebuildWorktree({ path, branch, source })) throw error
+    repaired = true
+  }
   git(path, ['clean', '-fdx'])
   stripTrackedSecrets(path)
   if (typeof source === 'string' && source !== '') syncLocalEnvironment(source, path, { copyEnv: false })
+  return { repaired }
 }
 
 // 复核前把执行改动提交成候选；房间运行记录与本地环境不进入候选 commit。

@@ -12,6 +12,14 @@ export const runLabelOf = run => (
           : `退出 ${run?.exit}`
 )
 
+// 平台跑出来的原始事实要一起给：只看“退出 2”，验收员会去猜是不是引号被吃掉了
+// （真房就猜了一次，白换了一条本来没问题的命令）。命令、退出、输出尾部一起给，谁都能复现。
+const runFactOf = run => {
+  const text = typeof run?.output === 'string' ? run.output.trim() : ''
+  const tail = text === '' ? '' : `\n  ${sanitizeUntrusted(text.slice(-400), 400).replace(/\n/g, '\n  ')}`
+  return tail
+}
+
 // 每一个 PASS 都要有反例尝试：平台在复核副本和改动前的版本上各跑一次，两次结果都记进证据。
 // 只有“在交付上跑红”是平台认的事实：
 //   第一次红先交回验收员（它可能是在故意测坏输入，命令写反了）；
@@ -74,7 +82,7 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
         flag: 'falsifyRedNudged',
         nudge: [
           '你的反例命令在交付上跑红了：',
-          ...failed.slice(0, 3).map(item => `- ${sanitizeUntrusted(item.command, 300)}（${runLabelOf(item.run)}）`),
+          ...failed.slice(0, 3).map(item => `- ${sanitizeUntrusted(item.command, 300)}（${runLabelOf(item.run)}）${runFactOf(item.run)}`),
           '如果你是在故意测「坏输入要被抓住」（期待非零退出），把断言反过来写成通过条件，例如 `node check.mjs; test $? -ne 0`；',
           '如果交付真的坏了，请判不通过，并在 reason 里写清复现。',
           INTERNAL_PROMPT_MARKER,
@@ -88,7 +96,7 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
           ...judgment,
           decision: 'reject',
           platformRejected: 'falsify',
-          reason: `验收员的反例在交付上跑红：${failed.slice(0, 3).map(item => `${sanitizeUntrusted(item.command, 200)}（${runLabelOf(item.run)}）`).join('；')}`,
+          reason: `验收员的反例在交付上跑红：${failed.slice(0, 3).map(item => `${sanitizeUntrusted(item.command, 200)}（${runLabelOf(item.run)}）${runFactOf(item.run)}`).join('；')}`,
           falsifyRuns: runs,
         },
       }
@@ -101,7 +109,7 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
           flag: 'falsifyUnrunNudged',
           nudge: [
             '你的反例命令没有在时限内跑完（或执行端口没起来），这不算找到反例。',
-            ...unrun.slice(0, 3).map(item => `- ${sanitizeUntrusted(item.command, 300)}（${runLabelOf(item.run)}）`),
+            ...unrun.slice(0, 3).map(item => `- ${sanitizeUntrusted(item.command, 300)}（${runLabelOf(item.run)}）${runFactOf(item.run)}`),
             '换一条能在时限内跑完的检查；或者把它改成对交付内容的正向核对（读文件、比字节、跑一次就能结束）。',
             INTERNAL_PROMPT_MARKER,
           ].join('\n'),

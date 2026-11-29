@@ -561,10 +561,13 @@ pub(crate) enum ClockExpiry {
     Wall(String),
 }
 
-/// 一个工具能安静地跑多久：构建、测试这类命令本来就不出声，
-/// 不能拿“没有输出”当成模型卡住；但也不能无限等。真房：执行官一条命令挂了一刻钟，
-/// 房间十七分钟什么都没有。五分钟没有回音就停，停的时候写清是“卡在一条命令上”。
-const TOOL_GRACE_MS: u64 = 5 * 60_000;
+/// 一个工具能安静地跑多久：和“模型没有动静”同一条线——租约声明的空闲窗口（默认两分钟）。
+/// 构建、测试这类命令不出声是常事，所以工具在跑时不按“模型卡住”算；但“没有回音”的窗口
+/// 不该因为它在跑工具就放宽到五分钟：真房一条 `find /` 扫全盘，安静了五分钟，房间干等。
+/// 一个数只有一份定义：这个值由产品在 `shared/turn-budget.js` 声明，基座不再自己发明一个。
+fn tool_grace_ms(budget: &crate::model::TurnBudget) -> u64 {
+    budget.idle_ms
+}
 
 /// 一回合的时间闸：墙上时间、连续没输出、工具在跑三条，所有驱动读同一份规则。
 /// 以前只有 pi 看空闲时间；claude / codex 挂住时要等墙上预算（四小时）才收口，
@@ -603,12 +606,13 @@ impl TurnClock {
         }
     }
 
-    /// 一个工具开始了：这段时间里的安静是命令在跑，不是模型卡住。
-    pub(crate) fn open_tool(&mut self) {
+    /// 一个工具开始了：这段时间里的安静是命令在跑，不是模型卡住；
+    /// 但它同样有到期时间——和模型没动静共用一个窗口。
+    pub(crate) fn open_tool(&mut self, budget: &crate::model::TurnBudget) {
         self.open_tools += 1;
         if self.tool_deadline.is_none() {
             self.tool_deadline =
-                Some(tokio::time::Instant::now() + Duration::from_millis(TOOL_GRACE_MS));
+                Some(tokio::time::Instant::now() + Duration::from_millis(tool_grace_ms(budget)));
         }
     }
 
@@ -632,10 +636,18 @@ impl TurnClock {
         }
         if let Some(tool_deadline) = self.tool_deadline {
             if now >= tool_deadline {
-                return ClockExpiry::Tool(format!(
-                    "一个工具跑了 {} 分钟没有回音；这一回合先停。",
-                    TOOL_GRACE_MS / 60_000
-                ));
+                // 停的时候说清楚是一条命令卡住了，并给出下一步：长命令拆小，或者放后台再取结果。
+                return ClockExpiry::Tool(if budget.idle_ms >= 60_000 {
+                    format!(
+                        "一条命令 {} 分钟没跑完；这一回合先停。长命令拆小，或者放后台再取结果。",
+                        budget.idle_ms / 60_000
+                    )
+                } else {
+                    format!(
+                        "一条命令 {} 秒没跑完；这一回合先停。长命令拆小，或者放后台再取结果。",
+                        budget.idle_ms as f64 / 1000.0
+                    )
+                });
             }
         }
         if budget.idle_ms >= 60_000 {
@@ -648,5 +660,63 @@ impl TurnClock {
             "Agent {} 秒没有动静；这一回合先停。",
             budget.idle_ms as f64 / 1000.0
         ))
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+    use crate::model::TurnBudget;
+
+    fn budget(idle_ms: u64) -> TurnBudget {
+        TurnBudget {
+            tool_calls: 100,
+            max_ms: 60 * 60_000,
+            idle_ms,
+        }
+    }
+
+    // 真房：一条 `find /` 扫全盘，安静了五分钟，房间什么都不知道。
+    // 工具拿的必须是租约声明的窗口，不是基座自己发明的五分钟。
+    #[test]
+    fn a_running_tool_gets_the_declared_idle_window() {
+        let declared = budget(2 * 60_000);
+        let mut clock = TurnClock::start(&declared);
+        clock.open_tool(&declared);
+        let left = clock
+            .wait_until()
+            .saturating_duration_since(tokio::time::Instant::now());
+        assert!(left <= std::time::Duration::from_millis(2 * 60_000));
+        assert!(
+            left > std::time::Duration::from_millis(110_000),
+            "工具拿的是租约里的两分钟，不是基座自己的五分钟"
+        );
+    }
+
+    #[test]
+    fn a_shorter_declared_window_shortens_the_tool_ceiling_too() {
+        let declared = budget(30_000);
+        let mut clock = TurnClock::start(&declared);
+        clock.open_tool(&declared);
+        let left = clock
+            .wait_until()
+            .saturating_duration_since(tokio::time::Instant::now());
+        assert!(left <= std::time::Duration::from_millis(30_000));
+    }
+
+    #[test]
+    fn the_tool_stop_text_names_the_command_and_the_next_step() {
+        let declared = budget(2 * 60_000);
+        let mut clock = TurnClock::start(&declared);
+        clock.open_tool(&declared);
+        // 把工具到点时间拨到过去：只看措辞，不睡眠。
+        clock.tool_deadline = Some(tokio::time::Instant::now() - std::time::Duration::from_millis(1));
+        match clock.expired(&declared) {
+            ClockExpiry::Tool(text) => {
+                assert!(text.contains("一条命令 2 分钟没跑完"), "{text}");
+                assert!(text.contains("拆小"), "{text}");
+            }
+            _ => panic!("工具到期要报 Tool，不报别的"),
+        }
     }
 }

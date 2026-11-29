@@ -198,7 +198,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     for (const timer of timeoutTimers.values()) clearTimeout(timer)
     timeoutTimers.clear()
   }
-  const startStage = async (room, index, { note = '', rework = false, only = null } = {}) => {
+  const startStage = async (room, index, { note = '', rework = false, only = null, nonce = '' } = {}) => {
     const stage = room.stages[index]
     if (stage?.kind !== 'deliverable') return
     if (usageBudgetExceeded(room)) {
@@ -271,7 +271,9 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     }
     if (assignees.length === 0) throw new Error('这次分配没有可执行的成员')
     const parentAssignment = rework ? latestDispatchAssignment(store, roomId, index) : null
-    const reworkBeat = rework ? reworkBeatOf(store, roomId, index) : ''
+    // 重做的“这一拍”＝最近一条重做消息；平台自己的重派没有那条消息，就用调用方给的 nonce。
+    // 空 nonce 会和最初那次派活撞成同一个键，重派被去重吞掉（真房：回合被停后重派没发出去）。
+    const reworkBeat = rework ? (reworkBeatOf(store, roomId, index) || nonce) : nonce
     const workspaceCaps = workspaceOf(room).capabilities()
     if (assignees.length > 1 && workspaceCaps.merge !== true) {
       store.appendMessage(roomId, {

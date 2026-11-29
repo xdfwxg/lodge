@@ -407,7 +407,7 @@ async fn turn(
                             clock.close_tool(&ctx.budget);
                         }
                     } else if open_tools.insert(id.clone()) {
-                        clock.open_tool();
+                        clock.open_tool(&ctx.budget);
                     }
                     let output = update
                         .get("rawOutput")

@@ -165,7 +165,7 @@ test('a planner answer closes the decision handoff that carried it', async () =>
   assert.equal(store.readAssignment('as-dispatch').status, 'sent')
 })
 
-test('an amended example that the delivery does not meet goes back to the executor', async () => {
+test('an amended example that the delivery does not meet goes back to the planner, with the real output', async () => {
   // 真房：规划师把例子改成“退出码 0”这种句子、又换成 md5sum，平台照单全收，
   // 然后要等一步复核才发现对不上，来回两趟白跑四分钟。改契约的那一刻就验。
   const dir = mkdtempSync(join(tmpdir(), 'lodge-amend-probe-'))
@@ -190,6 +190,7 @@ test('an amended example that the delivery does not meet goes back to the execut
     },
     workers: ['executor'],
     repoPath: dir,
+    sourceRepo: dir,
     workspace: { provider: 'test-amend-probe' },
     worktrees: { verifier: dir },
     members: [
@@ -199,6 +200,11 @@ test('an amended example that the delivery does not meet goes back to the execut
     ],
   })
   const store = fakeStore(room)
+  // 改契约时平台要在这份交付的干净副本上验例子：先有一条结果证据，指着候选提交。
+  store.appendMessage('room-1', {
+    id: 'e1', kind: 'evidence', authorId: 'executor', ts: 1,
+    meta: { stage: 0, kind: 'result', candidate: 'cand-1', head: 'cand-1' },
+  })
   const sent = []
   const turns = createLiveTurns({
     store,
@@ -228,11 +234,96 @@ test('an amended example that the delivery does not meet goes back to the execut
   await turns.captureTurn({ reply: '改了', turnId: 't-amend', toolCalls: 1 }, 'bot-plan')
   await new Promise(resolve => setTimeout(resolve, 20))
   rmSync(dir, { recursive: true, force: true })
-  // 例子对不上现在的交付：退回执行官，而不是再起一轮复核。
-  assert.ok(store.messages.some(message => message.meta?.kind === 'example_unmet'))
+  // 例子对不上现在的交付：退给写例子的规划师，而不是让执行官去凑一个没验过的期望。
+  // 真房反例：规划师把 900x300 写成「900 900」，平台按「按例子改实现」派给执行官；
+  // 执行官为了找依据 `find /` 扫全盘，五分钟没有回音，整步白停。
+  assert.ok(store.messages.some(message => message.meta?.kind === 'example_written_unmet'))
   assert.ok(store.events.some(event => event.type === 'contract.example_mismatch'))
-  assert.ok(sent.some(item => item.memberId === 'executor'))
+  assert.ok(sent.some(item => item.memberId === 'planner'))
+  assert.equal(sent.some(item => item.memberId === 'executor'), false)
   assert.equal(sent.some(item => item.memberId === 'verifier'), false)
+  // 规划师拿到的必须是实测输出：他要照着它改，不是再猜一遍。
+  const toPlanner = sent.filter(item => item.memberId === 'planner').map(item => item.prompt).join('\n')
+  assert.match(toPlanner, /实际「a-b」/)
+  assert.match(toPlanner, /lodge_gate_amend_acceptance/)
+})
+
+test('an amended example that stays wrong twice goes to the person, not in circles', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-amend-stuck-'))
+  writeFileSync(join(dir, 'slug.mjs'), 'console.log("a-b")\n')
+  registerWorkspaceProvider('test-amend-stuck', {
+    capabilities: () => ({}),
+    isolatedCopy: () => ({ path: dir }),
+    removeIsolatedCopy: () => {},
+  })
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    stages: [{ title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it', clauseIds: ['c1'], assignees: ['executor'] }],
+    plan: {
+      contract: {
+        outcomes: [{
+          id: 'c1',
+          statement: '空格变成 -',
+          observable: 'slugify("a b") 得 a-b',
+          acceptance: { kind: 'evidence', examples: [{ input: 'node slug.mjs', expect: 'a-b' }] },
+        }],
+      },
+    },
+    workers: ['executor'],
+    repoPath: dir,
+    sourceRepo: dir,
+    workspace: { provider: 'test-amend-stuck' },
+    worktrees: { verifier: dir },
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+      { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
+    ],
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    id: 'e1', kind: 'evidence', authorId: 'executor', ts: 1,
+    meta: { stage: 0, kind: 'result', candidate: 'cand-1', head: 'cand-1' },
+  })
+  const sent = []
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+    runCommand: async () => ({ status: 'passed', exit: 0, stdout: 'a-b\n', output: '', durationMs: 1 }),
+  })
+  const amend = async turnId => {
+    turns.trackTool({
+      kind: 'activity',
+      turnId,
+      tool: {
+        id: `call-${turnId}`,
+        name: 'mcp__lodge_gate__amend_acceptance',
+        input: JSON.stringify({
+          outcomeId: 'c1',
+          kind: 'evidence',
+          examples: [{ input: 'node slug.mjs', expect: 'b-a' }],
+        }),
+      },
+    })
+    await turns.captureTurn({ reply: '改了', turnId, toolCalls: 1 }, 'bot-plan')
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  await amend('t-1')
+  await amend('t-2')
+  await amend('t-3')
+  rmSync(dir, { recursive: true, force: true })
+  // 问到第二次仍是同一个错误例子：不再绕圈，交给人定。
+  assert.ok(store.messages.some(message => message.meta?.kind === 'example_stuck'))
+  assert.ok(store.events.some(event => event.type === 'contract.example_stuck'))
+  assert.equal(sent.filter(item => item.memberId === 'planner').length, 2)
+  assert.equal(sent.some(item => item.memberId === 'executor'), false)
 })
 
 test('a lead plan call hands the proposal to the platform without an @', async () => {

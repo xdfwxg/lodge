@@ -4,6 +4,33 @@ import { buildMemberHandoff } from '../delivery/member-handoff.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { humanLabelOf } from '../../../human-name.js'
 
+// 平台已经量过的事，别让执行官再猜：同一阶段上一次复核在这份交付上跑出来的结果，
+// 按契约条目标回原处。重做、重派读的是同一份事实，不再各自拼一段“上次怎么了”。
+const measurementsOf = (messages, index) => {
+  const verdict = [...(messages ?? [])].reverse().find(message => (
+    message?.kind === 'verdict' &&
+    (message.meta?.stage ?? -1) === index &&
+    Array.isArray(message.meta?.acceptanceChecks)
+  ))
+  return Array.isArray(verdict?.meta?.acceptanceChecks) ? verdict.meta.acceptanceChecks : []
+}
+
+const measuredLines = (checks, id) => {
+  const check = checks.filter(item => item?.id === id).at(-1)
+  if (check === undefined) return []
+  const label = check.status === 'passed'
+    ? '通过'
+    : check.status === 'failed'
+      ? `没跑绿${Number.isInteger(check.exit) ? `（退出码 ${check.exit}）` : ''}`
+      : '没跑成'
+  const lines = [`  平台上次在这份交付上跑过：${sanitizeUntrusted(check.command ?? '契约例子', 200)} → ${label}`]
+  const failures = Array.isArray(check.exampleProbe?.failures) ? check.exampleProbe.failures : []
+  for (const failure of failures.slice(0, 2)) {
+    lines.push(`    例子没对上：${sanitizeUntrusted(failure.input ?? '', 160)} → 期望「${sanitizeUntrusted(failure.expect ?? '', 120)}」，实际「${sanitizeUntrusted(failure.actual ?? '', 120)}」`)
+  }
+  return lines
+}
+
 // 执行官的阶段交接包：由代码装配，规划师只决定交给谁，不转述事实。
 export const studioWorkerPrompt = ({
   room,
@@ -30,6 +57,7 @@ export const studioWorkerPrompt = ({
   const packageClauses = [...new Set(assignedPackages.flatMap(item => (
     Array.isArray(item?.clauseIds) ? item.clauseIds : []
   )).filter(Boolean))]
+  const measurements = measurementsOf(messages, index)
   return [
     `阶段 ${index + 1}「${sanitizeUntrusted(stage.title, 120)}」。这一步要交付：${sanitizeUntrusted(stage.deliverable ?? room.goal ?? '', 500)}`,
     ...(clauses.length === 0
@@ -49,6 +77,7 @@ export const studioWorkerPrompt = ({
           ...(outcome.acceptance?.kind === 'judgment'
             ? [`  人怎么判：${sanitizeUntrusted(outcome.acceptance.why, 300)}`]
             : []),
+          ...measuredLines(measurements, outcome.id),
         ].join('\n')),
         ...((contract.boundaries ?? []).length === 0 ? [] : [`边界：${contract.boundaries.map(item => sanitizeUntrusted(item, 200)).join('；')}`]),
         ...((contract.nonGoals ?? []).length === 0 ? [] : [`不做：${contract.nonGoals.map(item => sanitizeUntrusted(item, 200)).join('；')}`]),

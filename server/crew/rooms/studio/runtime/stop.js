@@ -3,7 +3,7 @@ import { evidenceView } from '../../../evidence.js'
 // 「停没停」的总规则在 crew/stop.js；这里只回答“工作室的阶段此刻缺什么”。
 import { memberDisplayName } from '../../../members/labels.js'
 import { dispatchFrom } from '../../../assignment-projections.js'
-import { platformBusy, recentlyActive } from '../../../in-flight.js'
+import { lostAssignmentOf, platformBusy, recentlyActive } from '../../../in-flight.js'
 import { latestReviewTimeout, reviewState, reworkFloor, verifierIds } from '../acceptance/verifiers.js'
 import { REVIEW_START_TIMEOUT } from './turn-utils.js'
 import { DECISION_STATUS } from '../../../../../shared/decision.js'
@@ -55,6 +55,18 @@ export const studioStop = (room, messages = []) => {
         label: '我没能把这步验收完',
         detail: '已经自动重试过一次；再试一次，或者交给你看看。',
       }
+    }
+  }
+  // 交接发出去两分钟，那位成员既没在忙、也没有任何动静：这不是“在做”，是丢了。
+  // 不认这一条，一份停住的交接会让房间一直显示进行中（真房：晾了十五分钟才等到租约超时）。
+  const lost = lostAssignmentOf(room, messages)
+  if (lost !== null) {
+    const name = typeof lost.toMemberId === 'string' ? memberDisplayName(room, lost.toMemberId) : ''
+    return {
+      kind: 'stalled',
+      stage: index,
+      label: '这一步停住了',
+      detail: name === '' ? '派出去的活两分钟没有动静；点“继续”，我再派一次。' : `${name}那边没有接上；点“继续”，我再派一次。`,
     }
   }
   // 成员还在忙时，这一步没有轮到人来决定。

@@ -8,6 +8,7 @@ import { runProof } from '../delivery/proof-runner.js'
 import { addedFilesOf, allowedFilesFor, filesOutsidePackage, reservedFilesFor } from '../delivery/write-boundary.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { PROOF_DIR, PROOF_FILE } from '../../../../../shared/proof.js'
+import { BLOCKED_REASON } from '../../../../../shared/states.js'
 
 // 执行官交回一步的结果：平台只负责把候选提交、diff 和文件清单固定下来，
 // 再把结果交给验收员。怎么验证、验什么，由验收员按房间目标自己决定。
@@ -251,6 +252,12 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     try {
       await review.request(stageIndex, recheck ? { recheck: true } : {})
     } catch (error) {
+      // 平台自己没把复核发出去：当场把这一步标成等人，别让房间继续显示“进行中”。
+      store.updateRound(roomId, current => {
+        if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON['review-start']) return null
+        current.blocked = { stage: stageIndex, reason: BLOCKED_REASON['review-start'], at: Date.now() }
+        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON['review-start'] } }] }
+      })
       systemNotice({ store, roomId, text: '结果已经好了，但没能叫验收员来看；待处理。', error })
     }
   }

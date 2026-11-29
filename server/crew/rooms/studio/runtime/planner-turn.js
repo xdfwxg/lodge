@@ -29,6 +29,34 @@ export const closeDecisionHandoff = ({ store, roomId, stageIndex, memberId, turn
   }
 }
 
+// 例子没对上、规划师又问人要输出：这是平台已经递过的事实，不该停下来等人。
+// 递一次提醒；同一份证据上第二次再问，才按原来的问题流程暂停。
+const askedForExampleOutput = ({ store, roomId, stageIndex, sendToMember, lead }) => {
+  const messages = store.readMessages(roomId) ?? []
+  const routed = messages.map((message, index) => ({ message, index }))
+    .filter(item => item.message?.meta?.kind === 'example_routed' && (item.message.meta.stage ?? 0) === stageIndex)
+    .at(-1)
+  if (routed === undefined) return false
+  const after = messages.slice(routed.index + 1)
+  if (after.some(message => ['contract.amended', 'example_stuck', 'example_requestioned'].includes(message?.meta?.kind))) return false
+  store.appendMessage(roomId, {
+    kind: 'system',
+    text: '规划师要的输出平台已经给过了；已经把那份例子事实再递给它一次。',
+    meta: { kind: 'example_requestioned', stage: stageIndex },
+  })
+  const example = routed.message.meta
+  const prompt = [
+    '不要在群里问人要命令输出：例子的「期望 / 实际」平台已经原样给过你了，就是上面那条路由里的内容。',
+    '只能选一条：实现没做到就 lodge_gate_submit_decision（decision 写 rework，说清怎么算做到）；例子写错了就 lodge_gate_amend_acceptance，把 expect 改成命令原样打印出来的字。',
+    '不要再问人，也不要让执行官贴输出。',
+    INTERNAL_PROMPT_MARKER,
+  ].join('\n')
+  if (typeof sendToMember === 'function' && typeof lead === 'string' && lead !== '') {
+    void Promise.resolve(sendToMember(lead, prompt)).catch(() => {})
+  }
+  return true
+}
+
 export const handlePlannerTurn = async (deps) => {
   const {
     store, roomId, emit, state, room, memberId, turn, turnId, calls, role, leadTurn,
@@ -180,6 +208,16 @@ export const handlePlannerTurn = async (deps) => {
       const question = askQuestionOf(calls, { at: Number.isFinite(turn?.at) ? turn.at : Date.now() })
       if (question !== null) {
         state.capturedTurns.add(turnId)
+        // 例子没对上时，平台已经把“期望 vs 实际”原样给过规划师。这时再问人要输出，
+        // 问的是一件平台已经答过的事——不暂停房间，把同一份事实再递一次，并说清下一步。
+        const asked = askedForExampleOutput({
+          store,
+          roomId,
+          stageIndex: room === null ? 0 : deliverableStageIndex(room),
+          sendToMember,
+          lead: memberId,
+        })
+        if (asked) return
         const open = typeof room.openQuestion === 'string' && room.openQuestion.trim() !== ''
         if (!open && room.pendingDecision?.status !== 'open') {
           const updated = store.updateRound(roomId, current => {

@@ -104,6 +104,33 @@ test('read-only copies never receive tracked env secrets', () => {
   }
 })
 
+test('a review copy whose worktree metadata is gone rebuilds itself', () => {
+  // 真房：验收员的 .git/worktrees 元数据不见了，git 报 not a git repository，
+  // 复核请求发不出去，交付明明做对了，房间却停成“待处理”。
+  // 复核副本是派生状态：坏了就从源仓库重建，不把房间停掉。
+  const sourceRepo = repo()
+  const worktreeRoot = mkdtempSync(join(tmpdir(), 'crew-worktrees-'))
+  const previous = process.env.CREW_WORKTREE_ROOT
+  process.env.CREW_WORKTREE_ROOT = worktreeRoot
+  let workspaces = null
+  try {
+    workspaces = prepareRoom({ source: sourceRepo, short: 'repair1', members: membersFor('delivery-triad') })
+    const verifier = workspaces.members.verifier.path
+    rmSync(join(sourceRepo, '.git', 'worktrees', 'verifier'), { recursive: true, force: true })
+    const copy = refreshReviewCopy({ path: verifier, branch: workspaces.branches.executor, source: sourceRepo })
+    assert.equal(copy.repaired, true)
+    assert.equal(existsSync(join(verifier, 'README.md')), true)
+    // 重建之后是正常的复核副本：再刷新一次不需要修。
+    assert.equal(refreshReviewCopy({ path: verifier, branch: workspaces.branches.executor, source: sourceRepo }).repaired, false)
+  } finally {
+    if (workspaces !== null) cleanupRoom({ source: sourceRepo, workspaces })
+    if (previous === undefined) delete process.env.CREW_WORKTREE_ROOT
+    else process.env.CREW_WORKTREE_ROOT = previous
+    rmSync(sourceRepo, { recursive: true, force: true })
+    rmSync(worktreeRoot, { recursive: true, force: true })
+  }
+})
+
 test('a member worktree resets to the stage base before a rework', () => {
   const sourceRepo = repo()
   const worktreeRoot = mkdtempSync(join(tmpdir(), 'crew-worktrees-'))
