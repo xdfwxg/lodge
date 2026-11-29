@@ -14,6 +14,24 @@ const instance = (id, engine, model) => ({
 const stages = files => [{ packages: [{ files }] }]
 const executors = [{ engine: 'claude', model: 'x' }]
 
+test('a pinned verifier model is used as given, and wins over the fast default', () => {
+  const instances = [
+    { ...instance('claude', 'claude', ''), models: { default: '', options: [], source: 'cli', fast: 'fast-model' } },
+    instance('pi', 'pi', 'exec/model'),
+  ]
+  const exec = [{ engine: 'pi', model: 'exec/model' }]
+  const low = planVerifierCrew({
+    stages: [{ packages: [{ files: ['src/a.js'] }] }],
+    executors: exec,
+    instances,
+    prefer: { engine: 'claude', model: 'pinned-model' },
+  })
+  // 点名的模型必须真的用上：以前只认引擎，模型被换回引擎默认。
+  assert.equal(low.verifiers[0].engine, 'claude')
+  assert.equal(low.verifiers[0].model, 'pinned-model')
+  assert.equal(low.verifiers[0].fast, undefined)
+})
+
 test('a low-risk room verifies with the engine fast model, a strong one does not', () => {
   const instances = [
     { ...instance('claude', 'claude', ''), models: { default: '', options: [], source: 'cli', fast: 'fast-model' } },

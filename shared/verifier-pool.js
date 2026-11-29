@@ -85,21 +85,24 @@ export const mergeVerifierPools = (base, next) => {
 const percent = value => `${Math.round(value * 100)}%`
 
 // 返回 { error } 拦截一位验收员，或 { warning } 说明它还没有足够的实测样本。
-export const verifierPoolIssue = ({ pool, engine, model }) => {
+// `declared`：这个模型是引擎自己声明的默认/小快模型，不是人点名的。
+// 人点名一个模型，提醒它没被测试过是事实；平台自己按风险分配的模型，提醒只是噪音。
+export const verifierPoolIssue = ({ pool, engine, model, declared = false }) => {
   const parsed = parseVerifierPool(pool)
   if (parsed === null) return {}
   const key = verifierKeyOf({ engine, model })
   if (key === '') return {}
   const entry = parsed.models[key]
   if (entry === undefined) {
-    return { warning: `验收员 ${engine}:${model} 还没有实测记录；这一轮只能按未实测处理。` }
+    if (declared) return {}
+    return { warning: `验收员 ${engine}:${model} 还没有测过；这一轮不拿它当质量依据。` }
   }
   if (entry.status === 'excluded') {
     const rate = typeof entry.falsePassRate === 'number' ? percent(entry.falsePassRate) : '未知'
     return { error: `验收员 ${engine}:${model} 的探针误放率是 ${rate}，超过 ${percent(POOL_MAX_FALSE_PASS_RATE)}；换一位验收员。` }
   }
   if (entry.status === 'insufficient') {
-    return { warning: `验收员 ${engine}:${model} 的实测样本还不够（缺陷 ${entry.defectSamples}/${POOL_MIN_DEFECT_SAMPLES}、对照 ${entry.cleanSamples}/${POOL_MIN_CLEAN_SAMPLES}）；这一轮按未充分实测处理。` }
+    return { warning: `验收员 ${engine}:${model} 测过的次数还不够（缺陷 ${entry.defectSamples}/${POOL_MIN_DEFECT_SAMPLES}、对照 ${entry.cleanSamples}/${POOL_MIN_CLEAN_SAMPLES}）；这一轮的结论不拿它当质量依据。` }
   }
   return {}
 }

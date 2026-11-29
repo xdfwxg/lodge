@@ -207,7 +207,13 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   }
   const poolWarnings = []
   for (const verifier of verifierCrew) {
-    const issue = verifierPoolIssue({ pool, engine: verifier.engine, model: verifier.model })
+    // 平台按风险自己挑的小快模型不需要“没测过”的提醒：那是它的默认值，不是人的决定。
+    const issue = verifierPoolIssue({
+      pool,
+      engine: verifier.engine,
+      model: verifier.model,
+      declared: verifier.fast === true,
+    })
     if (issue.error !== undefined) { await reject(issue.error); return }
     if (issue.warning !== undefined) poolWarnings.push(issue.warning)
   }

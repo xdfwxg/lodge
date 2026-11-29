@@ -27,6 +27,8 @@ const modelOf = item => (typeof item?.models?.default === 'string' ? item.models
 // 点名的模型可以在默认里，也可以在这台机器给出的清单里（claude 只报 source: cli）。
 const offersModel = (item, model) => {
   if (typeof model !== 'string' || model === '') return true
+  // 模型由 CLI 自己配置的引擎（claude）列不出清单：点名的模型原样交给它，不在这里否掉。
+  if (item?.models?.source === 'cli' || item?.models?.fast === model) return true
   const offered = [modelOf(item), ...(Array.isArray(item?.models?.options)
     ? item.models.options.map(option => (typeof option?.id === 'string' ? option.id : ''))
     : [])]
@@ -63,9 +65,16 @@ export const planVerifierCrew = ({ stages, contract = null, executors = [], inst
     return { error: '这台机器上没有可用的验收员模型；先装一个能读文件、跑命令的 Agent。' }
   }
   // 人可以在建房时点名验收员（评测、专用机器）：点到了就用它，没点到仍按上面的规则挑。
-  const preferred = prefer === null || typeof prefer?.engine !== 'string'
+  const preferredMatch = prefer === null || typeof prefer?.engine !== 'string'
+    ? undefined
+    : candidates.find(item => item.engine === prefer.engine && offersModel(byId.get(item.engine) ?? {}, prefer.model))
+  // 点名的模型要真的用上：以前找到引擎就把它放进去，模型字段被换成引擎默认，--verifier-model 形同虚设。
+  // 点名的模型永远优先于风险分级：那是人的明确要求，不是默认值。
+  const preferred = preferredMatch === undefined
     ? null
-    : candidates.find(item => item.engine === prefer.engine && offersModel(byId.get(item.engine) ?? {}, prefer.model)) ?? null
+    : (typeof prefer.model === 'string' && prefer.model.trim() !== ''
+      ? { ...preferredMatch, model: prefer.model.trim(), fast: false }
+      : preferredMatch)
   const ordered = preferred === null ? candidates : [preferred, ...candidates.filter(item => item !== preferred)]
   const picked = []
   const usedVendors = new Set()
@@ -85,7 +94,9 @@ export const planVerifierCrew = ({ stages, contract = null, executors = [], inst
   // 判什么早就由“平台判得了吗”定死了，这里只决定用多贵的脑子。高风险一步不动。
   const useFast = !strongVerifierOf(stages, contract)
   const verifiers = picked.map((candidate, index) => {
-    const fast = useFast && index === 0 && candidate.fast !== '' && candidate.fast !== candidate.model
+    // 点名给过模型的（fast: false）不再替换成小快模型；只有引擎自己声明的才换。
+    const fast = useFast && index === 0 &&
+      typeof candidate.fast === 'string' && candidate.fast !== '' && candidate.fast !== candidate.model
     return {
       engine: candidate.engine,
       model: fast ? candidate.fast : candidate.model,
