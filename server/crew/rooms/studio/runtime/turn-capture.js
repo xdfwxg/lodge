@@ -363,6 +363,19 @@ export const createTurnCapture = ({
             only: [memberId],
             rework: assignment.reason === 'rework',
           })
+          // 重派必须真的落地：没有一份活的交接，这一步就是停住了，不能再让人干等。
+          // 真房两次：重派返回了，什么都没有发生，房间等到派活超时（十五分钟）。
+          const live = activeDispatch(store, roomId, stageIndex)
+            .some(item => ['created', 'sent', 'working'].includes(item.status))
+          if (!live) {
+            store.appendEvent(roomId, 'stage.retry_lost', { stage: stageIndex, memberId })
+            store.appendMessage(roomId, {
+              kind: 'system',
+              text: '平台重派没有落地；这一步停住了，点“继续”我再派一次。',
+              meta: { kind: 'stalled', stage: stageIndex },
+            })
+            emit?.('room', store.readRoom(roomId))
+          }
         } catch (error) {
           systemNotice({ store, roomId, text: '平台重派也没成功；这一步等你处理。', error })
         }

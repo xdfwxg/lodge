@@ -317,8 +317,11 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       environment: room.workspaceEnv?.[worker],
     })
     const from = leadMemberOf(room)?.id ?? 'you'
-    // 正常派活不再叫规划师重复说话：计划已经说了做什么。只有重做需要规划师补一句决定。
-    if (typeof askPlanner === 'function' && rework) {
+    // 正常派活不再叫规划师重复说话：计划已经说了做什么。
+    // 只有重做**带着新的决定**（退回理由）时才让规划师补一句；平台自己的重派
+    // （回合没跑完、例子对不上）没有新决定可补——问一句只会多一回合，还可能问完没人接。
+    // 真房：重派先问了规划师，那一问没起来，房间干等十五分钟到派活超时。
+    if (typeof askPlanner === 'function' && rework && note.trim() !== '') {
       const assigneeNames = assignees.map(id => memberDisplayName(room, id)).join('、')
       const history = historyBriefOf({ store, room, query: stage?.title ?? room.goal, before: Date.now() })
       if (history.messageIds.length > 0) {

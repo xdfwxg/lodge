@@ -54,6 +54,16 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     const existing = store.readAssignment(deliveryKey, roomId)
     // 已经交回或正在做的交接不再重复唤醒；同一次交接只发一次。
     if (existing !== null && ['sent', 'working', 'reported', 'passed', 'rejected', 'cancelled'].includes(existing.status)) {
+      // 被去重吞掉的一次接力必须留痕：真房两次「再派一次」之后什么都没有，
+      // 正是没有这条记录，只能靠十五分钟超时猜。
+      store.appendEvent(roomId, 'handoff.deduped', {
+        stage: index,
+        to,
+        reason,
+        nonce,
+        existing: existing.status,
+        assignmentId: existing.id,
+      })
       return existing
     }
     // 只有“送达失败”的那条能重开；工作失败（超时、没产出、退回）是另一拍。

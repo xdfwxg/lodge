@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { engineReady } from '../../../../../shared/engine-readiness.js'
 import { executorsNeeded, pathsOf, writesPath } from '../../../../../shared/crew-proposal.js'
@@ -89,7 +91,12 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     return
   }
   // 包漏掉目标里点名的文件时当场退回：等执行官写完再被边界退回，会白烧一轮复核。
-  const named = goalPathsOf(room.goal)
+  // 已经存在的文件不在此列：目标是“原图不要改”“检查：node tools/check.mjs”这类输入，
+  // 把它们算成要写的文件，一份对的方案会被当成漏项退回去（真房：切图连退三次，一次点的是原图和检查脚本）。
+  const repoRoot = typeof room.repoPath === 'string' && room.repoPath !== '' ? room.repoPath : ''
+  const named = goalPathsOf(room.goal).filter(path => (
+    repoRoot === '' || !existsSync(join(repoRoot, path))
+  ))
   const planned = new Set(proposal.plan.stages.flatMap(stage => (
     Array.isArray(stage.packages) ? stage.packages : []
   ).flatMap(pkg => (Array.isArray(pkg.files) ? pkg.files : []).map(goalFileOf))))

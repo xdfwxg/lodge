@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { createStore } from '../../../store.js'
+import { registerWorkspaceProvider } from '../../../workspace/index.js'
 import { createAssignment, transitionAssignment } from '../../../assignments.js'
 import { createStageStarter } from './stage.js'
 
@@ -49,6 +50,42 @@ const waitFor = async (check, label, tries = 100) => {
   }
   throw new Error(`timeout: ${label}`)
 }
+
+test('a platform retry sends the work again instead of asking the planner', async () => {
+  // 真房两次：执行官回合没交回结果，平台写「平台再派一次」，然后什么都没有——
+  // 房间干等到派活超时（十五分钟）。重派没有新决定可补，直接发给执行官。
+  const ctx = setup()
+  registerWorkspaceProvider('test-retry', {
+    capabilities: () => ({}),
+    head: () => 'test-head',
+    manifest: () => [],
+  })
+  ctx.store.updateRoom('room-1', current => {
+    current.workspace = { provider: 'test-retry' }
+    return { events: [] }
+  })
+  try {
+    const calls = []
+    const starter = createStageStarter({
+      store: ctx.store,
+      roomId: 'room-1',
+      emit: () => {},
+      handoff: { trigger: async payload => { calls.push(payload); return { id: 'a-retry' } } },
+      askPlanner: async () => { calls.push({ planner: true }) },
+      integrate: async () => {},
+      enqueue: task => task(),
+    })
+    await starter.startStage(ctx.store.readRoom('room-1'), 0, { only: ['worker'], rework: true })
+    assert.equal(calls.some(item => item.planner === true), false, 'no planner turn for a plain retry')
+    const handoff = calls.find(item => item.to === 'worker')
+    assert.ok(handoff, 'the retry really hands the work to the executor')
+    assert.equal(handoff.reason, 'rework')
+  } finally {
+    ctx.store.db.close()
+    rmSync(ctx.dataDir, { recursive: true, force: true })
+    rmSync(ctx.repo, { recursive: true, force: true })
+  }
+})
 
 test('a stage deadline measures silence: a member that keeps working is not stopped', async () => {
   const ctx = setup()

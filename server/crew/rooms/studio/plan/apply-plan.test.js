@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { createPlanApplier } from './apply-plan.js'
 
@@ -102,6 +105,32 @@ test('a package that omits a file named in the goal is refused before anyone is 
   assert.match(told.text, /tools\/check\.mjs/)
   assert.deepEqual(ctx.room.members.map(member => member.role), ['lead'])
   assert.deepEqual(ctx.started, [])
+})
+
+test('a file that already exists is an input, not a missing deliverable', async () => {
+  // 真房：切图目标里点名了原图和检查脚本，两者本来就在仓库里，方案因此被连退两次。
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-plan-inputs-'))
+  mkdirSync(join(dir, 'assets'), { recursive: true })
+  writeFileSync(join(dir, 'assets', 'sheet.png'), 'png')
+  mkdirSync(join(dir, 'tools'), { recursive: true })
+  writeFileSync(join(dir, 'tools', 'check.mjs'), 'console.log("ok")\n')
+  const ctx = setup(undefined, {})
+  ctx.room.repoPath = dir
+  ctx.room.goal = '把 assets/sheet.png 切成 assets/slice-01.png；原图不要改；检查：node tools/check.mjs'
+  await ctx.applier('room-1', proposal({
+    plan: {
+      done: ['能跑'],
+      stages: [{
+        title: '实现',
+        deliverable: '切片都在',
+        clauseIds: ['out'],
+        packages: [{ title: '切片', files: ['assets/slice-01.png'], clauseIds: ['out'] }],
+      }],
+    },
+  }))
+  rmSync(dir, { recursive: true, force: true })
+  // 已存在的 sheet.png / tools/check.mjs 不算漏项：只有新产出的切片要在包里。
+  assert.equal(ctx.sent.some(item => /没有落进任何工作包/.test(item.text ?? '')), false)
 })
 
 test('a plan that covers every file named in the goal opens the crew', async () => {
