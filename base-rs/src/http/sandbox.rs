@@ -106,7 +106,6 @@ pub async fn run(
         allow_work_write: true,
         engine_binary: None,
         mcp_reads: Vec::new(),
-        mcp_writes: Vec::new(),
         local_ports: Vec::new(),
         // 平台自己跑检查，不带引擎会话。
         session_home: None,

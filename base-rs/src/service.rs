@@ -259,7 +259,6 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     // 平台自己的 MCP 服务器脚本可能放在产品目录里：严格档要放行服务器声明的读根，
     // 否则服务器起不来，工具在列表里但一调就报错（真房：规划师拿不到判定工具）。
     let mut mcp_reads: Vec<std::path::PathBuf> = Vec::new();
-    let mut mcp_writes: Vec<std::path::PathBuf> = Vec::new();
     for name in lease_mcp_servers(&settings) {
         match app.store.mcp_server(&name) {
             Ok(Some(mut server)) => {
@@ -267,13 +266,6 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
                     for root in roots {
                         if let Some(path) = root.as_str().filter(|path| !path.is_empty()) {
                             mcp_reads.push(std::path::PathBuf::from(path));
-                        }
-                    }
-                }
-                if let Some(roots) = server.get("writeRoots").and_then(Value::as_array) {
-                    for root in roots {
-                        if let Some(path) = root.as_str().filter(|path| !path.is_empty()) {
-                            mcp_writes.push(std::path::PathBuf::from(path));
                         }
                     }
                 }
@@ -327,7 +319,6 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             allow_work_write: work_copy_writable(&settings),
             engine_binary: engine_binary.clone(),
             mcp_reads: mcp_reads.clone(),
-            mcp_writes: mcp_writes.clone(),
             local_ports,
             // 每位成员一份会话目录：同一个线程的下一个回合接着上一回合说。
             // 它在基座数据目录里；沙箱只放开这一份，其余仍读不到。
@@ -406,8 +397,6 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
                         &server,
                         &exe,
                         &spill,
-                        crate::mcp_gate::DEFAULT_BUDGET,
-                        crate::mcp_gate::DEFAULT_TOOL_CAP,
                         bridge.as_deref(),
                     )
                 };

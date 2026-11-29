@@ -2,7 +2,8 @@
 import { createInterface } from 'node:readline'
 
 const BIG = 'x'.repeat(20_000)
-const NOTE = '落盘检查用：0123456789'.repeat(200)
+// 默认预算 8000 字：这条也要超过去，才测得到“每个长结果各落一份”。
+const NOTE = '落盘检查用：0123456789'.repeat(700)
 const send = value => process.stdout.write(`${JSON.stringify(value)}\n`)
 
 createInterface({ input: process.stdin }).on('line', line => {

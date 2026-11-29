@@ -12,6 +12,7 @@ import { rememberAcceptanceChecks } from '../suite.js'
 import { systemNotice } from '../../../../notices.js'
 import { amendAcceptancePrompt } from '../amend-prompt.js'
 import { createHash } from 'node:crypto'
+import { CHECK_RED } from '../proofs.js'
 import { exampleMismatchPrompt } from '../example-prompt.js'
 
 // 这几条例子的身份：改过例子就是另一个问题，交接不能被上一问的去重挡住。
@@ -20,6 +21,18 @@ const examplesFingerprint = examples => createHash('sha256')
   .digest('hex')
   .slice(0, 10)
 import { OWNER, ownerOfFacts, rejectionFactsOf } from './owners.js'
+
+// 同一份检查、同样的输出再次跑红，说明再退一次也不会变：这一步该交给人。
+// 只认平台亲手跑出来的红（平台拒收），验收员的判定不参与这条。
+export const checkFingerprintOf = acceptance => {
+  const red = (Array.isArray(acceptance) ? acceptance : []).filter(CHECK_RED)
+  if (red.length === 0) return ''
+  const digest = text => createHash('sha256').update(String(text ?? '').slice(-200)).digest('hex').slice(0, 12)
+  const parts = red
+    .map(item => `${item.command ?? ''}|${item.exit ?? ''}|${digest(item.output)}`)
+    .sort()
+  return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16)
+}
 
 // 一票落下之后，这一轮复核去哪：人还没凑齐就等；凑齐了通过就进下一步/交付，退回就派返工或交给人。
 // 平台在这里只做一次裁决，其余地方（发起、单票、计时）都已经把事实写好。
@@ -377,6 +390,30 @@ export const settleReview = ({
           ...problemLines,
           '先把这些检查加成测试用例（期望值按目标原话写），再改实现，直到它们全绿。',
         ].join('\n')
+      const platformRejected = typeof judgment.platformRejected === 'string' && judgment.platformRejected !== ''
+      const fingerprint = platformRejected ? checkFingerprintOf(pending.acceptance) : ''
+      // 同一份检查、同样的输出已经退过一次：再退一次也不会变，交给人定。
+      if (fingerprint !== '') {
+        const prior = (store.readMessages(roomId) ?? []).filter(message => (
+          message.kind === 'rework' &&
+          message.meta?.stage === pending.stage &&
+          message.meta?.source === 'platform' &&
+          message.meta?.checkFingerprint === fingerprint
+        ))
+        if (prior.length >= 1) {
+          store.appendEvent(roomId, 'review.check_stuck', { stage: pending.stage, fingerprint })
+          store.appendMessage(roomId, {
+            kind: 'system',
+            text: '同一条检查两次以同样的方式跑红；这一步交给你定：改契约、换检查，或者退回重做。',
+            meta: { kind: 'check_stuck', stage: pending.stage },
+          })
+          store.updateRound(roomId, current => {
+            current.blocked = { stage: pending.stage, reason: 'check-stuck', at: Date.now() }
+            return { events: [{ type: 'stage.blocked', payload: { stage: pending.stage, reason: 'check-stuck' } }] }
+          })
+          return true
+        }
+      }
       // 返工账本要留下这一笔：预算计数和后续复核的 floor 都只认 rework。
       const reworkNote = store.appendMessage(roomId, {
         kind: 'rework',
@@ -385,7 +422,8 @@ export const settleReview = ({
         meta: {
           stage: pending.stage,
           // 平台亲手跑出来的拒收（证明跑不起来、反例跑红）记在平台名下，不写成验收员的判定。
-          source: typeof judgment.platformRejected === 'string' && judgment.platformRejected !== '' ? 'platform' : 'verifier',
+          source: platformRejected ? 'platform' : 'verifier',
+          ...(fingerprint === '' ? {} : { checkFingerprint: fingerprint }),
           note,
           verdictId: verdictMessage.id,
         },

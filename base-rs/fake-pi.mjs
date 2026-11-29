@@ -44,7 +44,8 @@ const reply = text => {
   // pi 会推 UI 状态；它不是提问，驱动不能因此收掉回合。
   write({ type: 'extension_ui_request', id: 'status', method: 'setStatus', status: 'working' })
   write({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: text } })
-  write({ type: 'message_end', message: { role: 'assistant', usage } })
+  // 真 pi 会在 message 上带 provider/model；假 pi 也带一个，驱动才测得出来。
+  write({ type: 'message_end', message: { role: 'assistant', api: 'anthropic-messages', provider: 'fake', model: 'fake-pi-model', usage } })
   write({ type: 'turn_end', message: { stopReason: 'stop' } })
   write({ type: 'agent_end' })
   write({ type: 'agent_settled', aborted: false })
@@ -135,6 +136,14 @@ lines.on('line', line => {
     if (body.includes('活动')) {
       // 工具活动：开始与结束各一条，结束带回执（判定工具靠它取完整入参）。
       write({ type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'mcp__lodge_gate__submit_plan', args: { why: '契约' } })
+      // 进行中的部分输出：真 pi 每有输出就发一帧，基座把它落成一条活动更新。
+      write({
+        type: 'tool_execution_update',
+        toolCallId: 'call-1',
+        toolName: 'mcp__lodge_gate__submit_plan',
+        args: { why: '契约' },
+        partialResult: { content: [{ type: 'text', text: '正在提交' }] },
+      })
       write({
         type: 'tool_execution_end',
         toolCallId: 'call-1',

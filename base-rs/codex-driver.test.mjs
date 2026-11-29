@@ -172,9 +172,11 @@ try {
   await waitSince(from, list => list.some(message => message.kind === 'digest'), 'tool turn digest')
   const toolDigest = (await digestSince(from)).digest
   assert.equal(toolDigest.stopReason, 'completed')
+  // 回执带的是这次提交的全量入参：上层不用再另开一条文件通道去取。
   assert.deepEqual(toolDigest.receipt.submissions, [{
     tool: 'mcp__lodge_gate__submit_plan',
     submissionId: 'sub-9',
+    input: '{"stages":[{"title":"一步"}]}',
   }])
   assert.equal(toolDigest.receipt.closure.submitted, true, '闭环能看到交回')
   const toolMessages = (await messages()).slice(from)

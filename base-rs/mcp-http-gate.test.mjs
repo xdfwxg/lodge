@@ -42,8 +42,6 @@ const child = spawn(bin, ['--mcp-gate'], {
     LODGE_MCP_UPSTREAM: upstream,
     LODGE_MCP_NAME: 'remote',
     LODGE_MCP_SPILL_DIR: spill,
-    LODGE_MCP_BUDGET: '1000',
-    LODGE_MCP_TOOL_CAP: '2',
   },
   stdio: ['pipe', 'pipe', 'inherit'],
 })
@@ -94,7 +92,7 @@ try {
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
 
   const list = await request('tools/list', {})
-  assert.equal(list.result.tools.length, 3, '远端三个工具封顶两个，另加一个读回工具')
+  assert.equal(list.result.tools.length, 4, '远端三个工具 + 一个读回工具')
   assert.equal(list.result.tools.at(-1).name, 'lodge_mcp_read')
 
   const small = await request('tools/call', { name: 'small', arguments: {} })

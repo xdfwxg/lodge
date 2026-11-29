@@ -245,6 +245,13 @@ try {
   assert.equal(activity.message.ok, true)
   assert.match(String(activity.message.tool.input), /契约/)
   assert.equal(typeof activity.message.turnId, 'string')
+  // 进行中的部分输出落成一条活动更新：没有 ok（还在跑），但能看到正在打的字。
+  const partial = events.find(event => event.type === 'message'
+    && event.message?.kind === 'activity'
+    && event.message?.tool?.name === 'mcp__lodge_gate__submit_plan'
+    && event.message?.tool?.output === '正在提交')
+  assert.ok(partial, 'a partial tool output reaches the room')
+  assert.equal(partial.message.ok, undefined, 'a running tool has no verdict yet')
 
   // 回合回执：实际生效的租约、工具调用、判定提交都在 digest 里，业务不必再拼活动文本。
   await waitFor(
@@ -258,6 +265,8 @@ try {
     && event.message?.kind === 'turn'
     && event.message?.turn?.turnId === activity.message.turnId)
   const receipt = receiptTurn.message.turn.receipt
+  // pi 的自报模型随终态走：房间拿它核对“写着的”和“实际跑的”。
+  assert.equal(receiptTurn.message.turn.model, 'fake-pi-model')
   assert.equal(receipt.outcome, 'completed')
   assert.ok(receipt.lease !== undefined, '回执带实际生效的租约')
   assert.ok(

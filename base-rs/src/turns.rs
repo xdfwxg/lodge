@@ -208,7 +208,7 @@ impl TurnRegistry {
                 // 全量入参随回执走：活动里的 input 是给界面看的预览，长方案会被截断。
                 // 上层不必再为它另开一条文件通道；回执本身要有界，所以按上限截断并标明。
                 let mut item = serde_json::json!({ "tool": name, "submissionId": id });
-                if let Some(input) = input {
+                if let Some(input) = input.filter(|input| !input.is_empty()) {
                     let bytes = input.as_bytes();
                     if bytes.len() <= SUBMISSION_INPUT_LIMIT {
                         item["input"] = serde_json::json!(input);

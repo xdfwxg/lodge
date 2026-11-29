@@ -80,7 +80,7 @@ export const workCopyFor = member => {
 
 // 没有原生工具的成员（聊天参与者、主持人）走严格档：读只给白名单，HOME 是一次性的。
 // 有工具的成员（规划/执行/验收）暂时走标准档：严格档下真实 pi 的判定工具起不来——
-// 服务器脚本在一次性 HOME 之外，基座已经会按服务器记录的 `readRoots`/`writeRoots` 放开，
+// 服务器脚本在一次性 HOME 之外，基座已经会按服务器记录的 `readRoots` 放开，
 // 但规划师仍然交不回方案（2026-11-30 两次真跑），根因没查清之前不把工作室切过去。
 // 引擎在一次性 HOME 里起不来的（codex 读真实 ~/.codex）也只能标准档。
 const NO_STRICT_PROFILE = new Set(['codex'])

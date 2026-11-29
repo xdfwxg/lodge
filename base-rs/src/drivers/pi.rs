@@ -410,6 +410,10 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
     let mut settled = false;
     // 工具开始时的入参预览；结束那条要带着同一份输入，界面才不是一条空调用。
     let mut tool_args: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    // 工具进行中的部分输出：每条调用最多每秒发一次、只有变长了才发。真机帧里有
+    // `tool_execution_update`，`partialResult.content[].text` 就是命令正在打出来的字。
+    let mut tool_updates: std::collections::HashMap<String, (tokio::time::Instant, usize)> =
+        std::collections::HashMap::new();
     // pi 把模型错误也走正常收尾（stopReason=error）；留着原因，终态要如实报失败。
     let mut pi_error: Option<String> = None;
     // 预算到点就停；基座只数数和看表，不解释「值不值得继续」。
@@ -497,12 +501,19 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                 let message = frame.get("message");
                 if message.and_then(|message| message.get("role")).and_then(Value::as_str) == Some("assistant") {
                     if let Some(item) = message.and_then(|message| message.get("usage")) {
+                        // pi 自己会报这一回合实际用的模型（真机帧：message.model = "deepseek-flash"）。
+                        // 以前只取用量、把它丢了，房间于是只有 claude 能对“写着 vs 实际”。
+                        let reported = message
+                            .and_then(|message| message.get("model"))
+                            .and_then(Value::as_str)
+                            .filter(|model| !model.is_empty())
+                            .map(str::to_string);
                         let next = TurnUsage {
                             input: item.get("input").and_then(Value::as_u64).unwrap_or(0),
                             output: item.get("output").and_then(Value::as_u64).unwrap_or(0),
                             cache_read: item.get("cacheRead").and_then(Value::as_u64).unwrap_or(0),
                             tool_calls: 0,
-                            model: None,
+                            model: reported,
                         };
                         usage.merge(&next);
                     }
@@ -569,6 +580,36 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                 app.events.emit(message_frame(
                     &ctx.thread_id,
                     activity_message(ctx, item, name, &input, None, None, None),
+                ));
+            }
+            "tool_execution_update" => {
+                let item = frame.get("toolCallId").and_then(Value::as_str).unwrap_or("");
+                let name = frame.get("toolName").and_then(Value::as_str).unwrap_or("工具");
+                let partial = partial_text_of(&frame);
+                if item.is_empty() || partial.is_empty() {
+                    continue;
+                }
+                let now = tokio::time::Instant::now();
+                let (last_at, last_len) = tool_updates
+                    .get(item)
+                    .copied()
+                    .unwrap_or((now - Duration::from_secs(5), 0));
+                // 每秒最多一条、只有真的变长了才发：命令狂打输出时不能把事件流冲垮。
+                if now.duration_since(last_at) < Duration::from_secs(1) || partial.len() <= last_len {
+                    continue;
+                }
+                tool_updates.insert(item.to_string(), (now, partial.len()));
+                let input = tool_args.get(item).cloned().unwrap_or_default();
+                let tail: String = {
+                    let mut text = partial;
+                    if text.len() > PARTIAL_OUTPUT_LIMIT {
+                        text = text[text.len() - PARTIAL_OUTPUT_LIMIT..].to_string();
+                    }
+                    text
+                };
+                app.events.emit(message_frame(
+                    &ctx.thread_id,
+                    activity_message(ctx, item, name, &input, Some(&tail), None, None),
                 ));
             }
             "tool_execution_end" => {
@@ -762,6 +803,25 @@ async fn pi_ask(app: &App, ctx: &DriverContext, frame: &Value, child: &mut tokio
 }
 
 /// 等扩展写出「已加载」标记；等不到就不发提示词，回合诚实失败。
+/// 工具进行中的部分输出：`partialResult.content` 里的 text 拼起来（真机帧的形状）。
+fn partial_text_of(frame: &Value) -> String {
+    frame
+        .get("partialResult")
+        .and_then(|result| result.get("content"))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter(|item| item.get("type").and_then(Value::as_str) == Some("text"))
+                .filter_map(|item| item.get("text").and_then(Value::as_str))
+                .collect::<String>()
+        })
+        .unwrap_or_default()
+}
+
+/// 部分输出只留尾巴：界面看的是“现在在打什么”，不是全量日志。
+const PARTIAL_OUTPUT_LIMIT: usize = 2000;
+
 async fn wait_for_marker(path: &std::path::Path, limit: Duration) -> bool {
     let deadline = tokio::time::Instant::now() + limit;
     loop {

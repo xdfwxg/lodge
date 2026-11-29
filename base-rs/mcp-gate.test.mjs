@@ -19,8 +19,6 @@ const child = spawn(bin, ['--mcp-gate'], {
     LODGE_MCP_UPSTREAM: upstream,
     LODGE_MCP_NAME: 'probe',
     LODGE_MCP_SPILL_DIR: spill,
-    LODGE_MCP_BUDGET: '1000',
-    LODGE_MCP_TOOL_CAP: '2',
   },
   stdio: ['pipe', 'pipe', 'inherit'],
 })
@@ -71,7 +69,8 @@ try {
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
 
   const list = await request('tools/list', {})
-  assert.equal(list.result.tools.length, 3, '外部工具封顶 2 个，另加一个读回工具')
+  // 裁剪的两个上限是网关的常数（8000 字、64 个工具），不再有环境变量可调。
+  assert.equal(list.result.tools.length, 4, '三个外部工具 + 一个读回工具')
   assert.ok(list.result.tools[0].description.length <= 600, '描述要裁到 600 字以内')
   assert.equal(list.result.tools[0].inputSchema.type, 'object', '参数表不能动')
   assert.equal(list.result.tools.at(-1).name, 'lodge_mcp_read', '读回工具要出现在工具面里')

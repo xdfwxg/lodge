@@ -29,9 +29,12 @@ const doingOf = message => {
   if (action === 'gate') return verb
   const raw = String(meta.target ?? meta.detail ?? message?.text ?? '').trim()
   const what = raw.split('\n')[0].trim()
+  // 进行中的命令已经有输出：把最后一行带出来，用户看得到“它在打什么”。
+  const tail = String(meta.output ?? '').trim().split('\n').map(line => line.trim()).filter(Boolean).at(-1) ?? ''
+  const live = tail === '' ? '' : ` · ${clip(tail, 32)}`
   // heredoc 的开头（<<'EOF'）不是用户想读的动作；说“在跑命令”就够了。
-  if (what === '' || (verb === '运行命令' && what.includes('<<'))) return verb
-  return `${verb} ${clip(what, 40)}`
+  if (what === '' || (verb === '运行命令' && what.includes('<<'))) return `${verb}${live}`
+  return `${verb} ${clip(what, 40)}${live}`
 }
 
 const stepOf = stages => {

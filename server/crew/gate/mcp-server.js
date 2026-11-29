@@ -219,7 +219,7 @@ export const GATE_TOOLS = Object.freeze([
         checks: {
           type: 'array',
           maxItems: 50,
-          description: '每条 evidence 要求一条命令：在改动前会失败、在交付上通过。平台会在起点和交付上各跑一次，起点也绿、或把实现退回后仍绿的不算检查。',
+          description: '每条 evidence 要求一条命令：在改动前会失败、在交付上通过。平台会在起点和交付上各跑一次，起点也绿、或把实现退回后仍绿的不算检查。命令要真的跑得起来：用你亲手跑过的命令和它原样打印的输出，不要编造选项。要表达「这条命令必须失败」，写成 `cmd || echo failed`，期望是 `failed`。',
           items: {
             type: 'object',
             properties: {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fakeStore, makeRoom } from '../../runtime/live-turn-fixtures.test.js'
-import { settleReview } from './settle.js'
+import { checkFingerprintOf, settleReview } from './settle.js'
 
 const room = overrides => makeRoom({
   verifiers: ['verifier'],
@@ -21,8 +21,8 @@ const sessionOf = round => ({
   end: () => {},
 })
 
-const settle = ({ room: current, judgment, acceptance }) => {
-  const store = fakeStore(current)
+const settle = ({ room: current, judgment, acceptance, store: existing = null }) => {
+  const store = existing ?? fakeStore(current)
   const calls = []
   const round = { passed: 0, rejects: 1, required: 1, total: 1, requests: new Map(), evidenceId: 'e1' }
   settleReview({
@@ -64,3 +64,41 @@ test('green checks with a failed contract example go to the planner, not back to
   assert.equal(store.messages.some(message => message.kind === 'rework'), false)
   assert.ok(store.events.some(event => event.type === 'review.example_routed'))
 })
+
+test('the same check failing the same way twice goes to the person, not a third rework', () => {
+  // 真房：执行官编了一条根本不存在的命令（node -n -e 1）当检查，退一次改不对就会再退一次；
+  // 同样的命令、同样的输出，再退一轮也不会变——这一步交给人。
+  const current = room()
+  const store = fakeStore(current)
+  const acceptance = [{ id: 'c1', command: 'node -n -e 1', status: 'failed', exit: 9, output: 'node: bad option: -n' }]
+  const judgment = { decision: 'reject', reason: '检查跑红', platformRejected: 'acceptance' }
+  assert.match(checkFingerprintOf(acceptance), /^[0-9a-f]{16}$/)
+
+  settle({ room: current, judgment, acceptance, store })
+  assert.equal(store.messages.filter(message => message.kind === 'rework').length, 1)
+
+  const calls = []
+  settleReview({
+    store,
+    roomId: 'room-1',
+    session: sessionOf({ passed: 0, rejects: 1, required: 1, total: 1, requests: new Map(), evidenceId: 'e1' }),
+    room: current,
+    pending: { stage: 0, verifier: 'verifier', evidenceId: 'e1', acceptance },
+    judgment,
+    gate: null,
+    turn: { reply: '' },
+    name: '验收员',
+    pass: false,
+    verdictMessage: { id: 'v2' },
+    reviewAssignment: undefined,
+    advanceStage: null,
+    handoffTrigger: async args => { calls.push(args); return null },
+  })
+  // 第二笔返工不再落；房间里多一句“同一条检查两次”，并且这一步以 check-stuck 停住等人。
+  assert.equal(store.messages.filter(message => message.kind === 'rework').length, 1)
+  assert.ok(store.messages.some(message => message.meta?.kind === 'check_stuck'))
+  assert.ok(store.events.some(event => event.type === 'review.check_stuck'))
+  assert.equal(calls.length, 0, '不再派给执行官')
+  assert.equal(current.blocked?.reason, 'check-stuck')
+})
+

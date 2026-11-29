@@ -222,6 +222,8 @@ export const BLOCKED_REASON = Object.freeze({
   'read-boundary': 'read-boundary',
   // 结果好了，平台却没能把复核发出去（副本坏了、送不出去）：这不是谁在干活，要人看见。
   'review-start': 'review-start',
+  // 同一份检查、同样的输出退过一次又跑红：再退一次也不会变，交给人。
+  'check-stuck': 'check-stuck',
 })
 
 export const PLANNER_DECISION_KIND = Object.freeze({

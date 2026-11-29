@@ -18,9 +18,9 @@ pub const UPSTREAM_ENV: &str = "LODGE_MCP_UPSTREAM";
 /// 全文落在哪：回合自己的临时目录，沙箱里可读。
 pub const SPILL_DIR_ENV: &str = "LODGE_MCP_SPILL_DIR";
 /// 一条工具结果最多留多少字符。
-pub const BUDGET_ENV: &str = "LODGE_MCP_BUDGET";
+
 /// 一次暴露多少个工具。
-pub const TOOL_CAP_ENV: &str = "LODGE_MCP_TOOL_CAP";
+
 /// 服务器名：只用来给截断后的全文起名字。
 pub const NAME_ENV: &str = "LODGE_MCP_NAME";
 
@@ -58,8 +58,6 @@ pub fn wrap_server(
     spec: &Value,
     exe: &Path,
     spill: &Path,
-    budget: usize,
-    cap: usize,
     bridge: Option<&Path>,
 ) -> Value {
     let upstream = match spec.get("command").and_then(Value::as_str) {
@@ -90,9 +88,6 @@ pub fn wrap_server(
         SPILL_DIR_ENV.to_string(),
         Value::String(spill.display().to_string()),
     );
-    // MCP 的 env 只收字符串：数字也写成字符串。
-    env.insert(BUDGET_ENV.to_string(), Value::String(budget.to_string()));
-    env.insert(TOOL_CAP_ENV.to_string(), Value::String(cap.to_string()));
     json!({
         "command": exe.display().to_string(),
         "args": ["--mcp-gate"],
@@ -345,16 +340,9 @@ pub fn run() -> i32 {
         }
     };
     let config = Config {
-        budget: std::env::var(BUDGET_ENV)
-            .ok()
-            .and_then(|value| value.parse::<usize>().ok())
-            .filter(|value| *value > 0)
-            .unwrap_or(DEFAULT_BUDGET),
-        cap: std::env::var(TOOL_CAP_ENV)
-            .ok()
-            .and_then(|value| value.parse::<usize>().ok())
-            .filter(|value| *value > 0)
-            .unwrap_or(DEFAULT_TOOL_CAP),
+        // 裁剪的两个上限是网关自己的常数：它们是“一条结果最多多大”的保护，不是配置项。
+        budget: DEFAULT_BUDGET,
+        cap: DEFAULT_TOOL_CAP,
         spill: std::env::var(SPILL_DIR_ENV)
             .ok()
             .filter(|value| !value.trim().is_empty())
@@ -635,7 +623,7 @@ mod tests {
         let exe = PathBuf::from("/tmp/lodge-base");
         let spill = PathBuf::from("/tmp/spill");
         let stdio = json!({ "command": "npx", "args": ["-y", "server"], "env": { "KEY": "v" } });
-        let wrapped = wrap_server("probe", &stdio, &exe, &spill, 8_000, 64, None);
+        let wrapped = wrap_server("probe", &stdio, &exe, &spill, None);
         assert_eq!(wrapped["command"], "/tmp/lodge-base");
         assert_eq!(wrapped["args"][0], "--mcp-gate");
         let upstream: Value =
@@ -652,7 +640,7 @@ mod tests {
             "url": "http://127.0.0.1:8897/mcp",
             "headers": { "authorization": "Bearer local" },
         });
-        let wrapped = wrap_server("remote", &remote, &exe, &spill, 8_000, 64, Some(&bridge));
+        let wrapped = wrap_server("remote", &remote, &exe, &spill, Some(&bridge));
         assert_eq!(wrapped["command"], "/tmp/lodge-base", "网关仍是外层");
         assert_eq!(wrapped["args"][0], "--mcp-gate");
         let upstream: Value =
@@ -666,11 +654,11 @@ mod tests {
 
         // 没有桥可写：如实原样交出去，不假装包了一层。
         assert_eq!(
-            wrap_server("remote", &remote, &exe, &spill, 8_000, 64, None),
+            wrap_server("remote", &remote, &exe, &spill, None),
             remote
         );
         // 既没有 command 也没有 url：同样不动。
         let empty = json!({ "enabled": true });
-        assert_eq!(wrap_server("empty", &empty, &exe, &spill, 8_000, 64, Some(&bridge)), empty);
+        assert_eq!(wrap_server("empty", &empty, &exe, &spill, Some(&bridge)), empty);
     }
 }

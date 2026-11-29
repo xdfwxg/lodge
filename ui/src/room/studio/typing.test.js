@@ -90,6 +90,20 @@ test('a running handoff shows what the executor is doing and for how long', () =
   assert.match(line.detail, /1:0[0-9]/)
 })
 
+test('a running command shows the last line it has printed so far', () => {
+  const line = studioTyping(room({
+    assignments: [{ status: 'working', toMemberId: 'worker' }],
+    messages: [{
+      kind: 'activity',
+      authorId: 'worker',
+      text: 'bash',
+      meta: { action: 'exec', target: 'npm test', output: 'build ok\nrunning 42 tests…' },
+    }],
+    stages: [{ title: '实现', state: 'active' }],
+  }), members)
+  assert.match(line.detail, /运行命令 npm test · running 42 tests…/)
+})
+
 test('a gate submission does not leak the tool name into the live line', () => {
   const line = studioTyping(room({
     assignments: [{ status: 'working', toMemberId: 'verifier' }],
