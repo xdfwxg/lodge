@@ -31,7 +31,7 @@ import { pruneBackups, snapshotDatabase, snapshotMemory } from './crew/data-reco
 import { createStudioAutoAcceptor } from './crew/rooms/studio/plan/auto-accept.js'
 import { createListenerWatch, rebuildOnce } from './listener-watch.js'
 import { captureListenerReport } from './listener-report.js'
-import { createStuckAudit } from './crew/rooms/studio/plan/stuck-audit.js'
+import { createReconciler } from './crew/rooms/studio/plan/reconcile.js'
 
 // 唯一的装配点：配置、存储、引擎、房间和 HTTP 都从这里注入。
 // 进程入口只负责 listen、信号和退出，不再自己读状态或创建 Agent。
@@ -236,10 +236,10 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   void runWorkspaceGc()
   gcTimer = setInterval(runWorkspaceGc, 6 * 60 * 60 * 1000)
   gcTimer.unref?.()
-  // 卡住的房间不写库，写点上的不变量看不到它：定期扫一遍，只记影子告警。
-  const stuckAudit = createStuckAudit({ store })
-  const stuckTimer = setInterval(() => { stuckAudit.audit() }, 60_000)
-  stuckTimer.unref?.()
+  // 卡住的房间不写库，写点上的不变量看不到它：定期拿平台的账对一遍世界（回合、动静、盘上的副本）。
+  const reconciler = createReconciler({ store })
+  const reconcileTimer = setInterval(() => { reconciler.audit() }, 60_000)
+  reconcileTimer.unref?.()
 
   const handler = createHttpHandler({
     root,
@@ -368,7 +368,7 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     stopped = true
     listenerWatch.stop()
     clearInterval(fdWatch)
-    clearInterval(stuckTimer)
+    clearInterval(reconcileTimer)
     autoAccept?.stop()
     if (snapshotTimer !== null) clearInterval(snapshotTimer)
     if (gcTimer !== null) clearInterval(gcTimer)

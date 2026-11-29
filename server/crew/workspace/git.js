@@ -537,6 +537,25 @@ const rebuildWorktree = ({ path, branch, source }) => {
   }
 }
 
+// 对账器问“这份副本还能不能用”：目录在不在、git 还认不认它。
+// 真房：`.git/worktrees/verifier` 的台账丢了，目录还在、git 一打开就报 not a git repository。
+export const probeWorktree = ({ path }) => {
+  if (typeof path !== 'string' || path === '') return 'skip'
+  if (!existsSync(path)) return 'missing'
+  try {
+    execFileSync('git', ['-C', path, 'rev-parse', '--is-inside-work-tree'], { stdio: ['ignore', 'ignore', 'ignore'] })
+    return 'ok'
+  } catch {
+    return 'broken'
+  }
+}
+
+// 复核副本是派生状态：坏了就按源仓库重建，不给房间留下一个打不开的副本。
+export const repairReviewCopy = ({ path, source }) => {
+  if (typeof path !== 'string' || path === '' || typeof source !== 'string' || source === '') return false
+  return rebuildWorktree({ path, branch: 'HEAD', source })
+}
+
 export const refreshReviewCopy = ({ path, branch, source }) => {
   if (typeof path !== 'string' || path === '' || !isWithin(scratchRoot(), path)) return { repaired: false }
   let repaired = false
