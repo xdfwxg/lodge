@@ -8,6 +8,7 @@ import { transitionAssignment } from '../../../../assignments.js'
 import { lateReviewStillValid } from '../review-policy.js'
 import { verdictRetryPrompt } from '../review-prompts.js'
 import { REVIEW_CHECKS } from './checks/index.js'
+import { OWNER, ownerOfFacts, rejectionFactsOf } from './owners.js'
 import { settleReview } from './settle.js'
 
 const nearNumber = (value, expected, tolerance = 2) => (
@@ -126,8 +127,10 @@ export const consumeVerdict = async ({
       continue
     }
     // 平台自己没跑成：这一票不算数，但也不催模型改——催它改命令是冤枉人。
-    if (hit.stall !== undefined) {
-      session.expire(pending, hit.stall, 'platform')
+    // 谁都不该修的事，只能由事实表说：platform-fault 的主人就是平台。
+    if (hit.platformFault !== undefined) {
+      const owner = ownerOfFacts(rejectionFactsOf({ platformFault: true }))
+      session.expire(pending, hit.platformFault, owner === OWNER.platform ? 'platform' : 'invalid')
       return true
     }
     // 催两次再作废：弱一点的模型经常第一次只补了正文、没把覆盖表补全。

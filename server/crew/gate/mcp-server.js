@@ -234,7 +234,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'submit_plan',
-    description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（含 engine/model）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界，平台在交付副本里逐条跑、把输出和 expect 比；执行官照它写检查（检查命令仍由执行官交回时给）；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
+    description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（含 engine/model）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界，平台在交付副本里逐条跑、把输出和 expect 比；执行官照它写检查（检查命令仍由执行官交回时给）；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -292,6 +292,12 @@ export const GATE_TOOLS = Object.freeze([
         plan: {
           type: 'object',
           properties: {
+            inputs: {
+              type: 'array',
+              maxItems: 20,
+              items: { type: 'string', maxLength: 200 },
+              description: '这一步只读的文件（原图、输入数据、检查脚本等）：不写它、但要用它的路径写这里。工作包只写这一步产出的文件。',
+            },
             stages: {
               type: 'array',
               minItems: 1,

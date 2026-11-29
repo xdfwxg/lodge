@@ -30,7 +30,7 @@ export const acceptanceCheck = ({ pending, judgment }) => {
     const unrun = results.filter(CHECK_UNRUN)
     if (unrun.length === 0) return null
     return {
-      stall: [
+      platformFault: [
         '平台没能跑这次交付的检查，判定没有形成：',
         ...unrun.slice(0, 3).map(item => `- ${sanitizeUntrusted(item.command ?? '', 300)}：${LABELS[item.status] ?? '没能执行'}${outputLine(item.output)}`),
         '这不是交付的问题，这一轮先停下；执行端口恢复后重新复核。',

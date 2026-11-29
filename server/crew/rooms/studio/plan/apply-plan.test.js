@@ -99,7 +99,7 @@ test('a package that omits a file named in the goal is refused before anyone is 
   await ctx.applier('room-1', proposal())
   // 包漏了目标点名要写的文件：包就是写边界，先退回去补，别等执行官写完被边界退回。
   // 第一次退回是发给规划师的一句话，不是群里的系统消息。
-  const told = ctx.sent.find(item => /没有落进任何工作包/.test(item.text ?? ''))
+  const told = ctx.sent.find(item => /既不在工作包里，也没写进 plan\.inputs/.test(item.text ?? ''))
   assert.ok(told)
   assert.match(told.text, /hello\.txt/)
   assert.match(told.text, /tools\/check\.mjs/)
@@ -120,6 +120,7 @@ test('a file that already exists is an input, not a missing deliverable', async 
   await ctx.applier('room-1', proposal({
     plan: {
       done: ['能跑'],
+      inputs: ['assets/sheet.png', 'tools/check.mjs'],
       stages: [{
         title: '实现',
         deliverable: '切片都在',
@@ -128,9 +129,44 @@ test('a file that already exists is an input, not a missing deliverable', async 
       }],
     },
   }))
+  // 原图和检查脚本是输入，不是产出：归到 inputs 就不再算漏项。
+  assert.equal(ctx.sent.some(item => /plan\.inputs/.test(item.text ?? '')), false)
+  // 不归类就退回：平台不在文字里猜。
+  const unclassified = setup()
+  unclassified.room.repoPath = dir
+  unclassified.room.goal = ctx.room.goal
+  await unclassified.applier('room-1', proposal({
+    plan: {
+      done: ['能跑'],
+      stages: [{
+        title: '实现',
+        deliverable: '切片都在',
+        clauseIds: ['out'],
+        packages: [{ title: '切片', files: ['assets/slice-01.png'], clauseIds: ['out'] }],
+      }],
+    },
+  }))
+  const told = unclassified.sent.find(item => /既不在工作包里，也没写进 plan\.inputs/.test(item.text ?? ''))
+  assert.ok(told)
+  assert.match(told.text, /assets\/sheet\.png/)
+  // 输入点名了却不存在：退回，别等执行官跑起来才发现。
+  const missingInput = setup()
+  missingInput.room.repoPath = dir
+  missingInput.room.goal = '把图切成三张'
+  await missingInput.applier('room-1', proposal({
+    plan: {
+      done: ['能跑'],
+      inputs: ['assets/nope.png', 'tools/check.mjs'],
+      stages: [{
+        title: '实现',
+        deliverable: '切片都在',
+        clauseIds: ['out'],
+        packages: [{ title: '切片', files: ['assets/slice-01.png'], clauseIds: ['out'] }],
+      }],
+    },
+  }))
+  assert.ok(missingInput.sent.some(item => /在仓库里找不到/.test(item.text ?? '')))
   rmSync(dir, { recursive: true, force: true })
-  // 已存在的 sheet.png / tools/check.mjs 不算漏项：只有新产出的切片要在包里。
-  assert.equal(ctx.sent.some(item => /没有落进任何工作包/.test(item.text ?? '')), false)
 })
 
 test('a plan that covers every file named in the goal opens the crew', async () => {

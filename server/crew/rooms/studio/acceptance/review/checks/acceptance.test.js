@@ -33,8 +33,8 @@ test('a check the platform could not run stops the round instead of blaming the 
     },
   })
   assert.equal(hit.replace, undefined)
-  assert.match(hit.stall, /平台没能跑/)
-  assert.match(hit.stall, /执行端口不可用/)
+  assert.match(hit.platformFault, /平台没能跑/)
+  assert.match(hit.platformFault, /执行端口不可用/)
 })
 
 test('a real red still outranks an unrun check', () => {

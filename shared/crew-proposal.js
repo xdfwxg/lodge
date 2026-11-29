@@ -156,6 +156,9 @@ export const normalizeCrewProposal = input => {
   if (missing.length > 0) return { error: `契约要求没有分配到任何阶段：${missing.join('、')}` }
   // done 是契约的投影，不再接受第二份 done 输入。
   const done = contract.outcomes.map(item => item.statement).slice(0, 6)
+  // 读的文件由规划师点名，平台不去猜：目标里提到、又不在工作包里的路径，
+  // 要么是这一步的产出（进包），要么是输入（写进 plan.inputs）。没有第三种。
+  const inputs = list(input.plan?.inputs ?? [], 20, item => cleanPath(text(item, 200))).filter(Boolean)
   const rawExecutors = Array.isArray(input.crew?.executors) ? input.crew.executors : []
   if (rawExecutors.length > 3) return { error: '执行官最多 3 位' }
   const executors = rawExecutors.map(memberOf)
@@ -171,7 +174,7 @@ export const normalizeCrewProposal = input => {
       assumptions: list(input.assumptions, 6, item => text(item, 300)).filter(Boolean),
       notDoing: list(input.notDoing, 6, item => text(item, 300)).filter(Boolean),
       contract,
-      plan: { done, stages: stages.map(({ index, ...stage }) => stage) },
+      plan: { done, inputs, stages: stages.map(({ index, ...stage }) => stage) },
       crew: { executors },
     },
   }

@@ -6,9 +6,13 @@ export const OWNER = Object.freeze({
   planner: 'planner',
   verifier: 'verifier',
   human: 'human',
+  // 平台自己没跑成（执行端口拒绝、这台机器跑不了）：谁都不用改，等端口恢复。
+  platform: 'platform',
 })
 
 export const REJECT_FACTS = Object.freeze({
+  // 平台自己没跑成：没有主人的错，先停下等人或等端口恢复。
+  'platform-fault': OWNER.platform,
   // 交付本身不成立：执行官能改。
   'check-red': OWNER.executor,
   'judgment-fail': OWNER.executor,
@@ -29,7 +33,9 @@ export const rejectionFactsOf = ({
   judgmentFailed = false,
   gapCount = 0,
   relay = 'rework',
+  platformFault = false,
 }) => [
+  ...(platformFault ? ['platform-fault'] : []),
   ...(platformRejected === 'example' ? ['example-mismatch'] : []),
   ...(platformRejected !== '' && platformRejected !== 'example' ? ['check-red'] : []),
   ...(redAcceptance ? ['check-red'] : []),
@@ -42,6 +48,8 @@ export const rejectionFactsOf = ({
 // 两条同时成立时（检查红 + 缺口），执行官先动：契约要不要改，等交付真的对了再说。
 export const ownerOfFacts = facts => {
   const owners = (Array.isArray(facts) ? facts : []).map(kind => REJECT_FACTS[kind]).filter(Boolean)
+  // 平台没跑成时先按平台处理：谁去返工都改不好执行端口。
+  if (owners.includes(OWNER.platform)) return OWNER.platform
   if (owners.includes(OWNER.executor)) return OWNER.executor
   if (owners.includes(OWNER.planner)) return OWNER.planner
   return OWNER.planner

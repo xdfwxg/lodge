@@ -90,12 +90,21 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     await reject(refusal.text)
     return
   }
-  // 包漏掉目标里点名的文件时当场退回：等执行官写完再被边界退回，会白烧一轮复核。
-  // 已经存在的文件不在此列：目标是“原图不要改”“检查：node tools/check.mjs”这类输入，
-  // 把它们算成要写的文件，一份对的方案会被当成漏项退回去（真房：切图连退三次，一次点的是原图和检查脚本）。
+  // 目标点名的文件必须有一个归属：要么是这一步的产出（在工作包里），要么是输入（写进 plan.inputs）。
+  // 平台不从文字猜“这是原图还是产出”，由规划师在方案里说；两边都没有就退回让他归类。
+  // 真房：原图和检查脚本被当成“漏掉的产出”连退两次——因为当时没有“输入”这个字段。
   const repoRoot = typeof room.repoPath === 'string' && room.repoPath !== '' ? room.repoPath : ''
+  const declaredInputs = Array.isArray(proposal.plan.inputs) ? proposal.plan.inputs : []
+  // 输入必须真的存在：点了名却找不到，多半是路径写错，等执行官跑起来才发现就白烧一轮。
+  const missingInputs = repoRoot === ''
+    ? []
+    : declaredInputs.filter(path => !existsSync(join(repoRoot, path)))
+  if (missingInputs.length > 0) {
+    await reject(`plan.inputs 里这些文件在仓库里找不到：${missingInputs.join('、')}；输入必须已经存在，路径按仓库根写。`)
+    return
+  }
   const named = goalPathsOf(room.goal).filter(path => (
-    repoRoot === '' || !existsSync(join(repoRoot, path))
+    !declaredInputs.some(input => path === input || path.startsWith(`${input}/`))
   ))
   const planned = new Set(proposal.plan.stages.flatMap(stage => (
     Array.isArray(stage.packages) ? stage.packages : []
@@ -103,7 +112,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   // 包里的文件可以是目录（`tools/`），按前缀算覆盖，不能只认一字不差的路径。
   const missingFiles = named.filter(path => !writesPath(planned, path))
   if (missingFiles.length > 0) {
-    await reject(`目标里点名的文件没有落进任何工作包：${missingFiles.join('、')}；包就是写边界，漏掉的文件写不进去。`)
+    await reject(`目标里点名的这些文件既不在工作包里，也没写进 plan.inputs：${missingFiles.join('、')}。要写的放进工作包（包就是写边界），只读的写进 inputs；系统不猜。`)
     return
   }
   // 给规划师列可选模型之前先检查一遍：不检查就没有模型可选。
