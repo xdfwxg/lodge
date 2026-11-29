@@ -1,8 +1,7 @@
-import { readGateSubmission } from '../../../gate/spool.js'
 import { advanceProgress, NO_PROGRESS_LIMIT } from './progress.js'
 
 // 基座活动里的 input 是给界面看的预览，长方案会被截成「[additional data omitted]」。
-// 完整的提交只在回合回执里：基座记下判定工具交出的 submissionId，平台按它取回落盘的入参。
+// 完整的提交在回合回执里：基座记下判定工具交出的 submissionId 和这次的全量入参。
 // 两份都来自基座，业务不再从活动文本里刮，也不再看工具输出长什么样。
 
 export const createTurnState = ({ store, roomId, emit }) => {
@@ -71,11 +70,10 @@ export const createTurnState = ({ store, roomId, emit }) => {
     const submissions = Array.isArray(receipt?.submissions) ? receipt.submissions : []
     for (const submission of submissions) {
       if (typeof submission?.submissionId !== 'string') continue
-      const args = readGateSubmission(submission.submissionId)
-      if (args === null) continue
+      if (typeof submission.input !== 'string' || submission.input.trim() === '') continue
       const index = (calls ?? []).findIndex(call => call.name === submission.tool && call.ok !== false)
       if (index < 0) continue
-      calls[index] = { ...calls[index], input: JSON.stringify(args) }
+      calls[index] = { ...calls[index], input: submission.input }
     }
   }
 

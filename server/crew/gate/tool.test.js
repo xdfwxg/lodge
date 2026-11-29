@@ -30,9 +30,8 @@ test('the gate server is registered once and only planners and verifiers load it
   assert.equal(Array.isArray(created[0].readRoots), true)
   assert.equal(created[0].readRoots.length, 1)
   assert.equal(created[0].readRoots[0].endsWith('/'), true)
-  // 判定工具的提交落在 spool 目录：基座只放开这一个目录给成员写。
-  assert.equal(Array.isArray(created[0].writeRoots), true)
-  assert.equal(created[0].writeRoots.length, 1)
+  // 入参随回合回执走，不再需要写 spool 目录。
+  assert.equal(created[0].writeRoots, undefined)
   assert.equal(await ensureGateServer(engine), true)
   assert.equal(created.length, 1)
 

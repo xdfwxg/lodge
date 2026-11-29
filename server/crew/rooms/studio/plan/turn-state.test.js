@@ -1,15 +1,7 @@
-import test, { after } from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { submitPlanOf } from '../../../../../shared/gate.js'
-import { writeGateSubmission } from '../../../gate/spool.js'
 import { createTurnState } from './turn-state.js'
-
-const spool = mkdtempSync(join(tmpdir(), 'lodge-turn-spool-'))
-process.env.LODGE_GATE_SPOOL = spool
-after(() => rmSync(spool, { recursive: true, force: true }))
 
 const state = () => createTurnState({ store: {}, roomId: 'room-1', emit: () => {} })
 
@@ -24,7 +16,7 @@ test('a cut tool preview is replaced by the full submission the gate stored', ()
     plan: { stages: [{ title: '改字号', deliverable: '标题 28px', clauseIds: ['title-size-28'], packages: [{ title: '改 CSS', files: ['draft/report.html'], clauseIds: ['title-size-28'] }] }] },
     crew: { executors: [{ engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
   }
-  const submissionId = writeGateSubmission(args)
+  const submissionId = 'sub-1'
   const turns = state()
   // 活动里只有界面预览；完整提交来自回合回执。
   turns.trackTool({
@@ -35,8 +27,9 @@ test('a cut tool preview is replaced by the full submission the gate stored', ()
       input: '{"plan":{"stages":[{"packages":[{"clauseIds":["[additional data omitted]"]}]}]}}',
     },
   })
+  // 回执带全量入参：预览被截断了也能拿到真方案。
   turns.applyReceipt('turn-1', {
-    submissions: [{ tool: 'mcp__lodge_gate__submit_plan', submissionId }],
+    submissions: [{ tool: 'mcp__lodge_gate__submit_plan', submissionId, input: JSON.stringify(args) }],
   })
   const call = turns.turns.get('turn-1')[0]
   assert.deepEqual(JSON.parse(call.input), args)
@@ -56,7 +49,7 @@ test('a completed tool call replaces the started preview for the same item', () 
     plan: { stages: [{ title: '改字号', deliverable: '标题 28px', clauseIds: ['title-size-28'], packages: [{ title: '改 CSS', files: ['draft/report.html'], clauseIds: ['title-size-28'] }] }] },
     crew: { executors: [{ engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
   }
-  const submissionId = writeGateSubmission(args)
+  const submissionId = 'sub-1'
   const turns = state()
   const base = {
     kind: 'activity',
@@ -66,7 +59,7 @@ test('a completed tool call replaces the started preview for the same item', () 
   turns.trackTool(base)
   turns.trackTool(base)
   turns.applyReceipt('turn-4', {
-    submissions: [{ tool: 'mcp__lodge_gate__submit_plan', submissionId }],
+    submissions: [{ tool: 'mcp__lodge_gate__submit_plan', submissionId, input: JSON.stringify(args) }],
   })
   assert.equal(turns.turns.get('turn-4').length, 1)
   assert.deepEqual(JSON.parse(turns.turns.get('turn-4')[0].input), args)

@@ -1,7 +1,6 @@
 import * as log from '../log.js'
 import { fileURLToPath } from 'node:url'
 import { GATE_SERVER_NAME } from '../../../shared/gate.js'
-import { ensureGateSpool, gateSpoolDir } from './spool.js'
 
 const SERVER_FILE = fileURLToPath(new URL('./mcp-server.js', import.meta.url))
 // 服务器脚本在产品目录里：严格档要放行这个读根，否则服务器起不来、工具一调就错。
@@ -14,8 +13,6 @@ export const ensureGateServer = async engine => {
   if (ready !== null) return ready
   ready = (async () => {
     if (typeof engine?.mcp?.list !== 'function' || typeof engine.mcp.create !== 'function') return false
-    // 判定工具的提交落在 spool 目录：Lodge 先建好，基座只放开这一个目录给成员写。
-    ensureGateSpool()
     const listed = await engine.mcp.list()
     const servers = Array.isArray(listed) ? listed : listed?.servers ?? []
     const existing = servers.find(server => server?.name === GATE_SERVER_NAME)
@@ -24,9 +21,7 @@ export const ensureGateServer = async engine => {
         (existing.command !== process.execPath ||
           (Array.isArray(existing.args) ? existing.args[0] : undefined) !== SERVER_FILE)
       const rootsChanged = !Array.isArray(existing.readRoots) ||
-        existing.readRoots.length !== 1 || existing.readRoots[0] !== READ_ROOT ||
-        !Array.isArray(existing.writeRoots) || existing.writeRoots.length !== 1 ||
-        existing.writeRoots[0] !== gateSpoolDir()
+        existing.readRoots.length !== 1 || existing.readRoots[0] !== READ_ROOT
       const unmarked = existing.gated !== false
       try {
         if ((commandChanged || unmarked || rootsChanged) && typeof engine.mcp.update === 'function') {
@@ -37,7 +32,6 @@ export const ensureGateServer = async engine => {
             // 平台自己的服务器：不过外部 MCP 网关（基座按这个字段决定，不认名字）。
             gated: false,
             readRoots: [READ_ROOT],
-            writeRoots: [gateSpoolDir()],
           })
         } else if (existing.enabled === false && typeof engine.mcp.patch === 'function') {
           await engine.mcp.patch(GATE_SERVER_NAME, { enabled: true })
@@ -54,7 +48,6 @@ export const ensureGateServer = async engine => {
       enabled: true,
       gated: false,
       readRoots: [READ_ROOT],
-      writeRoots: [gateSpoolDir()],
     })
     const added = Array.isArray(created) ? created : created?.servers ?? []
     const server = added.find(item => item?.name === GATE_SERVER_NAME)

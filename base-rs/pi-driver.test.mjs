@@ -264,9 +264,11 @@ try {
     receipt.toolCalls.some(call => call.name === 'mcp__lodge_gate__submit_plan' && call.ok === true),
     '回执逐个记下工具调用',
   )
+  // 回执带的是这次提交的全量入参：上层不用再另开一条文件通道去取。
   assert.deepEqual(receipt.submissions, [{
     tool: 'mcp__lodge_gate__submit_plan',
     submissionId: 'sub-1',
+    input: '{"why":"契约"}',
   }])
 
   // 闭环：租约要求交回，但这一回合没有调用任何提交工具——基座记成 incomplete，不当完成。

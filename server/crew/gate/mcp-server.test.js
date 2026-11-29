@@ -1,14 +1,9 @@
-import test, { after } from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { GATE_TOOLS, handleMessage } from './mcp-server.js'
-import { readGateSubmission } from './spool.js'
-
-const spool = mkdtempSync(join(tmpdir(), 'lodge-gate-spool-'))
-process.env.LODGE_GATE_SPOOL = spool
-after(() => rmSync(spool, { recursive: true, force: true }))
 
 test('the gate server speaks the minimal MCP handshake', () => {
   const response = handleMessage({
@@ -26,6 +21,21 @@ test('the gate server lists the judgment tools and the planner rewind tool', () 
   const response = handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
   assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'submit_plan', 'adjust_member_model', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round'])
   assert.equal(GATE_TOOLS[0].inputSchema.required.includes('reason'), true)
+})
+
+test('a check command may be long enough for a real comparison', () => {
+  // 300 字会把像素级比对逼成“交不回来”；一条检查命令给到 1000 字。
+  const long = `node -e "${'console.log(1);'.repeat(40)}"`
+  assert.ok(long.length > 300 && long.length < 1000)
+  const response = handleMessage({
+    jsonrpc: '2.0', id: 20, method: 'tools/call',
+    params: {
+      name: 'submit_work',
+      arguments: { summary: '交回', files: ['a.png'], checks: [{ outcomeId: 'c3', command: long }] },
+    },
+  })
+  assert.equal(response.result?.isError, undefined)
+  assert.equal(response.result.structuredContent.ok, true)
 })
 
 test('a work submission is accepted with a summary and files, refused without them', () => {
@@ -292,9 +302,9 @@ test('a successful plan keeps its full arguments even when the activity preview 
     params: { name: 'submit_plan', arguments: args },
   })
   assert.equal(response.result.isError, undefined)
+  // 提交号只是这次调用的标记：全量入参由基座随回合回执带回，服务端不再落文件。
   const id = response.result.structuredContent.submissionId
   assert.match(id, /^[0-9a-f-]{36}$/)
-  assert.deepEqual(readGateSubmission(id), args)
 })
 
 test('a planner decision accepts the Chinese anchor', () => {

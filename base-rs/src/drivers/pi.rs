@@ -595,8 +595,8 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                 // 各家 runtime 把 structuredContent 放在 result 顶层、或包一层、或塞进 content 文本里，
                 // 这里递归找 `submissionId`，不猜某一种形状。
                 let submission = submission_of(&output);
-                app.turns.note_tool(&ctx.turn_id, name, ok, submission.as_deref());
                 let input = tool_args.remove(item).unwrap_or_default();
+                app.turns.note_tool(&ctx.turn_id, name, ok, submission.as_deref(), Some(&input));
                 clock.close_tool(&ctx.budget);
                 app.events.emit(message_frame(
                     &ctx.thread_id,

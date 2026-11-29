@@ -110,6 +110,9 @@ pub struct Decision {
     pub message: Option<String>,
 }
 
+/// 判定提交的入参上限：回执随终态进事件，必须有界；超了就截断并标明。
+const SUBMISSION_INPUT_LIMIT: usize = 256 * 1024;
+
 #[derive(Default)]
 pub struct TurnRegistry {
     turns: Mutex<HashMap<String, TurnHandle>>,
@@ -185,8 +188,8 @@ impl TurnRegistry {
         }
     }
 
-    /// 工具调用落一条：名字、是否成功、判定提交号（如果有）。
-    pub fn note_tool(&self, turn_id: &str, name: &str, ok: bool, submission: Option<&str>) {
+    /// 工具调用落一条：名字、是否成功、判定提交号（如果有），以及这次提交的全量入参。
+    pub fn note_tool(&self, turn_id: &str, name: &str, ok: bool, submission: Option<&str>, input: Option<&str>) {
         if let Ok(mut receipts) = self.receipts.lock() {
             let entry = receipts
                 .entry(turn_id.to_string())
@@ -202,8 +205,21 @@ impl TurnRegistry {
                 }
             }
             if let Some(id) = submission {
+                // 全量入参随回执走：活动里的 input 是给界面看的预览，长方案会被截断。
+                // 上层不必再为它另开一条文件通道；回执本身要有界，所以按上限截断并标明。
+                let mut item = serde_json::json!({ "tool": name, "submissionId": id });
+                if let Some(input) = input {
+                    let bytes = input.as_bytes();
+                    if bytes.len() <= SUBMISSION_INPUT_LIMIT {
+                        item["input"] = serde_json::json!(input);
+                    } else {
+                        let cut = String::from_utf8_lossy(&bytes[..SUBMISSION_INPUT_LIMIT]).to_string();
+                        item["input"] = serde_json::json!(cut);
+                        item["inputTruncated"] = serde_json::json!(true);
+                    }
+                }
                 if let Some(list) = entry.get_mut("submissions").and_then(serde_json::Value::as_array_mut) {
-                    list.push(serde_json::json!({ "tool": name, "submissionId": id }));
+                    list.push(item);
                 }
             }
         }
@@ -463,6 +479,26 @@ fn closure_submitted(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 回执要带上判定提交的全量入参：上层不再为它另开一条文件通道。
+    #[test]
+    fn a_submission_carries_its_full_input_and_is_capped() {
+        let registry = TurnRegistry::default();
+        registry.note_tool("t-1", "mcp__lodge_gate__submit_plan", true, Some("sub-1"), Some("{\"goal\":\"切图\"}"));
+        let receipt = registry.take_receipt("t-1").expect("receipt");
+        let item = &receipt["submissions"][0];
+        assert_eq!(item["submissionId"], "sub-1");
+        assert_eq!(item["input"], "{\"goal\":\"切图\"}");
+        assert_eq!(item.get("inputTruncated"), None);
+
+        let registry = TurnRegistry::default();
+        let huge = "x".repeat(SUBMISSION_INPUT_LIMIT + 10);
+        registry.note_tool("t-2", "submit_work", true, Some("sub-2"), Some(&huge));
+        let receipt = registry.take_receipt("t-2").expect("receipt");
+        let item = &receipt["submissions"][0];
+        assert_eq!(item["input"].as_str().map(str::len), Some(SUBMISSION_INPUT_LIMIT), "按上限截断");
+        assert_eq!(item["inputTruncated"], true);
+    }
 
     #[test]
     fn a_planner_turn_closes_with_any_of_its_tools() {

@@ -422,6 +422,7 @@ async fn turn(
                             &name,
                             status == "completed",
                             submission.as_deref(),
+                            Some(&input),
                         );
                     }
                     app.events.emit(message_frame(

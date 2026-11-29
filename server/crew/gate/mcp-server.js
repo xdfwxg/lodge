@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { normalizeAskDecision } from '../../../shared/decision.js'
 import { normalizeCrewProposal } from '../../../shared/crew-proposal.js'
-import { writeGateSubmission } from './spool.js'
+import { randomUUID } from 'node:crypto'
 
 // 房间内置的判定工具：只接结构化字段，不碰文件、网络或外部服务。
 // Lodge 从回合活动里读取工具入参，因此这里只负责校验并回执。
@@ -224,7 +224,9 @@ export const GATE_TOOLS = Object.freeze([
             type: 'object',
             properties: {
               outcomeId: { type: 'string', minLength: 1, maxLength: 40 },
-              command: { type: 'string', minLength: 1, maxLength: 300 },
+              // 一条检查命令要能写完一次像素级比对；300 字会逼执行官把检查拆成脚本，
+              // 或者干脆不认领（真房：c3 就因为命令太长交不回来）。
+              command: { type: 'string', minLength: 1, maxLength: 1000 },
             },
             required: ['outcomeId', 'command'],
             additionalProperties: false,
@@ -722,7 +724,8 @@ export const handleMessage = message => {
     if (result?.structuredContent?.ok === true) {
       try {
         const args = message.params?.arguments ?? message.params?.input ?? {}
-        result.structuredContent = { ...result.structuredContent, submissionId: writeGateSubmission(args) }
+        // 提交号只是这一次调用的标记：全量入参由基座随回合回执带回，这里不再落文件。
+        result.structuredContent = { ...result.structuredContent, submissionId: randomUUID() }
       } catch {
         return toolFailure(id, '平台没接住这次提交，再试一次。')
       }

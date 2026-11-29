@@ -656,7 +656,7 @@ async fn read_codex_stream(
                     }
                     let submission = submission_of(&tool.output);
                     clock.close_tool(&ctx.budget);
-                    app.turns.note_tool(&ctx.turn_id, &tool.name, tool.ok, submission.as_deref());
+                    app.turns.note_tool(&ctx.turn_id, &tool.name, tool.ok, submission.as_deref(), Some(&tool.input));
                     app.events.emit(message_frame(
                         &ctx.thread_id,
                         activity_message(ctx, &tool.id, &tool.name, &tool.input, Some(&tool.output), Some(tool.ok), None),
@@ -743,6 +743,8 @@ async fn read_claude_stream(
     let mut text = String::new();
     let mut tool_calls: u64 = 0;
     let mut tool_items: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    // 判定提交的全量入参随回执走：按下标记住每次调用的入参。
+    let mut tool_inputs: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut usage = TurnUsage::default();
     let mut clock = TurnClock::start(&ctx.budget);
 
@@ -812,6 +814,7 @@ async fn read_claude_stream(
                         return;
                     }
                     tool_items.insert(call.id.clone(), call.name.clone());
+                    tool_inputs.insert(call.id.clone(), call.input.clone());
                     // 命令在跑的时候不出声是正常的；这段时间不按“模型没动静”计时。
                     clock.open_tool(&ctx.budget);
                     app.events.emit(message_frame(
@@ -826,10 +829,10 @@ async fn read_claude_stream(
                         .get(&result.id)
                         .cloned()
                         .unwrap_or_else(|| "工具".to_string());
-                    let input = String::new();
+                    let input = tool_inputs.remove(&result.id).unwrap_or_default();
                     let submission = submission_of(&result.output);
                     clock.close_tool(&ctx.budget);
-                    app.turns.note_tool(&ctx.turn_id, &name, !result.is_error, submission.as_deref());
+                    app.turns.note_tool(&ctx.turn_id, &name, !result.is_error, submission.as_deref(), Some(&input));
                     app.events.emit(message_frame(
                         &ctx.thread_id,
                         activity_message(
