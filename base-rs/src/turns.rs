@@ -378,7 +378,12 @@ fn finish(
             "output": usage.output,
             "cacheRead": usage.cache_read,
         },
+
     });
+    // 引擎自己报的模型：没有就不写，不拿房间里的声明冒充实际。
+    if let Some(model) = usage.model.as_ref() {
+        digest["model"] = json!(model);
+    }
     // 边界事实随终态一起走：这是平台实际落下去的，不是谁声明的。
     if let Some(grant) = grant {
         digest["grant"] = grant;
@@ -589,7 +594,7 @@ mod tests {
             "turn-1",
             TurnOutcome::Completed,
             "done",
-            &TurnUsage { input: 1, output: 1, cache_read: 0, tool_calls: 7 },
+            &TurnUsage { input: 1, output: 1, cache_read: 0, tool_calls: 7, model: None },
         );
         let messages = store.thread_messages("t1", 100).unwrap();
         let digest = messages

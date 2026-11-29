@@ -772,6 +772,12 @@ async fn read_claude_stream(
         let Ok(frame) = serde_json::from_str::<Value>(&line) else { continue };
         match frame.get("type").and_then(Value::as_str).unwrap_or("") {
             "system" => {
+                // 引擎自己报它用的是哪个模型：房间拿这条事实核对“写着的”和“实际跑的”。
+                if let Some(model) = frame.get("model").and_then(Value::as_str) {
+                    if !model.is_empty() {
+                        usage.model = Some(model.to_string());
+                    }
+                }
                 if let Some(session) = frame.get("session_id").and_then(Value::as_str) {
                     eprintln!("lodge-base-slice: {} session {session}", profile.id);
                     // 记下会话句柄：同一线程下一回合从它接着走，只补它没见过的消息。
@@ -827,7 +833,10 @@ async fn read_claude_stream(
                 }
             }
             "result" => {
+                // 用量从 result 帧取，但模型是 init 帧报的：换一份用量时把模型带过来。
+                let reported_model = usage.model.clone();
                 let mut usage = claude_usage_of(&frame);
+                usage.model = reported_model;
                 usage.tool_calls = tool_calls;
                 match claude_failure_of(&frame) {
                     Some(detail) => {
@@ -948,6 +957,7 @@ fn claude_usage_of(frame: &Value) -> TurnUsage {
         output: count("output_tokens"),
         cache_read: count("cache_read_input_tokens"),
         tool_calls: 0,
+        model: None,
     }
 }
 
@@ -1062,6 +1072,7 @@ fn usage_of(frame: &Value) -> TurnUsage {
         output: count("output_tokens"),
         cache_read: count("cached_input_tokens"),
         tool_calls: 0,
+        model: None,
     }
 }
 

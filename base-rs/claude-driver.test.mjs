@@ -130,6 +130,12 @@ try {
     modelSelection: { instanceId: 'claude', model: '' },
     settings: { ...baseSettings, lease: { ...baseSettings.lease, tools: { native: ['bash'] }, budget: { idleMs: 1200, maxMs: 60_000 } } },
   })).bot
+  // 产品声明命令的回音窗口（toolMs）：比这条命令短就停，并说清是一条命令没跑完。
+  const stuckToolBot = (await client.createBot({
+    name: '卡住工具成员',
+    modelSelection: { instanceId: 'claude', model: '' },
+    settings: { ...baseSettings, lease: { ...baseSettings.lease, tools: { native: ['bash'] }, budget: { idleMs: 1200, toolMs: 1000, maxMs: 60_000 } } },
+  })).bot
   const modelBot = (await client.createBot({
     name: '指定模型成员',
     modelSelection: { instanceId: 'claude', model: 'fake-model' },
@@ -180,7 +186,7 @@ try {
 
   const group = (await client.createGroup({
     name: 'claude 契约房',
-    memberIds: [echoBot.id, errorBot.id, noResultBot.id, budgetBot.id, idleBot.id, longToolBot.id, modelBot.id, skillBot.id, argsBot.id, toolBot.id, contextBot.id, resumeBot.id],
+    memberIds: [echoBot.id, errorBot.id, noResultBot.id, budgetBot.id, idleBot.id, longToolBot.id, stuckToolBot.id, modelBot.id, skillBot.id, argsBot.id, toolBot.id, contextBot.id, resumeBot.id],
   })).group
   await client.setupGroup(group.id, {
     action: 'complete',
@@ -211,6 +217,8 @@ try {
   const completed = await digestSince(from)
   assert.equal(completed.digest.stopReason, 'completed')
   assert.deepEqual(completed.digest.usage, { input: 11, output: 7, cacheRead: 5 })
+  // 引擎自己报的模型随终态走：房间拿它核对“写着的”和“实际跑的”。
+  assert.equal(completed.digest.model, 'cli-default')
 
   // 2. soul 走 --append-system-prompt；上下文每轮随提示词带上。
   from = (await messages()).length
@@ -313,11 +321,19 @@ try {
   assert.equal((await digestSince(from)).digest.stopReason, 'stopped')
   await waitFor(() => countFakeClaude() === 0, 'idle claude processes exit', 80)
 
-  // 6c. 一个工具安静地跑了两秒（大于空闲窗口）：回合照常完成，不算“没动静”。
+  // 6c. 一个工具安静地跑了两秒、没有声明命令窗口：回合照常完成，不算“没动静”。
   from = (await messages()).length
   await send('慢工具', longToolBot)
   await waitSince(from, list => list.some(message => message.kind === 'digest'), 'a long tool does not look like a stuck model', 150)
   assert.equal((await digestSince(from)).digest.stopReason, 'completed')
+
+  // 6d. 同一个工具、声明的命令窗口只有 1 秒：停掉，说清是一条命令没跑完。
+  from = (await messages()).length
+  await send('慢工具', stuckToolBot)
+  await waitSince(from, list => list.some(message => message.kind === 'stopped'
+    && String(message.text).includes('一条命令')), 'a tool that outlives the window is stopped', 150)
+  assert.match((await digestSince(from)).digest.reply, /一条命令 1 秒没跑完/)
+  await waitFor(() => countFakeClaude() === 0, 'stuck tool processes exit', 80)
 
   // 7. SIGKILL 整个进程组：回合 failed，不留孤儿。
   from = (await messages()).length

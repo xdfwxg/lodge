@@ -76,6 +76,32 @@ export const createTurnCapture = ({
       })
     }
     const memberId = memberForRef(room, authorRef)
+    // 写的模型和实际跑的模型对不上：房间点名的是一个，引擎自己报的是另一个。
+    // 以前这条事实平台没有，房间写着 Claude、实际跑在 pi 上也没人知道（真房发生过）。
+    // 引擎不报模型（pi、部分 CLI）就没有这条可比，不猜。
+    if (room !== null && memberId !== null && typeof turn?.model === 'string' && turn.model !== '') {
+      const declared = memberOf(room, memberId)?.body?.model
+      if (typeof declared === 'string' && declared !== '' && declared !== turn.model) {
+        const reported = (store.readMessages(roomId) ?? []).some(message => (
+          message.meta?.kind === 'model_drift' &&
+          message.meta?.memberId === memberId &&
+          message.meta?.actual === turn.model
+        ))
+        if (!reported) {
+          store.appendEvent?.(roomId, 'member.model_drift', {
+            memberId,
+            declared,
+            actual: turn.model,
+            turnId,
+          })
+          store.appendMessage(roomId, {
+            kind: 'system',
+            text: `${memberDisplayName(room, memberId)}这一回合实际用的是 ${turn.model}，不是房间里写的 ${declared}。`,
+            meta: { kind: 'model_drift', memberId, declared, actual: turn.model },
+          })
+        }
+      }
+    }
     // 回执与角色对账：基座说它实际拿到了什么，业务对照自己要求了什么；对不上记一条事实。
     if (room !== null && memberId !== null && turn?.receipt !== undefined && !state.receiptChecked.has(turnId)) {
       state.receiptChecked.add(turnId)

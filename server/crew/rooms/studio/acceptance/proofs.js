@@ -24,10 +24,6 @@ export const proofBoundOf = item => (
   !EXAMPLE_RED(item)
 )
 
-// 这一条证明的红，属于谁：检查没绿/绑不住是执行官；检查全绿、只有例子没对上，是两份证明打架，
-// 契约的主人是规划师。
-export const proofOwnerOf = item => (CHECK_RED(item) ? 'executor' : EXAMPLE_RED(item) ? 'planner' : null)
-
 // 平台判得了这一条吗：检查跑绿、绑住了这次改动，例子也跑起来且对上了。
 // 判得了就不问验收员逐条复述；判不了（只能人判、检查绑不住、例子没跑起来）才要他逐条给结论。
 export const needsVerifierOf = item => !(

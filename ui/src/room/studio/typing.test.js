@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TypingLine } from '../typing-line.js'
-import { studioTyping } from './typing.js'
+import { studioLiveLine, studioTyping } from './typing.js'
 
 const members = [
   { id: 'lead', name: '规划师', role: 'lead' },
@@ -24,6 +24,7 @@ test('a busy executor names the step and its title', () => {
   }), members)
   assert.deepEqual(line, {
     label: '执行官',
+    action: '正在执行',
     detail: '正在执行 · 第 2 步「写 verdict.txt」',
   })
 })
@@ -107,6 +108,19 @@ test('a heredoc command is not printed in the live line', () => {
   }), members)
   assert.equal(line.detail.includes('<<'), false)
   assert.match(line.detail, /运行命令/)
+})
+
+test('the island line is short: who, what, how long', () => {
+  const now = Date.now()
+  const line = studioLiveLine(room({
+    assignments: [{ status: 'working', toMemberId: 'worker', updatedAt: now - 65_000 }],
+    messages: [{ kind: 'activity', authorId: 'worker', ts: now - 65_000, text: 'Bash', meta: { action: 'exec', target: 'pip install opencv' } }],
+    stages: [{ title: '高清化', state: 'active' }],
+  }), members)
+  assert.match(line, /^执行官 · 1:0[0-9] · 运行命令 pip install opencv$/)
+  // 没有人说在做什么时，用动作词，不空转成一个名字。
+  assert.equal(studioLiveLine(room({ busyMembers: ['worker'] }), members), '执行官 · 正在执行')
+  assert.equal(studioLiveLine(room({ busyMembers: [] }), members), '')
 })
 
 test('a just-sent user message says the planner is handling it', () => {

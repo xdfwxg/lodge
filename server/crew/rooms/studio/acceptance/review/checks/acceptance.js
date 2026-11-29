@@ -1,5 +1,5 @@
 import { sanitizeUntrusted } from '../../../../../../../shared/untrusted-text.js'
-import { CHECK_RED, CHECK_UNRUN, EXAMPLE_RED, proofOwnerOf, proofRedOf } from '../../proofs.js'
+import { CHECK_RED, CHECK_UNRUN, EXAMPLE_RED, proofRedOf } from '../../proofs.js'
 
 const LABELS = {
   failed: '没跑绿',
@@ -37,11 +37,17 @@ export const acceptanceCheck = ({ pending, judgment }) => {
       ].join('\n'),
     }
   }
-  // 检查跑红：交付的问题，回执行官。检查全绿、只有例子没对上：平台不判谁错——
-  // 契约的主人是规划师，由它决定改实现还是改例子。主人只在 proofs.js 定一次。
-  const owner = redItems.some(item => proofOwnerOf(item) === 'executor') ? 'acceptance' : 'example'
+  // 谁的错只看一件事：契约自己的例子在交付上成不成立。
+  // 例子跑不上（哪怕执行官选的检查也同时跑红）→ 契约先被怀疑，交契约的主人（规划师）判；
+  // 它手里有平台的实测输出，能说“例子写错了”或者“实现没做到”（后者再派回执行官）。
+  // 只有检查红、例子成立 → 执行官。
+  // 真房：规划师把一句人话写成例子，执行官照抄成检查，红的是那条抄来的命令——
+  // 平台把执行官退了三轮，它没错。两份证明有一份是契约的，就先问契约的主人。
+  const exampleRed = redItems.some(EXAMPLE_RED)
+  const owner = exampleRed ? 'example' : 'acceptance'
   const red = redItems.filter(CHECK_RED)
-  const redExamples = redItems.filter(item => !CHECK_RED(item) && EXAMPLE_RED(item))
+  // 例子没对上的条目都列出来，不管它的检查红没红：规划师要看到契约自己的那份观察。
+  const redExamples = redItems.filter(EXAMPLE_RED)
   const lines = red.slice(0, 4).map(item => {
     const label = LABELS[item.status] ?? String(item.status ?? 'unknown')
     const exit = Number.isInteger(item.exit) ? `（退出码 ${item.exit}）` : ''
@@ -70,7 +76,7 @@ export const acceptanceCheck = ({ pending, judgment }) => {
         ...exampleLines,
         more,
         owner === 'example'
-          ? '平台跑过的检查都绿了，但契约自己的例子没对上——两份证明在打架，平台不判谁错，交给契约的主人。'
+          ? '契约自己的例子在交付上跑不上——两份证明有一份是契约的，平台先把这一步交给契约的主人：例子写错了就照实改，实现没做到就退回执行官。'
           : '把实现改到检查全绿、例子也成立，再重新复核。检查本身写错了可以连同实现一起改，但不能改成迁就实现；平台会重新验它绑不绑这次改动。',
         ...(owner === 'example'
           ? []

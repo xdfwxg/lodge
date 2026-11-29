@@ -74,15 +74,22 @@ impl Lease {
 
 /// 一回合的运行时预算：工具调用数、墙上时间、多久没动静算停。数字是产品默认，基座只执行。
 pub const DEFAULT_TOOL_CALLS: u64 = 1000;
-pub const DEFAULT_MAX_MS: u64 = 4 * 60 * 60 * 1000;
+/// 一个回合的墙上上限：没声明时三十分钟。四小时对一次 agent 回合来说是异常值——
+/// 业界同类产品的单回合/单步上限普遍在十分钟到半小时这个量级。
+pub const DEFAULT_MAX_MS: u64 = 30 * 60 * 1000;
 /// 模型服务可能卡住：一整回合可以长，但“一个字都不出”不能无限等。
 pub const DEFAULT_IDLE_MS: u64 = 2 * 60 * 1000;
+/// 一条命令没有回音的上限：没声明时两分钟——和同类产品里最强的那个（Claude Code 的
+/// Bash 工具默认 120 秒）取齐。要长由产品声明；基座不发明更宽的默认。
+pub const DEFAULT_TOOL_MS: u64 = 2 * 60 * 1000;
 
 #[derive(Clone, Debug)]
 pub struct TurnBudget {
     pub tool_calls: u64,
     pub max_ms: u64,
     pub idle_ms: u64,
+    /// 一条命令能安静地跑多久。和 idle_ms 是两件事：空闲量模型，这个量工具在跑时的沉默。
+    pub tool_ms: u64,
 }
 
 /// 显式声明的预算；没声明或写了不合理的值，用基座的安全默认，不放开成无限。
@@ -104,6 +111,11 @@ pub fn budget_of(settings: &Value) -> TurnBudget {
             .and_then(Value::as_u64)
             .filter(|ms| *ms >= 1000)
             .unwrap_or(DEFAULT_IDLE_MS),
+        tool_ms: declared
+            .and_then(|budget| budget.get("toolMs"))
+            .and_then(Value::as_u64)
+            .filter(|ms| *ms >= 1000)
+            .unwrap_or(DEFAULT_TOOL_MS),
     }
 }
 
@@ -229,6 +241,8 @@ pub struct TurnUsage {
     pub cache_read: u64,
     /// 这一回合实际发生的工具调用次数；digest 如实报它，诊断和界面不再自己猜。
     pub tool_calls: u64,
+    /// 引擎自己报的模型（有就报）。它不是用量、不累加：房间拿它核对“写着的”和“实际跑的”。
+    pub model: Option<String>,
 }
 
 impl TurnUsage {
@@ -238,6 +252,9 @@ impl TurnUsage {
         self.input = self.input.saturating_add(other.input);
         self.output = self.output.saturating_add(other.output);
         self.cache_read = self.cache_read.saturating_add(other.cache_read);
+        if self.model.is_none() {
+            self.model = other.model.clone();
+        }
     }
 }
 
@@ -260,14 +277,17 @@ mod tests {
         assert_eq!(fallback.tool_calls, DEFAULT_TOOL_CALLS);
         assert_eq!(fallback.max_ms, DEFAULT_MAX_MS);
         assert_eq!(fallback.idle_ms, DEFAULT_IDLE_MS);
-        let declared = budget_of(&json!({ "lease": { "budget": { "toolCalls": 12, "maxMs": 5000, "idleMs": 90_000 } } }));
+        assert_eq!(fallback.tool_ms, DEFAULT_TOOL_MS);
+        let declared = budget_of(&json!({ "lease": { "budget": { "toolCalls": 12, "maxMs": 5000, "idleMs": 90_000, "toolMs": 120_000 } } }));
         assert_eq!(declared.tool_calls, 12);
         assert_eq!(declared.max_ms, 5000);
         assert_eq!(declared.idle_ms, 90_000);
+        assert_eq!(declared.tool_ms, 120_000);
         let nonsense = budget_of(&json!({ "lease": { "budget": { "toolCalls": 0, "maxMs": 10, "idleMs": 1 } } }));
         assert_eq!(nonsense.tool_calls, DEFAULT_TOOL_CALLS);
         assert_eq!(nonsense.max_ms, DEFAULT_MAX_MS);
         assert_eq!(nonsense.idle_ms, DEFAULT_IDLE_MS);
+        assert_eq!(nonsense.tool_ms, DEFAULT_TOOL_MS);
     }
 
     #[test]

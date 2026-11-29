@@ -561,12 +561,11 @@ pub(crate) enum ClockExpiry {
     Wall(String),
 }
 
-/// 一个工具能安静地跑多久：和“模型没有动静”同一条线——租约声明的空闲窗口（默认两分钟）。
-/// 构建、测试这类命令不出声是常事，所以工具在跑时不按“模型卡住”算；但“没有回音”的窗口
-/// 不该因为它在跑工具就放宽到五分钟：真房一条 `find /` 扫全盘，安静了五分钟，房间干等。
-/// 一个数只有一份定义：这个值由产品在 `shared/turn-budget.js` 声明，基座不再自己发明一个。
+/// 一条命令能安静地跑多久：由产品在租约里声明（`toolMs`），没声明时基座保持原来的五分钟。
+/// 它和“模型没有动静”（`idleMs`）是两件事：工具在跑时的沉默不是模型卡住，判据也不同。
+/// 真房：一条 `find /` 扫全盘，安静了五分钟，房间干等——产品把这条声明收到两分钟。
 fn tool_grace_ms(budget: &crate::model::TurnBudget) -> u64 {
-    budget.idle_ms
+    budget.tool_ms
 }
 
 /// 一回合的时间闸：墙上时间、连续没输出、工具在跑三条，所有驱动读同一份规则。
@@ -637,15 +636,15 @@ impl TurnClock {
         if let Some(tool_deadline) = self.tool_deadline {
             if now >= tool_deadline {
                 // 停的时候说清楚是一条命令卡住了，并给出下一步：长命令拆小，或者放后台再取结果。
-                return ClockExpiry::Tool(if budget.idle_ms >= 60_000 {
+                return ClockExpiry::Tool(if budget.tool_ms >= 60_000 {
                     format!(
                         "一条命令 {} 分钟没跑完；这一回合先停。长命令拆小，或者放后台再取结果。",
-                        budget.idle_ms / 60_000
+                        budget.tool_ms / 60_000
                     )
                 } else {
                     format!(
                         "一条命令 {} 秒没跑完；这一回合先停。长命令拆小，或者放后台再取结果。",
-                        budget.idle_ms as f64 / 1000.0
+                        budget.tool_ms as f64 / 1000.0
                     )
                 });
             }
@@ -668,19 +667,20 @@ mod clock_tests {
     use super::*;
     use crate::model::TurnBudget;
 
-    fn budget(idle_ms: u64) -> TurnBudget {
+    fn budget(idle_ms: u64, tool_ms: u64) -> TurnBudget {
         TurnBudget {
             tool_calls: 100,
             max_ms: 60 * 60_000,
             idle_ms,
+            tool_ms,
         }
     }
 
     // 真房：一条 `find /` 扫全盘，安静了五分钟，房间什么都不知道。
-    // 工具拿的必须是租约声明的窗口，不是基座自己发明的五分钟。
+    // 工具的回音窗口由产品声明（toolMs），和“模型没动静”分开算。
     #[test]
-    fn a_running_tool_gets_the_declared_idle_window() {
-        let declared = budget(2 * 60_000);
+    fn a_running_tool_gets_the_declared_tool_window() {
+        let declared = budget(2 * 60_000, 2 * 60_000);
         let mut clock = TurnClock::start(&declared);
         clock.open_tool(&declared);
         let left = clock
@@ -689,13 +689,34 @@ mod clock_tests {
         assert!(left <= std::time::Duration::from_millis(2 * 60_000));
         assert!(
             left > std::time::Duration::from_millis(110_000),
-            "工具拿的是租约里的两分钟，不是基座自己的五分钟"
+            "工具拿的是租约里的两分钟"
         );
     }
 
+    // 产品不声明时用基座自己的默认（两分钟），和空闲窗口各算各的。
     #[test]
-    fn a_shorter_declared_window_shortens_the_tool_ceiling_too() {
-        let declared = budget(30_000);
+    fn a_tool_without_a_declaration_gets_the_base_default_window() {
+        let undeclared = crate::model::budget_of(&serde_json::json!({}));
+        let mut clock = TurnClock::start(&undeclared);
+        clock.open_tool(&undeclared);
+        let left = clock
+            .wait_until()
+            .saturating_duration_since(tokio::time::Instant::now());
+        assert!(left > std::time::Duration::from_millis(110_000), "默认两分钟");
+        assert!(left <= std::time::Duration::from_millis(2 * 60_000));
+        // 空闲窗口再小也不影响工具：两件事各算各的。
+        let narrow_idle = budget(30_000, 5 * 60_000);
+        let mut clock = TurnClock::start(&narrow_idle);
+        clock.open_tool(&narrow_idle);
+        let left = clock
+            .wait_until()
+            .saturating_duration_since(tokio::time::Instant::now());
+        assert!(left > std::time::Duration::from_millis(290_000), "工具不吃空闲窗口");
+    }
+
+    #[test]
+    fn a_shorter_declared_tool_window_shortens_the_tool_ceiling() {
+        let declared = budget(2 * 60_000, 30_000);
         let mut clock = TurnClock::start(&declared);
         clock.open_tool(&declared);
         let left = clock
@@ -706,7 +727,7 @@ mod clock_tests {
 
     #[test]
     fn the_tool_stop_text_names_the_command_and_the_next_step() {
-        let declared = budget(2 * 60_000);
+        let declared = budget(2 * 60_000, 2 * 60_000);
         let mut clock = TurnClock::start(&declared);
         clock.open_tool(&declared);
         // 把工具到点时间拨到过去：只看措辞，不睡眠。

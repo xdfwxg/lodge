@@ -502,6 +502,7 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                             output: item.get("output").and_then(Value::as_u64).unwrap_or(0),
                             cache_read: item.get("cacheRead").and_then(Value::as_u64).unwrap_or(0),
                             tool_calls: 0,
+                            model: None,
                         };
                         usage.merge(&next);
                     }

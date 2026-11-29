@@ -125,6 +125,8 @@ const normalizeMessage = (raw, responderName) => {
         toolCalls: digest.toolCalls,
         tools: digest.tools ?? [],
         usage: digest.usage,
+        // 引擎自己报的模型（有就带）：房间拿它核对“写着的”和“实际跑的”。
+        ...(typeof digest.model === 'string' && digest.model !== '' ? { model: digest.model } : {}),
         hookCoverage: digest.hookCoverage,
         // 平台实际落下去的边界：随回合事实一起进房间，复核员能看到它。
         ...(digest.grant === undefined ? {} : { grant: digest.grant }),

@@ -63,9 +63,15 @@ export const studioTyping = (room, members = []) => {
     const action = actions.size === 1 ? [...actions][0] : '正在一起处理'
     const detail = [action, step].filter(Boolean).join(' · ')
     const current = activity !== undefined && active.includes(activity.authorId) ? activity : null
+    const doing = current === null ? '' : doingOf(current)
+    const elapsed = current === null ? '' : elapsedOf(current.ts)
     return {
       label: people.map(person => person.name ?? person.id).join('、'),
-      detail: current === null ? detail : [detail, doingOf(current), elapsedOf(current.ts)].filter(Boolean).join(' · '),
+      action,
+      // 已经等了多久、在跑什么：岛上的那一行用短版（studioLiveLine），房间里的那一行用长版。
+      ...(doing === '' ? {} : { doing }),
+      ...(elapsed === '' ? {} : { elapsed }),
+      detail: [detail, doing, elapsed].filter(Boolean).join(' · '),
     }
   }
 
@@ -73,10 +79,21 @@ export const studioTyping = (room, members = []) => {
   const last = messages.at(-1)
   if (last !== undefined && last.authorId === 'you') {
     const lead = members.find(member => member.role === 'lead' || member.roleKind === 'planner') ?? null
+    const elapsed = elapsedOf(last.ts)
     return {
       label: lead?.name ?? '规划师',
-      detail: ['正在处理', step, elapsedOf(last.ts)].filter(Boolean).join(' · '),
+      action: '正在处理',
+      ...(elapsed === '' ? {} : { elapsed }),
+      detail: ['正在处理', step, elapsed].filter(Boolean).join(' · '),
     }
   }
   return null
+}
+
+// 岛上那一行：谁、等了多久、在做什么。步骤在岛上另有一行，这里不再重复。
+// 时长排在动作前面：岛上的胶囊放不下整行时会省略尾端，时间不能是被省掉的那一段。
+export const studioLiveLine = (room, members = []) => {
+  const typing = studioTyping(room, members)
+  if (typing === null) return ''
+  return [typing.label, typing.elapsed, typing.doing ?? typing.action].filter(Boolean).join(' · ')
 }

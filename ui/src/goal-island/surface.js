@@ -3,6 +3,7 @@
 // maintained here. See third_party/THIRD_PARTY_NOTICES.md.
 
 import { createElement as h, Fragment, useEffect, useRef, useState } from 'react'
+import { studioLiveLine } from '../room/studio/typing.js'
 import { CheckIcon } from './glyphs.js'
 import { useEscape } from './dismiss.js'
 import { SPRING_SHAPE, spring, useMorph } from './motion.js'
@@ -89,10 +90,11 @@ h('path', { d: 'M6.8 8.3h6.4M6.8 10.9h4.1' }))
 
 // Closed: the goal stays the kicker, the current step leads. The ring around
 // the mark is the stage track, so progress reads at a glance without a second row.
-function GoalClosed({ view, room, actions, compact = false, plan = false, mini = false }) {
+function GoalClosed({ view, room, actions, live = '', compact = false, plan = false, mini = false }) {
   const chat = view?.kind === 'chat'
   const title = view?.title || room.name || '目标'
-  const status = view?.barLabel || room.needsYou?.label
+  // 有人在跑时，先说清“谁、在做什么、多久了”：用户不用去猜那一行“进行中”是什么意思。
+  const status = live || view?.barLabel || room.needsYou?.label
     || (view?.status === 'complete' ? '已交付 · 看结果' : '还没有目标')
   const tone = view?.tone ?? (view?.status === 'complete' ? 'done'
     : view?.status === 'stopped' ? 'stopped'
@@ -223,7 +225,7 @@ function GoalSignal({ signal, mode, actions }) {
 
 // The open pod is a progress card: the goal in full, its steps, and where the
 // work stands. Evidence, results and member details stay in the room.
-function GoalPanel({ goal, view, room, actions }) {
+function GoalPanel({ goal, view, room, actions, live = '' }) {
   // 收件箱：一行放一条，第一条同时也在信号行和胶囊上；只有一条时不重复列。
   const attention = Array.isArray(room.attention) && room.attention.length > 0
     ? room.attention
@@ -250,7 +252,7 @@ function GoalPanel({ goal, view, room, actions }) {
   const stage = selected >= 0 ? view.stages[selected] : undefined
   const stateLabel = stage === undefined ? ''
     : stage.status === 'passed' ? '已完成'
-      : stage.status === 'active' ? (view.stageLabel ?? '进行中') : '还没到'
+      : stage.status === 'active' ? (live || view.stageLabel || '进行中') : '还没到'
   return h('div', { className: 'bt-goal-panel', role: 'region', 'aria-label': view.title },
     h('div', { className: 'bt-goal-body' },
     goal.objective ? h('div', { className: 'bt-goal-goal' }, goal.objective) : null,
@@ -286,8 +288,21 @@ function GoalPanel({ goal, view, room, actions }) {
 
 // The surface that wraps the capsule: signal or panel hangs under it. Closed
 // is a 40px capsule; a signal makes it grow one row; open shows the panel.
+// 有人跑着的时候，岛上那一行要自己走：每秒钟重画一次，秒数才是真的。
+const useNow = active => {
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    if (!active) return undefined
+    const timer = setInterval(() => setTick(value => (value + 1) % 10_000), 1000)
+    return () => clearInterval(timer)
+  }, [active])
+}
+
 export function GoalIsland({ room, goal, view, mode, signal, actions, pill, lingchongState = 'rest' }) {
   const island = useRef(null)
+  useNow(room.working === true)
+  // 等人做决定时不冒充“在做”：只有真的有人在跑，才有这一行。
+  const live = room.working === true && !room.needsYou ? studioLiveLine(room, room.members ?? []) : ''
   const open = mode === 'open'
   // 收成小药囊；鼠标停一下或键盘聚焦时展开，有事件时一直展开。
   const { peeking, onPointerEnter, onPointerLeave, onFocus, onBlur } = useHoverPeek()
@@ -350,12 +365,13 @@ export function GoalIsland({ room, goal, view, mode, signal, actions, pill, ling
   open ? pill : null,
   h('div', { className: 'bt-goal-pod' },
     open
-      ? (view === null ? null : h(GoalPanel, { goal, view, room, actions }))
+      ? (view === null ? null : h(GoalPanel, { goal, view, room, actions, live }))
       : h(Fragment, null,
         h(GoalClosed, {
           view,
           room,
           actions,
+          live,
           compact,
           mini,
           plan: !compact && goal.kind !== 'chat' && (signal === null || signal === undefined),

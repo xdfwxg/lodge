@@ -126,6 +126,31 @@ test('a chat island expands while a turn is running', () => {
   assert.match(html, /data-live="true"/)
 })
 
+test('a working room says who is running, for how long, and what', () => {
+  // 真房：房间里只有“进行中”，人不知道在等什么、等了多久。
+  const now = Date.now()
+  const html = render('closed', null, {
+    state: 'active',
+    needsYou: null,
+    working: true,
+    busyMembers: ['worker'],
+    members: [
+      { id: 'lead', name: '规划师', role: 'lead' },
+      { id: 'worker', name: '执行官', role: 'worker' },
+    ],
+    stages: [{ title: '写欢迎语', state: 'active' }],
+    messages: [{
+      kind: 'activity',
+      authorId: 'worker',
+      ts: now - 72_000,
+      text: 'Bash',
+      meta: { action: 'exec', target: 'node tools/check.mjs' },
+    }],
+  })
+  // 时长排在动作前面：胶囊省略尾端时，时间不会被省略掉。
+  assert.match(html, /执行官 · 1:1[0-9] · 运行命令 node tools\/check\.mjs/)
+})
+
 test('a decision renders one signal line and a dismiss control', () => {
   const html = render('decision', {
     key: 'decision:decision:0',

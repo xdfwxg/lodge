@@ -132,7 +132,9 @@ test('a contract example that does not hold blocks a PASS even when the check is
   assert.match(hit.replace.reason, /交给契约的主人/)
 })
 
-test('a red check stays an executor problem even when an example also disagrees', () => {
+test('an example that does not hold puts the contract first, even when a check is also red', () => {
+  // 真房：规划师把一句人话写成例子，执行官照抄成检查；红的是那条抄来的命令。
+  // 平台按“检查红”退了三轮执行官，它没错；两份证明有一份是契约的，先问契约的主人。
   const hit = acceptanceCheck({
     judgment: pass,
     pending: {
@@ -142,8 +144,24 @@ test('a red check stays an executor problem even when an example also disagrees'
       ],
     },
   })
-  assert.equal(hit.replace.platformRejected, 'acceptance')
+  assert.equal(hit.replace.platformRejected, 'example')
+  // 两边的事实都列出来：规划师要同时看到跑红的检查和没对上的例子。
   assert.match(hit.replace.reason, /npm test/)
+  assert.match(hit.replace.reason, /契约例子 \[c3\]/)
+  assert.match(hit.replace.reason, /交给契约的主人/)
+})
+
+test('a red check with no example problem is still the executor\'s', () => {
+  const hit = acceptanceCheck({
+    judgment: pass,
+    pending: {
+      acceptance: [
+        { id: 'c1', command: 'node check.mjs', status: 'failed', exit: 1, output: 'boom' },
+      ],
+    },
+  })
+  assert.equal(hit.replace.platformRejected, 'acceptance')
+  assert.match(hit.replace.reason, /改到检查全绿/)
 })
 
 test('an example that cannot run is a fact for the verifier, not a platform red', () => {

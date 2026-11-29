@@ -119,6 +119,6 @@ pub(crate) async fn run(app: Arc<App>, ctx: DriverContext) {
         &ctx.turn_id,
         TurnOutcome::Completed,
         &format!("echo: {}", ctx.prompt),
-        &TurnUsage { input: 1, output: 1, cache_read: 0, tool_calls: 0 },
+        &TurnUsage { input: 1, output: 1, cache_read: 0, tool_calls: 0, model: None },
     );
 }

@@ -145,6 +145,29 @@ test('turn usage accumulates on the room and keeps unknown costs visible', async
   assert.equal(room.usage.costMicroUsd, 2000)
 })
 
+test('a turn that reports a different model than the room declares leaves a trace', async () => {
+  // 房间写着 deepseek-flash，引擎自己报的是另一个：这条事实以前平台没有，没人知道。
+  const room = makeRoom({})
+  room.members[0].body.model = 'deepseek-flash'
+  const store = fakeStore(room)
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({ turnId: 't-model-1', reply: '', toolCalls: 0, model: 'claude-sonnet-4-5' }, 'bot-exec')
+  const drift = store.messages.filter(message => message.meta?.kind === 'model_drift')
+  assert.equal(drift.length, 1)
+  assert.match(drift[0].text, /实际用的是 claude-sonnet-4-5，不是房间里写的 deepseek-flash/)
+  assert.ok(store.events.some(event => event.type === 'member.model_drift'))
+  // 同一对只报一次，不刷屏。
+  await turns.captureTurn({ turnId: 't-model-2', reply: '', toolCalls: 0, model: 'claude-sonnet-4-5' }, 'bot-exec')
+  assert.equal(store.messages.filter(message => message.meta?.kind === 'model_drift').length, 1)
+})
+
 test('the same worker reply replayed under another turn id lands once', async () => {
   const room = makeRoom({})
   const store = fakeStore(room)
