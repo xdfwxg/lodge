@@ -96,7 +96,8 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
       settings: {
         cwd: work,
         lease: {
-          ...(strict ? { profile: 'strict' } : {}),
+          // 三遍各说各的档位：基座的默认现在是严格档，基准要分别量清楚两档。
+          profile: strict ? 'strict' : 'standard',
           tools: { native: [] },
           limits: { fileBytes: 8 * 1024 * 1024 },
         },

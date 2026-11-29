@@ -366,9 +366,11 @@ lines.on('line', line => {
       return
     }
     if (body.includes('沙箱')) {
-      // 沙箱里往 HOME 写应该被拒；没有沙箱时能写。
+      // 往沙箱外的真实 HOME 写应该被拒。严格档里 HOME 是一次性目录（可写是设计），
+      // 所以探针把“真实的那个 HOME”从消息里带进来，不靠环境变量。
+      const target = /沙箱[:：]\s*(\S+)/.exec(body)?.[1] || process.env.HOME || ''
       try {
-        writeFileSync(process.env.HOME + '/lodge-sandbox-probe', 'x')
+        writeFileSync(target + '/lodge-sandbox-probe', 'x')
         reply('sandbox:wrote')
       } catch (error) {
         reply(`sandbox:denied:${error?.code ?? 'unknown'}`)

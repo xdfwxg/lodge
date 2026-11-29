@@ -345,8 +345,9 @@ try {
       && String(event.message?.text ?? '').startsWith('sibling:denied')),
     'a sibling worktree is unreadable inside the sandbox',
   )
-  // 沙箱：pi 和它的子进程只能写自己的副本和临时目录，往 HOME 写要被拒。
-  await client.sendGroupMessage(group.id, '沙箱')
+  // 沙箱：pi 和它的子进程只能写自己的副本和临时目录，往真实的 HOME 写要被拒。
+  // 严格档里 HOME 是一次性目录（可写是设计），所以探针点名真实路径，才是这道边界。
+  await client.sendGroupMessage(group.id, `沙箱:${process.env.HOME}`)
   await waitFor(
     () => events.some(event => event.type === 'message'
       && String(event.message?.text ?? '').startsWith('sandbox:denied')),

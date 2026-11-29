@@ -60,6 +60,7 @@ test('native tools follow the member permissions', () => {
 test('members without native tools get the strict profile; tool users get the standard one', () => {
   assert.equal(executionProfileFor({ permissions: {} }), 'strict')
   assert.equal(executionProfileFor({ permissions: { read: false, write: false, exec: false } }), 'strict')
+  // 有工具的成员暂时留在标准档：严格档下判定工具起不来（见 tool-scope.js 的注释）。
   assert.equal(executionProfileFor({ permissions: { read: true } }), 'standard')
   assert.equal(executionProfileFor({ permissions: { read: true, write: true, exec: true } }), 'standard')
 })

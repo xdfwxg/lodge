@@ -141,6 +141,16 @@ pub fn lease_profile(settings: &Value) -> Option<&str> {
     lease_of(settings).get("profile").and_then(Value::as_str)
 }
 
+/// 没声明时默认走严格档（读只给白名单）；显式写 standard 才放开。
+/// Windows 还没有严格档后端，那里没声明就仍旧走标准档，不把回合打挂。
+pub fn lease_strict(settings: &Value) -> bool {
+    match lease_profile(settings) {
+        Some("standard") => false,
+        Some("strict") => true,
+        _ => cfg!(target_os = "macos"),
+    }
+}
+
 pub fn lease_network(settings: &Value) -> Option<&str> {
     lease_of(settings).get("network").and_then(Value::as_str)
 }
@@ -345,5 +355,19 @@ mod tests {
         child.exec = false;
         child.read.push("/etc".into());
         assert!(!child.covers(&parent));
+    }
+}
+
+#[cfg(test)]
+mod strict_default_tests {
+    use super::{lease_strict, DEFAULT_TOOL_MS};
+    use serde_json::json;
+
+    #[test]
+    fn strict_reads_are_the_default_and_standard_is_explicit() {
+        assert_eq!(lease_strict(&json!({})), cfg!(target_os = "macos"), "没声明时按平台默认");
+        assert_eq!(lease_strict(&json!({ "lease": { "profile": "standard" } })), false);
+        assert_eq!(lease_strict(&json!({ "lease": { "profile": "strict" } })), true);
+        assert_eq!(DEFAULT_TOOL_MS, 120_000, "命令回音的默认值和同类产品取齐");
     }
 }

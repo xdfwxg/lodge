@@ -105,6 +105,8 @@ pub async fn run(
         // 平台自己重跑证明/反例：在一次性的副本里跑，可写的是这份副本。
         allow_work_write: true,
         engine_binary: None,
+        mcp_reads: Vec::new(),
+        mcp_writes: Vec::new(),
         local_ports: Vec::new(),
         // 平台自己跑检查，不带引擎会话。
         session_home: None,

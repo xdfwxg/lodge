@@ -35,6 +35,14 @@ export const gcGateSubmissions = (now = Date.now()) => {
   return removed
 }
 
+// 沙箱里的成员（判定工具是它的子进程）要往这里写：目录由 Lodge 先建好，
+// 基座按服务器声明的 writeRoots 只放开这个目录，不去放开整个 /tmp。
+export const ensureGateSpool = () => {
+  const dir = gateSpoolDir()
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  return dir
+}
+
 export const writeGateSubmission = args => {
   const text = JSON.stringify(args ?? {})
   if (Buffer.byteLength(text) > MAX_BYTES) throw new Error('提交太大')

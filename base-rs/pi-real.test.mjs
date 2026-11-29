@@ -72,11 +72,21 @@ try {
   assert.ok(digest?.digest?.usage, 'digest carries usage')
   console.log(`real pi reply: ${String(reply.text).slice(0, 120)} (in=${digest.digest.usage.input} out=${digest.digest.usage.output})`)
 
-  // 严格档的真实回合：假 HOME + 读白名单下，引擎仍要能登录、调模型。
+  // 严格档的真实回合：假 HOME + 读白名单下，引擎仍要能登录、调模型、跑 shell。
+  // 真房：严格档成为默认后，规划师的 bash 和判定工具一调就错——这条冒烟就是那道门。
+  const workDir = mkdtempSync(join(tmpdir(), 'lodge-pi-strict-'))
   const strictBot = (await client.createBot({
     name: '严格成员',
     modelSelection: { instanceId: 'pi', model: pi.models?.default ?? '' },
-    settings: { lease: { profile: 'strict', scope: { read: [], write: [], exec: false, network: [] } } },
+    settings: {
+      cwd: workDir,
+      lease: {
+        profile: 'strict',
+        tools: { native: ['bash'] },
+        work: { copy: 'read-write' },
+        scope: { read: [], write: [], exec: false, network: [] },
+      },
+    },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, strictBot.id] })
   const beforeStrict = (await client.threadMessages(group.threadId)).messages.length
@@ -85,6 +95,15 @@ try {
     const messages = (await client.threadMessages(group.threadId)).messages
     return messages.slice(beforeStrict).some(message => message.kind === 'text' && /ok/i.test(String(message.text ?? '')))
   }, 'strict pi reply', 900)
+
+  // 严格档里真实跑一条 shell：bash 工具要用得了，输出要能回来。
+  const beforeShell = (await client.threadMessages(group.threadId)).messages.length
+  await client.sendGroupMessage(group.id, '用 bash 跑 `pwd` 和 `echo lodge-strict-ok`，把两行输出原样回给我。', { mentions: [strictBot.id] })
+  await waitFor(async () => {
+    const messages = (await client.threadMessages(group.threadId)).messages
+    return messages.slice(beforeShell).some(message => message.kind === 'text' && String(message.text ?? '').includes('lodge-strict-ok'))
+  }, 'strict pi shell', 900)
+  console.log('real pi strict shell: ok')
 
   await client.sendGroupMessage(
     group.id,

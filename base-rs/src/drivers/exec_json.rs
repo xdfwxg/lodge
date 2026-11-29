@@ -779,7 +779,19 @@ async fn read_claude_stream(
                     }
                 }
                 if let Some(session) = frame.get("session_id").and_then(Value::as_str) {
-                    eprintln!("lodge-base-slice: {} session {session}", profile.id);
+                    // 只在会话真的换了的时候说一句：续跑同一个会话的每一回合都打一行，
+                    // 日志会被自己的话淹没，真出错时反而看不见（真房排障时就是这样）。
+                    if !session.is_empty() {
+                        let prior = app
+                            .store
+                            .session_of(&ctx.thread_id, &ctx.bot_id, profile.id)
+                            .ok()
+                            .flatten()
+                            .map(|(id, _)| id);
+                        if should_log_session(prior.as_deref(), session) {
+                            eprintln!("lodge-base-slice: {} session {session}", profile.id);
+                        }
+                    }
                     // 记下会话句柄：同一线程下一回合从它接着走，只补它没见过的消息。
                     // 水位是这一回合提示词里最后带上的那条消息；回合没跑完的由下面的失败分支清掉。
                     if !session.is_empty() {
@@ -947,6 +959,11 @@ fn block_text(content: Option<&Value>) -> String {
             .collect::<String>(),
         _ => String::new(),
     }
+}
+
+/// 会话 id 只在换会话时说一次：续跑同一个会话的每一回合都打一行，日志会被自己淹没。
+fn should_log_session(prior: Option<&str>, session: &str) -> bool {
+    prior != Some(session)
 }
 
 fn claude_usage_of(frame: &Value) -> TurnUsage {
@@ -1123,5 +1140,17 @@ mod tests {
         assert!(settings.contains(&"mcp_servers.probe.env.ID=\"r-1\"".to_string()));
         assert!(settings.contains(&"mcp_servers.\"odd.name\".command=\"x\"".to_string()));
         assert!(codex_mcp_settings("not json").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod session_log_tests {
+    use super::should_log_session;
+
+    #[test]
+    fn the_session_id_is_logged_only_when_it_changes() {
+        assert!(should_log_session(None, "s-1"), "第一次见到要打");
+        assert!(!should_log_session(Some("s-1"), "s-1"), "同一个会话续跑不再打");
+        assert!(should_log_session(Some("s-1"), "s-2"), "换了会话要打");
     }
 }

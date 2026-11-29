@@ -11,7 +11,7 @@ use crate::drivers::{self, DriverContext, DriverKind};
 use crate::events::{group_frame, runtime_frame};
 use crate::model::{
     lease_approval, lease_contract_tools, lease_limits, lease_mcp_auto, lease_mcp_servers,
-    lease_network, lease_profile, native_tools_of, work_copy_writable, Lease, TurnOutcome, TurnUsage,
+    lease_network, native_tools_of, work_copy_writable, Lease, TurnOutcome, TurnUsage,
 };
 use crate::sandbox::{Network, TurnInputs, TurnSandbox};
 use crate::state::{driver_kind_of, App};
@@ -244,7 +244,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             });
         }
     };
-    let strict = lease_profile(&settings) == Some("strict");
+    let strict = crate::model::lease_strict(&settings);
     let (file_bytes, processes) = lease_limits(&settings);
     let processes = processes.map(|value| value as u32);
     let approval_mode = lease_approval(&settings)
@@ -256,9 +256,27 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     // 壳会把所有工具变成同一个名字，审批看不到真实工具，角色规则也失准。
     let mut servers = serde_json::Map::new();
     let mut mcp_tools = Vec::new();
+    // 平台自己的 MCP 服务器脚本可能放在产品目录里：严格档要放行服务器声明的读根，
+    // 否则服务器起不来，工具在列表里但一调就报错（真房：规划师拿不到判定工具）。
+    let mut mcp_reads: Vec<std::path::PathBuf> = Vec::new();
+    let mut mcp_writes: Vec<std::path::PathBuf> = Vec::new();
     for name in lease_mcp_servers(&settings) {
         match app.store.mcp_server(&name) {
             Ok(Some(mut server)) => {
+                if let Some(roots) = server.get("readRoots").and_then(Value::as_array) {
+                    for root in roots {
+                        if let Some(path) = root.as_str().filter(|path| !path.is_empty()) {
+                            mcp_reads.push(std::path::PathBuf::from(path));
+                        }
+                    }
+                }
+                if let Some(roots) = server.get("writeRoots").and_then(Value::as_array) {
+                    for root in roots {
+                        if let Some(path) = root.as_str().filter(|path| !path.is_empty()) {
+                            mcp_writes.push(std::path::PathBuf::from(path));
+                        }
+                    }
+                }
                 if server.get("enabled").and_then(Value::as_bool) == Some(false) {
                     continue;
                 }
@@ -308,6 +326,8 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             // 副本能不能写由调用方声明（`workCopy`）；基座不从工具名单里猜。
             allow_work_write: work_copy_writable(&settings),
             engine_binary: engine_binary.clone(),
+            mcp_reads: mcp_reads.clone(),
+            mcp_writes: mcp_writes.clone(),
             local_ports,
             // 每位成员一份会话目录：同一个线程的下一个回合接着上一回合说。
             // 它在基座数据目录里；沙箱只放开这一份，其余仍读不到。

@@ -211,7 +211,7 @@ export const amendAcceptanceOf = calls => {
       // expect 是命令打出来的字，不是描述；写成句子在平台上永远对不上。
       const prose = examples.map(item => proseExpectOf(item.expect)).find(value => value !== '')
       if (prose !== undefined) {
-        return { error: `例子的 expect 写成了描述：「${prose}」。expect 必须是命令原样打印出来的内容；描述性的句子对不上。` }
+        return { error: `例子的 expect 写成了描述：「${prose}」。expect 必须是命令原样打印出来的内容。要表达「这条命令必须失败」，把命令写成能打印一行字的形式（例如 \`cmd || echo 失败\`），expect 写那一行字。` }
       }
       return { outcomeId, acceptance: { kind: 'evidence', examples } }
     }

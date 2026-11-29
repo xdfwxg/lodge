@@ -77,6 +77,12 @@ pub struct TurnInputs {
     pub allow_work_write: bool,
     /// 引擎入口；严格档要放行它的安装目录，否则引擎起不来。
     pub engine_binary: Option<PathBuf>,
+    /// 平台声明过的 MCP 服务器脚本所在目录（服务记录里的 `readRoots`）：严格档只放开这些，
+    /// 否则服务器起不来、工具在列表里但一调就错。只认产品显式声明的路径。
+    pub mcp_reads: Vec<PathBuf>,
+    /// 平台声明过的 MCP 服务器要写的目录（服务记录里的 `writeRoots`，例如判定工具的交回目录）；
+    /// 只放开这些目录，不为了一台服务器去放开整个系统临时目录。
+    pub mcp_writes: Vec<PathBuf>,
     /// 这回合要连的本机端口（MCP 提供方，比如电脑操作桥）；只在这些端口上放行回环。
     pub local_ports: Vec<u16>,
     /// 引擎自己的会话目录：跨回合保留，落在基座数据目录里；只放开这一份。
@@ -134,6 +140,13 @@ impl TurnSandbox {
         let scratch_root = std::env::temp_dir().join("lodge-turns");
         let scratch = Scratch::create(scratch_root.join(&inputs.turn_id))?;
         let mut writable = writable_roots(&work, scratch.path(), inputs.allow_work_write);
+        for root in &inputs.mcp_writes {
+            if let Ok(real) = std::fs::canonicalize(root) {
+                if !writable.contains(&real) {
+                    writable.push(real);
+                }
+            }
+        }
         // 引擎会话目录：建出来，写进去；只放开这一个目录，基座数据目录其余部分仍然读不到。
         let session_home = match &inputs.session_home {
             Some(dir) => {
@@ -206,6 +219,9 @@ impl TurnSandbox {
             }
             if let Some(binary) = &inputs.engine_binary {
                 roots.extend(engine_read_roots(binary));
+            }
+            for root in &inputs.mcp_reads {
+                roots.extend(path_forms(root));
             }
             // 基座自己的可执行文件：MCP 网关就是它的 `--mcp-gate`，引擎要能在沙箱里拉起它。
             if let Ok(exe) = std::env::current_exe() {
@@ -585,6 +601,8 @@ mod tests {
             strict: false,
             allow_work_write: true,
             engine_binary: None,
+            mcp_reads: Vec::new(),
+            mcp_writes: Vec::new(),
             local_ports: Vec::new(),
             session_home: None,
         })
@@ -720,6 +738,8 @@ mod tests {
             strict: false,
             allow_work_write: true,
             engine_binary: None,
+            mcp_reads: Vec::new(),
+            mcp_writes: Vec::new(),
             local_ports: Vec::new(),
             session_home: None,
         })
@@ -755,6 +775,8 @@ mod tests {
             strict: false,
             allow_work_write: true,
             engine_binary: None,
+            mcp_reads: Vec::new(),
+            mcp_writes: Vec::new(),
             local_ports: Vec::new(),
             session_home: Some(session.clone()),
         })
@@ -767,6 +789,74 @@ mod tests {
         let base_real = std::fs::canonicalize(&base).unwrap();
         assert!(plan.read_deny().contains(&base_real));
         assert!(plan.late_allow().contains(&real));
+        drop(plan);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    // 平台自己的 MCP 服务器脚本在产品目录里：严格档只放行服务器声明的那几个读根。
+    // 真房：规划师的判定工具在列表里、一调就错，因为服务器脚本读不到，起不来。
+    #[test]
+    fn a_declared_mcp_read_root_is_readable_only_in_strict_mode() {
+        let root = temp_root("mcp-reads");
+        let work = root.join("work");
+        let scripts = root.join("product");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&scripts).unwrap();
+        let inputs = |strict: bool| TurnInputs {
+            turn_id: format!("mcp-reads-{}", std::process::id()),
+            work: work.display().to_string(),
+            other_worktrees: Vec::new(),
+            base_dir: String::new(),
+            home: None,
+            network: Network::Open,
+            file_bytes: None,
+            processes: None,
+            strict,
+            allow_work_write: true,
+            engine_binary: None,
+            mcp_reads: vec![scripts.clone()],
+            mcp_writes: Vec::new(),
+            local_ports: Vec::new(),
+            session_home: None,
+        };
+        let strict = TurnSandbox::plan(inputs(true)).unwrap();
+        let real = std::fs::canonicalize(&scripts).unwrap();
+        assert!(strict.read_allow().contains(&real), "声明的读根在严格档里可读");
+        drop(strict);
+        let standard = TurnSandbox::plan(inputs(false)).unwrap();
+        assert!(standard.read_allow().is_empty(), "标准档不用白名单");
+        drop(standard);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    // 判定工具要往 spool 目录写：只放开服务器声明的那个目录，不放开整个 /tmp。
+    #[test]
+    fn a_declared_mcp_write_root_is_writable() {
+        let root = temp_root("mcp-writes");
+        let work = root.join("work");
+        let spool = root.join("spool");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&spool).unwrap();
+        let plan = TurnSandbox::plan(TurnInputs {
+            turn_id: format!("mcp-writes-{}", std::process::id()),
+            work: work.display().to_string(),
+            other_worktrees: Vec::new(),
+            base_dir: String::new(),
+            home: None,
+            network: Network::Open,
+            file_bytes: None,
+            processes: None,
+            strict: true,
+            allow_work_write: false,
+            engine_binary: None,
+            mcp_reads: Vec::new(),
+            mcp_writes: vec![spool.clone()],
+            local_ports: Vec::new(),
+            session_home: None,
+        })
+        .unwrap();
+        let real = std::fs::canonicalize(&spool).unwrap();
+        assert!(plan.writable().contains(&real), "声明的写根可写");
         drop(plan);
         std::fs::remove_dir_all(&root).ok();
     }
@@ -785,6 +875,8 @@ mod tests {
             strict: false,
             allow_work_write: true,
             engine_binary: None,
+            mcp_reads: Vec::new(),
+            mcp_writes: Vec::new(),
             local_ports: Vec::new(),
             session_home: None,
         })
