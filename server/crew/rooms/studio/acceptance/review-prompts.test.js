@@ -34,7 +34,7 @@ test('a large diff keeps its beginning and tells the verifier to read the rest b
   assert.match(prompt, /按文件读全文/)
   assert.doesNotMatch(prompt, /TAIL-MARKER/)
   assert.match(prompt, /还有 1 个文件没有列出/)
-  assert.match(prompt, /通过必须逐条覆盖/)
+  assert.match(prompt, /需要你在 coverage 里逐条给结论/)
   assert.match(prompt, /通过之前必须亲手验过/)
   assert.match(prompt, /平台执行了交付自带的证明/)
   assert.match(prompt, /入口：npm test/)
@@ -204,5 +204,5 @@ test('the verifier derives cases from the goal and treats delivered tests as the
     shots: [],
   })
   assert.match(prompt, /全绿不能当通过理由/)
-  assert.match(prompt, /目标写“去掉 X”/)
+  assert.match(prompt, /目标说“去掉 X”/)
 })

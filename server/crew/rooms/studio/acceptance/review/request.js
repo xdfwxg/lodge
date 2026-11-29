@@ -13,7 +13,7 @@ import { runProof } from '../../delivery/proof-runner.js'
 import { evidenceChecksOf, runAcceptance, uncheckedOutcomesOf } from '../acceptance-checks.js'
 import { acceptanceCheck } from './checks/acceptance.js'
 import { settleReview } from './settle.js'
-import { CHECK_RED, CHECK_UNRUN, EXAMPLE_RED } from '../proofs.js'
+import { CHECK_RED, CHECK_UNRUN, EXAMPLE_RED, needsVerifierOf } from '../proofs.js'
 import { deliversProofOf, deliveryFactsOf, requiresProofOf } from '../acceptance.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
 import { existingTestChangesOf, protectedFilesOf } from '../../../../protected-files.js'
@@ -375,10 +375,12 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       if (typeof copyRoot === 'string' && copyRoot !== '') {
         const dir = join(copyRoot, '.crew')
         mkdirSync(dir, { recursive: true })
+        // 每条要求都带上“平台判得了吗”：判得了的不用验收员逐条复述，判不了的才要他写。
+        const acceptanceById = new Map((Array.isArray(acceptance) ? acceptance : []).map(item => [item.id, item]))
         writeFileSync(join(dir, 'gate-context.json'), JSON.stringify({
           stage: stageIndex,
           requirements: coverageClausesOf({ room, stageIndex })
-            .map(item => ({ id: item.id, statement: item.statement })),
+            .map(item => ({ id: item.id, statement: item.statement, needsYou: needsVerifierOf(acceptanceById.get(item.id)) })),
         }))
       }
     } catch {}

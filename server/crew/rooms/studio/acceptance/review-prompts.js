@@ -3,6 +3,7 @@ import { VERDICT_JSON_HINT } from '../../../../../shared/judgment.js'
 import { fenceUntrusted, sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { buildMemberHandoff } from '../delivery/member-handoff.js'
 import { coverageClausesOf, coverageRequirementsOf } from './coverage.js'
+import { needsVerifierOf } from './proofs.js'
 import { hasLaterWorkStage } from './review-policy.js'
 import { tail } from '../runtime/turn-utils.js'
 
@@ -160,6 +161,9 @@ export const verifierPromptOf = ({
     : [`受保护文件：${protectedFiles.map(file => sanitizeUntrusted(file, 200)).join('、')}。通过必须在 submit_verdict 的 protectedFiles 里逐条确认这些文件；否则判定无效。改既有测试或删检查默认视为改了判分标准，除非本步目标就是改测试。`]
   const clauses = coverageClausesOf({ room, stageIndex })
   const coverageItems = clauses.length > 0 ? clauses : coverageRequirementsOf({ room, stageIndex })
+  // 只把平台判不了的条目列给验收员：判得了的复述一遍不会多出事实，只会多一段推理。
+  const acceptanceById = new Map((Array.isArray(acceptance) ? acceptance : []).map(item => [item?.id, item]))
+  const needsItems = coverageItems.filter(item => typeof item === 'string' || needsVerifierOf(acceptanceById.get(item.id)))
   const position = ids.length > 1
     ? `（${targets.indexOf(verifier) + 1}/${targets.length} 个本轮请求）`
     : ''
@@ -203,21 +207,23 @@ export const verifierPromptOf = ({
           .slice(0, 3)
           .map(item => `检查输出（${sanitizeUntrusted(item.id ?? '', 40)}）：\n${untrusted(item.output, 'text', 2_000)}`),
       ]),
-    '怎么验证由你决定：从目标出发自己找证据、读文件和跑检查；执行官的说明只作线索，判定建立在你验过的东西上。契约里的检查由平台跑，不需要你重跑。',
-    '这一回合有单独的时间和工具上限（五分钟、40 次工具调用）：够判就先交判定，再补细节；到点没交判定，这一拍按“复核没拿到结论”处理，房间要再发起一次。',
-    '你的判定只有两件事：契约检查有没有覆盖这一步的目标；契约里 acceptance.kind=judgment 的要求成不成立。平台已经检查过的部分不用重新审查一遍。',
-    '先核对契约自己：每条要求的例子能不能从要求原话推出来。例子和原话对不上（比如原话说“丢掉”，例子却把字符换成分隔符）就是契约问题，写进 coverageGaps，不要拿例子去验收。只能人判断的要求，逐条写进 submit_verdict 的 judgments（pass/fail + 证据）；契约给了例子的要求也要逐条写进 judgments，evidence 写平台跑出来的结果（对没对上见上面）或你亲手核对的证据；通过时每一条都要 pass。检查覆盖不到的要求写进 coverageGaps：有缺口不能判通过。退回必须落在契约检查/例子没通过、judgments 的 fail，或 coverageGaps 上；检查已经跑绿的部分不要在文字里重审实现。',
-    '逐条把目标或契约里的一句要求翻成一个具体的“输入 → 期望输出”，亲手跑它。执行官交回的检查由平台跑过，但只验过绑定，没验过它盯没盯住那句要求；它另外写的测试是被审对象，全绿不能当通过理由——测试和实现犯同一个错时两边都绿。目标写“去掉 X”，就要看到结果里既不出现 X、也不出现拿别的字符顶替；只做到“换成另一个字符”不算做到。',
-    ...(coverageItems.length === 0
-      ? []
+    '怎么验证由你决定：从目标出发自己找证据、读文件和跑检查；执行官的说明只作线索。契约里的检查由平台跑，不用你重跑。',
+    '这一回合有单独的时间和工具上限（五分钟、40 次工具调用）：够判就先交判定；到点没交，这一拍按“复核没拿到结论”处理。',
+    ...(needsItems.length === 0
+      ? [
+        '这一阶段的要求平台都已经跑过并绑住了这次改动（结果见上）：不用逐条复述，在 reason 里一句话写清你核对过什么（读了哪个文件、跑了什么）。',
+      ]
       : [
-        '通过必须逐条覆盖下面的要求：coverage 的 clauseId 和 item 原样抄，evidence 写你实际读过的文件、跑过的检查或看到的结果。',
-        ...coverageItems.map(item => (
+        '只有下面这几条平台判不了，需要你在 coverage 里逐条给结论（clauseId 和 item 原样抄，evidence 写你实际读过、跑过、看到什么）；其余要求平台已经跑过，在 reason 里一句话说明你核对过什么就行。',
+        ...needsItems.map(item => (
           typeof item === 'string'
             ? `- ${sanitizeUntrusted(item, 300)}`
-            : `- [${sanitizeUntrusted(item.id, 40)}] ${sanitizeUntrusted(item.statement, 300)}（看到什么算做到：${sanitizeUntrusted(item.observable, 300)}${item.acceptance?.examples === undefined ? '' : `；契约给的例子：${examplesText(item.acceptance)}（平台已经跑过，结果见上）`}）`
+            : `- [${sanitizeUntrusted(item.id, 40)}] ${sanitizeUntrusted(item.statement, 300)}（看到什么算做到：${sanitizeUntrusted(item.observable, 300)}${item.acceptance?.examples === undefined ? '' : `；契约给的例子：${examplesText(item.acceptance)}`}）`
         )),
+        '先核对契约自己：例子能不能从要求原话推出来；对不上是契约问题，写进 coverageGaps，不要拿例子去验收。',
       ]),
+    '执行官交回的检查只验过绑定，没验过它盯没盯住那句要求；它另外写的测试是被审对象，全绿不能当通过理由——测试和实现犯同一个错时两边都绿。目标说“去掉 X”，就要看到既不出现 X、也没拿别的字符顶替。',
+    '通过之前必须亲手验过：至少读一个改动文件，或跑一条检查。检查覆盖不到的要求写进 coverageGaps：有缺口不能判通过。',
     stage.behavior === 'preserve'
       ? '这一步要保持原有行为：通过还要带至少一条 falsify，用检查去撞被保留的行为；平台会在复核副本和改动前的版本上各跑一次，两次结果都记进证据。交付上跑红是反例，两边都绿才是这一步要的结果；改动前就红时你自己判断是行为变了还是命令写错了，并在结论里说清。'
       : '通过还要带至少一条 falsify：一条能撞这次交付行为的检查命令（新文件、新输出、退出码）。平台会在复核副本和改动前的版本上各跑一次，两次结果都记进证据；在交付上跑红就是找到反例，应该判不通过。命令可以自己构造两边状态（比如先 git archive 旧版本再补上新检查），那样两边都绿是对的，在 note 里写清你看到了什么就行；恒过命令（true、echo）没有信息，换成能撞这次行为的检查。',

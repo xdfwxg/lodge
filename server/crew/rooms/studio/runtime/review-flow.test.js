@@ -609,7 +609,7 @@ test('a PASS must cover the stage deliverable before it counts', async () => {
     updateTasks: () => {},
   })
   await review.request(0)
-  assert.match(sent[0].prompt, /通过必须逐条覆盖/)
+  assert.match(sent[0].prompt, /需要你在 coverage 里逐条给结论/)
   assert.match(sent[0].prompt, /ship it/)
   const call = coverage => ({
     name: 'mcp__lodge_gate__submit_verdict',

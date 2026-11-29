@@ -1,5 +1,6 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../../../internal-prompts.js'
 import { coverageClausesOf } from '../../coverage.js'
+import { needsVerifierOf } from '../../proofs.js'
 
 const said = clause => `[${clause.id}] ${clause.statement}`
 const why = clause => (clause.acceptance?.kind === 'judgment'
@@ -7,8 +8,9 @@ const why = clause => (clause.acceptance?.kind === 'judgment'
   : clause.acceptance?.examples === undefined
     ? ''
     : `（契约给的例子：${clause.acceptance.examples.map(example => `${example.input} → ${example.expect}`).join('；')}）`)
-// 要验收员逐条给结论的要求：只能人判的，和契约给了例子的（例子必须亲手跑一遍）。
-const needsJudgment = clause => clause.acceptance?.kind === 'judgment' || clause.acceptance?.examples !== undefined
+// 要验收员逐条给结论的要求：平台判不了的那些——只能人判的、检查绑不住这次改动的、例子没跑起来的。
+// 例子跑起来且对上了、检查也绑住了，这一条平台已经有事实，不再要验收员复述。
+const needsJudgmentWith = acceptanceById => clause => needsVerifierOf(acceptanceById.get(clause.id))
 
 // 验收员的职责只有两件事，平台按结构检查，不靠提示词自觉：
 // 1. 契约里只能人判断的要求，逐条给 pass/fail + 证据；
@@ -19,6 +21,8 @@ export const verifierScopeCheck = ({ pending, judgment, room }) => {
   const clauses = coverageClausesOf({ room, stageIndex: pending.stage })
   // 老房间没有 acceptance：这份结构不适用，交给原来的检查。
   if (!clauses.some(clause => clause.acceptance !== undefined)) return null
+  const acceptanceById = new Map((Array.isArray(pending.acceptance) ? pending.acceptance : []).map(item => [item?.id, item]))
+  const needsJudgment = needsJudgmentWith(acceptanceById)
   const judgments = Array.isArray(judgment.judgments) ? judgment.judgments : []
   const gaps = Array.isArray(judgment.coverageGaps) ? judgment.coverageGaps : []
   const judged = new Map(judgments.map(item => [item.clauseId, item]))

@@ -38,9 +38,12 @@ const coverageIdOf = value => String(value ?? '').trim().toLowerCase()
   .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
 
 // 契约要求里没被覆盖的那几条：id 对得上，或说的话对得上，都算覆盖。
+// 只要求覆盖“平台判不了”的那几条：判得了的要求不用验收员复述，平台自己的事实更强。
 const missingRequirementsOf = (context, coverage) => {
   const entries = Array.isArray(coverage) ? coverage : []
-  return (Array.isArray(context?.requirements) ? context.requirements : []).filter(requirement => !entries.some(entry => {
+  return (Array.isArray(context?.requirements) ? context.requirements : [])
+    .filter(requirement => requirement?.needsYou !== false)
+    .filter(requirement => !entries.some(entry => {
     const id = coverageIdOf(entry?.clauseId)
     return (id !== '' && id === coverageIdOf(requirement.id)) || sameRequirement(entry, requirement.statement)
   }))
@@ -132,7 +135,7 @@ export const GATE_TOOLS = Object.freeze([
           type: 'array',
           maxItems: 12,
           items: COVERAGE_SCHEMA,
-          description: '通过必填：逐条列出目标/交付物里的要求，以及你实际核对过的文件、检查或输出。',
+          description: '平台判不了的那几条要求（提示词里列出来的）：逐条写要求原文和你的证据。平台已经跑过的要求不用复述，在 reason 里一句话说清核对过什么。',
         },
         judgments: {
           type: 'array',
