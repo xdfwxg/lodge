@@ -397,11 +397,17 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
     const offered = Array.isArray(instance?.models?.options) ? instance.models.options : []
     const defaultModel = instance?.models?.default || offered[0]?.id || ''
     const explicit = typeof requestedModel === 'string' ? requestedModel.trim() : ''
-    const explicitOffered = explicit === '' || explicit === defaultModel || offered.some(option => option?.id === explicit)
+    // 模型由 CLI 自己配置的引擎（claude）列不出可选模型：显式给的名字原样交给 CLI（`--model`），
+    // 对不对由 CLI 当场说实话。以前把它当成“不在可选列表”，会悄悄换到别的引擎上——
+    // 真房：按风险给 claude 派快的 deepseek-flash，验收员实际跑在了 pi 上，房间还写着 Claude Code。
+    const cliModeled = instance?.models?.source === 'cli' || instance?.models?.fast === explicit
+    const explicitOffered = explicit === '' || explicit === defaultModel ||
+      offered.some(option => option?.id === explicit) || cliModeled
     if (instance !== undefined && explicit !== '' && !explicitOffered) {
       return defaultModel === ''
         ? {
-          selection: await defaultModelSelection(),
+          // 同一个引擎没有默认模型可用：如实说明，不换引擎。
+          selection: { instanceId: instance.instanceId, model: '' },
           engine: instance.instanceId,
           requested,
           fallback: true,

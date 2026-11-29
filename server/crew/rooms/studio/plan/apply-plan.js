@@ -256,6 +256,8 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       name: verifier.name ?? '',
       engine: verifier.engine,
       model: verifier.model,
+      // 低风险步骤派快模型验收：记在成员上，复核没跑完时平台要换回强模型再来。
+      ...(verifier.fast === true ? { fast: true } : {}),
     })
     if (verifierResult?.ok !== true) {
       await rollback()

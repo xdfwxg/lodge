@@ -332,6 +332,38 @@ test('a CLI engine with no model list uses its own configured default', async ()
   assert.deepEqual(client.captured.bot.modelSelection, { instanceId: 'claude', model: '' })
 })
 
+test('a CLI-modeled engine keeps the requested model instead of switching engines', async () => {
+  // 真房：按风险给 claude 派 deepseek-flash 验收，claude 列不出可选模型，
+  // 旧逻辑把它当成“不在列表”悄悄换到了 pi——房间写着 Claude Code，跑的却是 pi。
+  const client = fakeClient()
+  client.instances = async () => ({
+    instances: [
+      {
+        instanceId: 'claude',
+        driverKind: 'claude',
+        displayName: 'Claude Code',
+        snapshot: { state: 'available' },
+        models: { default: '', options: [], source: 'cli', fast: 'deepseek-flash' },
+        capabilities: { approvalReview: true },
+      },
+      {
+        instanceId: 'pi',
+        driverKind: 'piAgent',
+        displayName: 'Pi',
+        snapshot: { state: 'available' },
+        models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash', label: 'Flash' }] },
+        capabilities: {},
+      },
+    ],
+  })
+  const engine = createEngine({ client })
+  const member = await engine.createMemberBot({ name: 'Verifier', engine: 'claude', model: 'deepseek-flash' })
+  assert.equal(member.engine, 'claude')
+  assert.equal(member.model, 'deepseek-flash')
+  assert.equal(member.fallback, false)
+  assert.deepEqual(client.captured.bot.modelSelection, { instanceId: 'claude', model: 'deepseek-flash' })
+})
+
 test('an unoffered model falls back explicitly instead of silently switching', async () => {
   const client = fakeClient()
   client.instances = async () => ({

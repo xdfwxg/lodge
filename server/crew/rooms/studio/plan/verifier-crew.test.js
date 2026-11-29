@@ -14,6 +14,42 @@ const instance = (id, engine, model) => ({
 const stages = files => [{ packages: [{ files }] }]
 const executors = [{ engine: 'claude', model: 'x' }]
 
+test('a low-risk room verifies with the engine fast model, a strong one does not', () => {
+  const instances = [
+    { ...instance('claude', 'claude', ''), models: { default: '', options: [], source: 'cli', fast: 'fast-model' } },
+    instance('pi', 'pi', 'exec/model'),
+  ]
+  const exec = [{ engine: 'pi', model: 'exec/model' }]
+  const low = planVerifierCrew({
+    stages: [{ packages: [{ files: ['src/a.js'] }] }],
+    contract: { outcomes: [{ id: 'c1', acceptance: { kind: 'evidence', examples: [{ input: 'ls', expect: 'a' }] } }] },
+    executors: exec,
+    instances,
+  })
+  // 低风险：一位验收员，用引擎自己声明的小快模型。
+  assert.equal(low.slots, 1)
+  assert.equal(low.verifiers[0].model, 'fast-model')
+  assert.equal(low.verifiers[0].fast, true)
+  // 有只能人判的要求：人数不变，但用强模型。
+  const judgment = planVerifierCrew({
+    stages: [{ packages: [{ files: ['src/a.js'] }] }],
+    contract: { outcomes: [{ id: 'c1', acceptance: { kind: 'judgment', why: '看效果' } }] },
+    executors: exec,
+    instances,
+  })
+  assert.equal(judgment.slots, 1)
+  assert.equal(judgment.verifiers[0].model, '')
+  assert.equal(judgment.verifiers[0].fast, undefined)
+  // 高风险（并行包）：两位，强模型。
+  const parallel = planVerifierCrew({
+    stages: [{ packages: [{ files: ['src/a.js'] }, { files: ['src/b.js'] }] }],
+    executors: exec,
+    instances,
+  })
+  assert.equal(parallel.slots, 2)
+  assert.equal(parallel.verifiers.every(item => item.fast !== true), true)
+})
+
 test('a normal step needs one verifier; parallel or protected files need two', () => {
   assert.equal(verifierSlotsOf(stages(['src/a.js'])), 1)
   assert.equal(verifierSlotsOf([{ packages: [{ files: ['src/a.js'] }, { files: ['src/b.js'] }] }]), 2)

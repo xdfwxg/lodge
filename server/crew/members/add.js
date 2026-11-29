@@ -98,6 +98,8 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
       skills: bodySpec.skills,
       mcp: bodySpec.mcp,
       engineExplicit: true,
+      // 低风险步骤派快模型验收：标记留在成员上，复核没跑完时平台要换回强模型。
+      ...(body.fast === true ? { fast: true } : {}),
     }
     const granted = (browserReady ? grantBrowserToAll([spec]) : stripBrowser([spec]))[0]
     spec.mcp = granted.mcp
@@ -159,7 +161,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
         return {
           events: [{
             type: 'member.added',
-            payload: { memberId: id, role, engine: incarnation.body.engine, model },
+            payload: { memberId: id, role, engine: incarnation.body.engine, model: incarnation.body.model },
           }],
         }
       })
@@ -174,10 +176,19 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
           error,
         })
       }
+      // 说实际的引擎和模型，不说请求的那份：两者不一致时（引擎换过、模型回退过）房间要说得对。
+      const actual = incarnation.body ?? {}
+      const actualInstance = (Array.isArray(instances) ? instances : []).find(item => item?.id === actual.engine) ?? instance
       store.appendMessage(room.id, {
         kind: 'system',
-        text: `给房间加了一位${ROLE_LABEL[role]}：${name}（${instance.name ?? instance.id}${model === '' ? '' : ` · ${model}`}）。`,
+        text: `给房间加了一位${ROLE_LABEL[role]}：${name}（${actualInstance?.name ?? actualInstance?.id ?? actual.engine}${actual.model === undefined || actual.model === '' ? '' : ` · ${actual.model}`}）。`,
       })
+      if (incarnation.fallback === true && typeof incarnation.reason === 'string' && incarnation.reason !== '') {
+        store.appendMessage(room.id, {
+          kind: 'system',
+          text: `${name}没有按点名的那一位开出来：${incarnation.reason}`,
+        })
+      }
       if (!browserReady) {
         store.appendMessage(room.id, { kind: 'system', text: `${name}这次不查网页：浏览器没准备好。` })
       }

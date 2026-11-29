@@ -86,7 +86,11 @@ try {
   const instance = (await client.probeInstances(['claude'])).instances.find(item => item.instanceId === 'claude')
   assert.equal(instance.snapshot.state, 'available')
   assert.equal(instance.driverKind, 'claude')
-  assert.deepEqual(instance.models, { default: '', options: [], source: 'cli' })
+  assert.equal(instance.models.default, '')
+  assert.deepEqual(instance.models.options, [])
+  assert.equal(instance.models.source, 'cli')
+  // CLI 配置里声明的“小快模型”是事实：有就报出来，没有就是空串。
+  assert.equal(typeof instance.models.fast, 'string')
   assert.equal(instance.capabilities?.approvalReview, false, 'v1 has no approval cards')
   assert.equal(instance.capabilities?.streaming, false, 'v1 has no content deltas')
   assert.equal(instance.capabilities?.tools, true, '工具面按租约给，引擎本身不是不能动手')

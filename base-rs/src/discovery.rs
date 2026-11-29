@@ -51,7 +51,9 @@ impl Discovered {
             json!({ "default": default, "options": options })
         } else if self.model_source == "cli" {
             // 模型来自 CLI 自己的配置（claude）：基座不猜厂商模型名，空 model 就不传 --model。
-            json!({ "default": "", "options": [], "source": "cli" })
+            // 但 CLI 配置里的“小快模型”是它自己声明的，读出来交给产品做按风险分配。
+            let fast = cli_fast_model();
+            json!({ "default": "", "options": [], "source": "cli", "fast": fast })
         } else {
             let default = self.default_model;
             let label = if self.model_label.is_empty() { default } else { self.model_label };
@@ -586,6 +588,28 @@ mod tests {
         assert_ne!(first, second, "内容与大小变了，旧结论不能再信");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// claude 的 CLI 配置里声明的“小快模型”（`ANTHROPIC_SMALL_FAST_MODEL`）。
+/// 这是用户配置里的事实，不是我们猜的模型名；读不到就空，产品退回默认模型。
+fn cli_fast_model() -> String {
+    let home = crate::platform::home_dir();
+    let Some(home) = home else {
+        return String::new();
+    };
+    let path = home.join(".claude").join("settings.json");
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return String::new();
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return String::new();
+    };
+    value
+        .get("env")
+        .and_then(|env| env.get("ANTHROPIC_SMALL_FAST_MODEL"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
 }
 
 fn pi_models() -> (String, Vec<Value>) {

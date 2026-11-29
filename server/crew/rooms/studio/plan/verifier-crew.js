@@ -4,13 +4,21 @@ import { engineReady } from '../../../../../shared/engine-readiness.js'
 import { parseVerifierPool, verifierKeyOf } from '../../../../../shared/verifier-pool.js'
 import { isProtectedPath } from '../../../protected-files.js'
 
-// 高风险是机械可判的：同一阶段并行改文件，或改到依赖/锁文件/CI/.env。
+// 高风险是机械可判的：同一阶段并行改文件，或改到依赖/锁文件/CI/.env。它决定开几位验收员。
 export const highRiskOf = stages => (Array.isArray(stages) ? stages : []).some(stage => (
   (Array.isArray(stage?.packages) ? stage.packages.length : 0) >= 2 ||
   (Array.isArray(stage?.packages) ? stage.packages : []).some(item => (
     (Array.isArray(item?.files) ? item.files : []).some(isProtectedPath)
   ))
 ))
+
+// 要不要用强模型验收：高风险，或契约里有只能人判的要求。它只决定用多贵的脑子，不改人数。
+// 判什么早就由“平台判得了吗”定死了；低风险步骤用小快模型，复核没跑完会换回强模型重来。
+export const strongVerifierOf = (stages, contract = null) => (
+  highRiskOf(stages) ||
+  (Array.isArray(contract?.outcomes) ? contract.outcomes : [])
+    .some(outcome => outcome?.acceptance?.kind === 'judgment')
+)
 
 export const verifierSlotsOf = stages => (highRiskOf(stages) ? 2 : 1)
 
@@ -27,8 +35,8 @@ const offersModel = (item, model) => {
 
 // 默认一位；高风险两位。优先和执行官不同厂商，也优先探针实测过的模型；
 // 都不够时才用同厂商（并如实标注自查），不拿一个已知误放率过高的模型凑数。
-export const planVerifierCrew = ({ stages, executors = [], instances = [], pool = null, prefer = null }) => {
-  const slots = verifierSlotsOf(stages)
+export const planVerifierCrew = ({ stages, contract = null, executors = [], instances = [], pool = null, prefer = null }) => {
+  const slots = highRiskOf(stages) ? 2 : 1
   const byId = new Map(instances.map(item => [item.id, item]))
   const executorVendors = new Set(executors.map(member => vendorOf(byId.get(member.engine) ?? member)))
   const parsed = parseVerifierPool(pool)
@@ -40,7 +48,14 @@ export const planVerifierCrew = ({ stages, executors = [], instances = [], pool 
   const candidates = instances
     .filter(item => item?.available !== false && typeof item?.id === 'string' && item.id !== '')
     .filter(item => engineReady(item, { requireActing: true }))
-    .map(item => ({ engine: item.id, model: modelOf(item), vendor: vendorOf(item), rank: rankOf(item) }))
+    .map(item => ({
+      engine: item.id,
+      model: modelOf(item),
+      // 引擎自己声明的“小快模型”（claude 的 CLI 配置里有）：低风险步骤用它验收。
+      fast: typeof item?.models?.fast === 'string' ? item.models.fast : '',
+      vendor: vendorOf(item),
+      rank: rankOf(item),
+    }))
     .filter(item => item.rank < 2)
     // 先保独立厂商，再按探针实测排序；同一个引擎不能因为“测过”就压过厂商隔离。
     .sort((left, right) => (Number(independent(right)) - Number(independent(left))) || (left.rank - right.rank))
@@ -66,11 +81,19 @@ export const planVerifierCrew = ({ stages, executors = [], instances = [], pool 
     if (!picked.includes(candidate)) picked.push(candidate)
   }
   const names = ['验收员', '验收员乙']
-  const verifiers = picked.map((candidate, index) => ({
-    engine: candidate.engine,
-    model: candidate.model,
-    name: names[index] ?? `验收员${index + 1}`,
-  }))
+  // 低风险（一位验收员、没有只能人判的要求、没有并行包和受保护文件）时用引擎的小快模型：
+  // 判什么早就由“平台判得了吗”定死了，这里只决定用多贵的脑子。高风险一步不动。
+  const useFast = !strongVerifierOf(stages, contract)
+  const verifiers = picked.map((candidate, index) => {
+    const fast = useFast && index === 0 && candidate.fast !== '' && candidate.fast !== candidate.model
+    return {
+      engine: candidate.engine,
+      model: fast ? candidate.fast : candidate.model,
+      name: names[index] ?? `验收员${index + 1}`,
+      // 记下这一位用的是快模型：复核没跑完时平台要换回强模型再来。
+      ...(fast ? { fast: true } : {}),
+    }
+  })
   return {
     slots,
     verifiers,
