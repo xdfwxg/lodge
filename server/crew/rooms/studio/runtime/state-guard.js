@@ -25,7 +25,6 @@ export const stuckDeliverableStage = (room, { now = Date.now(), idleMs = 120_000
   if (index < 0) return null
   if (room.blocked?.stage === index) return null
   if (room.mergeConflict?.stage === index) return null
-  if (room.pendingSignoff?.stage === index) return null
   if (room.pendingDecision?.status === 'open') return null
   const pendingApproval = (room.approvals ?? []).some(item => item?.state === APPROVAL_STATE.pending)
   if (pendingApproval) return null

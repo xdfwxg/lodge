@@ -40,18 +40,6 @@ export const studioStop = (room, messages = []) => {
   if (typeof room.openQuestion === 'string' && room.openQuestion.trim() !== '') {
     return { kind: 'question', stage: index, label: room.openQuestion.trim(), detail: '在下面回复后继续。' }
   }
-  // 完成关：让这间房完成的那一票，这一轮没有合格的验收员，或高风险没有独立复核。
-  // 平台不自动收口，把结果交给人看过再决定。
-  if (room.pendingSignoff?.stage === index) {
-    const independence = room.pendingSignoff.reason === 'independence'
-    return {
-      kind: 'decision',
-      stage: index,
-      label: independence ? '这一步是高风险，验收没有独立复核' : '这一步的验收没有实测记录',
-      detail: '结果已经好了；按结果完成，还是退回重做？',
-      pendingSignoff: true,
-    }
-  }
   // 复核已经结束（超时或没给出有效结论）时，先让人看见它——哪怕成员的忙碌标记还没刷新掉。
   const timeout = latestReviewTimeout(messages, index)
   const plannerHandoff = room.lastPlannerDecision?.stage === index &&

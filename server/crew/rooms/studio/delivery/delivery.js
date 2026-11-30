@@ -97,9 +97,6 @@ export const buildDelivery = (room, messages = []) => {
         evidenceId: message.meta?.evidenceId ?? null,
         // 平台跑过的契约检查：结果卡直接引用这一份，不另存第二份。
         checks: Array.isArray(message.meta?.acceptanceChecks) ? message.meta.acceptanceChecks : [],
-        // 判定依据：哪位验收员、按什么记录判的，交付卡和交付记录都要看得见。
-        ...(message.meta?.reviewBasis === undefined ? {} : { reviewBasis: message.meta.reviewBasis }),
-        ...(message.meta?.advisory === true ? { advisory: true } : {}),
       }))
     return {
       index,
@@ -175,8 +172,6 @@ export const buildDelivery = (room, messages = []) => {
     ],
     stages,
     changedFiles,
-    // 完成关：哪几步是“没有实测记录的验收员判定、由人确认完成”的。
-    humanSignoff: room.humanSignoff ?? null,
     visualMissing,
     vision,
     openQuestions: typeof room.openQuestion === 'string' && room.openQuestion.trim() !== ''

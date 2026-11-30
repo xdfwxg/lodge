@@ -1112,3 +1112,22 @@ body[data-side=rail] .crew-side-me{justify-content:center;padding:8px 0}
 .crew-agent-install{display:flex;align-items:center;gap:8px;margin-top:2px}
 .crew-agent-install code{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--bt-text-helper);color:var(--bt-ink-2);background:var(--bt-shade-1);border-radius:6px;padding:4px 8px}
 .crew-agent-install .crew-agent-action{flex:none}
+
+/* 已交付之后人看过再退回：一行输入 + 一个动作，不展开成大表单。 */
+.studio-delivery-rewind-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+
+.studio-delivery-rewind-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--crew-line, rgba(0, 0, 0, 0.15));
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}

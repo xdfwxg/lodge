@@ -8,10 +8,8 @@ import { workspaceOf } from '../runtime/workspace.js'
 import { systemNotice } from '../../../notices.js'
 import { leadMemberOf } from '../../../room-members.js'
 import { memberDisplayName } from '../../../members/labels.js'
-import { verifierPoolIssue } from '../../../../../shared/verifier-pool.js'
 import { planVerifierCrew } from './verifier-crew.js'
 import { activateStage } from './stage-transitions.js'
-import { readVerifierPool } from '../../../verifier-pool.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
 import { instancesAtNeed } from '../../../instances.js'
 import { firstSyntaxErrorOf } from '../../../checks/command-syntax.js'
@@ -27,7 +25,7 @@ export const goalPathsOf = goal => pathsOf(goal)
 
 // 规划师提交的方案与队伍：先校验策略，再开通成员，最后把阶段接上并派第一步。
 // 任何一步失败都不半建：已经开出来的成员撤掉，对齐继续等下一版。
-export const createPlanApplier = ({ store, engine, live, emit, memberAdd, memberRemove, sendToMember = null, verifierPool = undefined }) => {
+export const createPlanApplier = ({ store, engine, live, emit, memberAdd, memberRemove, sendToMember = null }) => {
   const applying = new Set()
   const apply = async (roomId, result) => {
   const room = store.readRoom(roomId)
@@ -185,7 +183,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     }
     normalizeModel(member)
   }
-  const pool = verifierPool === undefined ? readVerifierPool() : verifierPool
   // 装好了但这一版还不能动手的引擎也是事实：说“只装了一家”会骗人。
   const idleNames = instances
     .filter(item => item?.available === true && !ready.includes(item))
@@ -208,7 +205,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     stages: proposal.plan.stages,
     executors: proposal.crew.executors,
     instances,
-    pool,
     prefer: room.verifierPreference ?? null,
   })
   if (verifierPlan.error !== undefined) {
@@ -224,24 +220,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       text: `点名要用的验收员（${wantedVerifier.engine}）在这台机器上用不了；这一轮按规则挑了别的。`,
     })
   }
-  const poolWarnings = []
-  for (const verifier of verifierCrew) {
-    // 平台按风险自己挑的小快模型不需要“没测过”的提醒：那是它的默认值，不是人的决定。
-    const issue = verifierPoolIssue({
-      pool,
-      engine: verifier.engine,
-      model: verifier.model,
-      declared: verifier.fast === true,
-    })
-    if (issue.error !== undefined) { await reject(issue.error); return }
-    if (issue.warning !== undefined) poolWarnings.push(issue.warning)
-  }
-  // 高风险入口：没有一位实测过的验收员，不在这一步上开工。
-  // 探针是 qualify 的唯一来源；没有记录就先准备一位，或把这一步拆成低风险。
-  if (verifierPlan.slots > 1 && !verifierCrew.some(verifier => verifier.basis === 'eligible')) {
-    await reject('这一步是高风险，需要一位有实测记录的验收员；先准备一位，或把这一步拆成低风险。')
-    return
-  }
   if (verifierCrew.length < verifierPlan.slots) {
     store.appendMessage(roomId, {
       kind: 'system',
@@ -254,7 +232,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       text: `验收员和执行官用的是同一个程序；这一轮照实记成同源复核，不算独立复核。${idleText}`,
     })
   }
-  for (const warning of poolWarnings) store.appendMessage(roomId, { kind: 'system', text: warning })
 
   const added = []
   const rollback = async () => {
@@ -287,8 +264,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       name: verifier.name ?? '',
       engine: verifier.engine,
       model: verifier.model,
-      // 低风险步骤派快模型验收：记在成员上，复核没跑完时平台要换回强模型再来。
-      ...(verifier.fast === true ? { fast: true } : {}),
     })
     if (verifierResult?.ok !== true) {
       await rollback()
@@ -299,17 +274,9 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     crew.push({ role: '验收员', ...verifier, memberId: verifierResult.body.memberId })
   }
 
-  // 复核依据落成事实：哪一位验收员对应哪一类探针证据（实测过 / 次数不够 / 没有记录）。
-  // 判定时按它标注“参考”，交付前由人决定要不要自己再核一次——不是派了又说它不算数。
-  const reviewBasis = {}
-  for (const verifier of crew) {
-    if (verifier.role !== '验收员' || typeof verifier.basis !== 'string') continue
-    reviewBasis[verifier.memberId] = { engine: verifier.engine, model: verifier.model, basis: verifier.basis }
-  }
-  // 风险等级随队伍一起落库：完成关要用它判“高风险有没有独立复核”。
+  // 风险等级随队伍一起落库：开几位验收员由它决定。
   store.updateRound(roomId, current => {
     current.highRisk = verifierPlan.slots > 1
-    if (Object.keys(reviewBasis).length > 0) current.reviewBasis = reviewBasis
     return { events: [] }
   })
 
@@ -374,9 +341,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   if (modelNotes.size > 0) {
     // 引擎和模型不是规划的决定：补成这台机器的实际值时说出来，别让房间以为原样生效了。
     store.appendMessage(roomId, { kind: 'system', text: `引擎和模型按这台机器补上了：${[...modelNotes.values()].join('、')}。` })
-  }
-  for (const warning of poolWarnings) {
-    store.appendMessage(roomId, { kind: 'system', text: warning })
   }
   emit?.('room', store.readRoom(roomId))
   if (workIndex >= 0) {

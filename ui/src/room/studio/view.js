@@ -110,6 +110,8 @@ export const studioView = {
           schedule: DEFAULT_PROMISE_SCHEDULE,
         })
         : null,
+      // 样例房不接退回：它是给人看的成品，不是一个真的能改的房间。
+      onRewind: room.demo === true ? null : (stage, note) => actions.rewind(stage, note),
       onDiscussChat: (() => {
         const seed = returnToChatSeed(room)
         return seed === null ? null : () => actions.startChat(seed)

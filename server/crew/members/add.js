@@ -99,8 +99,6 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
       skills: bodySpec.skills,
       mcp: bodySpec.mcp,
       engineExplicit: true,
-      // 低风险步骤派快模型验收：标记留在成员上，复核没跑完时平台要换回强模型。
-      ...(body.fast === true ? { fast: true } : {}),
     }
     const granted = (browserReady ? grantBrowserToAll([spec]) : stripBrowser([spec]))[0]
     spec.mcp = granted.mcp

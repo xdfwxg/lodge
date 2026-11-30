@@ -126,66 +126,15 @@ test('the delivery sheet shows goal, stages, verdicts and files', async () => {
   assert.match(text(tree), /在文件夹打开/)
 })
 
-test('a verdict from a verifier without a track record is marked as advisory beside the result', async () => {
+test('a delivered result offers a rewind entry only when the caller can rewind', async () => {
   const { DeliveryCard } = await load()
-  const tree = render(DeliveryCard({
-    delivery: {
-      name: '零准备',
-      goal: '写一个 hello.txt',
-      stages: [{
-        index: 0,
-        title: '写文件',
-        deliverable: 'hello.txt',
-        results: [{ id: 'e1', changedFiles: ['hello.txt'] }],
-        verdicts: [{ id: 'v1', authorId: 'v1', pass: true, advisory: true }],
-        changedFiles: ['hello.txt'],
-      }],
-      memberNames: { v1: '复核一' },
-      changedFiles: ['hello.txt'],
-    },
-  }))
-  assert.match(text(tree), /复核一 的验收还没有可靠的过往记录；这次验收只作参考。/)
-})
-
-test('the result card shows the basis and a high-risk human signoff', async () => {
-  const { DeliveryCard } = await load()
-  const tree = render(DeliveryCard({
-    delivery: {
-      name: '零准备',
-      stages: [{
-        index: 0,
-        title: '升级依赖',
-        deliverable: 'package.json',
-        verdicts: [{ id: 'v1', authorId: 'v1', pass: true, reviewBasis: { basis: 'eligible' }, text: '锁文件已更新' }],
-        changedFiles: ['package.json'],
-      }],
-      memberNames: { v1: '复核一' },
-      humanSignoff: { 0: { reason: 'independence' } },
-      changedFiles: ['package.json'],
-    },
-  }))
-  assert.match(text(tree), /通过 · 实测过/)
-  assert.match(text(tree), /这一步是高风险，验收没有独立复核；由你确认完成/)
-})
-
-test('a human-confirmed advisory signoff is shown beside the result', async () => {
-  const { DeliveryCard } = await load()
-  const tree = render(DeliveryCard({
-    delivery: {
-      name: '零准备',
-      stages: [{
-        index: 0,
-        title: '写文件',
-        deliverable: 'hello.txt',
-        verdicts: [{ id: 'v1', authorId: 'v1', pass: true, advisory: true, text: '内容正确' }],
-        changedFiles: ['hello.txt'],
-      }],
-      memberNames: { v1: '复核一' },
-      humanSignoff: { 0: { reason: 'advisory' } },
-      changedFiles: ['hello.txt'],
-    },
-  }))
-  assert.match(text(tree), /这次验收没有实测记录；由你确认完成/)
+  const delivery = {
+    name: '零准备',
+    stages: [{ index: 0, title: '写文件', deliverable: 'hello.txt', results: [], verdicts: [], changedFiles: ['hello.txt'] }],
+    changedFiles: ['hello.txt'],
+  }
+  assert.match(text(render(DeliveryCard({ delivery, onRewind: () => {} }))), /退回重做/)
+  assert.doesNotMatch(text(render(DeliveryCard({ delivery }))), /退回重做/)
 })
 
 test('a verified result shows the verdict, not a waiting notice', async () => {

@@ -112,7 +112,7 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 - 方案进组队前先对一遍目标里点名的文件（带扩展名或目录的路径，带“不要/不改”的从句除外）：没落进任何工作包就退回重写。包是写边界，漏掉的文件会被当成越界退回，交付永远差一块。
 - PASS 的覆盖表按阶段核对：中间步骤对本步交付物，最后一步还要对整轮完成条件；缺一条先退回重问，第二次仍缺就按本轮回合未通过处理。
 - PASS 之前必须有亲手验过的工具痕迹：读一个改动文件或跑一条检查；只有判定工具调用的回合不算。
-- 验收员模型先过探针池：夜间 `npm run eval:verifier-probe:nightly` 按模型写 `~/.lodge/verifier-pool.json`；误放率超过 5% 的模型会被平台拒绝。普通步骤里未实测或样本不足的模型可以开工，但房间会标出来；高风险步骤没有实测过的验收员会被组队退回，完成时没有独立复核会停给人确认。
+- 验收员不做能力检测（接入即胜任）：装得上、能交回的引擎默认能验收，验收员默认用引擎的默认模型；平台不跑探针、不按过往记录排序或排除，高风险步骤也照常组队开工，不因为“没测过”退回或降级判定。
 - 人的输入写成 `human-context`；主时间线只显示一条气泡。交给人之后，下一次输入会作为补充上下文重跑这一步。
 - 晚到回合不污染新结果：开始早于当前交接或本步开始的回合丢弃，留 `turn.stale` 事件。阶段开始时记下时间，避免上一步还没结束就被 @ 醒的回合被当成新一步的证据。
 - 运行中的房间只在真有回合时，把输入框的发送键换成「停下」；确认后取消当前回合并暂停，已产出内容保留。成员级挂起收在成员行菜单里，叫「先别给 TA 派活」。
@@ -223,7 +223,7 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 
 真实环境先跑只读冒烟 `npm run smoke:real`：检查 Lodge 8787、基座 8799、基座形状和本机模型路由，不建房间、不调模型；任一不健康就非零退出。macOS 可装每日定时：`npm run nightly:smoke:install -- 09:17`，失败弹系统通知，日志在 `~/Library/Logs/Lodge/smoke.log`；`npm run nightly:smoke:uninstall` 移除。
 
-真实评测也可定时：`npm run nightly:eval` 依次跑真实房间（3 次）、规划、执行和验收探针（5 次，并写探针池），需要 Lodge 8787 和基座 8799 都在、且会真实调用模型；环境不在就跳过模型环节，以 2 退出。验收探针要求 Lodge 用 `LODGE_PROBE_REVIEW_PATCH_DIR=/tmp/lodge-probe-patches` 启动；没开缺陷注入就跳过这一项，并在日报里写明，不算失败。日报写到 `evals/nightly/results/<日期>.md`（不进 git），失败以 1 退出。macOS 安装：`npm run nightly:eval:install -- 03:17`，日志在 `~/Library/Logs/Lodge/eval.log`，失败弹系统通知；`npm run nightly:eval:uninstall` 移除。任务也设了登录时补跑：晚上关机、第二天登录时如果今天还没有日报就补一次，已经有就跳过。它不进 `check:done`：一次几分钟到几十分钟，花真实额度。
+真实评测也可定时：`npm run nightly:eval` 依次跑真实房间（3 次）和规划、执行探针，需要 Lodge 8787 和基座 8799 都在、且会真实调用模型；环境不在就跳过模型环节，以 2 退出。日报写到 `evals/nightly/results/<日期>.md`（不进 git），失败以 1 退出。macOS 安装：`npm run nightly:eval:install -- 03:17`，日志在 `~/Library/Logs/Lodge/eval.log`，失败弹系统通知；`npm run nightly:eval:uninstall` 移除。任务也设了登录时补跑：晚上关机、第二天登录时如果今天还没有日报就补一次，已经有就跳过。它不进 `check:done`：一次几分钟到几十分钟，花真实额度。
 
 长聊天压测用 `npm run soak -- --minutes 30`：按真实总线灌流式增量，输出回合数、消息数和堆内存，不进入 `check:done`。
 
@@ -258,7 +258,6 @@ codex 的契约与真机冒烟：`node base-rs/codex-driver.test.mjs`（已进 `
 - `--memory off,seeded` 对照「有没有工作区记忆」；`--baseline` 和上一次同题结果比通过率、返工、墙钟和成本。
 - `npm run eval:rooms -- --validate` 只检查题库：原样必须不通过；它已进 `check:done`。题库细节见 `evals/rooms/README.md`。
 - `npm run eval:history-bench` 在 5k 条消息上量历史检索的 p50/p95，不调模型，已进 `check:done`；细节见 `evals/history-bench/README.md`。
-- `npm run eval:verifier-probe` 在验收副本里注入已知缺陷，同时跑一个合格对照，报抓出率、误放率、误拒率和成本；调用真实模型，按夜间跑，不进 `check:done`。细节见 `evals/verifier-probe/README.md`。
 
 ## 电脑操作（提供方）
 

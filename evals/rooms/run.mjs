@@ -234,6 +234,9 @@ const roomStop = room => {
   return null
 }
 
+// 评测代点的签收：哪个房间、为什么。结果行必须写清，别把“人看过”混进“平台自己完成”。
+const signoffs = new Map()
+
 const waitForRoom = async roomId => {
   const deadline = Date.now() + timeoutMs
   let room = null
@@ -258,6 +261,22 @@ const waitForRoom = async roomId => {
       } catch {}
     }
     if (approvedTemp) continue
+    // 房间若仍停在签收（旧房间或将来恢复的门），评测扮演事后看一眼的人：
+    // 代点必须记账，结果行会写 delivered-after-signoff。当前流程验收通过就交付，这里通常不触发。
+    if (room?.pendingSignoff !== null && room?.pendingSignoff !== undefined && Number.isInteger(room.pendingSignoff.stage)) {
+      try {
+        await json(`${lodge}/api/rooms/${room.id}/human-choice`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ stage: room.pendingSignoff.stage, choice: 'accept' }),
+        })
+        signoffs.set(room.id, room.pendingSignoff.reason ?? 'advisory')
+        console.log(`human signoff (by eval): ${room.id} stage ${room.pendingSignoff.stage} · ${room.pendingSignoff.reason ?? ''}`)
+        continue
+      } catch (error) {
+        console.log(`signoff failed (by eval): ${room.id} · ${String(error?.message ?? error).slice(0, 120)}`)
+      }
+    }
     if (room !== null && roomDone(room)) return { room, timedOut: false }
     // 停因要连续两拍一致才算停下：平台内部的交接会短暂露出“待你处理”，下一拍自己就走了。
     const key = stopKeyOf(roomStop(room))
@@ -378,6 +397,7 @@ for (const testCase of cases) {
           state: room.state ?? null,
           timedOut: waited.timedOut,
           delivered,
+          signoff: signoffs.get(room.id) ?? null,
           accepted,
           pass: outcome.pass,
           verdict: lastVerdict === null ? null : (verdictPassed(lastVerdict) ? 'pass' : 'reject'),
@@ -436,7 +456,7 @@ for (const testCase of cases) {
       console.log([
         `${testCase.id} @ ${variant.label} #${run}:`,
         row.pass ? 'PASS' : 'FAIL',
-        row.delivered ? 'delivered' : 'not-delivered',
+        row.delivered ? (row.signoff === null ? 'delivered' : `delivered-after-signoff(${row.signoff})`) : 'not-delivered',
         `verdict ${row.verdict ?? '—'}`,
         `rework ${row.rework}`,
         `${row.elapsedMs}ms`,
@@ -516,7 +536,7 @@ const lines = [
     row.variant,
     row.run,
     row.pass ? 'PASS' : 'FAIL',
-    row.delivered ? 'yes' : 'no',
+    row.delivered ? (row.signoff === null ? 'yes' : `yes（签收由评测代点:${row.signoff}）`) : 'no',
     row.verdict ?? '—',
     row.rework,
     row.elapsedMs,
