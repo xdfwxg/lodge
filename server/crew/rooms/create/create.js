@@ -213,10 +213,10 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     }
     // 验收员要自己在副本里跑检查，不能降级成只读：不会确认外部动作的模型不能当验收员。
     const members = provisioned.members
-    // 外部动作只有在驱动会停下来问人时才安全；不会问的执行官不能开工。
+    // 外部动作只有在会停下来问人时才安全；不会问的执行官不能开工。
     // 聊天室虽然只读，但读文件和只读公网也要经过同一张确认卡。
-    // 没有工具面的驱动（claude / codex v1）不经过审批卡：它们本来就读不到、改不了、跑不了。
-    // 但也因此做不了要动手的活；工作室里的执行官不能交给它们。
+    // 引擎自己有审批通道的走原生；没有的由基座网关在外部 MCP 工具转发前问。
+    // 两条都没有的驱动不经过审批卡，做不了要动手的活：工作室里的执行官不能交给它们。
     const blocked = members.filter(member => (
       provisioned.approvalGates?.[member.id] === false &&
       provisioned.toolGates?.[member.id] !== false &&

@@ -151,6 +151,11 @@ pub fn lease_strict(settings: &Value) -> bool {
     }
 }
 
+/// 这一回合要盯的目录：产品在开跑前声明，基座只报这些目录里的 git 改动。
+pub fn declared_watch(settings: &Value) -> Vec<String> {
+    string_list(settings.get("watch"))
+}
+
 pub fn lease_network(settings: &Value) -> Option<&str> {
     lease_of(settings).get("network").and_then(Value::as_str)
 }

@@ -98,6 +98,14 @@ try {
   }
   assert.equal(probed.find(item => item.instanceId === 'pi').snapshot.authenticated, true, 'pi login is probed')
   assert.equal(probed.find(item => item.instanceId === 'pi').capabilities.scope, 'exact')
+  // 两个审批事实分开报：pi 有自己的通道；claude / codex 没有，但外部 MCP 工具由网关先问。
+  assert.equal(probed.find(item => item.instanceId === 'pi').capabilities.approvalReview, true)
+  assert.equal(probed.find(item => item.instanceId === 'pi').capabilities.mcpApproval, true)
+  for (const kind of ['claude', 'codex']) {
+    const instance = probed.find(item => item.instanceId === kind)
+    assert.equal(instance.capabilities.approvalReview, false, `${kind} has no native approval channel`)
+    assert.equal(instance.capabilities.mcpApproval, true, `${kind} external MCP tools go through the gateway`)
+  }
 
   // 记录复用：再读列表不再执行程序，状态保持不变。
   const listedAgain = (await client.instances()).instances

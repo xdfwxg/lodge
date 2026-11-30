@@ -88,6 +88,7 @@ impl Discovered {
             "capabilities": match &self.capabilities {
                 Some(capabilities) if self.state == STATE_AVAILABLE => json!({
                     "approvalReview": capabilities.approval_review,
+                    "mcpApproval": capabilities.mcp_approval,
                     "streaming": capabilities.streaming,
                     "tools": capabilities.tools,
                     "contracts": capabilities.contracts,
@@ -223,6 +224,12 @@ fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
     let capabilities = fact.get("capabilities").and_then(|value| {
         Some(Capabilities {
             approval_review: value.get("approvalReview").and_then(Value::as_bool)?,
+            // 探针结果按二进制指纹缓存；这个能力是驱动自己的声明，缓存里没有时以画像为准，
+            // 不把旧缓存读成“不会先问”（升级后旧记录还没重探的机器）。
+            mcp_approval: value
+                .get("mcpApproval")
+                .and_then(Value::as_bool)
+                .unwrap_or(spec.capabilities.mcp_approval),
             streaming: value.get("streaming").and_then(Value::as_bool)?,
             tools: value.get("tools").and_then(Value::as_bool)?,
             contracts: value.get("contracts").and_then(Value::as_bool)?,
@@ -321,6 +328,7 @@ async fn probe_one(spec: &DriverSpec, binary: &Path, fingerprint: &str, store: &
     fact["state"] = json!(STATE_AVAILABLE);
     fact["capabilities"] = json!({
         "approvalReview": spec.capabilities.approval_review,
+        "mcpApproval": spec.capabilities.mcp_approval,
         "streaming": spec.capabilities.streaming,
         "tools": spec.capabilities.tools,
         "contracts": spec.capabilities.contracts,
@@ -369,6 +377,7 @@ pub fn note_turn(store: &Store, bot_id: &str, outcome: TurnOutcome) {
     if fact.get("capabilities").is_none() {
         fact["capabilities"] = json!({
             "approvalReview": spec.capabilities.approval_review,
+            "mcpApproval": spec.capabilities.mcp_approval,
             "streaming": spec.capabilities.streaming,
             "tools": spec.capabilities.tools,
             "contracts": spec.capabilities.contracts,

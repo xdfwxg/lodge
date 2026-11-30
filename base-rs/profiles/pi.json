@@ -24,6 +24,7 @@
   },
   "capabilities": {
     "approvalReview": true,
+    "mcpApproval": true,
     "streaming": true,
     "tools": true,
     "contracts": true,

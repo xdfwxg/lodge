@@ -1,4 +1,4 @@
-import { engineReady } from '../../../../shared/engine-readiness.js'
+import { asksBeforeExternalAction, engineReady } from '../../../../shared/engine-readiness.js'
 import { ROOM_CHAT_BULLETIN, roomChatName } from '../../room-chat.js'
 import { createBodyFactory } from '../../body.js'
 import { instancesAtNeed } from '../../instances.js'
@@ -34,10 +34,11 @@ export const createProvisioner = ({ engine }) => {
     const instances = await instancesAtNeed(engine)
     const engineKind = id => instances.find(item => item.id === id)?.engine ?? id
     // “会不会先问你外部动作”是驱动的一项能力，不是能不能进房间的门票；
-    // 进工作室看的是能动手 + 交得回（requireActing）。
+    // 进工作室看的是能动手 + 交得回（requireActing）。原生审批通道与网关审批
+    // 都算“会先问”，判断只走 shared/engine-readiness.js 那一份。
     const approvalGateOf = id => {
       const instance = instances.find(item => item.id === id)
-      return instance === undefined ? undefined : instance.capabilities?.approvalReview === true
+      return instance === undefined ? undefined : asksBeforeExternalAction(instance)
     }
     const kindOf = member => member.roleKind ?? roleKindOf(member.role)
     // 工人先建，验收员才有事实可依；没有显式引擎时优先选不同厂商。

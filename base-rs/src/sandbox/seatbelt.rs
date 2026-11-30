@@ -31,6 +31,9 @@ pub fn render(
     late_allow: &[PathBuf],
     network: &Network,
     local_ports: &[u16],
+    unix_bind: &[PathBuf],
+    mach_register: &[String],
+    late_allow_ancestors: &[PathBuf],
 ) -> String {
     let network_rules = match network {
         Network::Proxy { port } => {
@@ -45,6 +48,16 @@ pub fn render(
         Network::Open => "(allow network*)".to_string(),
         Network::None => "(deny network-outbound)".to_string(),
     };
+    // 本机进程间通信：只有声明的目录里能绑 unix socket；TCP/别的 socket 仍然不许。
+    let unix_bind_rules = unix_bind
+        .iter()
+        .map(|path| format!("\n(allow network-bind (local unix-socket (subpath \"{}\")))", escape(path)))
+        .collect::<String>();
+    // 渲染器要注册自己的 mach 服务：只按声明的前缀放行，别的名字照旧拒绝。
+    let mach_register_rules = mach_register
+        .iter()
+        .map(|prefix| format!("\n(allow mach-register (global-name-prefix \"{prefix}\"))"))
+        .collect::<String>();
     // 标准档读默认开放；严格档先整片拒绝，再放行白名单和祖先目录（只放路径查找）。
     let read_rules = if read_allow.is_empty() {
         "(allow file-read*)".to_string()
@@ -96,6 +109,11 @@ pub fn render(
         .iter()
         .map(|path| format!("(allow file-read* file-write* (subpath \"{}\"))\n", escape(path)))
         .collect::<String>();
+    // 这些根被 deny 盖住时，走到它们要经过的每一级目录也得能 lstat 到（只放这一级本身）。
+    let late_allow_ancestor_rules = late_allow_ancestors
+        .iter()
+        .map(|path| format!("(allow file-read* (literal \"{}\"))\n", escape(path)))
+        .collect::<String>();
     format!(
         "(version 1)\n\
          (deny default)\n\
@@ -105,7 +123,7 @@ pub fn render(
          (allow mach-lookup)\n\
          (deny mach-lookup (global-name-prefix \"com.apple.pasteboard\"))\n\
          (allow ipc-posix*)\n\
-         {network_rules}\n\
+         {network_rules}{unix_bind_rules}{mach_register_rules}\n\
          {read_rules}\n\
          (allow file-write* {writable_rules} (literal \"/dev/null\") (literal \"/dev/stdout\") (literal \"/dev/stderr\") (literal \"/dev/fd/1\") (literal \"/dev/fd/2\"))\n\
          {deny_rules}\
@@ -113,7 +131,7 @@ pub fn render(
          {scratch_deny_rules}\
          {scratch_root_literal}\
          {scratch_allow_rules}\
-         {late_allow_rules}",
+         {late_allow_rules}{late_allow_ancestor_rules}",
     )
 }
 
@@ -173,6 +191,9 @@ mod tests {
             &[],
             &network,
             &[],
+            &[],
+            &[],
+            &[],
         )
     }
 
@@ -209,6 +230,9 @@ mod tests {
             &[session.clone()],
             &Network::Open,
             &[],
+            &[],
+            &[],
+            &[],
         );
         let deny = text
             .find("(deny file-read* file-write* (subpath \"/tmp/base\"))")
@@ -243,6 +267,9 @@ mod tests {
             &[],
             &Network::Proxy { port: 8899 },
             &[8897],
+            &[],
+            &[],
+            &[],
         );
         assert!(text.contains("(deny network-outbound)"));
         assert!(text.contains("(remote ip \"localhost:8899\")"));
@@ -258,9 +285,53 @@ mod tests {
     }
 
     #[test]
+    fn only_declared_dirs_may_bind_a_unix_socket() {
+        let text = render(
+            &[PathBuf::from("/tmp/work")],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &Network::None,
+            &[],
+            &[PathBuf::from("/tmp/lodge-render")],
+            &[],
+            &[],
+        );
+        assert!(text.contains("(allow network-bind (local unix-socket (subpath \"/tmp/lodge-render\")))"));
+        // 只放开 unix socket：TCP 监听仍然一律不许。
+        assert!(!text.contains("(allow network-bind (local ip"));
+        assert!(!text.contains("(allow network-bind)"));
+    }
+
+    #[test]
+    fn only_declared_mach_prefixes_may_register() {
+        let text = render(
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &Network::None,
+            &[],
+            &[],
+            &["com.google.Chrome.".to_string()],
+            &[],
+        );
+        assert!(text.contains("(allow mach-register (global-name-prefix \"com.google.Chrome.\"))"));
+        assert!(!text.contains("(allow mach-register)"));
+    }
+
+    #[test]
     fn quotes_and_backslashes_cannot_break_out_of_a_rule() {
         let odd = PathBuf::from("/tmp/we\"ird\\name");
-        let text = render(&[odd], &[], &[], &[], &[], &[], &[], &[], &Network::Open, &[]);
+        let text = render(&[odd], &[], &[], &[], &[], &[], &[], &[], &Network::Open, &[], &[], &[], &[]);
         assert!(text.contains("we\\\"ird\\\\name"));
     }
 }

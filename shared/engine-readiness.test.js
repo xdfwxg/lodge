@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { availableEngines, engineBlockReason, engineHasModel, modelBlockReason, modelLabelOf, resolveEngine } from './engine-readiness.js'
+import { asksBeforeExternalAction, availableEngines, engineBlockReason, engineHasModel, modelBlockReason, modelLabelOf, resolveEngine } from './engine-readiness.js'
 
 const pi = {
   id: 'pi',
@@ -44,4 +44,13 @@ test('an engine whose model comes from the CLI is usable without a model list', 
   // 没有模型、也没声明的引擎仍然算没配模型。
   assert.equal(engineHasModel({ id: 'x', models: { default: '', options: [] } }), false)
   assert.equal(engineBlockReason({ id: 'x', available: true, models: { default: '', options: [] } }), '没有配置模型')
+})
+
+test('external actions ask per engine: native channel or base gateway', () => {
+  // pi 有原生审批通道；claude / codex 没有原生通道，但外部 MCP 工具由基座网关先问。
+  assert.equal(asksBeforeExternalAction({ capabilities: { approvalReview: true } }), true)
+  assert.equal(asksBeforeExternalAction({ capabilities: { approvalReview: false, mcpApproval: true } }), true)
+  assert.equal(asksBeforeExternalAction({ capabilities: { approvalReview: false, mcpApproval: false } }), false)
+  assert.equal(asksBeforeExternalAction({ capabilities: {} }), false)
+  assert.equal(asksBeforeExternalAction(undefined), false)
 })

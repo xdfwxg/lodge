@@ -6,8 +6,25 @@ import { join } from 'node:path'
 import test from 'node:test'
 import {
   addMember, changedFilesSince, changes, cleanupRoom, commitMessageOf, filesInCommit, head, integrate, prepareRoom, pruneRewindBranches, pruneMembers, rangeChanges,
-  refreshReviewCopy, removeMember, resetMemberWorktree, restore, submit,
+  refreshReviewCopy, removeMember, resetMemberWorktree, restore, setGitRunner, submit,
 } from './git.js'
+
+// 直接 `node --test` 跑这个文件时没有测试预载；注入和 npm test 预载同一份的本地执行。
+setGitRunner(({ work, args }) => {
+  const startedAt = Date.now()
+  try {
+    const stdout = execFileSync('git', args, { cwd: work, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+    return { code: 0, timedOut: false, stdout, stderr: '', durationMs: Date.now() - startedAt }
+  } catch (error) {
+    return {
+      code: Number.isInteger(error?.status) ? error.status : null,
+      timedOut: false,
+      stdout: String(error?.stdout ?? ''),
+      stderr: String(error?.stderr ?? error?.message ?? ''),
+      durationMs: Date.now() - startedAt,
+    }
+  }
+})
 import { rosterFromRoles, membersFor } from '../roster.js'
 
 const repo = () => {

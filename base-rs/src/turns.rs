@@ -168,6 +168,29 @@ impl TurnRegistry {
         self.cancel(&thread)
     }
 
+    /// 正在跑的回合里，这个 turn id 属于谁：出口代理只拿得到隧道里的 turn id。
+    pub fn turn_of(&self, turn_id: &str) -> Option<(String, String)> {
+        let turns = self.turns.lock().ok()?;
+        turns
+            .iter()
+            .find(|(_, handle)| handle.turn_id == turn_id)
+            .map(|(thread, handle)| (thread.clone(), handle.bot_id.clone()))
+    }
+
+    /// 这个线程正在跑的回合是不是这三个 id 说的那一个。
+    /// 外部进程（网关）拿到的请求只有 id；对不上就不能开卡。
+    pub fn owns_turn(&self, thread_id: &str, bot_id: &str, turn_id: &str) -> bool {
+        self.turns
+            .lock()
+            .ok()
+            .and_then(|turns| {
+                turns
+                    .get(thread_id)
+                    .map(|handle| handle.bot_id == bot_id && handle.turn_id == turn_id)
+            })
+            .unwrap_or(false)
+    }
+
     /// 记下这一回合的边界事实；没记就是没有沙箱（或还没落）。
     pub fn record_grant(&self, turn_id: &str, grant: serde_json::Value) {
         if let Ok(mut grants) = self.grants.lock() {
@@ -664,6 +687,19 @@ mod tests {
         };
         assert!(registry.try_register("t1", handle()));
         assert!(!registry.try_register("t1", handle()));
+    }
+
+    #[test]
+    fn a_turn_id_finds_whose_turn_it_is() {
+        let registry = TurnRegistry::default();
+        assert!(registry.try_register("t1", TurnHandle {
+            thread_id: "t1".into(),
+            bot_id: "b1".into(),
+            turn_id: "turn-1".into(),
+            cancel: CancelToken::new(),
+        }));
+        assert_eq!(registry.turn_of("turn-1"), Some(("t1".into(), "b1".into())));
+        assert_eq!(registry.turn_of("turn-2"), None);
     }
 
     #[test]
