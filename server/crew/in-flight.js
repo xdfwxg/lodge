@@ -1,13 +1,24 @@
 // 「平台手上还有没有活」只有这一份定义。界面判“停没停”、复核判“要不要催”都读它，
 // 不各写一遍——各写一遍就会出现“卡上说等人、平台其实在干活”。
 
+// 交接列表是“有没有活”的输入，必须是显式给的：presentRoom 造的房间永远带着它，
+// 对账器先合并好再问。缺字段不等于没有交接——以前用 `?? []` 兜底，换一个直接调用的人
+// 就会得到“没人干活”的错误结论（房间晾住的同一类问题）。
+const assignmentsOf = room => {
+  if (!Array.isArray(room?.assignments)) {
+    throw new Error('交接列表要显式给：用 presentRoom 造房间，或先合并好 room.assignments 再问')
+  }
+  return room.assignments
+}
+
 // 硬事实：有人在跑、有派工在路上、有成员在忙。
-export const platformBusy = room => (
-  (room?.turnQueue ?? []).some(item => item?.state === 'running') ||
-  (room?.busyMembers ?? []).length > 0 ||
-  // created 也算：交接已经建出来、正在发给成员的那一下也是平台手上的活。
-  (room?.assignments ?? []).some(item => ['created', 'sent', 'working'].includes(item.status))
-)
+export const platformBusy = room => {
+  const assignments = assignmentsOf(room)
+  return (room?.turnQueue ?? []).some(item => item?.state === 'running') ||
+    (room?.busyMembers ?? []).length > 0 ||
+    // created 也算：交接已经建出来、正在发给成员的那一下也是平台手上的活。
+    assignments.some(item => ['created', 'sent', 'working'].includes(item.status))
+}
 
 // 一条“在做”的声明也要有到期时间：交接发出去以后，那位成员要么在忙、要么这条之后有过动静。
 // 都没有、又过了远超正常派活的时间（正常是几秒），就不是“在做”，是丢了——
@@ -19,7 +30,7 @@ export const lostAssignmentOf = (room, messages = [], now = Date.now()) => {
   const running = new Set((room?.turnQueue ?? [])
     .filter(item => item?.state === 'running')
     .map(item => item?.memberId))
-  const open = (room?.assignments ?? []).filter(item => (
+  const open = assignmentsOf(room).filter(item => (
     ['created', 'sent', 'working'].includes(item.status)
   ))
   for (const item of open) {
@@ -47,7 +58,7 @@ export const RECENT_ACTIVITY_MS = 2 * 60_000
 export const recentlyActive = (room, messages, index) => {
   if (platformBusy(room)) return true
   // 退回之后到执行官第一次动手之间有几秒空档，那时不能闪一张“待重做”给人。
-  if ((room?.assignments ?? []).some(item => (
+  if (assignmentsOf(room).some(item => (
     item.stageIndex === index && ['sent', 'working'].includes(item.status)
   ))) return true
   const now = Date.now()

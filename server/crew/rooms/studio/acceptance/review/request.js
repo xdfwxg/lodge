@@ -390,7 +390,15 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
             .map(item => ({ id: item.id, statement: item.statement, needsYou: needsVerifierOf(acceptanceById.get(item.id)) })),
         }))
       }
-    } catch {}
+    } catch (error) {
+      // 门禁靠这份文件在回合内核对覆盖表；写不进去时不拦复核（平台仍会按当前契约验覆盖），
+      // 但不能再静默：没有这条记录，现场只会看到“验收员没按最新要求覆盖”，却不知道文件没写成。
+      store.appendEvent(roomId, 'review.context_unwritten', {
+        stage: stageIndex,
+        verifier,
+        reason: String(error?.message ?? error),
+      })
+    }
     const verifierPort = room.ports?.[verifier]
     // 既有测试的改动也在这里：改断言/删检查，等于改判分标准。
     const protectedAll = [...new Set([
