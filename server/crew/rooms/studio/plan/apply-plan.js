@@ -55,6 +55,16 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     })
     return
   }
+  const instances = await instancesAtNeed(engine)
+  const byId = new Map(instances.map(item => [item.id, item]))
+  // 退回时说清这台机器上能用什么：只说“找不到”会让同一个错再犯一次。
+  const offered = () => instances
+    .filter(item => item?.available !== false && (
+      (typeof item?.models?.default === 'string' && item.models.default !== '') ||
+      item?.models?.source === 'cli'
+    ))
+    .map(item => `${item.id}（${item.models?.default ? `默认模型 ${item.models.default}` : '模型由 CLI 决定'}）`)
+    .join('；')
   const reject = async (message) => {
     const current = store.readRoom(roomId) ?? room
     const round = current.workRound ?? {}
@@ -66,7 +76,8 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     const lead = leadMemberOf(current)
     const clean = String(message).replace(/[。．.]+$/u, '')
     if (count < rejectionLimit && lead !== null && typeof sendToMember === 'function') {
-      void sendToMember(roomId, lead.id, `队伍或方案还不合规：${clean}。改一版，再用 submit_plan 提交。`).catch(() => {})
+      // 退回的时候把事实再给一遍：重试那一回合看不到开场的引擎清单，只写“不合规”它会再猜一次。
+      void sendToMember(roomId, lead.id, `队伍或方案还不合规：${clean}。这台机器上能用的是 ${offered()}。engine 只填左边那个名字，model 可以留空。改一版，再用 submit_plan 提交。`).catch(() => {})
       return
     }
     systemNotice({
@@ -133,16 +144,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     return
   }
   // 给规划师列可选模型之前先检查一遍：不检查就没有模型可选。
-  const instances = await instancesAtNeed(engine)
-  const byId = new Map(instances.map(item => [item.id, item]))
-  // 退回时说清这台机器上能用什么：只说“找不到”会让同一个错再犯一次。
-  const offered = () => instances
-    .filter(item => item?.available !== false && (
-      (typeof item?.models?.default === 'string' && item.models.default !== '') ||
-      item?.models?.source === 'cli'
-    ))
-    .map(item => `${item.id}（${item.models?.default ? `默认模型 ${item.models.default}` : '模型由 CLI 决定'}）`)
-    .join('；')
   // 没写模型就由引擎用自己的默认值——那是引擎的选择，不是平台的。
   // 写了却写错：退回让它改，并列出这台引擎真实可用的模型；平台不替它改。
   const modelNotes = new Map()
