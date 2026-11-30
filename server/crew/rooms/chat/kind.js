@@ -92,12 +92,7 @@ export const chatKind = {
     return room
   },
 
-  // 聊天室没有“待处理的结论”，只有真的出错才打断用户。
-  stopOf: room => (
-    room.memberError !== undefined || room.pauseReason === 'member_error'
-      ? { kind: 'error', stage: null, label: '成员没回应' }
-      : null
-  ),
+  // 聊天室没有“待处理的结论”；成员出错由 stop.js 的房间级暂停分支说，不走房型钩子。
 
   filterMessages: messages => chatProjection.filterMessages(messages, isChatSystemNoise),
   hideActivity: chatProjection.hideActivity,

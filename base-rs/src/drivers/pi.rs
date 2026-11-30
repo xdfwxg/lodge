@@ -381,7 +381,7 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
     let prompt = if context.is_empty() {
         ctx.prompt.clone()
     } else {
-        format!("【房间最近的对话】\n{context}\n\n【这一轮】\n{}", ctx.prompt)
+        format!("【上下文】\n{context}\n\n【这一轮】\n{}", ctx.prompt)
     };
     if stdin
         .write_all(format!("{}\n", json!({ "type": "prompt", "message": prompt })).as_bytes())

@@ -47,7 +47,7 @@ export const createBodyFactory = ({ engine }) => {
     // 这一回合的授权只有一个对象；适配层透传，基座只读 settings.lease。
     const lease = turnLeaseFor({
       member,
-      engine: config.engine,
+      scope: config.scope,
       policy,
       grants: mcp,
       roomTools,

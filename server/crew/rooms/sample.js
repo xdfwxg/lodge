@@ -104,7 +104,6 @@ export const sampleRoomRecord = ({ now = Date.now() } = {}) => ({
   noProgress: 0,
   turnQueue: [],
   heldMembers: [],
-  heldMessages: {},
 })
 
 export const sampleStudioRound = ({ room, now = Date.now() } = {}) => ({
@@ -248,7 +247,6 @@ export const sampleChatRoomRecord = ({ now = Date.now() } = {}) => ({
   noProgress: 0,
   turnQueue: [],
   heldMembers: [],
-  heldMessages: {},
 })
 
 export const seedSampleChatMessages = ({ store, room } = {}) => {

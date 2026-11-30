@@ -12,8 +12,8 @@ export function PermissionDialog({ room, busy = false, onSave, onClose }) {
   const choose = (key, value) => setPolicy(current => ({ ...current, [key]: value }))
   // 聊天室不碰文件，改文件那一行不展示，也不假装能设。
   const chat = uiKindOfRoom(room).id === 'chat'
-  // “只连模型”靠基座的按成员边界；有成员用的模型收不到这个声明时，这一档不能选。
-  const boundaryReady = (room.members ?? []).every(member => !member.body?.engine || member.body.engine === 'pi')
+  // “只连模型”靠基座的按成员边界；有成员的身体没有声明 exact 时，这一档不能选。
+  const boundaryReady = (room.members ?? []).every(member => member.body?.capabilities?.scope === 'exact')
   const rows = [
     ...(chat ? [] : [{ key: 'files', title: '改文件' }]),
     { key: 'network', title: '上网' },

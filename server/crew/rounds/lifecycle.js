@@ -1,5 +1,6 @@
 import { fail, ok } from '../result.js'
 import { transitionRound } from '../kernel/round.js'
+import { roundTargetOf } from '../../../shared/states.js'
 import { startRound } from './start.js'
 
 const settle = async ({
@@ -17,13 +18,8 @@ const settle = async ({
 }) => {
   const round = room?.workRound ?? null
   if (round === null) return ok({ room })
-  const terminal = {
-    complete: 'completed',
-    reject: 'rejected',
-    fail: 'failed',
-    supersede: 'superseded',
-    stop: 'stopped',
-  }[event]
+  // 终态由转移表派生：已经在这一事件的终态上，就是幂等重放，不算冲突。
+  const terminal = roundTargetOf(event)
   if (terminal !== undefined && round.status === terminal) return ok({ room, round })
   const moved = transitionRound(round.status, event)
   if (!moved.ok) return fail('conflict', moved.error)

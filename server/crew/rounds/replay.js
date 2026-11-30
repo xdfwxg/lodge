@@ -1,14 +1,17 @@
 // 只读重放：从 room_event 重建一轮的阶段和交接状态，用来和当前状态对账。
 // 事件不是写路径的真相；这里不改任何状态，发现差异只报告。
-import { ASSIGNMENT_STATUS, ROUND_STATUS, STAGE_STATE } from '../../../shared/states.js'
+import { ASSIGNMENT_STATUS, ROUND_EVENT, ROUND_STATUS, STAGE_STATE, roundTargetOf } from '../../../shared/states.js'
 
-const TERMINAL_ROUND_EVENTS = Object.freeze({
-  'round.completed': ROUND_STATUS.completed,
-  'round.rejected': ROUND_STATUS.rejected,
-  'round.failed': ROUND_STATUS.failed,
-  'round.stopped': ROUND_STATUS.stopped,
-  'round.superseded': ROUND_STATUS.superseded,
-})
+// 事件名是记录层的词，终态来自唯一的转移表；这里只翻译名字，不另存一份状态。
+const TERMINAL_ROUND_EVENTS = Object.freeze(Object.fromEntries(
+  [
+    [ROUND_EVENT.complete, 'round.completed'],
+    [ROUND_EVENT.reject, 'round.rejected'],
+    [ROUND_EVENT.fail, 'round.failed'],
+    [ROUND_EVENT.stop, 'round.stopped'],
+    [ROUND_EVENT.supersede, 'round.superseded'],
+  ].map(([event, type]) => [type, roundTargetOf(event)]),
+))
 
 const stageOf = (stages, index) => (
   Number.isInteger(index) && index >= 0 && index < stages.length ? stages[index] : null

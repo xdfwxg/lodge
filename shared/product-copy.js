@@ -26,19 +26,42 @@ export const needWord = (kind, surface = 'island') => {
   return entry[surface] ?? entry.island
 }
 
-// 房间自己的状态词：与待办无关的那几个。
-const STATE_WORDS = Object.freeze([
+// 房间自己的状态词：与待办无关的那几个。界面只从这里转出，不再自己维护一张表。
+export const ROOM_STATE_WORD = Object.freeze({
+  idle: '空闲中',
+  active: '进行中',
+  paused: '已暂停',
+  stopped: '已停止',
+  archived: '已归档',
+})
+
+export const CHAT_STATE_WORD = Object.freeze({
+  selecting: '正在请人',
+  running: '正在聊',
+  summarizing: '正在收一下',
+  concluded: '聊到这儿了',
+  idle: '还没开始聊',
+  paused: '已暂停',
+  stopped: '已停止',
+  archived: '已归档',
+})
+
+// 岛上专用的三种说法：没有别的界面要这几句。
+export const ISLAND_WORD = Object.freeze({
+  waiting: '等你决定',
+  paused: '已暂停，随时接着聊',
+  interrupted: '这一轮停下了',
+})
+
+export const DELIVERED_WORD = '已交付'
+
+const STATE_WORDS = Object.freeze([...new Set([
   '待处理',
-  '正在请人',
-  '进行中',
-  '空闲中',
-  '已完成',
-  '已交付',
-  '已暂停',
-  '已停止',
-  '已归档',
-  '聊到这儿了',
-])
+  ...Object.values(ROOM_STATE_WORD),
+  ...Object.values(CHAT_STATE_WORD),
+  ...Object.values(ISLAND_WORD),
+  DELIVERED_WORD,
+])])
 
 // 用户能看到的词只有这一套：状态词 + 每种待办的两种说法，去重后一份。
 export const STATUS_LABELS = Object.freeze([...new Set([

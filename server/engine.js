@@ -3,6 +3,7 @@ import { traceRetire } from './crew/retire-trace.js'
 import { RUNTIME_EVENT } from './crew/runtime-port.js'
 import { actionForTool } from '../shared/tool-action.js'
 import { frameThread } from '../shared/base-contract.js'
+import { defaultModelOf, modelOptionsOf, offersModel } from '../shared/engine-readiness.js'
 
 // Engine 适配器：把具体基座翻译成 crew 的 runtime 端口与规范化事件。
 // 这是 Lodge 与基座之间唯一的 HTTP/词汇边界。基座冻结：不改基座本体；
@@ -311,7 +312,7 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     const pick = async () => {
       const list = await instances().catch(() => [])
       const ready = list.find(item => item.available === true && item.authenticated !== false)
-      return ready === undefined ? null : { instanceId: ready.id, model: ready.models?.default ?? '' }
+      return ready === undefined ? null : { instanceId: ready.id, model: defaultModelOf(ready) }
     }
     const first = await pick()
     if (first !== null) return first
@@ -399,15 +400,14 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
       item?.snapshot?.state === 'available' &&
       (item.instanceId === requested || item.driverKind === wanted)
     ))
-    const offered = Array.isArray(instance?.models?.options) ? instance.models.options : []
-    const defaultModel = instance?.models?.default || offered[0]?.id || ''
+    const offered = modelOptionsOf(instance)
+    const defaultModel = defaultModelOf(instance) || offered[0]?.id || ''
     const explicit = typeof requestedModel === 'string' ? requestedModel.trim() : ''
+    // 显式模型名在不在可选范围只有一份规则（shared/engine-readiness.js）。
     // 模型由 CLI 自己配置的引擎（claude）列不出可选模型：显式给的名字原样交给 CLI（`--model`），
     // 对不对由 CLI 当场说实话。以前把它当成“不在可选列表”，会悄悄换到别的引擎上——
     // 真房：按风险给 claude 派快的 deepseek-flash，验收员实际跑在了 pi 上，房间还写着 Claude Code。
-    const cliModeled = instance?.models?.source === 'cli' || instance?.models?.fast === explicit
-    const explicitOffered = explicit === '' || explicit === defaultModel ||
-      offered.some(option => option?.id === explicit) || cliModeled
+    const explicitOffered = offersModel(instance, explicit)
     if (instance !== undefined && explicit !== '' && !explicitOffered) {
       return defaultModel === ''
         ? {

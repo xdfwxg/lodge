@@ -145,6 +145,14 @@ test('a studio starts with the planner alone and only the alignment stage', asyn
 test('a new studio applies its room policy to the member bodies', async () => {
   const { store } = completedRoom(temp('lodge-policy-data-'))
   const engine = fakeEngine()
+  // “只连模型”要看基座声明的工具面粒度，不再按引擎名字猜。
+  engine.instances = async () => [{
+    id: 'pi',
+    engine: 'pi',
+    available: true,
+    models: { default: 'pi/x', options: [] },
+    capabilities: { approvalReview: true, tools: true, contracts: true, scope: 'exact' },
+  }]
   const result = await run(store, {
     goal: '把启动说明写清楚',
     verify: 'manual',

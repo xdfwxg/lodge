@@ -1,13 +1,13 @@
 import { chatStatusOf, idleDelivered, roomBusy, roomStatusOf } from '../../../shared/room-status.js'
 import { PAUSE_REASON } from '../../../shared/states.js'
 import { needsAction } from '../needs.js'
-import { CHAT_STATE_WORD, ROOM_STATE_WORD, needWord } from '../room/status-words.js'
+import { CHAT_STATE_WORD, ISLAND_WORD, ROOM_STATE_WORD, needWord } from '../room/status-words.js'
 
 // 岛屿状态机：状态键共享，工作室和聊天室各自读自己的词表。
 export const ISLAND_STATUS = Object.freeze({
   studio: Object.freeze({
     running: Object.freeze({ barLabel: null, stageLabel: ROOM_STATE_WORD.active, tone: 'active' }),
-    waiting: Object.freeze({ barLabel: '等你决定', stageLabel: '等你决定', tone: 'waiting' }),
+    waiting: Object.freeze({ barLabel: ISLAND_WORD.waiting, stageLabel: ISLAND_WORD.waiting, tone: 'waiting' }),
     idle: Object.freeze({ barLabel: ROOM_STATE_WORD.idle, stageLabel: ROOM_STATE_WORD.idle, tone: 'active' }),
     paused: Object.freeze({ barLabel: ROOM_STATE_WORD.paused, stageLabel: ROOM_STATE_WORD.paused, tone: 'waiting' }),
     stopped: Object.freeze({ barLabel: ROOM_STATE_WORD.stopped, stageLabel: ROOM_STATE_WORD.stopped, tone: 'stopped' }),
@@ -20,9 +20,9 @@ export const ISLAND_STATUS = Object.freeze({
     summarizing: Object.freeze({ barLabel: CHAT_STATE_WORD.summarizing, stageLabel: CHAT_STATE_WORD.summarizing, tone: 'active' }),
     waiting: Object.freeze({ barLabel: CHAT_STATE_WORD.concluded, stageLabel: CHAT_STATE_WORD.concluded, tone: 'waiting' }),
     idle: Object.freeze({ barLabel: CHAT_STATE_WORD.idle, stageLabel: CHAT_STATE_WORD.idle, tone: 'active' }),
-    paused: Object.freeze({ barLabel: '已暂停，随时接着聊', stageLabel: '已暂停，随时接着聊', tone: 'waiting' }),
+    paused: Object.freeze({ barLabel: ISLAND_WORD.paused, stageLabel: ISLAND_WORD.paused, tone: 'waiting' }),
     // 不是房间暂停：这一轮停下了，人一开口就继续。
-    interrupted: Object.freeze({ barLabel: '这一轮停下了', stageLabel: '', tone: 'waiting' }),
+    interrupted: Object.freeze({ barLabel: ISLAND_WORD.interrupted, stageLabel: '', tone: 'waiting' }),
     stopped: Object.freeze({ barLabel: CHAT_STATE_WORD.stopped, stageLabel: CHAT_STATE_WORD.stopped, tone: 'stopped' }),
     archived: Object.freeze({ barLabel: CHAT_STATE_WORD.archived, stageLabel: CHAT_STATE_WORD.archived, tone: 'stopped' }),
   }),

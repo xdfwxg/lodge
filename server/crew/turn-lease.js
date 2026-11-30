@@ -77,7 +77,7 @@ export const assertLease = lease => {
 
 export const turnLeaseFor = ({
   member,
-  engine = '',
+  scope = '',
   policy = null,
   grants = [],
   roomTools = [],
@@ -105,7 +105,7 @@ export const turnLeaseFor = ({
     : { mode: 'required', tools: [...closureTools] },
   approval: policy === null
     ? (member?.approval ?? 'ask')
-    : (supportsToolScoping(engine) ? approvalOf(policy) : 'ask'),
+    : (supportsToolScoping(scope) ? approvalOf(policy) : 'ask'),
   budget: budgetFor(member),
   // 每个引擎都走严格档；要放开某位成员只能在租约里显式写 standard。
   profile: 'strict',

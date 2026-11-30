@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { asksBeforeExternalAction, availableEngines, engineBlockReason, engineHasModel, modelBlockReason, modelLabelOf, resolveEngine } from './engine-readiness.js'
+import { asksBeforeExternalAction, availableEngines, defaultModelOf, engineBlockCopy, engineBlockReason, engineHasModel, modelBlockReason, modelLabelOf, modelOptionsOf, offersModel, resolveEngine } from './engine-readiness.js'
 
 const pi = {
   id: 'pi',
@@ -33,6 +33,23 @@ test('a model outside the instance options is refused with the real list', () =>
 
 test('an instance without a declared list does not pretend to validate', () => {
   assert.equal(modelBlockReason({ id: 'x', models: { options: [] } }, 'anything'), '')
+})
+
+test('model facts and offer checks come from one place', () => {
+  assert.equal(defaultModelOf(pi), 'deepseek/deepseek-flash')
+  assert.equal(modelOptionsOf(pi).length, 1)
+  assert.equal(offersModel(pi, 'deepseek/deepseek-flash'), true)
+  assert.equal(offersModel(pi, 'nope'), false)
+  assert.equal(offersModel(pi, ''), true)
+  assert.equal(offersModel({ models: { source: 'cli' } }, 'whatever'), true)
+  assert.equal(offersModel({ models: { fast: 'q' } }, 'q'), true)
+})
+
+test('engine block copy has one sentence per reason, shared by server and UI', () => {
+  assert.equal(engineBlockCopy('登录失效'), '这个 Agent 还没登录。')
+  assert.equal(engineBlockCopy('还不能改文件、跑命令'), '这个模型这一版还不能改文件、跑命令。')
+  assert.equal(engineBlockCopy('没有这个 Agent', { available: 'pi' }), '这个 Agent 现在不可用；可用：pi')
+  assert.equal(engineBlockCopy('还不能改文件、跑命令', { subject: '这个选项' }), '这个选项这一版还不能改文件、跑命令。')
 })
 
 test('an engine whose model comes from the CLI is usable without a model list', () => {

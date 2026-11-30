@@ -53,7 +53,7 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 | 状态目录完整，轮次事件可只读重放 | `shared/states.test.js`、`server/crew/rounds/replay.test.js` | 真实房间跑一次 `replay:round` |
 | 聊天轮次可只读重放：谁说了什么、结论从哪来、缺口只报不补 | `server/crew/rounds/replay-chat.test.js` | 真实聊天室跑一次 `replay:chat` |
 | 聊天上下文分层：上一轮结论共享、上一位原话进本轮、成员只带说话习惯 | `server/crew/rooms/chat/brief.test.js`、`server/crew/rooms/chat/speaker-prompt.test.js`、`server/crew/rooms/chat/kind.test.js`、`server/crew/rooms/create/room-create.test.js` | 真实聊天室读一轮发言 |
-| 发言行显示两字立场；建房可填说话习惯；不改工具面 | `ui/src/room/chat/create.test.js`、`ui/src/room/message-view.test.js`、`ui/src/room/member-engine-picker.test.js`、`e2e/product.spec.mjs` | 真实聊天室读一轮发言 |
+| 发言行显示两字立场；建房可填说话习惯；不改工具面 | `ui/src/room/chat/create.test.js`、`ui/src/room/message-view.test.js`、`e2e/product.spec.mjs` | 真实聊天室读一轮发言 |
 | 自动交付默认关；打开后最后一步验收通过自动收口 | `server/crew/rooms/studio/runtime/planner-flow.test.js`、`server/crew/rooms/studio/runtime/review-flow.test.js`、`server/crew/rooms/studio/runtime/worker-capture.test.js`、`server/crew/rooms/studio/runtime/integration-flow.test.js`、`ui/src/room/studio/create.test.js` | 真实房间打开开关跑一轮 |
 | 成员回复里的 @ 不唤醒下一棒；聊天室公平顺序、每人先说到一次 | `server/crew/engine.test.js`、`server/crew/rooms/create/room-create.test.js`、`server/crew/rooms/chat/live-chat-room.test.js` | 基座 `server/room-roots.e2e.test.ts` 覆盖真实路由 |
 | 用户点名路由（结构化成员 id；`@所有人` 开一轮；直接问标记；主持不自行开轮；轮次中直接点名被拒） | `server/crew/rooms/chat/service-chat.test.js`、`server/crew/rooms/chat/host-intent.test.js`、`server/crew/kernel/live/live-echo.test.js`、`ui/src/room/message-view.test.js` | 无 |
@@ -70,7 +70,7 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 | 卡住的房间由对账器发现：交接没人接、工作副本打不开、阶段没人管，都是拿基座的回合/成员动静/盘上副本对出来的，只报事实、不刷屏 | `server/crew/rooms/studio/plan/reconcile.test.js`、`server/crew/rooms/studio/runtime/state-guard.test.js` | 无 |
 | 方案在工具里同步拒绝（契约/包/覆盖不合格当场回给规划师），模型与目标文件覆盖仍由平台校验 | `server/crew/gate/mcp-server.test.js` | 无 |
 | HTTP 动作按族分派，暂停门禁只拦轮次动作 | `server/crew/route-sweep.test.js`、`server/http-coverage.test.js` | 无 |
-| 轮次预算在派发前拦住 | `shared/usage.test.js`、`server/crew/rooms/studio/plan/auto-rework.test.js` | 无 |
+| 轮次预算在派发前拦住 | `shared/usage.test.js` | 无 |
 | 判定契约（首行结论 + JSON 明细） | `shared/judgment.test.js`、`server/crew/rooms/studio/runtime/planner-flow.test.js`、`server/crew/rooms/studio/runtime/review-flow.test.js`、`server/crew/rooms/studio/runtime/worker-capture.test.js`、`server/crew/rooms/studio/runtime/integration-flow.test.js`、`ui/src/room/studio/message-view.test.js` | 无 |
 | 判定提交强制（先催一次，再交给人） | `shared/judgment.test.js`、`server/crew/rooms/studio/runtime/planner-flow.test.js`、`server/crew/rooms/studio/runtime/review-flow.test.js`、`server/crew/rooms/studio/runtime/worker-capture.test.js`、`server/crew/rooms/studio/runtime/integration-flow.test.js` | 无 |
 | 验收按目标原文判断（不替换成更弱标准） | `server/crew/rooms/studio/runtime/planner-flow.test.js`、`server/crew/rooms/studio/runtime/review-flow.test.js`、`server/crew/rooms/studio/runtime/worker-capture.test.js`、`server/crew/rooms/studio/runtime/integration-flow.test.js` | 真实模型可选 |
@@ -103,13 +103,12 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 | 受控 git（声明根内 clone / status / commit；根外目录与绝对路径逃逸被拒；超时杀进程组；产品同步桥只走基座） | `base-rs/sandbox-git.test.mjs`、`server/base-platform.test.js`、`server/crew/workspace/git.test.js` | 无 |
 | 截图渲染平台执行者（真实浏览器在基座边界里出图；file:// 读不到、远程资源发不出、根外路径被拒、2 MB 上限；产品只留端口） | `base-rs/sandbox-capture.test.mjs`、`server/crew/screenshot.test.js`、`server/base-platform.test.js` | 真实 Chrome（缺了跳过） |
 | 卡片有效期（阶段 + 重做轮次 + assignment） | `shared/attempt.test.js`、`server/crew/assignments.test.js`、`server/crew/attention.test.js`、`server/crew/kernel/live/approval-bridge.test.js`、`ui/src/room/question-card.test.js` | 无 |
-| 人工门动作集 | `shared/human-gate.test.js` | 无 |
 | 运行租约 / 并行分支重试 | `server/crew/assignments.test.js`、`server/crew/rooms/studio/plan/service-stages.test.js` | 无 |
 | 任意步骤退回（含 decision） | `server/crew/rooms/studio/plan/service-stages.test.js`、`shared/gate.test.js`、`server/crew/gate/mcp-server.test.js` | 真实模型需 dogfood |
 | 原生换身体（保留线程） | `server/crew/kernel/live/body-swap.test.js`、`server/crew/engine.test.js` | 真实基座可选 |
 | 角色定义（定义 / 实例分层） | `shared/role-definitions.test.js`、`server/crew/rooms/create/roster.test.js` | 无 |
 | 退回指定步骤、补上下文再跑 | `server/crew/rooms/studio/plan/service-stages.test.js`、`shared/gate.test.js` | 真实模型需 dogfood |
-| 并行执行、合并冲突、超时 | `server/crew/rooms/studio/runtime/planner-flow.test.js`、`server/crew/rooms/studio/runtime/review-flow.test.js`、`server/crew/rooms/studio/runtime/worker-capture.test.js`、`server/crew/rooms/studio/runtime/integration-flow.test.js`、`server/crew/workspace/git.test.js`、`server/crew/service-merge.test.js`、`server/crew/rooms/studio/plan/stage-timeout.test.js`、`server/crew/rooms/studio/plan/auto-rework.test.js`、`ui/src/room/studio/merge-conflict.test.js` | 真实 git 冲突解决需 dogfood |
+| 并行执行、合并冲突、超时 | `server/crew/rooms/studio/runtime/planner-flow.test.js`、`server/crew/rooms/studio/runtime/review-flow.test.js`、`server/crew/rooms/studio/runtime/worker-capture.test.js`、`server/crew/rooms/studio/runtime/integration-flow.test.js`、`server/crew/workspace/git.test.js`、`server/crew/service-merge.test.js`、`server/crew/rooms/studio/plan/stage-timeout.test.js`、`ui/src/room/studio/merge-conflict.test.js` | 真实 git 冲突解决需 dogfood |
 | 外部动作审批、叫停、排队 | `server/crew/kernel/live/approval-bridge.test.js`、`server/crew/kernel/live/live-approvals.test.js`、`server/crew/external-actions.test.js`、`server/crew/members/delivery.test.js`、`ui/src/room/studio/transcript.test.js` | 真实 git push 需 dogfood |
 | 外部动作分类：`~` 是家目录不是工作副本里的文件夹；多行命令按行分开判断，引号里的 `|;` 不拆段 | `server/crew/external-actions.test.js` | 无 |
 | 交付阶段盲评、证据先行、目标外重构不作为退回理由 | `server/crew/rooms/studio/runtime/planner-flow.test.js`、`server/crew/rooms/studio/runtime/review-flow.test.js`、`server/crew/rooms/studio/runtime/worker-capture.test.js`、`server/crew/rooms/studio/runtime/integration-flow.test.js` | 真实模型看提示词效果 |

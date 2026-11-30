@@ -3,7 +3,7 @@ import { fail, ok } from '../../result.js'
 import { APPROVAL_STATE, PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 import { roomModeOfRoom } from '../../rooms/kinds.js'
 import { resolveRoomType } from '../../rooms/kinds.js'
-import { availableEngines, engineBlockReason, modelBlockReason, resolveEngine } from '../../../../shared/engine-readiness.js'
+import { availableEngines, engineBlockCopy, engineBlockReason, modelBlockReason, resolveEngine } from '../../../../shared/engine-readiness.js'
 import { bodyChangeBlocker } from '../../body-change.js'
 import { normalizeBodySpec } from '../../body-spec.js'
 import { mergeRoleSkills } from '../../../../shared/role-toolbox.js'
@@ -75,14 +75,7 @@ export const createBodySwap = ({ store, engine, emit }) => {
     const requiresGate = resolveRoomType(room.roomType)?.readOnly !== true && member.permissions?.exec === true
     const issue = engineBlockReason(instance, { requireActing: requiresGate })
     if (issue !== '') {
-      if (issue === '登录失效') return fail('invalid', '这个 Agent 还没登录，先登录。')
-      if (issue === '还不能改文件、跑命令') return fail('invalid', '这个模型这一版还不能改文件、跑命令')
-      if (issue === '还没接交回结果的工具') return fail('invalid', '这个模型还交不回结果，工作室用不了')
-      if (issue === '没有这个 Agent') {
-        const available = availableEngines(instances)
-        return fail('invalid', `这个 Agent 现在不可用；可用：${available === '' ? '没有' : available}`)
-      }
-      return fail('invalid', `这个 Agent 现在不可用：${issue}`)
+      return fail('invalid', engineBlockCopy(issue, { available: availableEngines(instances) }))
     }
     const modelIssue = modelBlockReason(instance, modelId)
     if (modelIssue !== '') return fail('invalid', modelIssue)
@@ -116,7 +109,7 @@ export const createBodySwap = ({ store, engine, emit }) => {
         // 换身体换的是同一份授权对象：工具面、副本、MCP、预算、档位一起换。
         lease: turnLeaseFor({
           member,
-          engine: instance.id,
+          scope: instance.capabilities?.scope,
           policy,
           grants: spec.mcp,
           roomTools: roomToolsFor(member),
@@ -134,6 +127,8 @@ export const createBodySwap = ({ store, engine, emit }) => {
           ...oldBody,
           engine: instance.id,
           ...(model === '' ? {} : { model }),
+          // 换身体也换基座声明的工具面粒度。
+          capabilities: { ...(oldBody.capabilities ?? {}), scope: instance.capabilities?.scope },
           spec,
           ...(roomToolsFor(member).length === 0 ? {} : { roomTools: [...roomToolsFor(member)] }),
         }

@@ -41,9 +41,9 @@ export const gateToolAllowed = (member, tool) => {
   return name !== undefined && !denied.includes(name)
 }
 
-// 只有支持按成员收窄工具面的驱动，才可以靠“直接做”省掉逐次审批；
-// 其他驱动只能让审批桥继续裁决，否则角色权限会被绕过。
-export const supportsToolScoping = engineId => engineId === 'pi'
+// 只有基座声明了 exact（能按成员收窄工具面）的驱动，才可以靠“直接做”省掉逐次审批；
+// 其他驱动只能让审批桥继续裁决，否则角色权限会被绕过。不按引擎 id 猜。
+export const supportsToolScoping = scope => scope === 'exact'
 
 export const toolScopeFor = member => {
   const kind = member?.roleKind ?? member?.role

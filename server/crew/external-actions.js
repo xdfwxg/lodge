@@ -1,14 +1,17 @@
 import { isGateToolName } from '../../shared/gate.js'
 import { actionForTool } from '../../shared/tool-action.js'
-import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, resolve, sep } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import { APPROVAL_STATE } from '../../shared/states.js'
+import { isWithin } from './workspace/paths.js'
 
 // 删除命令的唯一定义：门禁与取目标共用一份；换行和括号都是命令位置。
 const DELETE_PATTERN = /(?:^|[;&|(\n{]\s*)(?:(?:env|command|xargs)\s+)*(?:rm|rmdir|unlink|shred|trash)\s|\b(?:del|rd)\s|\bfind\b[^\n]*-delete\b|\bgit\b[^\n]*\bclean\b|\bRemove-Item\b/i
 
 // 外部动作分类：只认命令语义，不猜模型意图。命中就停下等人，不按成员权限自动放行。
+// 这一份只决定“这一下要不要问人、卡上怎么写”，不承担沙箱边界：
+// 沙箱边界在基座（pi-base-extension.mjs 的 BOUNDARY_CROSSING），新增边界只写那一份；
+// 目标形态见 docs/architecture.md「边界判定的事实归基座（迁移中）」。
 export const EXTERNAL_RULES = [
   {
     kind: 'push',
@@ -150,21 +153,10 @@ const TOOL_RULES = [
 const WRAPPERS = new Set(['env', 'command', 'nohup', 'xargs', 'sudo', 'doas'])
 const DELETE_COMMANDS = new Set(['rm', 'rmdir', 'unlink', 'shred', 'trash', 'del', 'rd'])
 
-const pathForms = value => {
-  const full = resolve(value)
-  try {
-    return [...new Set([full, realpathSync.native(full)])]
-  } catch {
-    return [full]
-  }
-}
-
+// 路径包含只有一份规则（workspace/paths.js）；外部动作判定也读同一份。
 const insideRoots = (value, roots) => {
   if (typeof value !== 'string' || value === '' || value === '~' || value.startsWith('~/')) return false
-  const forms = pathForms(value)
-  return roots.some(root => pathForms(root).some(base => forms.some(form => (
-    form === base || form.startsWith(base.endsWith(sep) ? base : `${base}${sep}`)
-  ))))
+  return roots.some(root => isWithin(root, value))
 }
 
 // 按 shell 的分隔符切段，但引号里的 ; | && || 不断句：

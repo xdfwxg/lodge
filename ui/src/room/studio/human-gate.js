@@ -16,10 +16,13 @@ const optionsOf = judgment => (
 )
 
 // 规划师把这一步交给人以后，界面要给出一个明确动作，而不是只剩输入框。
+// 闸门存不存在由服务端的 needsYou 说（stop.js 那一份）；界面只把这一步画出来，不再自己推。
 export const humanGateOf = room => {
+  const need = room?.needsYou
+  if (need === null || need === undefined || need.kind !== 'decision') return null
   const stages = Array.isArray(room?.stages) ? room.stages : []
-  const index = stages.findIndex(stage => stage.state === 'active')
-  if (index < 0 || room?.state !== 'active') return null
+  const index = Number.isInteger(need.stage) ? need.stage : stages.findIndex(stage => stage.state === 'active')
+  if (index < 0 || stages[index] === undefined || room?.state !== 'active') return null
   const decision = room.lastPlannerDecision
   if (decision?.stage !== index || decision?.kind !== 'human') return null
   const messages = Array.isArray(room.messages) ? room.messages : []

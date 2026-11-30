@@ -62,6 +62,14 @@ export const ROUND_TRANSITIONS = Object.freeze({
   [ROUND_STATUS.stopped]: Object.freeze({ [ROUND_EVENT.resume]: ROUND_STATUS.active }),
 })
 
+// 某个事件把轮次带到哪个状态：从唯一的转移表派生，不另维护一份“事件→终态”。
+export const roundTargetOf = event => {
+  for (const row of Object.values(ROUND_TRANSITIONS)) {
+    if (row[event] !== undefined) return row[event]
+  }
+  return undefined
+}
+
 export const STAGE_STATE = Object.freeze({
   pending: 'pending',
   active: 'active',
@@ -176,41 +184,12 @@ export const MEMORY_STATUS = Object.freeze({
   deleted: 'deleted',
 })
 
-export const ATTENTION_KIND = Object.freeze({
-  approval: 'approval',
-  question: 'question',
-  connection: 'connection',
-  blocked: 'blocked',
-  mcp: 'mcp',
-  error: 'error',
-  idle: 'idle',
-  decision: 'decision',
-  'auto-check': 'auto-check',
-  'review-timeout': 'review-timeout',
-  rework: 'rework',
-  review: 'review',
-  signoff: 'signoff',
-  budget: 'budget',
-})
-
 export const PAUSE_REASON = Object.freeze({
   user: 'user',
   member_error: 'member_error',
   approval: 'approval',
   budget: 'budget',
   mcp: 'mcp',
-})
-
-export const AUTO_CHECK_STATUS = Object.freeze({
-  blocked: 'blocked',
-  'limit-reached': 'limit-reached',
-})
-
-export const AUTO_CHECK_REASON = Object.freeze({
-  'same-failure': 'same-failure',
-  attempts: 'attempts',
-  time: 'time',
-  budget: 'budget',
 })
 
 // 「这一步为什么停住」只有这几个理由；每一个的措辞在 server/crew/blocked.js。
@@ -255,10 +234,7 @@ export const STATE_GROUPS = Object.freeze({
   approvalState: APPROVAL_STATE,
   reviewState: REVIEW_STATE,
   memoryStatus: MEMORY_STATUS,
-  attentionKind: ATTENTION_KIND,
   pauseReason: PAUSE_REASON,
-  autoCheckStatus: AUTO_CHECK_STATUS,
-  autoCheckReason: AUTO_CHECK_REASON,
   blockedReason: BLOCKED_REASON,
   plannerDecisionKind: PLANNER_DECISION_KIND,
   issueState: ISSUE_STATE,

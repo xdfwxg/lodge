@@ -1,4 +1,4 @@
-// 成员名字、默认值和模型选项在聊天和工作室内共用；只做纯数据整形，不碰 React。
+// 成员名字和默认值在聊天和工作室内共用；只做纯数据整形，不碰 React。
 export const ROLE_LABEL = { lead: '规划师', worker: '执行官', verifier: '验收员', participant: '成员' }
 
 const ROLE_ALIASES = { planner: 'lead', executor: 'worker' }
@@ -22,17 +22,3 @@ export const normalizeMembers = members => (Array.isArray(members) ? members : [
   ...(member.stance ? { stance: member.stance } : {}),
   ...(member.permissions && typeof member.permissions === 'object' ? { permissions: member.permissions } : {}),
 }))
-
-export const modelRowsFor = engine => {
-  if (engine === undefined) return []
-  const seen = new Set()
-  const rows = []
-  const add = (id, label) => {
-    if (typeof id !== 'string' || id === '' || seen.has(id)) return
-    seen.add(id)
-    rows.push({ id, label: typeof label === 'string' && label !== '' ? label : id })
-  }
-  for (const option of engine.models?.options ?? []) add(option?.id, option?.label)
-  add(engine.models?.default, engine.models?.default)
-  return rows
-}

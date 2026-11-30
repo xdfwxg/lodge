@@ -32,6 +32,7 @@ const load = async () => {
 const room = () => ({
   state: 'active',
   stages: [{ title: '查机票', state: 'active' }],
+  needsYou: { kind: 'decision', stage: 0 },
   lastPlannerDecision: {
     stage: 0,
     kind: 'human',

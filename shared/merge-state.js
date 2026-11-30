@@ -1,8 +1,8 @@
+// 合并只有两个界面事实：有冲突，或者没有。进行中和“已解决”不是界面状态，
+// 由阶段和轮次自己表达；不再多造两个词。
 export const MERGE_STATE = Object.freeze({
   NONE: 'none',
-  MERGING: 'merging',
   CONFLICT: 'conflict',
-  RESOLVED: 'resolved',
 })
 
 export const mergeStateOf = (room, stage = null) => {
@@ -14,22 +14,6 @@ export const mergeStateOf = (room, stage = null) => {
       stage: room.mergeConflict.stage,
       files: Array.isArray(room.mergeConflict.files) ? room.mergeConflict.files : [],
       versions: Array.isArray(room.mergeConflict.versions) ? room.mergeConflict.versions : [],
-    }
-  }
-  if (matches(room?.mergeInProgress)) {
-    return {
-      state: MERGE_STATE.MERGING,
-      stage: room.mergeInProgress.stage,
-      files: [],
-      versions: [],
-    }
-  }
-  if (matches(room?.mergeResolved)) {
-    return {
-      state: MERGE_STATE.RESOLVED,
-      stage: room.mergeResolved.stage,
-      files: [],
-      versions: [],
     }
   }
   return { state: MERGE_STATE.NONE, stage, files: [], versions: [] }
