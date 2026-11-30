@@ -227,6 +227,9 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
       reason: 'rework',
       prompt: conflictRepairPrompt({ room, stage, stageIndex, conflict }),
       rework: true,
+      // 这一回合能写哪些冲突文件随交接一起下发：回合里它不可变，不靠房间账本现推
+      // （别的执行官先合成功会清掉 stageRepairs，正在跑的修复回合就会被自己的边界退回去）。
+      context: { repairScope: (Array.isArray(conflict?.files) ? conflict.files : []).slice(0, 12) },
       // 第几次冲突是房间账本上的事实：同一次冲突重放去重，新的冲突是新的一拍。
       beat: { attempt: Math.max(1, Number(conflict.attempts) || 1) },
     }),

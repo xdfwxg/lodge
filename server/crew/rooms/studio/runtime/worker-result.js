@@ -121,6 +121,8 @@ export const captureWorkerResult = async (deps) => {
           repoPath: worktree,
           provider: workspaceOf(current),
           filePort: files,
+          // 修复回合的冲突文件随交接下发，这里原样交给边界。
+          scope: assignment?.context?.repairScope ?? [],
         })
         // 并行阶段一个包一份证明：认领了 lodge-proof.json 的那个包留在根目录（交付里就一个写者），
         // 没认领的包如果写了根证明才挪成它这一包的分片——两个包才不会在同一路径上撞车。
@@ -218,7 +220,7 @@ export const captureWorkerResult = async (deps) => {
       const key = `${stage}:${turnId}`
       if (target?.kind === 'deliverable' && target.state === STAGE_STATE.active && !state.resultRuns.has(key)) {
         state.resultRuns.add(key)
-        void markResultReady(room, stage, turnId, worked, turn?.reply ?? '', memberId ?? '', turn?.grant ?? null).catch(error => {
+        void markResultReady(room, stage, turnId, worked, turn?.reply ?? '', memberId ?? '', turn?.grant ?? null, { scope: assignment?.context?.repairScope ?? [] }).catch(error => {
           systemNotice({ store, roomId, text: '这一步的结果没能固定下来；待处理。', error })
         })
       }

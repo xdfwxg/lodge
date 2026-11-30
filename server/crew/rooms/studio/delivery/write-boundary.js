@@ -29,15 +29,14 @@ const assigneesOf = ({ room, stage, packages }) => {
 
 // 修复回合的授权：平台点名要解的那几个冲突文件，就是这一回合的范围。
 // 少了这一条，冲突里恰好有别人的文件时，唯一被派去修的人写它会被当越界退回去，永远合不上。
-const repairFilesFor = ({ room, stageIndex, memberId, root }) => {
-  if (!Number.isInteger(stageIndex)) return []
-  const repair = room?.stageRepairs?.[stageIndex]
-  if (repair?.worker !== memberId || !Array.isArray(repair.files)) return []
-  return repair.files.map(file => normalize(file, root)).filter(Boolean)
-}
+// 范围随这一次交接下发（`context.repairScope`），不从房间账本现推：账本会被别人的成功清掉。
+const repairFilesFor = ({ scope, root }) => (Array.isArray(scope) ? scope : [])
+  .map(file => normalize(file, root))
+  // 冲突文件来自 git 的输出，都是仓库内的相对路径；`..` 之类的条目不能进白名单。
+  .filter(file => file !== '' && !file.startsWith('..') && !isAbsolute(file))
 
 // 返回这位执行官这一步允许改的相对路径；null 表示不限制。
-export const allowedFilesFor = ({ room, stage, memberId, root = '', stageIndex = null }) => {
+export const allowedFilesFor = ({ room, stage, memberId, root = '', scope = [] }) => {
   const packages = Array.isArray(stage?.packages) ? stage.packages.filter(Boolean) : []
   if (packages.length === 0) return null
   const assignees = assigneesOf({ room, stage, packages })
@@ -52,7 +51,7 @@ export const allowedFilesFor = ({ room, stage, memberId, root = '', stageIndex =
   // 整目录放行会让一个执行官重写别人的分片，两条分支就在同一路径上撞车（真房演练：执行官 2 补写了 1.json）。
   return [...new Set([
     ...normalized,
-    ...repairFilesFor({ room, stageIndex, memberId, root }),
+    ...repairFilesFor({ scope, root }),
     PROOF_FILE,
     ...(assignees.length > 1 ? [packageProofFile(mine)] : [PROOF_DIR]),
   ])]
@@ -74,14 +73,14 @@ export const ownsProofFileFor = ({ room, stage, memberId }) => {
 // 别的包已经认领的文件：辅助目录放行不能覆盖它们。
 // 不这样，一个包只要在证明里引用 tools/，就能顺手写掉另一个包的 tools/check.mjs，
 // 两个分支合并时在同一路径上撞车（真房第 33 轮）。
-export const reservedFilesFor = ({ room, stage, memberId, root = '', stageIndex = null }) => {
+export const reservedFilesFor = ({ room, stage, memberId, root = '', scope = [] }) => {
   const packages = Array.isArray(stage?.packages) ? stage.packages.filter(Boolean) : []
   if (packages.length === 0) return []
   const assignees = assigneesOf({ room, stage, packages })
   if (!assignees.includes(memberId)) return []
   if (assignees.length <= 1) return []
   const mine = assignees.indexOf(memberId)
-  const repairs = new Set(repairFilesFor({ room, stageIndex, memberId, root }))
+  const repairs = new Set(repairFilesFor({ scope, root }))
   return [...new Set([
     ...packages
       .filter((_pkg, index) => index !== mine)

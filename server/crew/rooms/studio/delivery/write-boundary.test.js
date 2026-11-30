@@ -169,12 +169,9 @@ test('another package’s proof shard is reserved: naming it in the proof does n
   }), [])
 })
 
-test('a repair turn may write exactly the files the platform named as conflicting', () => {
-  const repairing = {
-    ...room(),
-    stageRepairs: { 1: { attempts: 1, worker: 'b', files: ['lodge-proof/1.json', 'src/export.js'] } },
-  }
-  assert.deepEqual(allowedFilesFor({ room: repairing, stage: stage(), memberId: 'b', stageIndex: 1 }), [
+test('a repair turn may write exactly the files its handoff named as conflicting', () => {
+  const scope = ['lodge-proof/1.json', 'src/export.js']
+  assert.deepEqual(allowedFilesFor({ room: room(), stage: stage(), memberId: 'b', scope }), [
     'README.md',
     'lodge-proof/1.json',
     'src/export.js',
@@ -182,10 +179,27 @@ test('a repair turn may write exactly the files the platform named as conflictin
     'lodge-proof/2.json',
   ])
   // 点名解冲突的文件不再算“别人的”：否则唯一被派去修的人反而写不了它。
-  assert.deepEqual(reservedFilesFor({ room: repairing, stage: stage(), memberId: 'b', stageIndex: 1 }), [])
-  // 同一个房间换一个人看，还是照常按包划线。
-  assert.deepEqual(reservedFilesFor({ room: repairing, stage: stage(), memberId: 'a', stageIndex: 1 }), [
+  assert.deepEqual(reservedFilesFor({ room: room(), stage: stage(), memberId: 'b', scope }), [])
+  // 没有范围的普通回合照常按包划线。
+  assert.deepEqual(reservedFilesFor({ room: room(), stage: stage(), memberId: 'a' }), [
     'README.md',
     'lodge-proof/2.json',
+  ])
+})
+
+test('the room ledger no longer grants a repair scope: only the handoff does', () => {
+  // 别的执行官先合成功会清掉 stageRepairs；边界不读它，正在跑的修复回合不会被退回。
+  const ledgerOnly = {
+    ...room(),
+    stageRepairs: { 1: { attempts: 1, worker: 'b', files: ['lodge-proof/1.json'] } },
+  }
+  assert.deepEqual(allowedFilesFor({ room: ledgerOnly, stage: stage(), memberId: 'b' }), [
+    'README.md',
+    'lodge-proof.json',
+    'lodge-proof/2.json',
+  ])
+  assert.deepEqual(reservedFilesFor({ room: ledgerOnly, stage: stage(), memberId: 'b' }), [
+    'src/export.js',
+    'lodge-proof/1.json',
   ])
 })

@@ -27,12 +27,12 @@ const changedSinceManifest = (before, current) => {
 
 // 写边界的唯一入口：回合结束后把工作包之外的改动退回去，并留下一条房间消息。
 // 单人和并行都用这一份——并行经理以前漏掉了这一步，两个执行官各自写出了整份交付。
-export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort }) => {
+export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort, scope = [] }) => {
   if (repoPath === null || repoPath === undefined || repoPath === '') return null
-  const allowed = allowedFilesFor({ room, stage, memberId, root: repoPath, stageIndex })
+  const allowed = allowedFilesFor({ room, stage, memberId, root: repoPath, scope })
   if (allowed === null) return null
   // 别的包认领的文件：辅助目录放行也不能碰，否则两个分支会在同一路径上撞车。
-  const reserved = reservedFilesFor({ room, stage, memberId, root: repoPath, stageIndex })
+  const reserved = reservedFilesFor({ room, stage, memberId, root: repoPath, scope })
   // 证明可能写在根目录，也可能按包写在 lodge-proof/<n>.json；两种都要读，
   // 否则并行阶段的辅助脚本会被当成包外改动退掉。
   const proofTexts = []
@@ -136,7 +136,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     return { files, diff, status }
   }
 
-  const markResultReady = async (room, stageIndex, turnId, worked, resultText = '', memberId = '', grant = null) => {
+  const markResultReady = async (room, stageIndex, turnId, worked, resultText = '', memberId = '', grant = null, { scope = [] } = {}) => {
     // 被写/读边界拦停的回合不算交付结果：平台没有接受它，也不能把它送去复核。
     if (room.blocked?.stage === stageIndex
       && (room.blocked.reason === 'boundary' || room.blocked.reason === 'read-boundary')) return
@@ -147,7 +147,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     const repoPath = repoPathOf(room, memberId)
     const stage = room.stages?.[stageIndex] ?? null
     // 回合结束后先退回工作包之外的改动，再做候选提交：越界内容不能混进这次交付。
-    const outOfBounds = await enforceWriteBoundary({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort })
+    const outOfBounds = await enforceWriteBoundary({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort, scope })
     if (Array.isArray(outOfBounds) && outOfBounds.length > 0) {
       // 写边界也被记进摩擦账本：谁、哪一步、改了哪些包外的文件。
       store.updateRound?.(roomId, current => {
