@@ -1,5 +1,6 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
 import { appendHandoffProjection } from '../../runtime/projection.js'
+import { handoffText } from '../../runtime/handoff-text.js'
 import { DECISION_JSON_HINT } from '../../../../../../shared/judgment.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
 import { leadMemberOf, workerIds } from '../../../../room-members.js'
@@ -132,7 +133,7 @@ export const settleReview = ({
       room,
       from: pending.verifier,
       targets: [passLead],
-      message: to => `全部验收员通过；@${to.map(id => memberDisplayName(room, id)).join('、@')} 收尾。`,
+      message: to => handoffText.allPassed({ names: to.map(id => memberDisplayName(room, id)).join('、@') }),
       // 收尾也是一次交接：让时间线看见验收员把结果交给规划师，别让它像凭空说话。
       meta: {
         stage: pending.stage,
@@ -244,7 +245,7 @@ export const settleReview = ({
         })
         store.appendMessage(roomId, {
           kind: 'system',
-          text: `验收员指出契约检查没盯住这几条要求；交给规划师补上，不重做交付。`,
+          text: '验收员指出有几条要求没有检查盯着；交给规划师补上，不重做交付。',
         })
         void handoffTrigger({
           room,
@@ -267,7 +268,7 @@ export const settleReview = ({
             room,
             from: pending.verifier,
             targets: [lead],
-            message: to => `@${to.map(id => memberDisplayName(room, id)).join('、@')} 契约检查有覆盖缺口，改验收方式。`,
+            message: to => handoffText.missingCheck({ names: to.map(id => memberDisplayName(room, id)).join('、@') }),
             meta: {
               stage: pending.stage,
               reason: 'decision',
@@ -302,7 +303,7 @@ export const settleReview = ({
         if (asked >= 2) {
           store.appendMessage(roomId, {
             kind: 'system',
-            text: '契约例子和交付两次都对不上；这一步交给你定：退回重做，或改例子。',
+            text: '例子和交付两次都对不上；这一步交给你定：退回重做，或改目标里的例子。',
             meta: { kind: 'example_stuck', stage: pending.stage },
           })
           store.appendEvent(roomId, 'review.example_stuck', {
@@ -313,7 +314,7 @@ export const settleReview = ({
         }
         store.appendMessage(roomId, {
           kind: 'system',
-          text: '检查都绿了，但契约例子没对上；交给规划师判断是改实现还是改例子。',
+          text: '检查都绿了，但例子没对上；交给规划师判断是改实现还是改例子。',
           meta: { kind: 'example_routed', stage: pending.stage, evidenceId: pending.evidenceId },
         })
         void handoffTrigger({
@@ -351,7 +352,7 @@ export const settleReview = ({
             room,
             from: pending.verifier,
             targets: [lead],
-            message: to => `@${to.map(id => memberDisplayName(room, id)).join('、@')} 契约例子和交付对不上，定一下改哪边。`,
+            message: to => handoffText.exampleMismatch({ names: to.map(id => memberDisplayName(room, id)).join('、@') }),
             meta: {
               stage: pending.stage,
               reason: 'decision',
@@ -359,7 +360,7 @@ export const settleReview = ({
             },
           })
         }).catch(error => {
-          systemNotice({ store, roomId, text: '没能叫规划师判断契约例子；稍后会自动再试。', error })
+          systemNotice({ store, roomId, text: '没能叫规划师判断例子；稍后会自动再试。', error })
         })
         return true
       }
@@ -409,7 +410,7 @@ export const settleReview = ({
           store.appendEvent(roomId, 'review.check_stuck', { stage: pending.stage, fingerprint })
           store.appendMessage(roomId, {
             kind: 'system',
-            text: '同一条检查两次以同样的方式跑红；这一步交给你定：改契约、换检查，或者退回重做。',
+            text: '同一条检查两次都没过；这一步交给你定：改验收要求、换一条检查，或者退回重做。',
             meta: { kind: 'check_stuck', stage: pending.stage },
           })
           store.updateRound(roomId, current => {
@@ -465,7 +466,7 @@ export const settleReview = ({
           room,
           from: pending.verifier,
           targets,
-          message: to => `@${to.map(target => memberDisplayName(room, target)).join('、@')} 验收退回，按上面的意见重做第 ${pending.stage + 1} 步。`,
+          message: to => handoffText.rework({ names: to.map(target => memberDisplayName(room, target)).join('、@'), stage: pending.stage + 1 }),
           meta: {
             stage: pending.stage,
             reason: 'rework',
@@ -508,7 +509,7 @@ export const settleReview = ({
             room,
             from: pending.verifier,
             targets: [lead],
-            message: to => `验收退回了第 ${pending.stage + 1} 步；@${to.map(id => memberDisplayName(room, id)).join('、@')} 接手决定重做还是交给人。`,
+            message: to => handoffText.plannerDecides({ names: to.map(id => memberDisplayName(room, id)).join('、@'), stage: pending.stage + 1 }),
             meta: {
               stage: pending.stage,
               reason: 'decision',

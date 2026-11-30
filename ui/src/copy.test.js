@@ -37,6 +37,19 @@ test('the copy gate catches the words it is meant to stop', () => {
   assert.equal(copyIssueOf('待处理'), null)
 })
 
+test('the copy gate keeps the acceptance machine out of the room', () => {
+  for (const text of ['这条要求有覆盖缺口', '契约例子对不上', '验收员的探针记录', '交付的证据', '没有可重跑的证明', '写边界退回']) {
+    assert.match(copyIssueOf(text), /内部词/, text)
+  }
+  for (const text of ['coverage 3 条', 'probe 记录', 'payload 不对', 'turnId 丢了', 'assignment 没交', 'evidence 为空', 'proof 缺失', 'contract 改了']) {
+    assert.match(copyIssueOf(text), /内部词/, text)
+  }
+  // 停 / 交回 / 判定 处该说的话不误伤：说的是发生什么、下一步是什么。
+  for (const text of ['检查都绿了，但例子没对上', '核对了 2 条要求', '这一步还没说完，先停在这里']) {
+    assert.equal(copyIssueOf(text), null, text)
+  }
+})
+
 test('every room status uses the shared status vocabulary', () => {
   const rooms = [
     { name: '房', state: 'active' },

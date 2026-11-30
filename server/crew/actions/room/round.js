@@ -16,7 +16,7 @@ export const createRoundActions = deps => {
   const {
     store, live, emit, roomFiles, startRound, stopRound, resumeRound, failRound, rejectRound,
     supersedeRound, humanHandoffStageOf, stages, chat, messageHandlers = {},
-    recordMemory, resolveMerge, readRoom, readMessages, appendMessage, updateRound,
+    recordMemory, resolveMerge, createRoom, executeRoom, readRoom, readMessages, appendMessage, updateRound,
   } = deps
 
   return {
@@ -278,6 +278,25 @@ export const createRoundActions = deps => {
       return ok({ room: store.readRoom(room.id) ?? updated })
     },
 
+    // 讨论有了结论：这间房进入执行。不再让另一次建房表单替人把结论抄一遍。
+    execute: async ({ room, readBody }) => {
+      if (room.roomType !== 'chat') return fail('conflict', '只有聊天室能从讨论进入执行')
+      if (room.state !== ROOM_STATE.active) return fail('conflict', '房间已经停了')
+      if (room.chat?.running === true) return fail('conflict', '这一轮还在讨论；等结论出来再进入执行')
+      const body = await readBody()
+      const messages = readMessages(room.id)
+      const conclusionId = typeof body?.conclusionId === 'string' ? body.conclusionId : ''
+      const conclusion = conclusionId !== ''
+        ? messages.find(message => message.id === conclusionId && message.kind === 'chat_conclusion')
+        : [...messages].reverse().find(message => message.kind === 'chat_conclusion')
+      if (conclusion === undefined || conclusion === null) return fail('conflict', '讨论还没有结论；先把这一轮收口')
+      if (typeof executeRoom !== 'function') return fail('conflict', '这一版还不能从讨论进入执行')
+      const result = await executeRoom(room, { handoffBrief: conclusion.meta?.handoffBrief ?? null })
+      if (result?.ok !== true) return result
+      const updated = result.body?.room ?? readRoom(room.id) ?? room
+      emit('room', updated)
+      return accepted({ room: updated })
+    },
     'chat-continue': async ({ room, readBody }) => chat.continue(room, await readBody()),
     'chat-resume': async ({ room, readBody }) => chat.restart(room, await readBody()),
     'chat-review': async ({ room, readBody }) => chat.reviewConclusion(room, await readBody()),

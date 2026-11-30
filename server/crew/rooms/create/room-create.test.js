@@ -46,6 +46,7 @@ const completedRoom = dataDir => {
 
 const fakeEngine = ({ available = ['claude', 'pi', 'deepseek'] } = {}) => {
   const seatNames = []
+  const deleted = []
   const seatSettings = []
   const skillAssignments = []
   return {
@@ -68,8 +69,9 @@ const fakeEngine = ({ available = ['claude', 'pi', 'deepseek'] } = {}) => {
       return { assignedSkills: skills }
     },
     createRoom: async ({ name }) => ({ id: `room-${name}`, sessionRef: `thread-${name}` }),
-    deleteRoom: async () => {},
-    deleteMemberBot: async () => {},
+    deleted,
+    deleteRoom: async id => { deleted.push(id) },
+    deleteMemberBot: async id => { deleted.push(id) },
     updateRoomMembers: async () => {},
   }
 }
@@ -82,7 +84,7 @@ const fakeLive = () => ({
   sendToMember: async () => ({ messageId: null }),
 })
 
-const run = (store, body, engine = fakeEngine(), workspace = null, parentRoom = null, ports = null) => createRealRoom({
+const run = (store, body, engine = fakeEngine(), workspace = null, parentRoom = null, ports = null, intoRoom = null) => createRealRoom({
   store,
   engine,
   live: fakeLive(),
@@ -91,6 +93,7 @@ const run = (store, body, engine = fakeEngine(), workspace = null, parentRoom = 
   workspace,
   ports: ports ?? createCrewPorts(),
   parentRoom,
+  intoRoom,
 })
 
 test('creation fails closed when the runtime cannot wake members with @', async () => {
@@ -747,4 +750,63 @@ test('the computer is a workspace: studio only, provider required, executors get
     if (saved === undefined) delete process.env.LODGE_DESKTOP_MCP_URL
     else process.env.LODGE_DESKTOP_MCP_URL = saved
   }
+})
+
+test('a chat room enters execution in place instead of opening a second room', async () => {
+  const dataDir = temp('lodge-promote-data-')
+  const store = createStore({ dataDir })
+  const scratch = temp('lodge-promote-chat-')
+  // 短 id 同时是工作区目录名：测试每跑一次都要换一个，不能撞上上一轮留下的副本。
+  const chat = {
+    id: `room-${Math.random().toString(16).slice(2, 10)}`,
+    kind: 'room',
+    roomType: 'chat',
+    name: '羽仙记结尾',
+    goal: '把结尾改得更看得见',
+    state: 'active',
+    live: true,
+    repoPath: scratch,
+    sourceRepo: scratch,
+    workspace: { provider: 'plain', capabilities: { vcs: 'none', isolation: 'none' } },
+    members: [],
+    chatRoom: { id: 'chat-old', sessionRef: 'thread-old' },
+    chatHost: { memberRef: 'host-old' },
+    messages: [],
+    version: 3,
+    createdAt: 1_700_000_000_000,
+  }
+  store.writeRoom(chat)
+  store.appendMessage(chat.id, { kind: 'chat_conclusion', authorId: 'lodge', text: '结尾改成动作。', meta: {} })
+  const engine = fakeEngine()
+  const result = await run(
+    store,
+    { roomType: 'studio', goal: chat.goal, name: chat.name },
+    engine,
+    null,
+    null,
+    null,
+    store.readRoom(chat.id),
+  )
+  assert.equal(result.ok, true)
+  const room = result.body.room
+  // 同一间房：id、名字、创建时间不变；房型换成执行；对话还在，时间线接着往下走。
+  assert.equal(room.id, chat.id)
+  assert.equal(room.roomType, 'studio')
+  assert.equal(room.name, '羽仙记结尾')
+  assert.equal(room.createdAt, chat.createdAt)
+  const messages = store.readMessages(chat.id)
+  assert.equal(messages.some(message => message.kind === 'chat_conclusion'), true)
+  assert.equal(messages.some(message => message.text === '讨论有了结论；这间房进入执行。'), true)
+  // 讨论用的身体和群退掉了，执行重新开了一套（规划师先开工）。
+  assert.equal(engine.deleted.includes('host-old'), true)
+  assert.equal(engine.deleted.includes('chat-old'), true)
+  assert.deepEqual(room.members.map(member => member.role), ['lead'])
+})
+
+test('only a chat room can enter execution', async () => {
+  const { store } = completedRoom(temp('lodge-promote-guard-'))
+  const studio = store.readRoom('room-complete-test')
+  const result = await run(store, { goal: '不该发生', roomType: 'studio' }, fakeEngine(), null, null, null, studio)
+  assert.equal(result.ok, false)
+  assert.match(result.error, /聊天室/)
 })

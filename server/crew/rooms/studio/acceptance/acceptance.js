@@ -93,7 +93,7 @@ export const deliveryBlockersOf = ({ facts, requireProof = false, proofIsDeliver
     blockers.push({
       code: 'proof-missing',
       reason: 'conflict',
-      text: '交付没有可重跑的证明，不能确认；先让执行官补 lodge-proof.json',
+      text: '交付里没有能重跑的检查，不能确认；先让执行官补上。',
     })
   }
   // 证明在改动前也绿 = 没有绑定这次改动；只有 verified 的证明才谈得上“证明这一步”。
@@ -104,7 +104,7 @@ export const deliveryBlockersOf = ({ facts, requireProof = false, proofIsDeliver
     blockers.push({
       code: 'proof-weak',
       reason: 'conflict',
-      text: '交付的证明在改动前也通过，不能证明这一步；补一条会先在旧版本失败的检查，或把这一步标成“行为不变”。',
+      text: '交付的检查在改动前也通过，不能说明这次改了什么；补一条会先在旧版本失败的检查，或把这一步标成“行为不变”。',
     })
   }
   return blockers

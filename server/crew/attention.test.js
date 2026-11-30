@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { PAUSE_REASON } from '../../shared/states.js'
+import { copyIssueOf } from '../../shared/product-copy.js'
 import { roomAttention, roomNeedsYou } from './attention.js'
 
 const member = (id, name, role, roleKind) => ({ id, name, role, roleKind, permissions: {}, toolSurface: [], skills: [], mcp: [], body: { kind: 'base', ref: `bot-${id}`, name } })
@@ -28,6 +30,23 @@ const dispatchAssignment = flags => ({
 
 const evidence = (seq = 10) => ({ id: 'e-10', kind: 'evidence', seq, meta: { stage: 1, kind: 'result' } })
 const verdict = (pass, seq = 11, authorId = 'verifier') => ({ id: `v-${seq}-${authorId}`, kind: 'verdict', authorId, seq, meta: { stage: 1, pass, evidenceId: 'e-10' } })
+
+test('everything the stop surface says is plain language', () => {
+  const cases = [
+    room({ state: 'paused', pauseReason: PAUSE_REASON.mcp }),
+    room({ state: 'paused', pauseReason: PAUSE_REASON.approval }),
+    room({ state: 'paused', pauseReason: PAUSE_REASON.budget }),
+    room({ state: 'paused', pauseReason: PAUSE_REASON.member_error, memberError: { memberId: 'worker', kind: 'error' } }),
+    room({ state: 'paused' }),
+    room({ state: 'paused', pauseReason: PAUSE_REASON.user }),
+  ]
+  for (const r of cases) {
+    const signal = roomNeedsYou(r, [])
+    if (signal === null) continue
+    assert.equal(copyIssueOf(signal.label), null, signal.label)
+    if (typeof signal.detail === 'string') assert.equal(copyIssueOf(signal.detail), null, signal.detail)
+  }
+})
 
 test('an active spine decision is progress, not a human decision', () => {
   const r = room({ stages: [{ title: '目标对齐', kind: 'decision', spine: true, state: 'active' }] })

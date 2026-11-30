@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { BLOCKED_REASON } from '../../shared/states.js'
+import { copyIssueOf } from '../../shared/product-copy.js'
 import { BLOCKED_COPY_REASONS, blockedSignalOf } from './blocked.js'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
@@ -27,6 +28,17 @@ test('every stopped reason has exactly one sentence, and the vocabulary has no d
   // 没登记的理由不冒充“超时”。
   assert.equal(blockedSignalOf({ ...room, blocked: { stage: 0, reason: 'old-thing' } }).label, '这一步停住了')
   assert.equal(blockedSignalOf({ ...room, blocked: undefined }), null)
+})
+
+test('a stopped step explains itself in plain words, not about the acceptance machine', () => {
+  for (const reason of BLOCKED_COPY_REASONS) {
+    const signal = blockedSignalOf({ ...room, blocked: { stage: 0, reason, workers: ['worker'] } })
+    if (signal === null) continue
+    assert.equal(copyIssueOf(signal.label), null, signal.label)
+    assert.equal(copyIssueOf(signal.detail), null, signal.detail)
+  }
+  const unknown = blockedSignalOf({ ...room, blocked: { stage: 0, reason: 'old-thing' } })
+  assert.equal(copyIssueOf(unknown.detail), null, unknown.detail)
 })
 
 test('every place that stops a stage uses a reason from the same vocabulary', () => {

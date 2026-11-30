@@ -11,6 +11,7 @@ import { workspaceOf } from '../runtime/workspace.js'
 import { studioWorkerPrompt } from '../runtime/prompts.js'
 import { systemNotice } from '../../../notices.js'
 import { appendHandoffProjection } from '../runtime/projection.js'
+import { handoffText } from '../runtime/handoff-text.js'
 import { historyBriefOf } from '../delivery/history-brief.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { humanLabelOf } from '../../../human-name.js'
@@ -370,7 +371,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         room,
         from,
         targets: [worker],
-        message: to => `@${to.map(id => memberDisplayName(room, id)).join('、@')} 第 ${index + 1} 步「${sanitizeUntrusted(stage.title, 120)}」交给你。`,
+        message: to => handoffText.dispatch({ names: to.map(id => memberDisplayName(room, id)).join('、@'), stage: index + 1, title: sanitizeUntrusted(stage.title, 120) }),
         meta: {
           stage: index,
           reason: rework ? 'rework' : 'dispatch',
@@ -435,12 +436,12 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         room,
         from,
         targets: delivered,
-        message: to => {
-          const names = to.map(worker => memberDisplayName(room, worker)).join('、@')
-          return to.length > 1
-            ? `@${names} 第 ${index + 1} 步「${sanitizeUntrusted(stage.title, 120)}」交给你们，各自在自己的副本里完成。`
-            : `@${names} 第 ${index + 1} 步「${sanitizeUntrusted(stage.title, 120)}」交给你。`
-        },
+        message: to => handoffText.dispatch({
+          names: to.map(worker => memberDisplayName(room, worker)).join('、@'),
+          stage: index + 1,
+          title: sanitizeUntrusted(stage.title, 120),
+          many: to.length > 1,
+        }),
         meta: {
           stage: index,
           reason: rework ? 'rework' : 'dispatch',

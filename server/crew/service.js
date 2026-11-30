@@ -271,6 +271,22 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
   })
 
   const createRoom = body => createRealRoom({ store, engine, live, emit, roles, body, ports })
+  // 聊天室有了结论就进执行：同一间房换引擎，交接简报是物化下来的结论，不是一次表单动作。
+  const executeRoom = (room, input = {}) => createRealRoom({
+    store,
+    engine,
+    live,
+    emit,
+    roles,
+    ports,
+    intoRoom: room,
+    body: {
+      roomType: 'studio',
+      goal: room.goal,
+      name: room.name,
+      handoffBrief: input.handoffBrief ?? null,
+    },
+  })
 
   const createSampleRoom = (kind = 'studio') => {
     const chat = kind === 'chat'
@@ -386,6 +402,7 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
     chat,
     recordMemory,
     createRoom,
+    executeRoom,
     resolveMerge,
     // 删房要清的“房间之外的存储”：项目套件、工作区记忆里的这条记录。
     projectsOfRoom: store.projectsOfRoom,

@@ -65,7 +65,7 @@ test('blocked boundary crossings show up in the retro, with the steps they happe
   }, [])
   const item = retro.items.find(entry => entry.kind === 'friction')
   assert.ok(item, '摩擦要有读者')
-  assert.match(item.text, /被边界挡下 3 次/)
+  assert.match(item.text, /有 3 次碰到了不该动的东西/)
   assert.match(item.text, /第 1、2 步/)
   assert.match(item.suggestion, /放宽/)
 })

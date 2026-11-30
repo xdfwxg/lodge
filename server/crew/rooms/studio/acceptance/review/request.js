@@ -1,6 +1,7 @@
 import { evidenceView } from '../../../../evidence.js'
 import * as log from '../../../../log.js'
 import { appendHandoffProjection } from '../../runtime/projection.js'
+import { handoffText } from '../../runtime/handoff-text.js'
 import { reject } from '../../../../result.js'
 import { REVIEW_REMINDER, REVIEW_TIMEOUT } from '../../runtime/turn-utils.js'
 import { LIMITS, verdictPassed } from '../../../../../../shared/judgment.js'
@@ -275,7 +276,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       })
       store.appendMessage(roomId, {
         kind: 'system',
-        text: '契约只改了例子；平台按新例子复跑通过，沿用上一次的验收结论。',
+        text: '只改了验收用的例子；平台按新例子复跑通过，沿用上一次的验收结论。',
       })
       const priorVerifier = typeof prior.meta?.verifier === 'string' && prior.meta.verifier !== ''
         ? prior.meta.verifier
@@ -567,7 +568,11 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       room,
       from: senderId,
       targets: requested,
-      message: to => `@${to.map(verifier => memberDisplayName(room, verifier)).join('、@')} 第 ${stageIndex + 1} 步「${sanitizeUntrusted(stage.title, 120)}」结果好了，请复核。`,
+      message: to => handoffText.review({
+        names: to.map(verifier => memberDisplayName(room, verifier)).join('、@'),
+        stage: stageIndex + 1,
+        title: sanitizeUntrusted(stage.title, 120),
+      }),
       meta: {
         stage: stageIndex,
         reason: 'review',

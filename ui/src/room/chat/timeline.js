@@ -29,6 +29,7 @@ function Timeline({
   onCancelQueue = null,
   onSteerQueue = null,
   onStartStudio = null,
+  onExecute = null,
   onOpenRoom = null,
   hideKinds = [],
 }) {
@@ -52,25 +53,34 @@ function Timeline({
           member: byId[message.authorId] ?? { id: 'lodge', name: hostLabelOf(room), title: '' },
         }),
         h('div', { className: 'crew-hover-actions crew-conclusion-actions' },
+          // 真实房间：结论卡上只有一个下一步——在同一间房里开始执行。
+          typeof onExecute === 'function' && room.live === true
+            ? h('button', {
+              type: 'button',
+              className: 'crew-link crew-conclusion-execute',
+              onClick: () => onExecute(message.id),
+            }, '开始执行')
+            // 示例房没有模型可执行：仍走“打开交付示例”，那是演示而不是产品动作。
+            : typeof onStartStudio === 'function' && room.live !== true
+              ? h(IconAction, {
+                icon: StudioIcon,
+                label: '转成工作室',
+                onClick: () => onStartStudio(chatStudioSeed({
+                  room,
+                  conclusion: message.text,
+                  handoffBrief: message.meta?.handoffBrief,
+                  conclusionId: message.id,
+                })),
+              })
+              : null,
+          // 复制在最右边：它是这张卡的次要动作，位置稳定，不随主按钮变化。
           h(CopyButton, {
             text: message.text,
             label: '复制结论',
             copiedLabel: '已复制',
             className: 'crew-icon-action',
             icon: CopyIcon,
-          }),
-          typeof onStartStudio === 'function'
-            ? h(IconAction, {
-              icon: StudioIcon,
-              label: '转成工作室',
-              onClick: () => onStartStudio(chatStudioSeed({
-                room,
-                conclusion: message.text,
-                handoffBrief: message.meta?.handoffBrief,
-                conclusionId: message.id,
-              })),
-            })
-            : null))
+          })))
       : message.kind === 'chat' && message.meta?.opening === true
         ? h(ChatOpeningCard, {
           key: message.id,

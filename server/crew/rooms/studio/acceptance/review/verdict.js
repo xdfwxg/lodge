@@ -213,14 +213,14 @@ export const consumeVerdict = async ({
     // 派了就用它的结论，同时把“这是哪个依据下的结论”说清：交付前由人决定要不要自己再核。
     store.appendMessage(roomId, {
       kind: 'system',
-      text: `${name} 的身体还没有探针记录；这次判定只作参考——交付前你可以自己核一次。`,
+      text: `${name} 的验收还没有可靠的过往记录；这次判定只作参考——交付前你可以自己核一次。`,
       meta: { kind: 'review-advisory', stage: pending.stage, basis: reviewBasis.basis },
     })
   }
   if (late) {
     store.appendMessage(roomId, {
       kind: 'system',
-      text: `${name} 的判定晚到了；这一步和证据没变，按这条处理。`,
+      text: `${name} 的判定晚到了；这一步没变，按这条处理。`,
     })
   }
   if (visualMissing) {
@@ -233,7 +233,7 @@ export const consumeVerdict = async ({
   if (coverageMissing) {
     store.appendMessage(roomId, {
       kind: 'system',
-      text: `${name} 这次通过没有提交覆盖表；只能按文字判定。`,
+      text: `${name} 这次没有逐条说明核对过什么；只能按它写的话判定。`,
       meta: { kind: 'coverage', stage: pending.stage },
     })
   }

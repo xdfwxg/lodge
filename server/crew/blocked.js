@@ -39,7 +39,7 @@ const COPY = {
   [BLOCKED_REASON['check-stuck']]: {
     human: true,
     label: () => '同一条检查两次没跑绿',
-    detail: () => '再退一次也不会变：改契约、换检查，或者退回重做这一步。',
+    detail: () => '再退一次也不会变：改验收要求、换一条检查，或者退回重做这一步。',
   },
 }
 

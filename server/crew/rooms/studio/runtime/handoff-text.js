@@ -1,0 +1,16 @@
+// 群里那条 @ 的话只有一个写法。交接的事实（谁、第几步、为什么）由调用方给，
+// 这里只管把它说成人话：平台内部的事（要求有没有被检查盯住、例子和交付对不对得上）
+// 只说结果和下一步，不把验收机器的词带进房间。
+export const handoffText = Object.freeze({
+  dispatch: ({ names, stage, title, many = false }) => (many
+    ? `@${names} 第 ${stage} 步「${title}」交给你们，各自做自己那一份。`
+    : `@${names} 第 ${stage} 步「${title}」交给你。`),
+  review: ({ names, stage, title }) => `@${names} 第 ${stage} 步「${title}」结果好了，请复核。`,
+  allPassed: ({ names }) => `全部验收员通过；@${names} 收尾。`,
+  rework: ({ names, stage }) => `@${names} 验收退回，按上面的意见重做第 ${stage} 步。`,
+  plannerDecides: ({ names, stage }) => `验收退回了第 ${stage} 步；@${names} 接手决定重做还是交给人。`,
+  // 缺的是“有没有检查盯着这条要求”，不是实现不对；下一步是补检查，不是重做。
+  missingCheck: ({ names }) => `@${names} 有几条要求没有检查盯着，去补上检查。`,
+  // 两份说法打架：平台不替人判谁错，交给定的人决定改哪边。
+  exampleMismatch: ({ names }) => `@${names} 例子和交付对不上，定一下改哪边。`,
+})

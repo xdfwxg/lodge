@@ -136,6 +136,10 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
       : usage.costStatus === 'partial' ? `至少 ${money}` : money
   const metrics = fileCount > 0 ? `${fileCount} 个文件` : ''
   const signoff = delivery.independenceLabel ?? ''
+  // 没有过往记录的验收员，结论只作参考：这句话属于“凭什么是这个结果”，要留在结果旁。
+  const advisoryNames = [...new Set(verdicts
+    .filter(verdict => verdict.advisory === true)
+    .map(verdict => delivery.memberNames?.[verdict.authorId] ?? verdict.authorId ?? '验收员'))]
   const artifacts = delivery.artifacts ?? []
   // 平台截的渲染图优先上桌：先看结果，再看文件和规格。
   const primaryArtifact = artifacts.find(artifact => artifact.role === 'render') ??
@@ -243,6 +247,9 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                 : ''
           return text === '' ? null : h('p', { className: 'crew-field-hint' }, text)
         })(),
+        advisoryNames.length === 0
+          ? null
+          : h('p', { className: 'crew-field-hint' }, `${advisoryNames.join('、')} 的验收还没有可靠的过往记录；这次验收只作参考。`),
         gallery.length > 0
           ? h('div', { className: 'studio-delivery-gallery', role: 'group', 'aria-label': '结果图片' },
             gallery.map(artifact => h(ArtifactThumb, {
@@ -361,12 +368,15 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                 stage.deliverable
                   ? h('p', { className: 'crew-field-hint' }, `交付物：${stage.deliverable}`)
                   : null,
-                stage.proof
-                  ? h('div', { className: 'crew-delivery-fact' },
-                    h('span', null, '证明'),
-                    h('span', null, stage.proof.entry ?? '自带的证明'),
-                    h('b', { 'data-pass': stage.proof.status === 'verified' }, stage.proof.status === 'verified' ? '已证明' : '未证明'))
-                  : null,
+                stage.proof === null || stage.proof === undefined || stage.proof.status === 'missing' || stage.proof.status === 'unsupported'
+                  ? null
+                  : h('div', { className: 'crew-delivery-fact' },
+                    h('span', null, '检查'),
+                    h('span', null, stage.proof.entry === undefined || stage.proof.entry === '' ? '交付时带的检查' : stage.proof.entry),
+                    h('b', { 'data-pass': stage.proof.status === 'verified' && stage.proof.weak !== true },
+                      stage.proof.status !== 'verified'
+                        ? '没通过'
+                        : stage.proof.weak === true ? '改动前也绿' : '通过')),
                 ...(stage.verdicts ?? []).map(verdict => h('div', { key: verdict.id, className: 'crew-delivery-fact' },
                   h('span', null, '验收'),
                   h('span', null, delivery.memberNames?.[verdict.authorId] ?? verdict.authorId),

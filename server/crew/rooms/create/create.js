@@ -6,7 +6,7 @@ import { buildRoomRecord, initialRoomMessages } from './record.js'
 import { createProvisioner } from './provision.js'
 import { bodyIssueText } from '../../body-check.js'
 import { plainRuntimeError } from '../../base-error.js'
-import { ROUND_STATUS } from '../../../../shared/states.js'
+import { ROOM_STATE, ROUND_STATUS } from '../../../../shared/states.js'
 import { prepareWorkspace, resolveWorkspaceProvider } from './workspace.js'
 import { roomModeForType } from '../kinds.js'
 import { resolveOrchestration } from '../../orchestration/index.js'
@@ -17,6 +17,7 @@ import { grantBrowserToAll, needsBrowser, stripBrowser } from '../../room-access
 import { networkModeOf } from '../../../../shared/room-policy.js'
 import { uniqueRoomShort } from './short-id.js'
 import { buildRoundFromRoom, composeRoundView, shortTitleOf, studioFromRoom } from '../../rounds/record.js'
+import { retireRoomResources } from '../live/retire.js'
 
 const deliveryTitleFor = (goalTitle, handoffBrief) => {
   if (handoffBrief === null || handoffBrief === undefined) return goalTitle
@@ -29,7 +30,7 @@ const deliveryTitleFor = (goalTitle, handoffBrief) => {
 }
 
 // 模板驱动建房：模板只是起点；roster 可以按需组合角色，每个成员一个基座线程与工作区。
-export const createRealRoom = async ({ store, engine, live, emit, body, workspace = null, ports }) => {
+export const createRealRoom = async ({ store, engine, live, emit, body, workspace = null, ports, intoRoom = null }) => {
   const request = normalizeRequest(body)
   if (request.error !== undefined) return fail('invalid', request.error)
   const {
@@ -51,6 +52,11 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     budgetTokens,
   } = request
   const mode = roomModeForType(roomType.id)
+  // 聊天室进入执行：同一间房换引擎——同一个 id、同一段对话、同一个名字，不另开一间房。
+  if (intoRoom !== null) {
+    if (intoRoom.roomType !== 'chat') return fail('conflict', '只有聊天室能从讨论进入执行')
+    if (intoRoom.state !== ROOM_STATE.active) return fail('conflict', '房间已经停了')
+  }
   const capabilities = engine.capabilities()
   if (capabilities.provisioning !== true) return fail('conflict', '当前版本还不支持从界面建房')
   if (capabilities.mentions !== true) return fail('conflict', '当前版本还不支持 @ 唤醒，无法建房')
@@ -100,14 +106,23 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     }
   }
 
-  const requestedRepo = typeof body.repoPath === 'string' ? body.repoPath.trim() : ''
+  // 进入执行时沿用聊天室的真实文件夹；聊天室自己的临时目录不搬过去，执行换一份干净的工作区。
+  const chatFolder = intoRoom !== null && intoRoom.workspace?.provider !== 'plain' && typeof intoRoom.sourceRepo === 'string'
+    ? intoRoom.sourceRepo
+    : ''
+  const requestedRepo = typeof body.repoPath === 'string' && body.repoPath.trim() !== ''
+    ? body.repoPath.trim()
+    : chatFolder
   const probeShort = randomUUID().slice(0, 8)
   const probeRepo = requestedRepo === '' ? join(ports.workspace.root(), `room-${probeShort}`) : resolve(requestedRepo)
   const providerResult = resolveWorkspaceProvider({ body, workspace, requestedRepo, sourceRepo: probeRepo, workspacePort: ports.workspace })
   if (providerResult.error !== undefined) return fail('invalid', providerResult.error)
   const provider = providerResult.provider
   // 短 id 同时是工作区目录和分支名；撞上残留目录时换一个，而不是复用别人的工作区。
-  const short = uniqueRoomShort({ store, workspace: ports.workspace, provider })
+  // 进入执行时房间 id 不变，短 id 也就不变。
+  const short = intoRoom === null
+    ? uniqueRoomShort({ store, workspace: ports.workspace, provider })
+    : String(intoRoom.id).replace(/^room-/, '')
   const sourceRepo = requestedRepo === '' ? join(ports.workspace.root(), `room-${short}`) : resolve(requestedRepo)
   const workspaceCaps = provider.capabilities()
   if (workspaceCaps.desktop === true) {
@@ -164,6 +179,15 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     }
   }
   try {
+    if (intoRoom !== null) {
+      // 讨论用的成员身体和群在进入执行时不再用：先退掉，再按工作室开新的。
+      try { live.detach?.(intoRoom.id) } catch {}
+      // 聊天室自己的临时目录不搬进执行：讨论期的残留文件不能混进交付。
+      if (intoRoom.workspace?.provider === 'plain' && typeof intoRoom.sourceRepo === 'string' && intoRoom.sourceRepo !== '') {
+        try { ports.workspace.remove?.(intoRoom.sourceRepo) } catch {}
+      }
+      await retireRoomResources({ engine, room: intoRoom })
+    }
     workspaces = prepareWorkspace({ provider, sourceRepo, short, roster, workspacePort: ports.workspace })
     const goalTitle = shortTitleOf(goal)
     const deliveryTitle = deliveryTitleFor(goalTitle, handoffBrief)
@@ -294,12 +318,27 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       projectId = createdProject.id
     }
     const firstRound = buildRoundFromRoom({ room, projectId, ordinal: 1, status: ROUND_STATUS.active })
-    const studio = studioFromRoom(room, firstRound)
+    // 同一间房：id、名字、创建时间沿用聊天室那一间；对话留在消息表里，时间线接着往下走。
+    const studio = intoRoom === null
+      ? studioFromRoom(room, firstRound)
+      : {
+        ...studioFromRoom(room, firstRound),
+        createdAt: intoRoom.createdAt ?? room.createdAt,
+        version: intoRoom.version ?? room.version,
+        name: intoRoom.name || room.name,
+      }
     store.writeRoom(studio)
     store.writeWorkRound(firstRound)
     room = composeRoundView(studio, firstRound)
     stored = true
-    store.appendEvent(room.id, 'room.created', { live: true, templateId, members: room.members, sourceRepo, branch: room.branch })
+    store.appendEvent(room.id, intoRoom === null ? 'room.created' : 'room.promoted', {
+      live: true,
+      templateId,
+      members: room.members,
+      sourceRepo,
+      branch: room.branch,
+    })
+    if (intoRoom !== null) store.appendMessage(room.id, { kind: 'system', text: '讨论有了结论；这间房进入执行。' })
     ports.roomFiles.writeGoal(room)
     for (const message of initialRoomMessages({
       room,
@@ -341,7 +380,12 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       await discard()
       throw new Error(`房间没能建起来：${plainRuntimeError(error)}`)
     }
-    store.appendMessage(room.id, { kind: 'system', text: `房间建好了，但没能启动：${plainRuntimeError(error)}` })
+    store.appendMessage(room.id, {
+      kind: 'system',
+      text: intoRoom === null
+        ? `房间建好了，但没能启动：${plainRuntimeError(error)}`
+        : `讨论已经有了结论，但执行没能开始：${plainRuntimeError(error)}`,
+    })
     return created({ room, warning: plainRuntimeError(error) })
   }
 }

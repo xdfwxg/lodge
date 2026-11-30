@@ -218,3 +218,28 @@ test('a stopped chat round is resumed by typing, not by a second button', () => 
   assert.doesNotMatch(html, /这一轮停下了/)
   assert.doesNotMatch(html, /继续这一轮/)
 })
+
+test('a conclusion offers one way into execution: the same room, no form', () => {
+  const calls = []
+  const execActions = { ...actions, execute: conclusionId => calls.push(conclusionId) }
+  const tree = chatView.transcript({
+    room: {
+      id: 'room-chat',
+      name: '圆桌',
+      goal: '讨论交付边界',
+      state: 'active',
+      live: true,
+      chat: { phase: 'concluded', running: false },
+      members: [],
+      messages: [
+        { id: 'c1', kind: 'chat_conclusion', authorId: 'lodge', text: '结论：先做导出。', ts: 1, seq: 1 },
+      ],
+    },
+    members: [],
+    actions: execActions,
+  })
+  const html = renderToStaticMarkup(tree)
+  assert.match(html, /开始执行/)
+  // 不再出现“转成工作室”这类另开一间房的动作。
+  assert.doesNotMatch(html, /转成工作室/)
+})

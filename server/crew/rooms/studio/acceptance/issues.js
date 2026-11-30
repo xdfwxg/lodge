@@ -61,8 +61,8 @@ export const studioRetroOf = (room, messages = []) => {
     const where = stages.length === 0 ? '' : `（第 ${stages.join('、')} 步）`
     items.push({
       kind: 'friction',
-      text: `被边界挡下 ${frictions.length} 次${where}`,
-      suggestion: '看一眼挡在哪儿；确实挡错了再放宽边界。',
+      text: `有 ${frictions.length} 次碰到了不该动的东西${where}`,
+      suggestion: '看一眼是哪几次；确实该动再放宽。',
     })
   }
   // 慢在哪：只报超过两分钟的那一步和占比最大的角色；快的一步不解释自己。

@@ -163,6 +163,23 @@ test('a room still at work keeps the transcript on screen', async () => {
   assert.doesNotMatch(text(tree), /工作记录/)
 })
 
+test('the result card waits until the round is finished', async () => {
+  const { StudioTranscript } = await load()
+  const active = render(StudioTranscript({
+    room: {
+      ...finishedRoom(),
+      state: 'active',
+      stages: [{ ...finishedRoom().stages[0], state: 'active' }],
+    },
+    members,
+    delivery,
+  }))
+  assert.equal(hasClass(active, 'crew-msg-conclusion'), false)
+  assert.doesNotMatch(text(active), /这次做出来的/)
+  const finished = render(StudioTranscript({ room: finishedRoom(), members, delivery }))
+  assert.equal(hasClass(finished, 'crew-msg-conclusion'), true)
+})
+
 test('a one-click rework reads as the room acting, not as words the user typed', async () => {
   const { StudioTranscript } = await load()
   const room = {

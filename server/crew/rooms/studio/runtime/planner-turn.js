@@ -41,7 +41,7 @@ const askedForExampleOutput = ({ store, roomId, stageIndex, sendToMember, lead }
   if (after.some(message => ['contract.amended', 'example_stuck', 'example_requestioned'].includes(message?.meta?.kind))) return false
   store.appendMessage(roomId, {
     kind: 'system',
-    text: '规划师要的输出平台已经给过了；已经把那份例子事实再递给它一次。',
+    text: '规划师要的输出平台已经给过了；已经把那份例子再递给它一次。',
     meta: { kind: 'example_requestioned', stage: stageIndex },
   })
   const example = routed.message.meta
@@ -123,15 +123,15 @@ export const handlePlannerTurn = async (deps) => {
           turnId,
         })
         if (amend.error !== undefined) {
-          store.appendMessage(roomId, { kind: 'system', text: `契约没改成：${amend.error}。` })
+          store.appendMessage(roomId, { kind: 'system', text: `验收要求没改成：${amend.error}。` })
           state.recordTurn(false)
           return
         }
         state.recordTurn(true)
         void Promise.resolve(amendAcceptance(amend)).then(result => {
-          if (result?.ok === false) systemNotice({ store, roomId, text: `契约没改成：${result.error ?? '再试一次'}` })
+          if (result?.ok === false) systemNotice({ store, roomId, text: `验收要求没改成：${result.error ?? '再试一次'}` })
         }).catch(error => {
-          systemNotice({ store, roomId, text: '契约没改成；待处理。', error })
+          systemNotice({ store, roomId, text: '验收要求没改成；待处理。', error })
         })
         return
       }

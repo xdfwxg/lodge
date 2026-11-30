@@ -208,6 +208,7 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
     continueChat: note => store.continueChat(note),
     selectRoom: id => store.select(id),
     startStudio: onStartStudio,
+    execute: conclusionId => store.executeRoom(room.id, conclusionId),
     reviewAndStartStudio: async seed => {
       // 示例房没有模型可叫；真实房才做这一步复核。
       if (room.demo === true || room.live !== true) {

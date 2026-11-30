@@ -199,7 +199,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     try {
       await review.request(stageIndex, { recheck: true, reusePass })
     } catch (error) {
-      systemNotice({ store, roomId, text: '契约已更新，但没能重新发起复核；待处理。', error })
+      systemNotice({ store, roomId, text: '验收要求已更新，但没能重新发起复核；待处理。', error })
       return { ok: false, error: String(error?.message ?? error) }
     }
     return { ok: true }

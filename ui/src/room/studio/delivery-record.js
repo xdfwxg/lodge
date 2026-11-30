@@ -39,8 +39,8 @@ const verdictRows = room => (room.messages ?? [])
       .replace(/^\s*(?:(?:PASS|REJECT)\b|不通过|通过)[：:\s-]*/i, '')
       .slice(0, 200)
     const covered = Array.isArray(judgment?.coverage) && judgment.coverage.length > 0
-      ? ` · 覆盖 ${judgment.coverage.length} 条`
-      : message.meta?.coverageMissing === true ? ' · 未提交覆盖表' : ''
+      ? ` · 核对了 ${judgment.coverage.length} 条要求`
+      : message.meta?.coverageMissing === true ? ' · 没有逐条核对' : ''
     return `- ${stage}：${pass} · ${nameOf(room.members, message.authorId)}${text === '' ? '' : ` · ${text}`}${covered}`
   })
 
@@ -68,7 +68,7 @@ export const deliveryRecord = room => {
     ...stageRows(room),
     '',
     '## 结果',
-    ...(resultRows(room).length > 0 ? resultRows(room) : ['- 没有结果证据']),
+    ...(resultRows(room).length > 0 ? resultRows(room) : ['- 没有记录结果']),
     '',
     '## 验收',
     ...(verdictRows(room).length > 0 ? verdictRows(room) : ['- 没有验收结论']),

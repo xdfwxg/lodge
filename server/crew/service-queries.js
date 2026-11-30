@@ -191,7 +191,7 @@ export const createServiceQueries = ({
     const room = readRoom(roomId)
     if (room === null) return fail('not_found', '没有这个房间')
     const file = join(roomFiles.roomDir(room), 'evidence', `${messageId}.json`)
-    if (!files.exists(file)) return fail('not_found', '没有这份证据')
+    if (!files.exists(file)) return fail('not_found', '找不到这份记录')
     return { ok: true, bytes: files.read(file) }
   }
 

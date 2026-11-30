@@ -47,8 +47,10 @@ export const STATUS_LABELS = Object.freeze([...new Set([
 ])])
 
 // 主界面不出现的内部词。中文按包含匹配，英文按整词匹配。
-const CJK_TERMS = ['席位', '引擎', '基座', '产物', '返工', '审批', '编排']
-const LATIN_TERMS = ['MCP', 'worktree', 'diff', 'commit', 'verdict', 'gate', 'runtime', 'adapter', 'schema']
+// 验收机器的词（契约、证据、证明、探针、覆盖缺口）只在 停 / 交回 / 判定 三处，
+// 而且在那三处也要说成人话；把它们放进来，是让泄漏在门禁上过不去。
+const CJK_TERMS = ['席位', '引擎', '基座', '产物', '返工', '审批', '编排', '契约', '证据', '证明', '探针', '覆盖缺口', '覆盖表', '写边界']
+const LATIN_TERMS = ['MCP', 'worktree', 'diff', 'commit', 'verdict', 'gate', 'runtime', 'adapter', 'schema', 'coverage', 'probe', 'payload', 'turnId', 'assignment', 'evidence', 'proof', 'contract']
 
 // 状态位不是第二人称通知。
 const BANNED_PATTERNS = [/需要你/, /该你了/, /请处理/]

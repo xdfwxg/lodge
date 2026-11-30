@@ -65,6 +65,7 @@ export const chatView = {
       onCancelQueue: actions.cancelQueue,
       onSteerQueue: actions.steerQueue,
       onStartStudio: actions.reviewAndStartStudio ?? actions.startStudio,
+      onExecute: actions.execute,
       onOpenRoom: actions.selectRoom,
     }))
   },

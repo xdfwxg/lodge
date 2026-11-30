@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
+import { copyIssueOf } from '../../../../shared/product-copy.js'
 
 const nodeRequire = createRequire(import.meta.url)
 
@@ -75,7 +76,7 @@ test('the delivery sheet shows goal, stages, verdicts and files', async () => {
       workspacePath: '/tmp/room',
       completedAt: Date.UTC(2026, 10, 12, 4, 0),
       commit: 'abcdef1234567890',
-      independenceLabel: '同引擎 · 独立性降级',
+      independenceLabel: '模型自查',
       memberNames: { v1: '复核一', v2: '复核二' },
       workspace: { vcs: 'git' },
       stages: [
@@ -117,8 +118,33 @@ test('the delivery sheet shows goal, stages, verdicts and files', async () => {
   assert.doesNotMatch(text(tree), /2 步/)
   assert.match(text(tree), /2 位验收通过/)
   assert.match(text(tree), /npm test/)
-  assert.match(text(tree), /已证明/)
+  // 结果卡只说“结果 + 凭什么是这个结果”，不出现验收机器的词。
+  assert.match(text(tree), /检查/)
+  assert.match(text(tree), /通过/)
+  assert.doesNotMatch(text(tree), /证明/)
+  assert.equal(copyIssueOf(text(tree)), null)
   assert.match(text(tree), /在文件夹打开/)
+})
+
+test('a verdict from a verifier without a track record is marked as advisory beside the result', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '零准备',
+      goal: '写一个 hello.txt',
+      stages: [{
+        index: 0,
+        title: '写文件',
+        deliverable: 'hello.txt',
+        results: [{ id: 'e1', changedFiles: ['hello.txt'] }],
+        verdicts: [{ id: 'v1', authorId: 'v1', pass: true, advisory: true }],
+        changedFiles: ['hello.txt'],
+      }],
+      memberNames: { v1: '复核一' },
+      changedFiles: ['hello.txt'],
+    },
+  }))
+  assert.match(text(tree), /复核一 的验收还没有可靠的过往记录；这次验收只作参考。/)
 })
 
 test('a verified result shows the verdict, not a waiting notice', async () => {

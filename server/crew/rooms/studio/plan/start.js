@@ -6,6 +6,7 @@ import { alignmentPrompt, directPrompt } from '../../create/prompts.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { appendHandoffProjection } from '../runtime/projection.js'
+import { handoffText } from '../runtime/handoff-text.js'
 import { historyBriefOf } from '../delivery/history-brief.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 
@@ -74,7 +75,7 @@ export const startInitialStage = async ({
         room,
         from: senderId,
         targets: [targetMember.id],
-        message: to => `@${to.map(id => memberDisplayName(room, id)).join('、@')} 第 ${stageIndex + 1} 步「${stageTitle}」交给你。`,
+        message: to => handoffText.dispatch({ names: to.map(id => memberDisplayName(room, id)).join('、@'), stage: stageIndex + 1, title: stageTitle }),
         meta: {
           stage: stageIndex,
           reason: 'dispatch',

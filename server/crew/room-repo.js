@@ -152,7 +152,7 @@ export const writeConclusion = room => {
     '',
     '## 阶段与验收',
     ...(room.stages ?? []).map((stage, index) => (
-      `- 阶段 ${index + 1} ${stage.title}：${stage.kind === 'deliverable' ? '按证据验收' : '人确认'}`
+      `- 阶段 ${index + 1} ${stage.title}：${stage.kind === 'deliverable' ? '按检查验收' : '人确认'}`
     )),
     '',
   ].join('\n'))

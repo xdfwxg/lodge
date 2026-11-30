@@ -3,6 +3,7 @@ import { memberDisplayName } from '../../../members/labels.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { appendHandoffProjection } from './projection.js'
+import { handoffText } from './handoff-text.js'
 import { judgmentAnchorOf, judgmentOf, normalizeJudgment } from '../../../../../shared/judgment.js'
 import { gateSubmissionOf } from '../../../../../shared/gate.js'
 import {
@@ -215,7 +216,7 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
         room,
         from: leadId,
         targets: delivered,
-        message: to => `@${to.map(target => memberDisplayName(room, target)).join('、@')} 验收退回，按上面的意见重做第 ${stageIndex + 1} 步。`,
+        message: to => handoffText.rework({ names: to.map(target => memberDisplayName(room, target)).join('、@'), stage: stageIndex + 1 }),
         meta: {
           stage: stageIndex,
           reason: 'rework',

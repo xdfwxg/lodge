@@ -47,7 +47,7 @@ test('a contract room cannot pass without a verified proof', () => {
   const r = room({ plan: { contract } })
   const missing = gateFor(r, 1, [evidence(1, 10, { proof: { status: 'missing' } }), verdict(1, 11, true, { evidenceId: 'e-10' })])
   assert.equal(missing.ok, false)
-  assert.match(missing.error, /没有可重跑的证明/)
+  assert.match(missing.error, /没有能重跑的检查/)
   const verified = gateFor(r, 1, [evidence(1, 10, { proof: { status: 'verified', exit: 0 } }), verdict(1, 11, true, { evidenceId: 'e-10' })])
   assert.equal(verified.ok, true, verified.error)
 })

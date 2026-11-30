@@ -59,7 +59,7 @@ test('the record shows how many requirements a PASS covered', () => {
       },
     }],
   })
-  assert.match(text, /通过 · 验收员 · 内容正确 · 覆盖 2 条/)
+  assert.match(text, /通过 · 验收员 · 内容正确 · 核对了 2 条要求/)
 })
 
 test('a text-fallback PASS without coverage is marked in the record', () => {
@@ -77,13 +77,13 @@ test('a text-fallback PASS without coverage is marked in the record', () => {
       meta: { stage: 0, pass: true, coverageMissing: true },
     }],
   })
-  assert.match(text, /未提交覆盖表/)
+  assert.match(text, /没有逐条核对/)
 })
 
 test('an unfinished room still reads honestly', () => {
   const text = deliveryRecord({ name: '半成品', goal: '写点东西', state: 'active', stages: [{ title: '写', state: 'active' }] })
   assert.match(text, /状态：进行中/)
-  assert.match(text, /没有结果证据/)
+  assert.match(text, /没有记录结果/)
   assert.match(text, /没有验收结论/)
 })
 
