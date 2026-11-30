@@ -13,12 +13,14 @@ const GATE_TOOLS = [
   'rewind_stage',
   'stop_round',
   'resume_round',
+  'request_scope',
 ]
 const GATE_DENIED_BY_ROLE = Object.freeze({
   // 规划和验收不交工作结果；执行官只交工作结果，不碰方案和判定。
-  planner: ['submit_verdict', 'submit_work'],
+  planner: ['submit_verdict', 'submit_work', 'request_scope'],
   verifier: GATE_TOOLS.filter(tool => tool !== 'submit_verdict'),
-  executor: GATE_TOOLS.filter(tool => tool !== 'submit_work'),
+  // 执行官只留交回和自己申请扩包这两件：边界在它手里是可申请的，不是偷偷改的。
+  executor: GATE_TOOLS.filter(tool => tool !== 'submit_work' && tool !== 'request_scope'),
   participant: ['*'],
 })
 

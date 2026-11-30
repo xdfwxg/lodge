@@ -94,20 +94,14 @@ export const createBodySwap = ({ store, engine, emit }) => {
     const policy = room.policy === undefined ? null : roomPolicyOf(room)
     const model = modelId === '' ? (instance.models?.default ?? oldBody.model ?? '') : modelId
     const selection = { instanceId: instance.id, ...(model === '' ? {} : { model }) }
-    // 组队时平台强制跨厂商；之后换模型也不能把这道保证换掉。
+    // 换身体是成员自己的事：平台不拿“换完还独不独立”拦住它。
+    // 独不独立是复核那一刻要记录的事实，写进交付卡；它不决定能不能换。
     const nextMembers = (room.members ?? []).map(item => item.id === memberId
       ? { ...item, body: { ...oldBody, engine: instance.id, ...(model === '' ? {} : { model }) } }
       : item)
-    const vendorCount = new Set(instances
-      .filter(item => item.available !== false)
-      .map(item => item.engine ?? item.id)).size
-    if (
-      room.independence === 'vendor' &&
-      vendorCount >= 2 &&
-      independenceOf({ members: nextMembers, instances }) !== 'vendor'
-    ) {
-      return fail('conflict', '换完会失去跨厂商复核；换一个不同厂商的模型，或让规划师重新组队。')
-    }
+    const nextIndependence = independenceOf({ members: nextMembers, instances })
+    // store 更新后同一个房间对象会被就地改写：先记下换之前的事实。
+    const wasIndependent = room.independence === 'vendor'
     const soul = roomModeOfRoom(room)?.memberSoul?.({
       ...member,
       prompt: spec.prompt,
@@ -166,6 +160,13 @@ export const createBodySwap = ({ store, engine, emit }) => {
         kind: 'system',
         text: `${member.name}调整好了：${labelOf(instances, oldBody.engine, oldBody.model)} → ${labelOf(instances, instance.id, model)}。历史不变，接着做。`,
       })
+      // 换完不再独立就如实说：这是交付卡上的一条事实，不是一次拒绝。
+      if (wasIndependent && nextIndependence !== 'vendor') {
+        store.appendMessage(room.id, {
+          kind: 'system',
+          text: `现在执行和复核都跑在 ${labelOf(instances, instance.id, model)} 上；交付卡会按这个事实标注，不再写独立复核。`,
+        })
+      }
       emit('room', store.readRoom(room.id) ?? updated)
       return ok({ room: updated, memberId })
     } catch (error) {

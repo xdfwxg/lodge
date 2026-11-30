@@ -19,7 +19,7 @@ const messageOf = independence => roomKinds
 test('a fallback that keeps a different verifier vendor stays independent', () => {
   const text = messageOf('vendor')
   assert.match(text, /实际跑的是 Claude/)
-  assert.match(text, /仍由另一家模型独立复核/)
+  assert.match(text, /仍由另一个程序独立复核/)
   assert.doesNotMatch(text, /不是独立复核/)
 })
 

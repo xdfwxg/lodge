@@ -5,7 +5,7 @@ import { createStageStarter } from '../plan/stage.js'
 import { createTurnState } from '../plan/turn-state.js'
 import { activeDispatchAssignments } from '../../../assignments.js'
 import { cancelAssignmentLease } from '../plan/assignment-lease.js'
-import { deliverableStageIndex, memberForRef } from './turn-utils.js'
+import { deliverableStageIndex, memberForRef, repoPathOf } from './turn-utils.js'
 import { createResultMarker } from './result.js'
 import { createPlannerRouting } from './planner-decision.js'
 import { createTurnCapture } from './turn-capture.js'
@@ -19,6 +19,11 @@ import { probeExamples } from '../acceptance/acceptance-checks.js'
 import { workspaceOf } from './workspace.js'
 import { exampleWrittenUnmetPrompt } from '../acceptance/example-prompt.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
+import { allowedFilesFor, grantsOf, reservedFilesFor, withGrants } from '../delivery/write-boundary.js'
+import { createBoundaryWatch } from './boundary-watch.js'
+import { claimedByOther, scopePathOf, scopeRequestOf } from './scope-request.js'
+import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.js'
+import { BLOCKED_REASON } from '../../../../../shared/states.js'
 
 // 改契约的那一刻先验例子：在**这份交付**的干净副本上跑一遍——和复核量的是同一份东西。
 // 以前在验收员的复核副本上跑：那份可能还停在改动前，例子会被判成“对不上”，
@@ -71,6 +76,10 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     if (room === null) return
     const memberId = memberForRef(room, message.authorRef)
     if (memberId === null) return
+    // 有人在干活就开始看这棵树；scopeOf 自己判断它是不是有包的执行官。
+    boundaryWatch.watch(memberId)
+    const request = scopeRequestOf(message)
+    if (request !== null) grantScope(memberId, request)
     const stageIndex = deliverableStageIndex(room)
     const active = activeDispatchAssignments(store, roomId, stageIndex)
       .filter(item => item.toMemberId === memberId && ['sent', 'working'].includes(item.status))
@@ -84,6 +93,102 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     if (typeof engine?.interruptBot !== 'function') return
     void engine.interruptBot(ref, {}).catch(() => {})
   }
+  // 回合进行中的写边界：包外的已跟踪文件一被改、被删，就停在这一秒，不等交回。
+  // 交回时的那道（runtime/result.js）仍保留作最后一道；两处读同一份放行（scopeGrants）。
+  const boundaryScopeOf = memberId => {
+    const room = store.readRoom(roomId)
+    if (room === null) return null
+    const stageIndex = deliverableStageIndex(room)
+    const stage = room.stages?.[stageIndex] ?? null
+    const root = repoPathOf(room, memberId)
+    if (root === null) return null
+    // 只有 git 副本能按“已跟踪文件”实时对账；非 git 工作区交给交回时那道。
+    const provider = workspaceOf(room)
+    if (provider.capabilities().vcs !== 'git' || typeof provider.changes !== 'function') return null
+    const working = activeDispatchAssignments(store, roomId, stageIndex)
+      .some(item => item.toMemberId === memberId && ['sent', 'working'].includes(item.status))
+    if (!working) return null
+    const allowed = withGrants(
+      allowedFilesFor({ room, stage, memberId, root }),
+      grantsOf({ room, stageIndex, memberId }),
+    )
+    // 没有包（规划师、验收员、老房间）不归这道门管。
+    if (!Array.isArray(allowed)) return null
+    return { root, stageIndex, allowed, reserved: reservedFilesFor({ room, stage, memberId, root }) }
+  }
+  const boundaryChangesOf = memberId => {
+    const room = store.readRoom(roomId)
+    if (room === null) return null
+    const root = repoPathOf(room, memberId)
+    if (root === null) return null
+    return workspaceOf(room).changes({ path: root })
+  }
+  const boundaryViolation = ({ memberId, stageIndex, files }) => {
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: `这一步改了这一步之外的文件，已经停下：${files.slice(0, 5).join('、')}。要改它们，先申请；申请不到就写进交回摘要，让规划师重新安排。`,
+      meta: { kind: 'writer_stopped', stage: stageIndex, memberId, files: files.slice(0, 20) },
+    })
+    store.updateRound(roomId, current => {
+      current.frictions = appendFriction(current.frictions, frictionEntry({
+        stage: stageIndex,
+        memberId,
+        kind: FRICTION_KIND.writeBoundary,
+        detail: `回合中：${files.join('、')}`,
+      }))
+      current.blocked = { stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'turn', memberId, files: files.slice(0, 20), at: Date.now() }
+      return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'turn', memberId } }] }
+    })
+    // 状态说停了，进程也要真的停；这一步的交回不会再被收下（markResultReady 看 blocked）。
+    interruptMember(memberId)
+    const updated = store.readRoom(roomId)
+    for (const item of activeDispatchAssignments(store, roomId, stageIndex)) {
+      if (item.toMemberId === memberId && ['sent', 'working'].includes(item.status)) {
+        cancelAssignmentLease({ store, roomId, assignmentId: item.id })
+      }
+    }
+    if (updated !== null) emit?.('room', updated)
+  }
+  const boundaryWatch = createBoundaryWatch({
+    scopeOf: boundaryScopeOf,
+    changesOf: boundaryChangesOf,
+    onViolation: boundaryViolation,
+  })
+
+  // 执行官在回合里当场申请扩包：归别人包的不批；其余的记进轮次，两处边界读同一份。
+  const grantScope = (memberId, { path, why }) => {
+    const room = store.readRoom(roomId)
+    if (room === null) return
+    const stageIndex = deliverableStageIndex(room)
+    const stage = room.stages?.[stageIndex] ?? null
+    const root = repoPathOf(room, memberId)
+    const normalized = scopePathOf(path, root)
+    if (normalized === null) {
+      store.appendMessage(roomId, { kind: 'system', text: `申请的文件不在这个工作文件夹里：${path.slice(0, 80)}。` })
+      return
+    }
+    const reserved = reservedFilesFor({ room, stage, memberId, root })
+    if (claimedByOther(normalized, reserved)) {
+      store.appendMessage(roomId, { kind: 'system', text: `申请被拒：${normalized} 归另一位执行官。把它写进交回摘要，让规划师另外安排。` })
+      return
+    }
+    const updated = store.updateRound(roomId, current => {
+      const byStage = { ...(current.scopeGrants ?? {}) }
+      const byMember = { ...(byStage[stageIndex] ?? {}) }
+      byMember[memberId] = [...new Set([...(byMember[memberId] ?? []), normalized])]
+      byStage[stageIndex] = byMember
+      current.scopeGrants = byStage
+      return { events: [{ type: 'scope.granted', payload: { stage: stageIndex, memberId, path: normalized } }] }
+    })
+    if (updated === null) return
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: `放行：${normalized} 不在这一步要改的文件里${why === '' ? '' : `，原因：${why}`}；它会算进这次交付。`,
+      meta: { kind: 'scope_granted', stage: stageIndex, memberId, path: normalized },
+    })
+    emit?.('room', updated)
+  }
+
   const handoff = createHandoff({ store, roomId, sendToMember, emit })
   const review = createReviewCoordinator({
     store,
@@ -342,6 +447,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
   }
 
   const dispose = () => {
+    boundaryWatch.dispose()
     stageStarter.dispose?.()
     for (const timer of pendingTimers) clearTimeout(timer)
     pendingTimers.clear()

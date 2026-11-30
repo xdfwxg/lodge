@@ -109,13 +109,16 @@ test('swapping keeps the member and its history, and replaces the body', async (
   assert.equal(calls.events.some(event => event.type === 'member.body.swapped'), true)
 })
 
-test('a model swap cannot silently drop cross-vendor review', async () => {
-  const { swap, room } = harness()
+test('a swap that drops independent review goes through and records the fact', async () => {
+  const { swap, calls, room } = harness()
   room.members.find(item => item.id === 'worker').body.engine = 'claude'
   room.independence = 'vendor'
+  // 换身体是成员自己的事：平台不拿"换完还独不独立"拦它。
   const result = await swap.swap(room, { memberId: 'verifier', engine: 'claude', model: 'sonnet' })
-  assert.equal(result.ok, false)
-  assert.match(result.error, /跨厂商/)
+  assert.equal(result.ok, true, result.error)
+  assert.equal(room.independence, 'none')
+  // 事实照样留下：交付卡上写同源复核，不写独立复核。
+  assert.match(calls.messages.at(-1).text, /不再写独立复核/)
 })
 
 test('a personality-only change leaves the role toolbox alone', async () => {

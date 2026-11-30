@@ -161,3 +161,17 @@ export const addedFilesOf = status => {
   }
   return added
 }
+
+// 执行官当场申请扩包的放行：平台记在轮次上（scopeGrants），
+// 交回时的写边界和回合中的看门人读同一份——放行只写一处，两处都认。
+export const grantsOf = ({ room, stageIndex, memberId }) => {
+  const list = room?.scopeGrants?.[stageIndex]?.[memberId]
+  return Array.isArray(list) ? list.map(file => normalize(file)).filter(Boolean) : []
+}
+
+export const withGrants = (allowed, grants) => {
+  if (!Array.isArray(allowed)) return allowed
+  const extra = (Array.isArray(grants) ? grants : []).map(file => normalize(file)).filter(Boolean)
+  if (extra.length === 0) return allowed
+  return [...new Set([...allowed, ...extra])]
+}

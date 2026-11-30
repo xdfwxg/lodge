@@ -296,7 +296,7 @@ test('a machine with one model may still deliver, marked as self-review', async 
     },
   }))
   assert.equal(ctx.room.members.length, 3)
-  assert.ok(ctx.messages.some(message => /模型自查/.test(message.text ?? '')))
+  assert.ok(ctx.messages.some(message => /同源复核/.test(message.text ?? '')))
   assert.deepEqual(ctx.started, [1])
 })
 
@@ -374,7 +374,7 @@ test('a high-risk stage on a single-vendor machine is labelled self-review', asy
   assert.equal(ctx.room.stages[1].state, 'active')
   assert.equal(ctx.room.members.filter(member => member.role === 'verifier').length, 1)
   assert.ok(ctx.messages.some(message => /高风险/.test(message.text ?? '') && /现有成员/.test(message.text ?? '')))
-  assert.ok(ctx.messages.some(message => /模型自查/.test(message.text ?? '')))
+  assert.ok(ctx.messages.some(message => /同源复核/.test(message.text ?? '')))
 })
 
 test('a verifier model kept out of the probe pool is not opened; another usable model is', async () => {
@@ -387,7 +387,7 @@ test('a verifier model kept out of the probe pool is not opened; another usable 
   await ctx.applier('room-1', proposal())
   const verifier = ctx.room.members.find(member => member.role === 'verifier')
   assert.equal(verifier.body.engine, 'claude')
-  assert.ok(ctx.messages.some(message => /模型自查/.test(message.text ?? '')))
+  assert.ok(ctx.messages.some(message => /同源复核/.test(message.text ?? '')))
   assert.deepEqual(ctx.started, [1])
 })
 

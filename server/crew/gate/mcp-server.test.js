@@ -19,7 +19,7 @@ test('the gate server speaks the minimal MCP handshake', () => {
 
 test('the gate server lists the judgment tools and the planner rewind tool', () => {
   const response = handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'submit_plan', 'adjust_member_model', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round'])
+  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'submit_plan', 'adjust_member_model', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round', 'request_scope'])
   assert.equal(GATE_TOOLS[0].inputSchema.required.includes('reason'), true)
 })
 
@@ -608,5 +608,23 @@ test('submit_work says so when the contract examples all match', () => {
   } finally {
     process.chdir(cwd)
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a scope request is taken as a shape; the platform decides who may have it', () => {
+  const response = handleMessage({
+    jsonrpc: '2.0', id: 77, method: 'tools/call',
+    params: { name: 'request_scope', arguments: { path: 'test/check.test.js', why: '检查要用它' } },
+  })
+  assert.equal(response.result.isError, undefined)
+  assert.equal(response.result.structuredContent.kind, 'scope')
+  assert.equal(response.result.structuredContent.path, 'test/check.test.js')
+  // 绝对路径和带 .. 的路径在工具口就拒：放行的必须是仓库里的相对路径。
+  for (const path of ['/etc/passwd', '../outside.js']) {
+    const refused = handleMessage({
+      jsonrpc: '2.0', id: 78, method: 'tools/call',
+      params: { name: 'request_scope', arguments: { path } },
+    })
+    assert.equal(refused.result.isError, true, path)
   }
 })

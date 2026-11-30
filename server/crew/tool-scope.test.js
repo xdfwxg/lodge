@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { nativeToolsFor, toolScopeFor, workCopyFor } from './tool-scope.js'
+import { gateToolAllowed, nativeToolsFor, toolScopeFor, workCopyFor } from './tool-scope.js'
 
 test('every member hides the base agents surface', () => {
   for (const roleKind of ['planner', 'executor', 'verifier', 'participant']) {
@@ -25,6 +25,14 @@ test('the executor only keeps submit_work; chat members hide the whole gate', ()
   }
   assert.ok(executor.includes('mcp:ogb:ask_user'))
   assert.deepEqual(toolScopeFor({ roleKind: 'participant' }).deny, ['mcp:agents:*', 'mcp:lodge_gate:*'])
+})
+
+test('only the executor can ask to widen its step', () => {
+  // 扩包申请是执行官在回合里唯一能改边界的路：规划师和验收员都不该拿到。
+  assert.equal(gateToolAllowed({ roleKind: 'executor' }, 'request_scope'), true)
+  assert.equal(gateToolAllowed({ roleKind: 'planner' }, 'request_scope'), false)
+  assert.equal(gateToolAllowed({ roleKind: 'verifier' }, 'request_scope'), false)
+  assert.equal(gateToolAllowed({ roleKind: 'participant' }, 'request_scope'), false)
 })
 
 test('the planner never sees the verdict tool', () => {

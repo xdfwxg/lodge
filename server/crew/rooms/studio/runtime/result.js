@@ -3,9 +3,10 @@ import { join } from 'node:path'
 import { systemNotice } from '../../../notices.js'
 import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.js'
 import { verifierIds } from '../../../room-members.js'
+import { repoPathOf } from './turn-utils.js'
 import { workspaceOf } from './workspace.js'
 import { runProof } from '../delivery/proof-runner.js'
-import { addedFilesOf, allowedFilesFor, filesOutsidePackage, reservedFilesFor } from '../delivery/write-boundary.js'
+import { addedFilesOf, allowedFilesFor, filesOutsidePackage, grantsOf, reservedFilesFor, withGrants } from '../delivery/write-boundary.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { PROOF_DIR, PROOF_FILE } from '../../../../../shared/proof.js'
 import { BLOCKED_REASON } from '../../../../../shared/states.js'
@@ -29,7 +30,11 @@ const changedSinceManifest = (before, current) => {
 // 单人和并行都用这一份——并行经理以前漏掉了这一步，两个执行官各自写出了整份交付。
 export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort, scope = [] }) => {
   if (repoPath === null || repoPath === undefined || repoPath === '') return null
-  const allowed = allowedFilesFor({ room, stage, memberId, root: repoPath, scope })
+  // 执行官在回合里当场申请过的文件，和包一样算数：放行只有一份，记在轮次上。
+  const allowed = withGrants(
+    allowedFilesFor({ room, stage, memberId, root: repoPath, scope }),
+    grantsOf({ room, stageIndex, memberId }),
+  )
   if (allowed === null) return null
   // 别的包认领的文件：辅助目录放行也不能碰，否则两个分支会在同一路径上撞车。
   const reserved = reservedFilesFor({ room, stage, memberId, root: repoPath, scope })
@@ -112,13 +117,6 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
 
 export const createResultMarker = ({ store, roomId, review, markProgress, filePort }) => {
   const seen = new Set()
-
-  // 结果必须从这个回合真正干活的成员副本里取，不能拿房间的集成目录顶替。
-  const repoPathOf = (room, memberId) => {
-    const memberPath = typeof memberId === 'string' ? room.worktrees?.[memberId] : null
-    if (typeof memberPath === 'string' && memberPath !== '') return memberPath
-    return typeof room.repoPath === 'string' && room.repoPath !== '' ? room.repoPath : null
-  }
 
   const collect = async (room, repoPath, stageIndex, candidate, head, baseline) => {
     if (repoPath === null) return { files: [], diff: '', status: '' }

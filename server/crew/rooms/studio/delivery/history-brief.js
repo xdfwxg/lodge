@@ -20,7 +20,7 @@ const nameOf = (room, id) => {
 }
 
 // 只读的历史检索：按这一轮的话去房间里找最相关的几句，注入给规划师。
-// 不是新指令，不跨房间，也不替模型做判断。返回正文和命中的消息 id，便于留痕。
+// 不是新指令，不跨房间，也不替 agent 做判断。返回正文和命中的消息 id，便于留痕。
 export const historyBriefOf = ({ store, room, query, before = null, limit = 4 }) => {
   if (typeof store?.searchMessages !== 'function') return { text: '', messageIds: [] }
   const hits = store.searchMessages(room.id, query, { limit, before })

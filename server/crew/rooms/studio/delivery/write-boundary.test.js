@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addedFilesOf, allowedFilesFor, clauseIdsOf, filesOutsidePackage, ownsProofFileFor, packageOfWorker, reservedFilesFor } from './write-boundary.js'
+import { addedFilesOf, allowedFilesFor, clauseIdsOf, filesOutsidePackage, grantsOf, ownsProofFileFor, packageOfWorker, reservedFilesFor, withGrants } from './write-boundary.js'
 
 const room = ({ orchestration = 'parallel' } = {}) => ({
   orchestration,
@@ -234,4 +234,13 @@ test('the room ledger no longer grants a repair scope: only the handoff does', (
     'src/export.js',
     'lodge-proof/1.json',
   ])
+})
+
+test('an approved scope request counts exactly like the package', () => {
+  // 执行官当场申请到的文件，和包里写的文件一样算数；放行只记在轮次这一处。
+  assert.deepEqual(grantsOf({ room: { scopeGrants: { 1: { b: ['test/check.test.js'] } } }, stageIndex: 1, memberId: 'b' }), ['test/check.test.js'])
+  assert.deepEqual(grantsOf({ room: {}, stageIndex: 0, memberId: 'b' }), [])
+  assert.deepEqual(withGrants(['src/a.js'], ['test/check.test.js', 'src/a.js']), ['src/a.js', 'test/check.test.js'])
+  // 没有包（allowed 为 null）时不限；放行不改变这一点。
+  assert.equal(withGrants(null, ['x']), null)
 })

@@ -476,6 +476,19 @@ export const GATE_TOOLS = Object.freeze([
       additionalProperties: false,
     },
   },
+  {
+    name: 'request_scope',
+    description: '这一步要改的文件之外，还有必须动的文件：在改之前用它申请，一次一个路径（相对仓库根）。平台只放行不属于别人的文件；放行后它会算进这次交付。回合中先改包外文件会被当场停下。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', maxLength: 200, description: '要改的文件路径，相对仓库根。' },
+        why: { type: 'string', maxLength: 200, description: '为什么必须动它，一句话。' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
 ])
 
 const reply = (id, result) => ({ jsonrpc: '2.0', id, result })
@@ -677,6 +690,14 @@ const callTool = (id, params) => {
         '如果例子本身写错了，不要为此改契约：照常交回，平台会把它交给规划师。',
       ].join('\n')
     return toolOk(id, `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}${checks.length === 0 ? '' : `（${checks.length} 条检查）`}${exampleNote}`, { ok: true, kind: 'work' })
+  }
+  // 扩包申请：只收形状；放不放行由平台看“是不是别人的包”再定。
+  if (name === 'request_scope') {
+    const path = String(args.path ?? '').trim()
+    if (path === '') return toolFailure(id, '缺少 path：写要改的文件路径（相对仓库根）。')
+    if (path.startsWith('/') || path.includes('..')) return toolFailure(id, 'path 要写仓库里的相对路径，不能是绝对路径或带 ..。')
+    const why = String(args.why ?? '').trim().slice(0, 200)
+    return toolOk(id, `已申请：${path.slice(0, 120)}${why === '' ? '' : `（${why}）`}。平台会放行不属于别人的文件；先改再申请会被当场停下。`, { ok: true, kind: 'scope', path: path.slice(0, 200), why })
   }
   const reason = String(args.reason ?? args.note ?? '').trim()
   if (reason === '') return toolFailure(id, '缺少 reason：请用一句话说明判定依据。')

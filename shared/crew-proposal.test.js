@@ -91,7 +91,7 @@ test('every outcome must say how it will be checked', () => {
 
 test('the platform does not judge whether an expect reads like output', () => {
   // 平台只跑命令、比对输出；一句“像描述”的话照样进契约，由运行事实回答对错。
-  // 真房教训的反面：文字规则越长，越像平台在替模型做判断。
+  // 真房教训的反面：文字规则越长，越像平台在替 agent 做判断。
   const prose = proposal({
     contract: {
       ...contract,

@@ -202,7 +202,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     await reject('这个工作文件夹不能合并改动；把工作包并成一位执行官能做的一步。')
     return
   }
-  // 验收员由平台按阶段结构开：普通一位，高风险两位，优先和执行官不同厂商。
+  // 验收员由平台按阶段结构开：普通一位，高风险两位，优先和执行官不同的程序。
   // 规划师不再选，少一次猜、少一轮退回，也不会出现“两位却互相抵消”的局面。
   const verifierPlan = planVerifierCrew({
     stages: proposal.plan.stages,
@@ -245,7 +245,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   if (verifierPlan.selfReview) {
     store.appendMessage(roomId, {
       kind: 'system',
-      text: `验收员和执行官来自同一厂商；这一轮是模型自查，不算独立复核。${idleText}`,
+      text: `验收员和执行官用的是同一个程序；这一轮照实记成同源复核，不算独立复核。${idleText}`,
     })
   }
   for (const warning of poolWarnings) store.appendMessage(roomId, { kind: 'system', text: warning })
