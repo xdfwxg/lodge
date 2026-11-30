@@ -80,6 +80,9 @@ impl Store {
                 payload TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS events_thread ON events(thread_id, seq);
+            -- 删入口时要问“还有没有别的 bot/群引用这条线程”，两个索引让这次级联查找走索引。
+            CREATE INDEX IF NOT EXISTS bots_thread ON bots(thread_id);
+            CREATE INDEX IF NOT EXISTS groups_thread ON groups(thread_id);
             CREATE TABLE IF NOT EXISTS usage (
                 turn_id TEXT PRIMARY KEY,
                 thread_id TEXT NOT NULL,
@@ -155,6 +158,28 @@ impl Store {
             );
             "#,
         )?;
+        // 启动时清一次孤儿线程：这一版之前删 bot/群不级联，旧库会留下整条线程的历史。
+        // 之后每次删除都当场级联；真的删掉了才 VACUUM，把空页还给磁盘。
+        let swept: i64 = ["events", "usage", "turns", "cards", "sessions"]
+            .into_iter()
+            .map(|table| {
+                conn.execute(
+                    &format!(
+                        "DELETE FROM {table}
+                         WHERE NOT EXISTS (SELECT 1 FROM bots WHERE bots.thread_id = {table}.thread_id)
+                           AND NOT EXISTS (SELECT 1 FROM groups WHERE groups.thread_id = {table}.thread_id)"
+                    ),
+                    [],
+                )
+                .map(|rows| rows as i64)
+            })
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .sum();
+        if swept > 0 {
+            // VACUUM 不能在事务里跑，也不能有别的连接在写；启动这一刻只有自己。
+            conn.execute("VACUUM", [])?;
+        }
         Ok(Self {
             conn: Mutex::new(conn),
             dir: path.parent().map(|parent| parent.to_path_buf()).unwrap_or_default(),
@@ -267,7 +292,41 @@ impl Store {
 
     pub fn delete_bot(&self, id: &str) -> StoreResult<()> {
         let conn = self.conn();
-        db(conn.execute("DELETE FROM bots WHERE id = ?1", params![id]))?;
+        let thread_id: Option<String> = db(conn
+            .query_row("SELECT thread_id FROM bots WHERE id = ?1", params![id], |row| row.get(0))
+            .optional())?;
+        let tx = db(conn.unchecked_transaction())?;
+        db(tx.execute("DELETE FROM bots WHERE id = ?1", params![id]))?;
+        if let Some(thread_id) = thread_id {
+            Self::delete_thread_rows(&tx, &thread_id)?;
+        }
+        db(tx.commit())?;
+        Ok(())
+    }
+
+    /// 线程只被 bot 和群引用：两边都不再引用它时，这个线程在基座里的东西一起删掉。
+    /// 不级联的话，删房间只删了入口，事件、回合、用量、卡和会话永远留在库里
+    /// （真库：11 万条事件属于已经不存在的线程）。活着的线程一条都不碰。
+    /// 磁盘不会自动缩小（SQLite 只会复用空页）；要立刻还空间得在停机时 VACUUM。
+    fn delete_thread_rows(conn: &Connection, thread_id: &str) -> StoreResult<()> {
+        if thread_id.is_empty() {
+            return Ok(());
+        }
+        let referenced: bool = db(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM bots WHERE thread_id = ?1)
+                 OR EXISTS(SELECT 1 FROM groups WHERE thread_id = ?1)",
+            params![thread_id],
+            |row| row.get(0),
+        ))?;
+        if referenced {
+            return Ok(());
+        }
+        for table in ["events", "usage", "turns", "cards", "sessions"] {
+            db(conn.execute(
+                &format!("DELETE FROM {table} WHERE thread_id = ?1"),
+                params![thread_id],
+            ))?;
+        }
         Ok(())
     }
 
@@ -324,7 +383,15 @@ impl Store {
 
     pub fn delete_group(&self, id: &str) -> StoreResult<()> {
         let conn = self.conn();
-        db(conn.execute("DELETE FROM groups WHERE id = ?1", params![id]))?;
+        let thread_id: Option<String> = db(conn
+            .query_row("SELECT thread_id FROM groups WHERE id = ?1", params![id], |row| row.get(0))
+            .optional())?;
+        let tx = db(conn.unchecked_transaction())?;
+        db(tx.execute("DELETE FROM groups WHERE id = ?1", params![id]))?;
+        if let Some(thread_id) = thread_id {
+            Self::delete_thread_rows(&tx, &thread_id)?;
+        }
+        db(tx.commit())?;
         Ok(())
     }
 
@@ -840,6 +907,8 @@ mod tests {
         let path = temp_db();
         {
             let store = Store::open(&path).unwrap();
+            // 线程要有主人：没人引用的线程在打开时会被清掉（见 startup sweep）。
+            store.upsert_bot(&serde_json::json!({"id": "b1", "threadId": "t1"})).unwrap();
             store.append_event(
                 "m1",
                 "t1",
@@ -863,6 +932,79 @@ mod tests {
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0]["id"], "m1");
         assert_eq!(messages[1]["text"], "again");
+        cleanup(&path);
+    }
+
+    #[test]
+    fn deleting_the_last_owner_removes_the_thread_and_its_rows() {
+        let path = temp_db();
+        let store = Store::open(&path).unwrap();
+        let bot = |id: &str, thread: &str| serde_json::json!({"id": id, "threadId": thread});
+        store.upsert_bot(&bot("b1", "t1")).unwrap();
+        store.upsert_bot(&bot("b2", "t2")).unwrap();
+        store.upsert_group(&serde_json::json!({"id": "g1", "threadId": "t1"})).unwrap();
+        for (seq, thread, bot_id) in [(1, "t1", "b1"), (2, "t2", "b2")] {
+            let turn_id = format!("turn-{thread}");
+            store.append_event(&format!("m-{thread}"), thread, seq, 1, "message", &serde_json::json!({})).unwrap();
+            store.start_turn(thread, bot_id, &turn_id).unwrap();
+            store.record_usage(&turn_id, thread, bot_id, &TurnUsage::default()).unwrap();
+            store.put_session(thread, bot_id, "pi", "s", "").unwrap();
+            store.save_card(&CardRow {
+                request_id: format!("r-{thread}"),
+                thread_id: thread.into(),
+                bot_id: bot_id.into(),
+                turn_id: turn_id.clone(),
+                tool: "Bash".into(),
+                lease_id: None,
+                payload: serde_json::json!({}),
+            }).unwrap();
+        }
+        let rows = |thread: &str| {
+            let conn = store.conn();
+            ["events", "turns", "usage", "cards", "sessions"].iter().map(|table| {
+                conn.query_row(
+                    &format!("SELECT COUNT(*) FROM {table} WHERE thread_id = ?1"),
+                    params![thread],
+                    |row| row.get::<_, i64>(0),
+                ).unwrap()
+            }).sum::<i64>()
+        };
+        assert_eq!(rows("t1"), 5);
+        // 群还引用着 t1：删掉 bot 也不能动这个线程的历史。
+        store.delete_bot("b1").unwrap();
+        assert_eq!(rows("t1"), 5);
+        // 最后一个引用没了：整条线程一起走。
+        store.delete_group("g1").unwrap();
+        assert_eq!(rows("t1"), 0);
+        // 别的线程一条不少。
+        assert_eq!(rows("t2"), 5);
+        store.delete_bot("b2").unwrap();
+        assert_eq!(rows("t2"), 0);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn opening_the_store_sweeps_threads_nobody_owns() {
+        let path = temp_db();
+        {
+            let store = Store::open(&path).unwrap();
+            store.upsert_bot(&serde_json::json!({"id": "b1", "threadId": "t1"})).unwrap();
+            store.upsert_bot(&serde_json::json!({"id": "b2", "threadId": "t2"})).unwrap();
+            store.append_event("m1", "t1", 1, 1, "message", &serde_json::json!({})).unwrap();
+            store.append_event("m2", "t2", 2, 2, "message", &serde_json::json!({})).unwrap();
+            // 模拟这一版之前留下的孤儿：入口删了，线程的历史还在。
+            store.conn().execute("DELETE FROM bots WHERE id = 'b2'", []).unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let count = |thread: &str| -> i64 {
+            store.conn().query_row(
+                "SELECT COUNT(*) FROM events WHERE thread_id = ?1",
+                params![thread],
+                |row| row.get(0),
+            ).unwrap()
+        };
+        assert_eq!(count("t1"), 1, "被 bot 引用的线程一条不少");
+        assert_eq!(count("t2"), 0, "没人引用的线程在打开时清掉");
         cleanup(&path);
     }
 
