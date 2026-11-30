@@ -409,22 +409,10 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     // 真房：按风险给 claude 派快的 deepseek-flash，验收员实际跑在了 pi 上，房间还写着 Claude Code。
     const explicitOffered = offersModel(instance, explicit)
     if (instance !== undefined && explicit !== '' && !explicitOffered) {
-      return defaultModel === ''
-        ? {
-          // 同一个引擎没有默认模型可用：如实说明，不换引擎。
-          selection: { instanceId: instance.instanceId, model: '' },
-          engine: instance.instanceId,
-          requested,
-          fallback: true,
-          reason: `模型 ${explicit} 不在 ${requested} 的可选列表，且该引擎没有默认模型`,
-        }
-        : {
-          selection: { instanceId: instance.instanceId, model: defaultModel },
-          engine: instance.instanceId,
-          requested,
-          fallback: true,
-          reason: `模型 ${explicit} 不在 ${requested} 的可选列表，已回退 ${defaultModel}`,
-        }
+      // 写错模型不替它换：退回并列明这台引擎真实可用的模型。
+      return {
+        error: `模型 ${explicit} 不在 ${requested} 的可选列表；${requested} 可用的是 ${offered.map(item => item.id).join('、') || '它自己的默认模型'}`,
+      }
     }
     const model = explicit || defaultModel
     // 可选模型为空的 CLI 引擎（例如 claude）用自己配置里的默认模型：空 model 是合法选择，
@@ -439,16 +427,10 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
         capabilities: instance.capabilities ?? {},
       }
     }
-    const selection = await defaultModelSelection()
+    // 点名的引擎不可用：不拿别的引擎顶上，把原因退回。
     const unavailable = list.find(item => item.instanceId === requested || item.driverKind === wanted)
     const detail = typeof unavailable?.snapshot?.reason === 'string' ? unavailable.snapshot.reason.trim() : ''
-    return {
-      selection,
-      engine: selection.instanceId,
-      requested,
-      fallback: true,
-      reason: detail === '' ? `${requested} 不可用` : `${requested} 不可用：${detail.slice(0, 180)}`,
-    }
+    return { error: detail === '' ? `${requested} 现在不可用` : `${requested} 现在不可用：${detail.slice(0, 180)}` }
   }
 
   // 一回合的授权只有一个对象（工具面、副本读写、MCP、预算、档位、网络、审批）。
@@ -460,6 +442,7 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
 
   const createMemberBot = async ({ name, soul, description, cwd = '', lease = null, engine, model }) => {
     const resolved = await resolveMemberEngine(engine, model)
+    if (resolved.error !== undefined) throw new Error(resolved.error)
     const selection = resolved.selection
     const settings = leaseSettings(lease, {
       ...(typeof soul === 'string' && soul !== '' ? { soul } : {}),

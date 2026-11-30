@@ -421,7 +421,7 @@ test('an unknown engine is refused with the engines this machine actually has', 
   assert.match(told, /engine 只填引擎名/)
 })
 
-test('a model given as { id, label } is accepted, and a wrong name is replaced by the engine default', async () => {
+test('a model given as { id, label } is accepted, and a wrong name comes back with what the engine offers', async () => {
   // 真房教训：可选模型是对象时，旧的 includes(member.model) 连合法 id 都判错，
   // 退回消息还把对象拼成 [object Object]。模型名是机器配置，不该让规划猜。
   const ctx = setup([
@@ -444,11 +444,14 @@ test('a model given as { id, label } is accepted, and a wrong name is replaced b
       verifiers: [{ engine: 'pi', model: 'deepseek/deepseek-flash', name: '验收员' }],
     },
   }))
-  assert.equal(second.room.members.length, 3, '写错模型不该退一轮')
-  assert.match(second.messages.map(message => message.text ?? '').join('\n'), /按这台机器补上了/)
+  // 写错模型退回给它自己改，并列出这台引擎真实可用的模型；平台不替它换。
+  assert.deepEqual(second.started, [])
+  const told = second.sent.at(-1).text
+  assert.match(told, /pi\/claude-sonnet-4-5/)
+  assert.match(told, /deepseek\/deepseek-flash/)
 })
 
-test('on a single-engine machine a made-up engine name becomes that engine', async () => {
+test('a made-up engine name is refused with the engines this machine has, even on a single-engine machine', async () => {
   // 真房教训：规划师写 google/gemini、OpenAI 这类这台机器没有的名字，退回三次后房间只能停下。
   // 只有一台引擎时没有选择，直接改对并说清楚。
   const ctx = setup([
@@ -460,8 +463,11 @@ test('on a single-engine machine a made-up engine name becomes that engine', asy
       verifiers: [{ engine: 'google', model: 'gemini-2.5-pro', name: '验收员' }],
     },
   }))
-  assert.equal(ctx.room.members.length, 3)
-  assert.match(ctx.messages.map(message => message.text ?? '').join('\n'), /按这台机器补上了/)
+  // 只有一台引擎也不代改：引擎是规划的选择，退回并列出可用的那一台。
+  assert.deepEqual(ctx.started, [])
+  const told = ctx.sent.at(-1).text
+  assert.match(told, /找不到引擎 openai/)
+  assert.match(told, /这台机器上能用的是 pi/)
 })
 
 test('two concurrent plan submissions open the crew once', async () => {

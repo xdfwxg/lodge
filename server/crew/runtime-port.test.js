@@ -225,7 +225,7 @@ test('failure results are explicit and createRoom cleans up a half-created group
   assert.deepEqual(calls.filter(item => item.deleteGroup === 'g2'), [{ deleteGroup: 'g2' }])
 })
 
-test('an unavailable engine falls back explicitly with a reason', async () => {
+test('an unavailable model is refused with the models this engine offers', async () => {
   const client = {
     ...fakeClient(),
     instances: async () => ({
@@ -240,8 +240,8 @@ test('an unavailable engine falls back explicitly with a reason', async () => {
     createBot: async input => { client.created = input; return { bot: { id: 'b2', name: '乙' } } },
   }
   const engine = assertRuntimePort(createEngine({ client }))
-  const member = await engine.createMemberBot({ name: '乙', engine: 'claude-cli', model: 'missing-model' })
-  assert.equal(member.fallback, true)
-  assert.match(member.reason, /已回退 m1/)
-  assert.deepEqual(client.created.modelSelection, { instanceId: 'i1', model: 'm1' })
+  await assert.rejects(
+    () => engine.createMemberBot({ name: '乙', engine: 'claude-cli', model: 'missing-model' }),
+    /不在 claude-cli 的可选列表/,
+  )
 })

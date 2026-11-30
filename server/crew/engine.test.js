@@ -367,7 +367,7 @@ test('a CLI-modeled engine keeps the requested model instead of switching engine
   assert.deepEqual(client.captured.bot.modelSelection, { instanceId: 'claude', model: 'deepseek-flash' })
 })
 
-test('an unoffered model falls back explicitly instead of silently switching', async () => {
+test('an unoffered model is refused with the models this engine offers', async () => {
   const client = fakeClient()
   client.instances = async () => ({
     instances: [{
@@ -380,22 +380,22 @@ test('an unoffered model falls back explicitly instead of silently switching', a
     }],
   })
   const engine = createEngine({ client })
-  const member = await engine.createMemberBot({ name: 'Executor', engine: 'pi', model: 'unknown/model' })
-  assert.equal(member.fallback, true)
-  assert.equal(member.model, 'deepseekAnthropic/deepseek-v4-pro')
-  assert.match(member.reason, /不在.*可选列表/)
+  // 写错模型不替它换：退回并列明可用的是哪些。
+  await assert.rejects(
+    () => engine.createMemberBot({ name: 'Executor', engine: 'pi', model: 'unknown/model' }),
+    /不在 pi 的可选列表.*deepseekAnthropic\/deepseek-flash/,
+  )
 })
 
-test('an unavailable member engine falls back explicitly', async () => {
+test('an unavailable member engine is refused instead of substituted', async () => {
   const client = fakeClient()
   client.instances = async () => ({ instances: [] })
   const engine = createEngine({ client })
-  const member = await engine.createMemberBot({ name: 'Executor', engine: 'grok-cli' })
-  assert.equal(member.engine, 'claude')
-  assert.equal(member.fallback, true)
-  assert.equal(member.requestedEngine, 'grok-cli')
-  assert.match(member.reason, /grok-cli/)
-  assert.equal(client.captured.bot.modelSelection.instanceId, 'claude')
+  // 点名的引擎不可用：不拿别的引擎顶上，把原因退回。
+  await assert.rejects(
+    () => engine.createMemberBot({ name: 'Executor', engine: 'grok-cli' }),
+    /grok-cli 现在不可用/,
+  )
 })
 
 test('room creation maps semantic members and lead to the runtime group', async () => {

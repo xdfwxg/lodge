@@ -143,45 +143,40 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     ))
     .map(item => `${item.id}（${item.models?.default ? `默认模型 ${item.models.default}` : '模型由 CLI 决定'}）`)
     .join('；')
-  // 模型名是这台机器的配置，不是规划的决定：写错或没写就用引擎的默认模型，直接改对，
-  // 不为此退一轮。只有引擎找不到才退回——那会改变队伍本身。
+  // 没写模型就由引擎用自己的默认值——那是引擎的选择，不是平台的。
+  // 写了却写错：退回让它改，并列出这台引擎真实可用的模型；平台不替它改。
   const modelNotes = new Map()
-  const normalizeModel = member => {
+  const normalizeModel = async member => {
     const instance = byId.get(member.engine)
     const optionIds = (Array.isArray(instance.models?.options) ? instance.models.options : [])
       .map(option => (typeof option === 'string' ? option : option?.id))
       .filter(id => typeof id === 'string' && id !== '')
     const defaultModel = typeof instance.models?.default === 'string' ? instance.models.default : ''
     const given = typeof member.model === 'string' ? member.model.trim() : ''
-    if (given !== '' && (given === defaultModel || optionIds.includes(given))) return given
-    const chosen = defaultModel !== '' ? defaultModel : (optionIds[0] ?? '')
-    if (chosen !== '' && given !== chosen) {
-      member.model = chosen
-      modelNotes.set(member.name ?? member.engine, `${member.name ?? member.engine} 用 ${member.engine}/${chosen}`)
+    const offers = [...new Set([defaultModel, ...optionIds].filter(id => id !== ''))]
+    if (given !== '') {
+      const known = offers.includes(given) || instance.models?.source === 'cli'
+      if (!known) {
+        await reject(`${member.name ?? member.engine} 写的模型 ${given} 在这台机器上没有；${member.engine} 可用的是 ${offers.length === 0 ? '它自己的默认模型' : offers.join('、')}`)
+        return false
+      }
+      return true
     }
-    return chosen
+    if (defaultModel !== '') member.model = defaultModel
+    return true
   }
-  // 这台机器只有一台能干活的引擎时，引擎名写错也直接改对：没有第二条路可选，
-  // 退一轮只是多烧一次模型。有多台时引擎是规划真正的选择，写错要退。
-  // “能干活的引擎”按同一份可用性规则算：装了但没有工具面或不会先问人的（claude/codex v1）不算。
+  // 引擎是规划真正的选择：写错就退回并列出这台机器上能用的，平台不代改（哪怕只有一台）。
   const ready = instances.filter(item => item?.available !== false && engineReady(item, { requireActing: true }))
   const workable = member => {
     const instance = byId.get(member.engine)
     return instance !== undefined && ready.includes(instance)
   }
   for (const member of proposal.crew.executors) {
-    // 名字写错、或者写的是装了但这一版还不能动手的引擎（claude/codex v1），都按同一件事处理：
-    // 这台机器只有一条路时直接改对并说明；有多条路时引擎是规划真正的选择，要退回。
     if (!workable(member)) {
-      if (ready.length === 1) {
-        member.engine = ready[0].id
-        modelNotes.set(member.name ?? member.engine, `${member.name ?? member.engine} 用 ${ready[0].id}`)
-      } else {
-        await reject(`${byId.get(member.engine) === undefined ? `找不到引擎 ${member.engine}` : `${byId.get(member.engine).name ?? member.engine} 这一版还不能在工作室干活`}；这台机器上能用的是 ${offered()}。engine 只填引擎名，模型由引擎的默认值决定`)
-        return
-      }
+      await reject(`${byId.get(member.engine) === undefined ? `找不到引擎 ${member.engine}` : `${byId.get(member.engine).name ?? member.engine} 这一版还不能在工作室干活`}；这台机器上能用的是 ${offered()}。engine 只填引擎名`)
+      return
     }
-    normalizeModel(member)
+    if (!(await normalizeModel(member))) return
   }
   // 装好了但这一版还不能动手的引擎也是事实：说“只装了一家”会骗人。
   const idleNames = instances
