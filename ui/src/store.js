@@ -4,7 +4,6 @@ import { humanErrorText } from './error-text.js'
 const EMPTY = {
   phase: 'loading',
   rooms: [],
-  projects: [],
   roles: [],
   roomTypes: [],
   engines: [],
@@ -181,7 +180,6 @@ export function createStore() {
         : (rooms.find(room => !room.archivedAt)?.id ?? null)
       patch({
         rooms,
-        projects: data.projects ?? state.projects,
         roles: data.roles ?? state.roles,
         roomTypes: data.roomTypes ?? state.roomTypes,
         engines: data.engines ?? state.engines,
@@ -287,7 +285,6 @@ export function createStore() {
         ...state,
         phase: 'ready',
         rooms: mergeRoomSnapshot(state.rooms, data.rooms),
-        projects: data.projects ?? [],
         roles: data.roles,
         roomTypes: data.roomTypes ?? [],
         engines: data.engines ?? [],

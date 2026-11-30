@@ -21,6 +21,7 @@ export const createAdminActions = deps => {
   const {
     live, emit, roomFiles, files, memberAdd, memberRemove, stopRound, engine,
     readRoom, updateRoom, deleteRoom, store, readMessages, readWorkRounds, attachments,
+    projectsOfRoom, forgetAcceptanceSuite, forgetRoomMemory,
   } = deps
 
   const patchPolicy = async (room, policy, members = room.members ?? []) => {
@@ -248,8 +249,18 @@ export const createAdminActions = deps => {
       if (typeof readMessages === 'function') {
         for (const message of readMessages(room.id) ?? []) collectAttachments(message?.text)
       }
+      // 项目与轮次在同一个事务里删；套件文件和记忆在房间之外，删完房再清。
+      const projectIds = typeof projectsOfRoom === 'function' ? projectsOfRoom(room.id) : []
       const removed = typeof deleteRoom === 'function' ? deleteRoom(room.id) : false
       if (removed !== true) return fail('not_found', '没有这个房间')
+      for (const projectId of projectIds) {
+        try { forgetAcceptanceSuite?.(projectId) } catch (error) {
+          log.warn(`room acceptance suite remove failed: ${room.id} ${projectId} ${error?.message ?? error}`)
+        }
+      }
+      try { forgetRoomMemory?.(room) } catch (error) {
+        log.warn(`room memory remove failed: ${room.id} ${error?.message ?? error}`)
+      }
       // 没发出去的附件没有线索可查，这里不猜；发过的那几张跟着房间走。
       for (const name of attachmentNames) {
         try {

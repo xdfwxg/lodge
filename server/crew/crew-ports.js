@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { roomDir, roomRootOf, workspaceRoot } from './paths.js'
 import { writeConclusion, writeDiagnostic, writeGoal, writeProgress } from './room-repo.js'
@@ -44,6 +44,8 @@ export const createCrewPorts = ({
     writeMemberEnv,
     exists: path => existsSync(path),
     remove: path => rmSync(path, { recursive: true, force: true }),
+    // 真实路径：符号链接要落到它指向的地方，读文件前的包含关系判断才靠得住。
+    realpath: path => { try { return realpathSync.native(path) } catch { return null } },
   },
   files: {
     exists: path => existsSync(path),
@@ -52,6 +54,8 @@ export const createCrewPorts = ({
     isDirectory: path => statSync(path).isDirectory(),
     mtimeMs: path => statSync(path).mtimeMs,
     remove: path => rmSync(path, { recursive: true, force: true }),
+    // 真实路径：符号链接要落到它指向的地方，读文件前的包含关系判断才靠得住。
+    realpath: path => { try { return realpathSync.native(path) } catch { return null } },
   },
   }
 }

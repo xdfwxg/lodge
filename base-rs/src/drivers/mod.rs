@@ -214,53 +214,80 @@ pub fn profile_binary(profile: &profiles::Profile) -> Option<std::path::PathBuf>
 }
 
 pub fn spawn(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
+    let supervisor = app.clone();
+    let thread_id = ctx.thread_id.clone();
+    let bot_id = ctx.bot_id.clone();
+    let turn_id = ctx.turn_id.clone();
+    // 驱动任务被监督：它正常结案时会自己写终态；如果它提前退出（panic、被 abort、忘了收尾），
+    // 这里补一个失败终态，线程不会永远停在 running 等到重启。
     tokio::spawn(async move {
-        match kind {
-            DriverKind::Fake => fake::run(app, ctx).await,
-            DriverKind::Pi => pi::run(app, ctx).await,
-            DriverKind::Acp(id) => match profiles::find(id) {
-                Some(profile) => acp::run(app, ctx, profile).await,
-                None => settle(
-                    &app.turns,
-                    &app.store,
-                    &app.events,
-                    &ctx.thread_id,
-                    &ctx.bot_id,
-                    &ctx.turn_id,
-                    TurnOutcome::Failed,
-                    "这个引擎的画像不在了；重新检查这台机器上的 Agent。",
-                    &TurnUsage::default(),
-                ),
-            },
-            DriverKind::ExecJson(id) => match profiles::find(id) {
-                Some(profile) => exec_json::run(app, ctx, profile).await,
-                None => settle(
-                    &app.turns,
-                    &app.store,
-                    &app.events,
-                    &ctx.thread_id,
-                    &ctx.bot_id,
-                    &ctx.turn_id,
-                    TurnOutcome::Failed,
-                    "这个引擎的画像不在了；重新检查这台机器上的 Agent。",
-                    &TurnUsage::default(),
-                ),
-            },
-            DriverKind::Unsupported => {
-                settle(
-                    &app.turns,
-                    &app.store,
-                    &app.events,
-                    &ctx.thread_id,
-                    &ctx.bot_id,
-                    &ctx.turn_id,
-                    TurnOutcome::Failed,
-                    "这个成员用的驱动还没有接入；换一个模型或等驱动上线。",
-                    &TurnUsage::default(),
-                );
-            }
-        }
+        let driver = tokio::spawn(run_driver(app, kind, ctx));
+        let reason = match driver.await {
+            Ok(()) => "驱动在写终态之前就退出了；这一回合按失败收尾。",
+            Err(error) if error.is_panic() => "驱动异常退出（panic）；这一回合按失败收尾。",
+            Err(_) => "驱动被中止；这一回合按失败收尾。",
+        };
+        crate::turns::settle(
+            &supervisor.turns,
+            &supervisor.store,
+            &supervisor.events,
+            &thread_id,
+            &bot_id,
+            &turn_id,
+            TurnOutcome::Failed,
+            reason,
+            &TurnUsage::default(),
+        );
+        // 驱动已经写好终态时 claim 失败，上面这次 settle 是空操作。
     });
+}
+
+async fn run_driver(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
+    match kind {
+        DriverKind::Fake => fake::run(app, ctx).await,
+        DriverKind::Pi => pi::run(app, ctx).await,
+        DriverKind::Acp(id) => match profiles::find(id) {
+            Some(profile) => acp::run(app, ctx, profile).await,
+            None => settle(
+                &app.turns,
+                &app.store,
+                &app.events,
+                &ctx.thread_id,
+                &ctx.bot_id,
+                &ctx.turn_id,
+                TurnOutcome::Failed,
+                "这个引擎的画像不在了；重新检查这台机器上的 Agent。",
+                &TurnUsage::default(),
+            ),
+        },
+        DriverKind::ExecJson(id) => match profiles::find(id) {
+            Some(profile) => exec_json::run(app, ctx, profile).await,
+            None => settle(
+                &app.turns,
+                &app.store,
+                &app.events,
+                &ctx.thread_id,
+                &ctx.bot_id,
+                &ctx.turn_id,
+                TurnOutcome::Failed,
+                "这个引擎的画像不在了；重新检查这台机器上的 Agent。",
+                &TurnUsage::default(),
+            ),
+        },
+        DriverKind::Unsupported => {
+            settle(
+                &app.turns,
+                &app.store,
+                &app.events,
+                &ctx.thread_id,
+                &ctx.bot_id,
+                &ctx.turn_id,
+                TurnOutcome::Failed,
+                "这个成员用的驱动还没有接入；换一个模型或等驱动上线。",
+                &TurnUsage::default(),
+            );
+        }
+    }
 }
 
 /// 卡先落库再发事件：断线重连能看到同一张卡。落库失败返回 false，回合不能假装在等人。

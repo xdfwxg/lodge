@@ -398,3 +398,33 @@ test('a strict guard refuses the write instead of recording it', () => {
     rmSync(repo, { recursive: true, force: true })
   }
 })
+
+test('deleting a room leaves nothing behind, and every table has an owner', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'lodge-purge-'))
+  const store = createStore({ dataDir })
+  try {
+    // 表清单是门禁：新增一张按房间存的表，必须现在就决定它归删房流程还是明确不归它。
+    const HANDLED = new Set(['messages', 'message_fts', 'assignment', 'work_round', 'room_event', 'work_item', 'room', 'project'])
+    const NOT_ROOM_SCOPED = new Set(['profile'])
+    const tables = store.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name)
+    const unknown = tables.filter(name => !HANDLED.has(name) && !NOT_ROOM_SCOPED.has(name) && !name.startsWith('message_fts_') && name !== 'sqlite_sequence')
+    assert.deepEqual(unknown, [], `新表要决定删房时怎么处理：${unknown.join('、')}`)
+
+    // 一间房的项目只被它自己的轮次引用：删房时项目跟着走。
+    const write = (id, payload) => store.db.prepare('INSERT INTO room (id, payload, version) VALUES (?, ?, 1)').run(id, JSON.stringify(payload))
+    write('room-x', { id: 'room-x', kind: 'room', name: 'x', state: 'active', stages: [] })
+    write('room-y', { id: 'room-y', kind: 'room', name: 'y', state: 'active', stages: [] })
+    store.writeProject({ id: 'project-x', name: 'x', northStar: 'x' })
+    store.writeProject({ id: 'project-shared', name: 's', northStar: 's' })
+    store.writeWorkRound({ id: 'round-x', roomId: 'room-x', projectId: 'project-x', ordinal: 1, status: 'completed' })
+    store.writeWorkRound({ id: 'round-y', roomId: 'room-y', projectId: 'project-shared', ordinal: 1, status: 'completed' })
+    store.writeWorkRound({ id: 'round-y2', roomId: 'room-y', projectId: 'project-shared', ordinal: 2, status: 'completed' })
+    assert.deepEqual(store.projectsOfRoom('room-x'), ['project-x'])
+    assert.equal(store.deleteRoom('room-x'), true)
+    const left = store.db.prepare('SELECT id FROM project ORDER BY id').all().map(row => row.id)
+    assert.deepEqual(left, ['project-shared'], '空的房间项目跟着删；还有人用的项目留着')
+  } finally {
+    store.db.close()
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})

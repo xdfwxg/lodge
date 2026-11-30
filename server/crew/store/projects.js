@@ -44,5 +44,10 @@ export const createProjectStore = ({ db }) => {
     }
   }
 
-  return { writeProject, readProject, readProjects, updateProject }
+  // 没有轮次再引用的项目是历史残留（删房只删了入口的年代留下的）：启动时清掉。
+  const pruneOrphanProjects = () => Number(db.prepare(
+    'DELETE FROM project WHERE id NOT IN (SELECT DISTINCT project_id FROM work_round WHERE project_id IS NOT NULL)',
+  ).run().changes)
+
+  return { writeProject, readProject, readProjects, updateProject, pruneOrphanProjects }
 }

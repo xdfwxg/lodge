@@ -20,7 +20,7 @@ test('the executor only keeps submit_work; chat members hide the whole gate', ()
   const executor = toolScopeFor({ roleKind: 'executor' }).deny
   // 结果要有一个结构性出口：执行官只拿到 submit_work，方案和判定都看不见。
   assert.equal(executor.includes('mcp:lodge_gate:submit_work'), false)
-  for (const tool of ['submit_verdict', 'submit_decision', 'submit_plan', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round']) {
+  for (const tool of ['submit_verdict', 'submit_decision', 'submit_plan', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round']) {
     assert.ok(executor.includes(`mcp:lodge_gate:${tool}`), tool)
   }
   assert.ok(executor.includes('mcp:ogb:ask_user'))
@@ -31,11 +31,13 @@ test('the planner never sees the verdict tool', () => {
   const deny = toolScopeFor({ roleKind: 'planner' }).deny
   assert.ok(deny.includes('mcp:lodge_gate:submit_verdict'))
   assert.equal(deny.includes('mcp:lodge_gate:submit_decision'), false)
+  // 契约的修改权在规划师：只有它拿得到 amend_acceptance。
+  assert.equal(deny.includes('mcp:lodge_gate:amend_acceptance'), false)
 })
 
 test('the verifier only sees the verdict tool', () => {
   const deny = toolScopeFor({ roleKind: 'verifier' }).deny
-  for (const tool of ['submit_decision', 'submit_plan', 'adjust_member_model', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round']) {
+  for (const tool of ['submit_decision', 'submit_plan', 'amend_acceptance', 'adjust_member_model', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round']) {
     assert.ok(deny.includes(`mcp:lodge_gate:${tool}`), tool)
   }
   assert.equal(deny.includes('mcp:lodge_gate:submit_verdict'), false)

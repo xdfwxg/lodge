@@ -220,6 +220,25 @@ export const createTimelineStore = ({
     return row
   }
 
+  // 恢复窗口的起点：库里这条流最新的一条。比它旧的事件多半早被裁剪过，
+  // 再从日志塞回来会给它们新的 seq，把真正更新的挤到裁剪线后面。
+  const latestEventAt = roomId => {
+    const row = db.prepare('SELECT MAX(at) AS at FROM room_event WHERE room_id = ?').get(roomId)
+    return Number.isFinite(row?.at) ? row.at : null
+  }
+
+  const latestMessageAt = roomId => {
+    const rows = db.prepare('SELECT payload FROM messages WHERE room_id = ? ORDER BY seq DESC LIMIT 50').all(roomId)
+    let latest = null
+    for (const row of rows) {
+      try {
+        const at = Number(JSON.parse(row.payload).ts)
+        if (Number.isFinite(at)) latest = latest === null ? at : Math.max(latest, at)
+      } catch {}
+    }
+    return latest
+  }
+
   const readEvents = (roomId, limit = 200) => db.prepare(
     'SELECT id, seq, room_id, type, payload, at FROM room_event WHERE room_id = ? ORDER BY seq DESC LIMIT ?',
   ).all(roomId, limit).reverse().map(row => ({
@@ -298,6 +317,8 @@ export const createTimelineStore = ({
     searchMessages,
     appendEvent,
     readEvents,
+    latestEventAt,
+    latestMessageAt,
     recoverEvent,
     recoverMessage,
     pruneActivityMessages,

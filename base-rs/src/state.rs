@@ -33,10 +33,18 @@ impl App {
         self_check: SelfCheck,
     ) -> Arc<Self> {
         let store = Arc::new(store);
-        let events = EventBus::new(store.clone());
+        // 序号读不到就不启动：从这里出去的每个 seq 都要接在历史后面。
+        let events = match EventBus::new(store.clone()) {
+            Ok(events) => events,
+            Err(error) => {
+                eprintln!("lodge-base-slice: {error}");
+                std::process::exit(1);
+            }
+        };
         let turns = Arc::new(TurnRegistry::default());
         recover(&turns, &store, &events);
         crate::sandbox::clean_stale_scratch();
+        sweep_engine_homes(&store);
         if !self_check.ok() {
             eprintln!("lodge-base-slice: 自检没通过：{}", self_check.problems.join("；"));
         }
@@ -74,5 +82,26 @@ pub fn driver_kind_of(bot: &serde_json::Value) -> DriverKind {
             Some(profile) => DriverKind::ExecJson(profile.id),
             None => DriverKind::Unsupported,
         },
+    }
+}
+
+/// 引擎家目录按 bot id 命名，里面可能有拷进去的登录配置。bot 删了（或库重建了）目录不能留。
+/// 读不到 bot 列表就一个都不删：不确定的时候什么都不动。
+fn sweep_engine_homes(store: &Store) {
+    let dir = store.dir().join("engines");
+    let Ok(entries) = std::fs::read_dir(&dir) else { return };
+    let Ok(bots) = store.bots() else { return };
+    let live: std::collections::HashSet<String> = bots
+        .iter()
+        .filter_map(|bot| bot.get("id").and_then(serde_json::Value::as_str).map(str::to_string))
+        .collect();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if live.contains(&name) {
+            continue;
+        }
+        if let Err(error) = std::fs::remove_dir_all(entry.path()) {
+            eprintln!("lodge-base-slice: 孤儿引擎家目录没删掉 {}: {error}", entry.path().display());
+        }
     }
 }

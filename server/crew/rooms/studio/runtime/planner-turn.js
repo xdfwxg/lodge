@@ -71,7 +71,7 @@ export const handlePlannerTurn = async (deps) => {
       if (resume !== null && typeof resumeRound === 'function') {
         const result = resumeRound(roomId, resume)
         if (result?.ok === true) {
-          store.appendEvent(roomId, 'planner.resume', { roundId: result.body?.round?.id ?? null })
+          store.appendEvent(roomId, 'planner.resume', { roundId: result.body?.round?.id ?? null, turnId })
           emit?.('room', store.readRoom(roomId) ?? room)
           state.capturedTurns.add(turnId)
           state.recordTurn(true)
@@ -84,7 +84,7 @@ export const handlePlannerTurn = async (deps) => {
       if (stop !== null && typeof adviseStop === 'function') {
         const advice = adviseStop(stop)
         if (advice?.deferred === true) {
-          store.appendEvent(roomId, 'planner.stop_deferred', { reason: stop.reason })
+          store.appendEvent(roomId, 'planner.stop_deferred', { reason: stop.reason, turnId })
         }
         state.capturedTurns.add(turnId)
         state.recordTurn(true)
@@ -94,7 +94,7 @@ export const handlePlannerTurn = async (deps) => {
       if (request !== null && typeof rewindStage === 'function') {
         const result = rewindStage(roomId, request)
         if (result?.ok === true) {
-          store.appendEvent(roomId, 'planner.rewind', { stage: request.stage, note: request.note })
+          store.appendEvent(roomId, 'planner.rewind', { stage: request.stage, note: request.note, turnId })
           emit?.('room', store.readRoom(roomId) ?? room)
           state.capturedTurns.add(turnId)
           state.recordTurn(true)

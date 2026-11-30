@@ -208,8 +208,10 @@ test('workspaces do not see each other’s memory', () => withStore(memory => {
 
   assert.deepEqual(memory.shared({ sourceRepo: '/workspace/a' }).map(entry => entry.roomId), ['room-a'])
   assert.deepEqual(memory.shared({ sourceRepo: '/workspace/b' }), [])
-  assert.equal(memory.list({ room: room({ sourceRepo: '/workspace/b' }) }).length, 1)
-  assert.equal(memory.list({ room: room({ sourceRepo: '/workspace/a' }) }).length, 1)
+  // 面板只列这间房自己的记录：文件按工作区分，记录按房分。
+  assert.equal(memory.list({ room: room({ id: 'room-a', sourceRepo: '/workspace/a' }) }).length, 1)
+  assert.equal(memory.list({ room: room({ id: 'room-b', sourceRepo: '/workspace/b' }) }).length, 1)
+  assert.equal(memory.list({ room: room({ id: 'room-c', sourceRepo: '/workspace/a' }) }).length, 0)
 }))
 
 test('shared memory keeps only the newest approved entries within the limit', () => withStore(memory => {
@@ -265,4 +267,21 @@ test('key and certificate files never become memory pointers', () => withStore(m
   ] })
   const [entry] = memory.list({ room: room() })
   assert.deepEqual(entry.files, ['src/a.js'])
+}))
+
+test('deleting a memory rewrites the file instead of leaving a tombstone', () => withStore((memory, root) => {
+  memory.appendRoom({ room: room(), messages: [] })
+  memory.review({ room: room(), memoryId: 'room-1', decision: 'delete' })
+  const file = join(root, `${memoryKeyFor(room())}.jsonl`)
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /room-1/, '记忆的正文不能在磁盘上留着')
+  assert.deepEqual(memory.list({ room: room() }), [])
+}))
+
+test('deleting a room removes only its own memory record', () => withStore((memory, root) => {
+  memory.appendRoom({ room: room({ id: 'room-a' }), messages: [] })
+  memory.appendRoom({ room: room({ id: 'room-b' }), messages: [] })
+  memory.removeRoom({ room: room({ id: 'room-a' }) })
+  assert.deepEqual(memory.list({ room: room({ id: 'room-a' }) }), [])
+  assert.equal(memory.list({ room: room({ id: 'room-b' }) }).length, 1)
+  void root
 }))

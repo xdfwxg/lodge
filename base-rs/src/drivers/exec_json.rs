@@ -107,7 +107,13 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     } else {
         ctx.model.clone()
     };
-    let sandbox_mode = if ctx.sandbox.is_some() { "danger-full-access" } else { "read-only" };
+    // 只有基座边界真的在生效时才让 codex 放开自己的沙箱；边界关着（显式关、或平台没有后端）
+    // 就退回它自己的只读档，不把“没有边界”当成“边界由我兜底”。
+    let sandbox_mode = if ctx.sandbox.is_some() && crate::sandbox::enabled() {
+        "danger-full-access"
+    } else {
+        "read-only"
+    };
     let scratch = sandbox.scratch().display().to_string();
     for arg in expand_args(
         profile,

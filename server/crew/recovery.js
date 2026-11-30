@@ -17,13 +17,19 @@ export const recoverMessages = (store, { rooms = store.readRooms() } = {}) => {
     }
     const byId = new Map()
     for (const message of lines) byId.set(message.id, message)
+    // 只补库里还没有、而且比库里最新的还新的那一段：那是崩溃窗口。
+    // 更旧的只可能是被裁剪过的历史，塞回去会让它们拿到新的 seq 顶掉更新的记录。
+    const messageFloor = store.latestMessageAt?.(room.id) ?? null
     for (const message of byId.values()) {
+      if (messageFloor !== null && Number.isFinite(Number(message.ts)) && Number(message.ts) < messageFloor) continue
       if (store.recoverMessage({ ...message, roomId: room.id }) !== null) recovered += 1
     }
     try {
+      const eventFloor = store.latestEventAt?.(room.id) ?? null
       const eventById = new Map()
       for (const event of readEventLog(room)) eventById.set(event.id, event)
       for (const event of eventById.values()) {
+        if (eventFloor !== null && Number.isFinite(Number(event.at)) && Number(event.at) < eventFloor) continue
         if (store.recoverEvent({ ...event, roomId: room.id }) !== null) events += 1
       }
     } catch {}

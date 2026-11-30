@@ -91,6 +91,13 @@ fn delete_locked(app: &App, id: &str) -> Result<(), ApiError> {
         );
     }
     app.store.delete_bot(id).map_err(internal)?;
+    // 引擎家目录里有拷进去的登录配置：库里的 bot 没了，这份也要没了。
+    let home = app.store.dir().join("engines").join(&id);
+    if home.exists() {
+        if let Err(error) = std::fs::remove_dir_all(&home) {
+            eprintln!("lodge-base-slice: 引擎家目录没删掉 {}: {error}", home.display());
+        }
+    }
     Ok(())
 }
 

@@ -25,16 +25,19 @@ pub struct EventBus {
 }
 
 impl EventBus {
-    pub fn new(store: Arc<Store>) -> Arc<Self> {
+    /// 序号读不到就起不来：拿 0 顶上会把历史和游标一起重置。
+    pub fn new(store: Arc<Store>) -> Result<Arc<Self>, String> {
         let (tx, _) = broadcast::channel(1024);
-        let last_seq = store.last_seq();
-        Arc::new(Self {
+        let last_seq = store
+            .last_seq()
+            .map_err(|error| format!("读不到事件序号，拒绝启动：{error}"))?;
+        Ok(Arc::new(Self {
             store,
             tx,
             last_seq: AtomicU64::new(last_seq),
             stream_id: uuid::Uuid::new_v4().to_string(),
             buffer: Mutex::new(VecDeque::new()),
-        })
+        }))
     }
 
     pub fn last_seq(&self) -> u64 {
@@ -42,7 +45,10 @@ impl EventBus {
     }
 
     /// 一条事件只有一次落库与一次广播；seq 在这里分配。
+    /// 分配、入环形缓冲、广播在同一把锁里完成：两个回合并发时，广播顺序也必须是 seq 顺序，
+    /// 否则订阅端按 `seq <= last` 去重会把先分配、后到达的那条永久丢掉。
     pub fn emit(&self, mut frame: Value) -> u64 {
+        let mut buffer = self.buffer.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let seq = self.last_seq.fetch_add(1, Ordering::SeqCst) + 1;
         if let Some(object) = frame.as_object_mut() {
             object.insert("seq".into(), json!(seq));
@@ -69,13 +75,12 @@ impl EventBus {
             // 事件是真相；写失败必须可见。
             eprintln!("lodge-base-slice: 写事件失败: {error}");
         }
-        if let Ok(mut buffer) = self.buffer.lock() {
-            buffer.push_back((seq, frame.clone()));
-            while buffer.len() > REPLAY_LIMIT {
-                buffer.pop_front();
-            }
+        buffer.push_back((seq, frame.clone()));
+        while buffer.len() > REPLAY_LIMIT {
+            buffer.pop_front();
         }
         let _ = self.tx.send((seq, frame));
+        drop(buffer);
         seq
     }
 
@@ -167,7 +172,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("lodge-events-replay-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let store = Arc::new(Store::open(&path).unwrap());
-        let bus = EventBus::new(store);
+        let bus = EventBus::new(store).expect("bus");
         for index in 1..=600u64 {
             bus.emit(json!({
                 "kind": "message",
@@ -178,6 +183,36 @@ mod tests {
         let frames = bus.replay_after(0);
         assert_eq!(frames.len(), 600, "older frames come from the store, not the 500-frame buffer");
         assert_eq!(frames.first().unwrap().0, 1);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn concurrent_emits_reach_subscribers_in_seq_order() {
+        let path = std::env::temp_dir().join(format!("lodge-events-order-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = Arc::new(Store::open(&path).unwrap());
+        let bus = EventBus::new(store).expect("bus");
+        let mut receiver = bus.subscribe();
+        let mut threads = Vec::new();
+        for _ in 0..4 {
+            let bus = bus.clone();
+            threads.push(std::thread::spawn(move || {
+                for _ in 0..50 {
+                    bus.emit(json!({ "kind": "message", "threadId": "t", "message": { "id": uuid::Uuid::new_v4().to_string(), "at": 1 } }));
+                }
+            }));
+        }
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let mut seen = Vec::new();
+        while let Ok((seq, _)) = receiver.try_recv() {
+            seen.push(seq);
+        }
+        assert_eq!(seen.len(), 200, "每条事件都要到达订阅者");
+        let mut sorted = seen.clone();
+        sorted.sort_unstable();
+        assert_eq!(seen, sorted, "广播顺序必须就是 seq 顺序");
         let _ = std::fs::remove_file(&path);
     }
 }

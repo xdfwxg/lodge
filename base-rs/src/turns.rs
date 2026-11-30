@@ -558,7 +558,7 @@ mod tests {
                 }),
             )
             .unwrap();
-        let events = crate::events::EventBus::new(store.clone());
+        let events = crate::events::EventBus::new(store.clone()).expect("bus");
         recover(&TurnRegistry::default(), &store, &events);
         let messages = store.thread_messages("t1", 1000).unwrap();
         assert_eq!(messages.len(), 1, "no duplicate terminal after recovery");
@@ -573,7 +573,7 @@ mod tests {
         let store = std::sync::Arc::new(crate::store::Store::open(&path).unwrap());
         store.start_turn("t1", "b1", "turn-1").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(30));
-        let events = crate::events::EventBus::new(store.clone());
+        let events = crate::events::EventBus::new(store.clone()).expect("bus");
         let registry = TurnRegistry::default();
         assert!(registry.try_register("t1", TurnHandle {
             thread_id: "t1".into(),
@@ -613,7 +613,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("lodge-tools-{}.db", uuid::Uuid::new_v4()));
         let store = std::sync::Arc::new(crate::store::Store::open(&path).unwrap());
         store.start_turn("t1", "b1", "turn-1").unwrap();
-        let events = crate::events::EventBus::new(store.clone());
+        let events = crate::events::EventBus::new(store.clone()).expect("bus");
         let registry = TurnRegistry::default();
         assert!(registry.try_register("t1", TurnHandle {
             thread_id: "t1".into(),

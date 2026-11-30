@@ -198,3 +198,30 @@ test('the gate’s spill reader never waits for a person', async () => {
     assert.equal(asks.length, 0, name)
   }
 })
+
+// 业务侧（external-actions）和沙箱侧（pi 扩展）各有一份“越过边界”的判断：
+// 一份决定要不要停房问人，一份决定要不要当场打断工具。两份必须对同一批命令说法一致，
+// 否则“外部动作先问”只在其中一条路上成立。新增一条业务规则却没有样本，这里直接红。
+const EXTERNAL_SAMPLES = {
+  push: 'git push origin main',
+  install: 'npm install left-pad',
+  message: 'gh pr comment 12 --body ok',
+  privilege: 'sudo ls',
+  network: 'curl https://example.com',
+}
+// delete 不走这一层：删工作副本里的东西是沙箱和交付对账的事，本机删除不问人。
+const NOT_CROSSING = new Set(['delete'])
+
+test('every external-action rule agrees with the pi boundary', async () => {
+  const { EXTERNAL_RULES } = await import('../server/crew/external-actions.js')
+  const { crossesBoundary } = await import(new URL('./src/drivers/pi-base-extension.mjs', import.meta.url).href)
+  for (const rule of EXTERNAL_RULES) {
+    if (NOT_CROSSING.has(rule.kind)) continue
+    const sample = EXTERNAL_SAMPLES[rule.kind]
+    assert.ok(sample, `外部动作规则 ${rule.kind} 没有样本：补一条并让 pi 扩展也认它`)
+    assert.match(sample, rule.pattern, `${rule.kind} 的样本没有被业务规则认出来`)
+    assert.equal(crossesBoundary({ command: sample }), true, `${rule.kind} 在 pi 边界上没有问人`)
+  }
+  // 本地 git 操作不占人一次确认。
+  assert.equal(crossesBoundary({ command: 'git clone /tmp/src /tmp/copy' }), false)
+})

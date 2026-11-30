@@ -24,8 +24,8 @@ const READ_ONLY = new Set(
 // 而且它必须当场、同步地决定要不要打断这一回合，绕一圈问 Lodge 会让每条 `ls` 都等人。
 // 本机读写和执行由沙箱兜底（写只落在成员副本），不逐条问——否则没人看着的房间一定停住。
 // 规则有测试（`base-rs/pi-extension.test.mjs`）：本地命令不问，联网/装包/提权/push 都问。
-const BOUNDARY_CROSSING = /(^|[\s;&|(`])(curl|wget|nc|ncat|telnet|ssh|scp|sftp|rsync|ftp|dig|nslookup|sudo|su|chmod|chown|launchctl|defaults|crontab|shutdown|reboot|killall)\b|(^|[\s;&|(`])(npm|pnpm|yarn|bun)\s+(i|install|add|update|upgrade|ci|publish)\b|(^|[\s;&|(`])(pip|pip3|gem|cargo|brew)\s+(install|add|upgrade)\b|(^|[\s;&|(`])(docker|kubectl|helm|terraform|gh)\s+\w+|https?:\/\//i
-const crossesBoundary = input => BOUNDARY_CROSSING.test(String(input?.command ?? ''))
+const BOUNDARY_CROSSING = /(^|[\s;&|(`])(curl|wget|nc|ncat|telnet|ssh|scp|sftp|rsync|ftp|dig|nslookup|sudo|su|chmod|chown|launchctl|defaults|crontab|shutdown|reboot|killall)\b|(^|[\s;&|(`])(npm|pnpm|yarn|bun)\s+(i|install|add|update|upgrade|ci|publish)\b|(^|[\s;&|(`])(pip|pip3|gem|cargo|brew)\s+(install|add|upgrade)\b|(^|[\s;&|(`])(docker|kubectl|helm|terraform|gh)\s+\w+|(^|[\s;&|(`])git\s+push\b|(^|[\s;&|(`])git\s+(clone|fetch|pull|remote|ls-remote|submodule)\b[^;&|]*?(https?:\/\/|git@|ssh:\/\/)|https?:\/\/|git@/i
+export const crossesBoundary = input => BOUNDARY_CROSSING.test(String(input?.command ?? ''))
 // 写在自己工作副本里的文件不问人：副本就是这次交付的现场，边界由沙箱和写包对账兜底。
 // 从进程自己的工作目录算，所以相对路径和绝对路径都按同一条规则判断。
 const insideWorkspace = input => {

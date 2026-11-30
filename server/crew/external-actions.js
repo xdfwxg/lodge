@@ -9,7 +9,7 @@ import { APPROVAL_STATE } from '../../shared/states.js'
 const DELETE_PATTERN = /(?:^|[;&|(\n{]\s*)(?:(?:env|command|xargs)\s+)*(?:rm|rmdir|unlink|shred|trash)\s|\b(?:del|rd)\s|\bfind\b[^\n]*-delete\b|\bgit\b[^\n]*\bclean\b|\bRemove-Item\b/i
 
 // 外部动作分类：只认命令语义，不猜模型意图。命中就停下等人，不按成员权限自动放行。
-const RULES = [
+export const EXTERNAL_RULES = [
   {
     kind: 'push',
     label: '推送到远端',
@@ -305,7 +305,7 @@ export const externalAction = (card, { cwd = '', writable = [] } = {}) => {
   if (isGateToolName(tool)) return null
   const command = commandOf(card)
   if (command !== '') {
-    for (const rule of RULES) {
+    for (const rule of EXTERNAL_RULES) {
       if (!rule.pattern.test(command)) continue
       // 本地 rsync 不是外部动作；远端形态照旧停下来问。
       if (rule.kind === 'network' && /\brsync\b/.test(command) && !HARD_NETWORK.test(command) && localRsyncOnly(command)) continue

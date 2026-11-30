@@ -101,5 +101,15 @@ export const createWorkStore = ({ db }) => {
     `UPDATE work_item SET status = '${S.cancelled}', updated_at = ? WHERE id = ? AND status IN ('${S.pending}', '${S.leased}')`,
   ).run(Date.now(), id)
 
-  return { enqueueWork, claimWork, completeWork, failWork, deferWork, reclaimWork, readWork, cancelWork }
+  // 收尾的作业记录没有回放价值：每个房间只留最近 keep 条，别让它无限长。
+  const pruneWorkItems = (roomId, { keep = 500 } = {}) => {
+    const size = Math.max(0, Number(keep) || 0)
+    return Number(db.prepare(
+      `DELETE FROM work_item WHERE room_id = ? AND status IN ('${S.done}', '${S.cancelled}') AND id NOT IN (
+         SELECT id FROM work_item WHERE room_id = ? ORDER BY seq DESC LIMIT ?
+       )`,
+    ).run(roomId, roomId, size).changes)
+  }
+
+  return { enqueueWork, claimWork, completeWork, failWork, deferWork, reclaimWork, readWork, cancelWork, pruneWorkItems }
 }

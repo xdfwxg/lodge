@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, statSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { independenceLabel } from './digest.js'
 import { progressMarkdownOf, progressOf } from '../../shared/progress.js'
@@ -18,10 +18,26 @@ const writeDurable = (file, content) => {
   }
 }
 
+// 日志有上界：SQLite 已经是真相，这两份只是崩溃恢复与可读镜像。
+// 超过上限就把尾部留下来（最近的那段才是崩溃窗口需要的），头部的旧记录丢掉。
+const LOG_BYTES = 8 * 1024 * 1024
+const rotateLog = file => {
+  try {
+    if (statSync(file).size <= LOG_BYTES) return
+    const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean)
+    const tail = lines.slice(-2000).join('\n')
+    const temp = `${file}.tmp`
+    writeDurable(temp, tail === '' ? '' : `${tail}\n`)
+    renameSync(temp, file)
+  } catch {}
+}
+
 // transcript.jsonl 是持久日志：先追加并 fsync，再提交 SQLite。
 export const appendTranscript = (room, message) => {
   const dir = ensureDirInside(roomRootOf(room), roomDir(room))
-  const fd = openSync(join(dir, 'transcript.jsonl'), 'a')
+  const file = join(dir, 'transcript.jsonl')
+  rotateLog(file)
+  const fd = openSync(file, 'a')
   try {
     writeSync(fd, `${JSON.stringify(message)}\n`)
     fsyncSync(fd)
@@ -48,7 +64,9 @@ export const readTranscript = room => {
 // 治理事件镜像：clone 房间时不只拿讨论，也拿阶段、复核、审批与提交的轨迹。
 export const appendEventLog = (room, event) => {
   const dir = ensureDirInside(roomRootOf(room), roomDir(room))
-  const fd = openSync(join(dir, 'events.jsonl'), 'a')
+  const file = join(dir, 'events.jsonl')
+  rotateLog(file)
+  const fd = openSync(file, 'a')
   try {
     writeSync(fd, `${JSON.stringify(event)}\n`)
     fsyncSync(fd)

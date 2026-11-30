@@ -70,3 +70,21 @@ test('recovery never overwrites a newer SQLite version with a transcript line', 
     rmSync(ctx.repo, { recursive: true, force: true })
   }
 })
+
+test('an event pruned long ago is not resurrected at the tail', () => {
+  const ctx = setup()
+  try {
+    // 一条旧事件：先写进事件日志和库，然后从库里删掉（模拟被裁剪），再写一条更新的。
+    const old = ctx.store.appendEvent('room-1', 'old.event', { at: 1_000 })
+    ctx.store.appendEvent('room-1', 'new.event', { at: 2_000 })
+    ctx.store.db.prepare('DELETE FROM room_event WHERE id = ?').run(old.id)
+    const before = ctx.store.readEvents('room-1', 100)
+    const result = recoverMessages(ctx.store)
+    const after = ctx.store.readEvents('room-1', 100)
+    assert.equal(result.events, 0, '比库里最新还旧的事件不该被恢复')
+    assert.deepEqual(after.map(event => event.type), before.map(event => event.type))
+  } finally {
+    ctx.store.db.close()
+    rmSync(ctx.dataDir, { recursive: true, force: true })
+  }
+})

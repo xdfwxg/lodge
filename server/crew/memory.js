@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { judgmentOf, verdictPassed } from '../../shared/judgment.js'
 import { progressOf } from '../../shared/progress.js'
@@ -131,6 +131,9 @@ export const createRoomMemory = ({ root }) => {
     const size = Math.max(1, Math.min(MAX_ENTRIES, Number(limit) || 20))
     const { memories, reviews } = readState(file)
     return [...memories.values()]
+      // 同一个工作区可能先后住过几间房：面板只列这间房自己的记录，
+      // 别的房的 approved 条目走 shared()（那是项目级复用，有明确入口）。
+      .filter(entry => entry.roomId === room?.id)
       .filter(entry => statusOf(entry.roomId, reviews) !== MEMORY_STATUS.deleted)
       .slice(-size)
       .reverse()
@@ -178,12 +181,37 @@ export const createRoomMemory = ({ root }) => {
     }
   }
 
+  // 删除是真删：重写文件把这条和它的评审记录一起去掉，不追加一行墓碑。
+  // 记忆里有模型看过的结论和文件清单，用户点“删除”就该在磁盘上消失。
+  const compactOut = (file, memoryId) => {
+    const { memories, reviews } = readState(file)
+    const kept = [...memories.values()].filter(entry => entry.roomId !== memoryId)
+    const keptIds = new Set(kept.map(entry => entry.roomId))
+    const lines = [
+      ...kept.map(entry => JSON.stringify(entry)),
+      ...[...reviews.entries()]
+        .filter(([id]) => keptIds.has(id))
+        .map(([id, value]) => JSON.stringify({ kind: 'review', memoryId: id, decision: value.decision, at: value.at })),
+    ]
+    const temp = `${file}.tmp`
+    writeFileSync(temp, lines.length === 0 ? '' : `${lines.join('\n')}\n`)
+    renameSync(temp, file)
+  }
+
   const review = ({ room, memoryId, decision }) => {
     if (!['approve', 'reject', 'delete'].includes(decision)) return { ok: false, reason: 'invalid' }
     const file = fileFor(room)
     if (file === null) return { ok: false, reason: 'no-workspace' }
     const { memories } = readState(file)
     if (typeof memoryId !== 'string' || !memories.has(memoryId)) return { ok: false, reason: 'not_found' }
+    if (decision === 'delete') {
+      try {
+        compactOut(file, memoryId)
+        return { ok: true, entries: list({ room }) }
+      } catch (error) {
+        return { ok: false, reason: String(error?.message ?? error) }
+      }
+    }
     const line = `${JSON.stringify({ kind: 'review', memoryId, decision, at: Date.now() })}\n`
     const bytes = Buffer.byteLength(line)
     if (existsSync(file) && statSync(file).size + bytes > MAX_FILE_BYTES) return { ok: false, reason: 'file-too-large' }
@@ -196,5 +224,19 @@ export const createRoomMemory = ({ root }) => {
     }
   }
 
-  return { appendRoom, list, shared, review }
+  // 房间删了，它写进工作区记忆文件的那条也删掉（同文件里别的房的记录不动）。
+  const removeRoom = ({ room }) => {
+    const file = fileFor(room)
+    if (file === null || !existsSync(file)) return { ok: true, removed: 0 }
+    const { memories } = readState(file)
+    if (!memories.has(room.id)) return { ok: true, removed: 0 }
+    try {
+      compactOut(file, room.id)
+      return { ok: true, removed: 1 }
+    } catch (error) {
+      return { ok: false, reason: String(error?.message ?? error) }
+    }
+  }
+
+  return { appendRoom, list, shared, review, removeRoom }
 }

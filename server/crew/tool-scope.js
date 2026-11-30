@@ -6,6 +6,7 @@ const GATE_TOOLS = [
   'submit_work',
   'submit_decision',
   'submit_plan',
+  'amend_acceptance',
   'adjust_member_model',
   'ask_decision',
   'ask_question',

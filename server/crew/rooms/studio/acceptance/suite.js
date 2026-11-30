@@ -1,7 +1,7 @@
 // 项目级验收套件：这一轮真正绑定了改动的检查留下来，下个任务先看。
 // 绑定的定义只有一条：不 vacuous，或者把实现退回后会红（执行官写的检查常带新测试，属后者）。
 // 契约给的例子一起留下：同一个例子再出现时，它就是一句现成的判据。
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { EXAMPLE_RED } from './proofs.js'
 import { MAX_EXAMPLES } from '../../../../../shared/contract.js'
@@ -67,4 +67,15 @@ export const rememberAcceptanceChecks = ({ projectId, checks = [] }) => {
     renameSync(temp, fileOf(projectId))
   } catch {}
   return kept
+}
+
+// 项目没了（房间删了），它留在项目级的验收套件也一起走。
+export const forgetAcceptanceSuite = projectId => {
+  if (typeof projectId !== 'string' || projectId === '') return false
+  try {
+    rmSync(fileOf(projectId), { force: true })
+    return true
+  } catch {
+    return false
+  }
 }

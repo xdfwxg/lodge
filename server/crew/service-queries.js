@@ -22,10 +22,8 @@ export const createServiceQueries = ({
     readRecentMessages,
     readMessagesSince,
     readAssignments,
-    readProjects,
     readWorkRound,
     readWorkRounds,
-    readWorkRoundsByProject,
   } = store
 
   const publicMessage = message => {
@@ -99,10 +97,9 @@ export const createServiceQueries = ({
           ? store.readProfile()
           : { name: '', avatar: null, updatedAt: null },
       rooms: rooms.map(room => roomViewOf(room, { full: room.id === openRoomId })),
-      projects: readProjects().map(project => ({
-        ...project,
-        rounds: readWorkRoundsByProject(project.id).map(roundSummaryOf),
-      })),
+      // 项目是轮次的分组，界面没有消费者：不放进每次状态响应（以前 1 间房带 100+ 个项目）。
+      // 需要项目视图时再按 project id 单独取，而不是每次全量发。
+
       engines,
       ...(enginesIssue === '' ? {} : { enginesIssue }),
     }

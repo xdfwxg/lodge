@@ -392,9 +392,15 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     }
   }
 
+  // 这间房用过的项目：删房时一起清掉（同一事务里删没有别的轮次引用的那些）。
+  const projectsOfRoom = id => db.prepare(
+    'SELECT DISTINCT project_id AS id FROM work_round WHERE room_id = ? AND project_id IS NOT NULL',
+  ).all(id).map(row => row.id)
+
   const deleteRoom = id => {
     db.exec('BEGIN IMMEDIATE')
     try {
+      const projectIds = projectsOfRoom(id)
       db.prepare('DELETE FROM messages WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM message_fts WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM assignment WHERE room_id = ?').run(id)
@@ -402,6 +408,11 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
       db.prepare('DELETE FROM room_event WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM work_item WHERE room_id = ?').run(id)
       const result = db.prepare('DELETE FROM room WHERE id = ?').run(id)
+      // 项目是轮次的分组：这一轮都删完了、没有别的轮次还引用它，项目也一起走。
+      for (const projectId of projectIds) {
+        const stillUsed = db.prepare('SELECT 1 FROM work_round WHERE project_id = ? LIMIT 1').get(projectId)
+        if (stillUsed === undefined) db.prepare('DELETE FROM project WHERE id = ?').run(projectId)
+      }
       db.exec('COMMIT')
       return Number(result.changes) > 0
     } catch (error) {
@@ -422,6 +433,7 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     updateRound,
     readRooms,
     deleteRoom,
+    projectsOfRoom,
     ...rounds,
     ...roundLifecycle,
     ...projects,

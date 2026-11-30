@@ -11,7 +11,14 @@ export const createTurnState = ({ store, roomId, emit }) => {
   const receiptChecked = new Set()
   const resultRuns = new Set()
 
-  const seed = messages => {
+  // 重启后基座会重放历史回合；已经处理过的回合要认出来。
+  // 证据/判定/停止这类“结果”落在消息上；规划师的门动作（继续、停下、退回、落方案）
+  // 只落事件，所以事件里的 turnId 也算数，否则那些动作会在重放时再做一遍。
+  const seed = (messages, events = []) => {
+    for (const event of Array.isArray(events) ? events : []) {
+      const id = event?.payload?.turnId
+      if (typeof id === 'string' && id !== '') capturedTurns.add(id)
+    }
     for (const message of messages) {
       const meta = message.meta ?? {}
       if ((message.kind === 'evidence' || message.kind === 'verdict' ||

@@ -310,6 +310,11 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     updateRound: store.updateRound,
   })
   const reviewGuidance = reviewGuidanceFor(room)
+  // 自动重发的上限跟着这一份证据走，并且要能扛过重启：以前它只在内存里，
+  // 重启后同一份证据又能再自动重发一次，交接也会再多一条。
+  const alreadyRetried = retried === true || (
+    room?.reviewRetried?.evidenceId === evidence.id && room.reviewRetried.retried === true
+  )
   const nextRound = {
     stage: stageIndex,
     evidenceId: evidence.id,
@@ -320,11 +325,12 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     rejects: recheck ? 0 : outcome.verdicts.filter(message => !verdictPassed(message)).length,
     requests: new Map(),
     // 平台已经替这一拍自动重发过一次：再失败就交给人，不再自己重试。
-    retried: retried === true,
+    retried: alreadyRetried,
   }
   session.begin(nextRound)
   store.updateRound(roomId, current => {
     current.reviewRetriedAt = Date.now()
+    current.reviewRetried = { evidenceId: evidence.id, retried: alreadyRetried, at: Date.now() }
     // 本轮复核的验收员在发起时固定；之后加成员只影响下一轮，不回头改这一轮的结论。
     if (Array.isArray(current.stages) && current.stages[stageIndex] !== undefined) {
       current.stages[stageIndex].reviewers = [...targets]

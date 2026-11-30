@@ -337,8 +337,14 @@ export const createLiveApprovals = ({
     const card = messages.find(message => (
       message.kind === 'question' && message.meta?.card?.requestId === requestId
     ))
-    if (card !== undefined && !scopeIsValid(card.meta.card.scope, { room, messages })) {
-      return { ok: false, reason: '这张问题已经过期；这一步已经结束或重开过了' }
+    if (card !== undefined) {
+      // 卡是谁开的就是谁回答：拿别人的 requestId 交答案会把两个回合的上下文搅在一起。
+      if (typeof card.authorId === 'string' && card.authorId !== memberId) {
+        return { ok: false, reason: '这张卡不是这位成员提出的' }
+      }
+      if (!scopeIsValid(card.meta.card.scope, { room, messages })) {
+        return { ok: false, reason: '这张问题已经过期；这一步已经结束或重开过了' }
+      }
     }
     const target = entry.members.get(memberId)
     const sessionRef = target?.sessionRef ?? room?.chatRoom?.sessionRef

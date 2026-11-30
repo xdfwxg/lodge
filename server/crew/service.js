@@ -9,6 +9,7 @@ import { startRound } from './rounds/start.js'
 import { reconcileCompletions } from './rounds/recovery.js'
 import { failRound, rejectRound, resumeRound, stopRound, supersedeRound } from './rounds/lifecycle.js'
 import { createRoomActions } from './actions/room-actions.js'
+import { forgetAcceptanceSuite } from './rooms/studio/acceptance/suite.js'
 import { createPromiseRunner } from './promise/runtime.js'
 import { promiseOf } from './promise/contract.js'
 import { emailOf, emailWorthSending } from './promise/email.js'
@@ -386,6 +387,10 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
     recordMemory,
     createRoom,
     resolveMerge,
+    // 删房要清的“房间之外的存储”：项目套件、工作区记忆里的这条记录。
+    projectsOfRoom: store.projectsOfRoom,
+    forgetAcceptanceSuite: projectId => forgetAcceptanceSuite(projectId),
+    forgetRoomMemory: room => ports.memory?.removeRoom?.({ room: memoryRoom(room) }),
   })
 
   const emailSettings = () => ok({ settings: smtpSettingsOf() })
@@ -528,10 +533,14 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
       if (room === null || room.kind !== 'room') return fail('not_found', '没有这个房间')
       const target = typeof path === 'string' ? path.trim() : ''
       if (target === '') return fail('invalid', '缺少文件路径')
+      // 符号链接会把人带出工作区：两边都取真实路径再比包含关系。
+      const real = value => ports.files?.realpath?.(value) ?? null
       const roots = [room.repoPath, room.sourceRepo, ...Object.values(room.worktrees ?? {})]
         .filter(root => typeof root === 'string' && root !== '')
-        .map(root => resolve(root))
-      const resolved = resolve(target)
+        .map(root => real(resolve(root)))
+        .filter(root => typeof root === 'string' && root !== '')
+      const resolved = real(resolve(target))
+      if (resolved === null) return fail('not_found', '没有这个文件')
       if (!roots.some(root => resolved === root || resolved.startsWith(`${root}${sep}`))) {
         return fail('invalid', '这个文件不在房间工作区')
       }

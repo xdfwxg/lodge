@@ -223,15 +223,12 @@ impl Store {
         self.degraded.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    pub fn last_seq(&self) -> u64 {
+    /// 事件序号从库里读。读不到不能用 0 顶上：0 意味着“从第一条重新编号”，
+    /// 和 INSERT 撞上的旧行一起就是历史被覆盖。读失败交给调用方决定（启动失败，不是静默重置）。
+    pub fn last_seq(&self) -> StoreResult<u64> {
         let conn = self.conn();
-        match conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM events", [], |row| row.get::<_, i64>(0)) {
-            Ok(value) => value.max(0) as u64,
-            Err(error) => {
-                eprintln!("lodge-base-slice: 读事件序号失败: {error}");
-                0
-            }
-        }
+        let value = db(conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM events", [], |row| row.get::<_, i64>(0)))?;
+        Ok(value.max(0) as u64)
     }
 
     /// 按全局 seq 读事件：SSE 断线超出环形缓冲时从存储补齐。
@@ -416,9 +413,13 @@ impl Store {
             error.to_string()
         })?;
         let conn = self.conn();
+        // 同一条事件（同一个 id）重发是正常的（重发补送、重连补帧）：按 id 就地更新。
+        // 但 seq 撞车说明序号算错了，必须报错让健康状态可见，不能悄悄吃掉另一条历史。
         let result = db(conn.execute(
-            "INSERT OR REPLACE INTO events (id, thread_id, seq, at, kind, payload)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO events (id, thread_id, seq, at, kind, payload)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET seq = excluded.seq, at = excluded.at,
+               kind = excluded.kind, payload = excluded.payload",
             params![id, thread_id, seq as i64, at, kind, text],
         ));
         if result.is_err() {
@@ -932,12 +933,24 @@ mod tests {
             ).unwrap();
         }
         let store = Store::open(&path).unwrap();
-        assert_eq!(store.last_seq(), 2);
+        assert_eq!(store.last_seq(), Ok(2));
         let messages = store.thread_messages("t1", 1000).unwrap();
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0]["id"], "m1");
         assert_eq!(messages[1]["text"], "again");
         cleanup(&path);
+    }
+
+    #[test]
+    fn appending_the_same_seq_twice_is_an_error_not_an_overwrite() {
+        let path = std::env::temp_dir().join(format!("lodge-store-dupe-seq-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = Store::open(&path).unwrap();
+        let frame = serde_json::json!({ "kind": "message", "seq": 1 });
+        store.append_event("e1", "t", 1, 1, "message", &frame).unwrap();
+        assert!(store.append_event("e2", "t", 1, 2, "message", &frame).is_err(), "同一个 seq 不能再写一次");
+        assert_eq!(store.last_seq(), Ok(1));
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

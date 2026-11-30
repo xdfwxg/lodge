@@ -360,7 +360,8 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             .map(|sandbox| sandbox.scratch().join("mcp"))
             .unwrap_or_else(|| std::env::temp_dir().join("lodge-mcp"));
         let needs_bridge = servers.values().any(|server| {
-            server.get("command").and_then(Value::as_str).is_none()
+            !crate::mcp_gate::platform_owned(server) &&
+                server.get("command").and_then(Value::as_str).is_none()
                 && server.get("url").and_then(Value::as_str).is_some_and(|url| !url.trim().is_empty())
         });
         let bridge = if needs_bridge {
@@ -383,6 +384,17 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         };
         let wrapped = servers
             .into_iter()
+            .filter(|(name, server)| {
+                // URL 型服务器需要传输桥；桥没落盘就这一回合不挂，绝不把原始地址直接交给成员
+                // （那等于绕过网关的预算、工具封顶和全文落盘）。
+                let url = server.get("url").and_then(Value::as_str).unwrap_or("").trim();
+                let is_url = server.get("command").and_then(Value::as_str).is_none() && !url.is_empty();
+                if is_url && bridge.is_none() && !crate::mcp_gate::platform_owned(server) {
+                    eprintln!("lodge-base-slice: MCP 服务器 {name} 是 URL 型且传输桥不可用，这一回合不挂");
+                    return false;
+                }
+                true
+            })
             .map(|(name, mut server)| {
                 // 服务器自己声明不过网关（平台自己的判定工具）；基座只认这个字段，不认名字。
                 let platform_owned = crate::mcp_gate::platform_owned(&server);

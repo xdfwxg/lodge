@@ -98,12 +98,17 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   const compactHistory = () => {
     let activities = 0
     let events = 0
+    let items = 0
+    const projects = store.pruneOrphanProjects?.() ?? 0
+    if (projects > 0) console.log(`history compacted: ${projects} orphan projects`)
     for (const room of store.readRooms()) {
       if (room.demo === true) continue
       activities += store.pruneActivityMessages(room.id, { keep: 2000 })
       events += store.pruneEvents(room.id, { keep: 5000 })
+      // 收尾的作业记录同样有上界：以前只有消息和事件会被裁剪，work_item 一直在长。
+      items += store.pruneWorkItems?.(room.id, { keep: 500 }) ?? 0
     }
-    if (activities > 0 || events > 0) console.log(`history compacted: ${activities} steps, ${events} events`)
+    if (activities > 0 || events > 0 || items > 0) console.log(`history compacted: ${activities} steps, ${events} events, ${items} work items`)
   }
 
   const snapshotNow = reason => {
