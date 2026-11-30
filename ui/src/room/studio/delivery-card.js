@@ -6,6 +6,7 @@ import { errorSuffix } from '../../error-text.js'
 import { artifactKindOf } from '../../../../shared/artifact.js'
 import { ChecksLine, uniqueChecksOf } from './checks-view.js'
 import { stripAttachmentTags } from '../../../../shared/attachments.js'
+import { verifierBasisLabel } from '../../../../shared/verifier-pool.js'
 import { IconAction } from '../../primitives.js'
 import { ChatIcon } from '../type-icons.js'
 import { DownloadIcon, InfoIcon, MoreIcon } from '../../icons.js'
@@ -140,6 +141,13 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
   const advisoryNames = [...new Set(verdicts
     .filter(verdict => verdict.advisory === true)
     .map(verdict => delivery.memberNames?.[verdict.authorId] ?? verdict.authorId ?? '验收员'))]
+  // 完成关：这一次没有实测记录的验收员/高风险没有独立复核，人看过结果后确认完成；结果旁要说清。
+  const humanSignoff = deliveredStage === undefined ? undefined : delivery.humanSignoff?.[deliveredStage.index]
+  const humanText = humanSignoff === undefined
+    ? ''
+    : humanSignoff.reason === 'independence'
+      ? '这一步是高风险，验收没有独立复核；由你确认完成。'
+      : '这次验收没有实测记录；由你确认完成。'
   const artifacts = delivery.artifacts ?? []
   // 平台截的渲染图优先上桌：先看结果，再看文件和规格。
   const primaryArtifact = artifacts.find(artifact => artifact.role === 'render') ??
@@ -250,6 +258,9 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
         advisoryNames.length === 0
           ? null
           : h('p', { className: 'crew-field-hint' }, `${advisoryNames.join('、')} 的验收还没有可靠的过往记录；这次验收只作参考。`),
+        humanText === ''
+          ? null
+          : h('p', { className: 'crew-field-hint' }, humanText),
         gallery.length > 0
           ? h('div', { className: 'studio-delivery-gallery', role: 'group', 'aria-label': '结果图片' },
             gallery.map(artifact => h(ArtifactThumb, {
@@ -377,10 +388,15 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                       stage.proof.status !== 'verified'
                         ? '没通过'
                         : stage.proof.weak === true ? '改动前也绿' : '通过')),
-                ...(stage.verdicts ?? []).map(verdict => h('div', { key: verdict.id, className: 'crew-delivery-fact' },
-                  h('span', null, '验收'),
-                  h('span', null, delivery.memberNames?.[verdict.authorId] ?? verdict.authorId),
-                  h('b', { 'data-pass': verdict.pass }, verdict.pass ? '通过' : '退回'))),
+                ...(stage.verdicts ?? []).map(verdict => {
+                  const basis = verdict.reviewBasis === undefined || verdict.reviewBasis === null
+                    ? ''
+                    : ` · ${verifierBasisLabel(verdict.reviewBasis.basis)}`
+                  return h('div', { key: verdict.id, className: 'crew-delivery-fact' },
+                    h('span', null, '验收'),
+                    h('span', null, delivery.memberNames?.[verdict.authorId] ?? verdict.authorId),
+                    h('b', { 'data-pass': verdict.pass }, `${verdict.pass ? '通过' : '退回'}${basis}`))
+                }),
                 stage.changedFiles?.length
                   ? h('details', { className: 'crew-fold' },
                     h('summary', null, `改动文件 ${stage.changedFiles.length}`),

@@ -54,6 +54,7 @@ export const consumeVerdict = async ({
   runCommand,
   advanceStage = null,
   handoffTrigger,
+  emit = null,
 }) => {
   // 新证据已经让旧复核作废时，忽略旧提示词触发的那一回合，等新回合的结论。
   if (session.takeStale(memberId)) return false
@@ -184,7 +185,8 @@ export const consumeVerdict = async ({
       review: true,
       independent,
       verifier: pending.verifier,
-      ...(advisory ? { reviewBasis, advisory: true } : {}),
+      ...(reviewBasis === null ? {} : { reviewBasis }),
+      ...(advisory ? { advisory: true } : {}),
       turnId,
       simulated: false,
       // 平台跑过的契约检查留在判定上：签收时用它证明这次改动被绑定了，
@@ -265,5 +267,6 @@ export const consumeVerdict = async ({
     reviewAssignment,
     advanceStage,
     handoffTrigger,
+    emit,
   })
 }

@@ -254,6 +254,61 @@ test('accepting an intermediate stage starts the next one by itself', async () =
   assert.deepEqual(ctx.calls.filter(call => call.startStage !== undefined), [{ startStage: 1 }])
 })
 
+test('the last vote with no qualified verifier is confirmed by the person and recorded', () => {
+  const ctx = setup(room({ live: false, roomType: 'studio', verifiers: ['verifier'], pendingSignoff: { stage: 0 } }))
+  ctx.messages.push({ id: 'e-1', seq: 1, kind: 'evidence', meta: { stage: 0, kind: 'result', proof: { status: 'verified', exit: 0, weak: false } } })
+  ctx.messages.push({ id: 'v-1', seq: 2, kind: 'verdict', authorId: 'verifier', meta: { stage: 0, pass: true, evidenceId: 'e-1', advisory: true } })
+  const result = ctx.stages.accept(ctx.room(), { stage: 0, humanRelease: true })
+  assert.equal(result.ok, true)
+  assert.equal(ctx.room().humanSignoff?.[0]?.reason, 'advisory')
+  assert.equal(ctx.room().pendingSignoff, undefined)
+  assert.equal(ctx.room().stages[0].state, 'passed')
+  assert.ok(ctx.messages.some(message => message.meta?.kind === 'human_signoff'))
+})
+
+test('a high-risk completion confirms the independence signoff', () => {
+  const ctx = setup(room({
+    live: false,
+    roomType: 'studio',
+    verifiers: ['verifier'],
+    highRisk: true,
+    independence: 'none',
+    pendingSignoff: { stage: 0, reason: 'independence' },
+  }))
+  ctx.messages.push({ id: 'e-1', seq: 1, kind: 'evidence', meta: { stage: 0, kind: 'result', proof: { status: 'verified', exit: 0, weak: false } } })
+  ctx.messages.push({ id: 'v-1', seq: 2, kind: 'verdict', authorId: 'verifier', meta: { stage: 0, pass: true, evidenceId: 'e-1' } })
+  const result = ctx.stages.accept(ctx.room(), { stage: 0, humanRelease: true })
+  assert.equal(result.ok, true)
+  assert.equal(ctx.room().humanSignoff?.[0]?.reason, 'independence')
+  assert.ok(ctx.messages.some(message => message.meta?.kind === 'human_signoff' && message.meta?.reason === 'independence'))
+})
+
+test('a system auto-advance of an advisory step does not claim a human signoff', () => {
+  const ctx = setup(room({
+    live: false,
+    roomType: 'studio',
+    verifiers: ['verifier'],
+    stages: [
+      { title: '实现', kind: 'deliverable', state: 'active', deliverable: 'ship it', tasks: [] },
+      { title: '回归', kind: 'deliverable', state: 'pending', deliverable: 'regression', tasks: [] },
+      { title: '验收与结论', kind: 'decision', state: 'pending' },
+    ],
+  }))
+  ctx.messages.push({ id: 'e-1', seq: 1, kind: 'evidence', meta: { stage: 0, kind: 'result', proof: { status: 'verified', exit: 0, weak: false } } })
+  ctx.messages.push({ id: 'v-1', seq: 2, kind: 'verdict', authorId: 'verifier', meta: { stage: 0, pass: true, evidenceId: 'e-1', advisory: true } })
+  const result = ctx.stages.accept(ctx.room(), { stage: 0, by: 'system' })
+  assert.equal(result.ok, true)
+  assert.equal(ctx.room().humanSignoff, undefined)
+  assert.equal(ctx.messages.some(message => message.meta?.kind === 'human_signoff'), false)
+})
+
+test('a rework from the completion card clears the pending signoff', async () => {
+  const ctx = setup(room({ live: false, roomType: 'studio', verifiers: ['verifier'], pendingSignoff: { stage: 0 } }))
+  const result = await ctx.stages.rework(ctx.room(), { stage: 0, note: '再改一处' })
+  assert.equal(result.ok, true)
+  assert.equal(ctx.room().pendingSignoff, undefined)
+})
+
 test('a human can release a rejected step, and the room says so', () => {
   const base = room({
     live: false,

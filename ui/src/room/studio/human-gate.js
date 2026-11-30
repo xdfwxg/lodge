@@ -20,6 +20,36 @@ export const humanGateOf = room => {
   const stages = Array.isArray(room?.stages) ? room.stages : []
   const index = stages.findIndex(stage => stage.state === 'active')
   if (index < 0 || room?.state !== 'active') return null
+  // 完成关：最后一票没有一位有实测记录的验收员，平台不自动收口，请人看过结果再定。
+  if (room.pendingSignoff?.stage === index) {
+    const independence = room.pendingSignoff.reason === 'independence'
+    return {
+      stage: index,
+      title: independence ? '这一步是高风险，验收没有独立复核' : '这一步的验收没有实测记录',
+      reason: independence
+        ? `第 ${index + 1} 步「${stages[index].title ?? ''}」是高风险，验收员和执行官来自同一厂商，不算独立复核；结果已经好了，按结果完成还是退回重做，由你定。`
+        : `第 ${index + 1} 步「${stages[index].title ?? ''}」的验收员没有实测记录；结果已经好了，按结果完成还是退回重做，由你定。`,
+      actionRequired: '',
+      rejected: false,
+      signoff: true,
+      options: [
+        {
+          id: 'signoff-accept',
+          title: '按这个结果完成',
+          detail: '这一轮就算交付，记录里会写清是你确认的。',
+          action: 'accept',
+          text: '按这个结果完成',
+        },
+        {
+          id: 'signoff-rework',
+          title: '退回重做',
+          detail: '让执行官按这一步的要求再做一次。',
+          action: 'rework',
+          text: '',
+        },
+      ],
+    }
+  }
   const decision = room.lastPlannerDecision
   if (decision?.stage !== index || decision?.kind !== 'human') return null
   const messages = Array.isArray(room.messages) ? room.messages : []

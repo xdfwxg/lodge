@@ -87,6 +87,42 @@ test('an unfinished room still reads honestly', () => {
   assert.match(text, /没有验收结论/)
 })
 
+test('the record says who judged, on what record, and whether it was independent', () => {
+  const text = deliveryRecord({
+    name: '交付',
+    goal: '写 hello.txt',
+    state: 'idle',
+    workRound: { status: 'completed' },
+    independenceLabel: '模型自查',
+    humanSignoff: { 0: { reason: 'independence' } },
+    stages: [{ title: '实现', state: 'passed', deliverable: 'hello.txt' }],
+    members: [{ id: 'verifier', name: '验收员' }],
+    messages: [{
+      kind: 'verdict',
+      authorId: 'verifier',
+      text: '通过',
+      meta: { stage: 0, pass: true, reviewBasis: { basis: 'eligible' } },
+    }],
+  })
+  assert.match(text, /复核方式：模型自查/)
+  assert.match(text, /验收依据：实测过/)
+  assert.match(text, /高风险，验收没有独立复核，由人确认/)
+})
+
+test('a human-confirmed advisory signoff is recorded', () => {
+  const text = deliveryRecord({
+    name: '交付',
+    goal: '写 hello.txt',
+    state: 'idle',
+    workRound: { status: 'completed' },
+    humanSignoff: { 0: { reason: 'advisory' } },
+    stages: [{ title: '实现', state: 'passed', deliverable: 'hello.txt' }],
+    members: [{ id: 'verifier', name: '验收员' }],
+    messages: [{ kind: 'verdict', authorId: 'verifier', text: '通过', meta: { stage: 0, pass: true } }],
+  })
+  assert.match(text, /验收员没有实测记录，由人确认/)
+})
+
 test('an active next round is not recorded as delivered because of the previous one', () => {
   const text = deliveryRecord({
     name: '下一轮',

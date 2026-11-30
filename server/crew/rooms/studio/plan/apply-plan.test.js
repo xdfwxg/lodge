@@ -93,6 +93,16 @@ const proposal = (over = {}) => ({
   },
 })
 
+// 高风险入口只认实测过的验收员；这些用例把池里的候选模型标成 eligible。
+const eligiblePool = {
+  version: 1,
+  models: {
+    'claude:x': { status: 'eligible', defectSamples: 10, cleanSamples: 5, falsePassRate: 0 },
+    'pi:y': { status: 'eligible', defectSamples: 10, cleanSamples: 5, falsePassRate: 0 },
+    'kimi:z': { status: 'eligible', defectSamples: 10, cleanSamples: 5, falsePassRate: 0 },
+  },
+}
+
 test('a package that omits a file named in the goal is refused before anyone is opened', async () => {
   const ctx = setup()
   ctx.room.goal = '在仓库根目录新建 hello.txt；再写 tools/check.mjs；不要改 package.json。'
@@ -314,7 +324,7 @@ test('a parallel plan writes orchestration through the round instead of the room
     { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
     { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
     { id: 'kimi', engine: 'kimi', available: true, name: 'Kimi', models: { default: 'z', options: ['z'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
-  ])
+  ], { verifierPool: eligiblePool })
   await ctx.applier('room-1', proposal({
     plan: {
       done: ['两块都完成'],
@@ -348,7 +358,7 @@ test('a high-risk stage gets two verifiers from different vendors', async () => 
     { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
     { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
     { id: 'kimi', engine: 'kimi', available: true, name: 'Kimi', models: { default: 'z', options: ['z'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
-  ])
+  ], { verifierPool: eligiblePool })
   await ctx.applier('room-1', proposal({
     plan: {
       done: ['依赖更新'],
@@ -364,7 +374,7 @@ test('a high-risk stage gets two verifiers from different vendors', async () => 
 test('a high-risk stage on a single-vendor machine is labelled self-review', async () => {
   const ctx = setup([
     { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
-  ])
+  ], { verifierPool: eligiblePool })
   await ctx.applier('room-1', proposal({
     plan: {
       done: ['依赖更新'],
@@ -375,6 +385,19 @@ test('a high-risk stage on a single-vendor machine is labelled self-review', asy
   assert.equal(ctx.room.members.filter(member => member.role === 'verifier').length, 1)
   assert.ok(ctx.messages.some(message => /高风险/.test(message.text ?? '') && /现有成员/.test(message.text ?? '')))
   assert.ok(ctx.messages.some(message => /模型自查/.test(message.text ?? '')))
+})
+
+test('a high-risk stage without a tested verifier is stopped before work starts', async () => {
+  const ctx = setup()
+  await ctx.applier('room-1', proposal({
+    plan: {
+      done: ['依赖更新'],
+      stages: [{ title: '升级依赖', deliverable: '锁文件已更新', clauseIds: ['out'], packages: [{ title: '升级', files: ['package.json'], clauseIds: ['out'] }] }],
+    },
+  }))
+  assert.deepEqual(ctx.started, [])
+  assert.equal(ctx.room.workRound.planRejections, 1)
+  assert.ok(ctx.sent.some(item => /高风险/.test(item.text) && /实测记录/.test(item.text)))
 })
 
 test('a verifier model kept out of the probe pool is not opened; another usable model is', async () => {

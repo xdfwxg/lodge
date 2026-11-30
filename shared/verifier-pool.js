@@ -1,6 +1,14 @@
 // 验收员池：探针实测过的模型才进池；误放率过高的模型不再接验收。
 // 未实测的模型不拦开工，但要如实标注，不能假装它有实测记录。
 export const VERIFIER_POOL_VERSION = 1
+
+// 验收依据只这三种说法：实测过 / 次数不够 / 没有记录。
+export const VERIFIER_BASIS_LABEL = Object.freeze({
+  eligible: '实测过',
+  insufficient: '记录不足',
+  untested: '没有记录',
+})
+export const verifierBasisLabel = basis => VERIFIER_BASIS_LABEL[basis] ?? '没有记录'
 export const POOL_MIN_DEFECT_SAMPLES = 10
 export const POOL_MIN_CLEAN_SAMPLES = 5
 export const POOL_MAX_FALSE_PASS_RATE = 0.05

@@ -24,6 +24,27 @@ export const reviewStateOf = ({ total, required = total, passed = 0, rejected = 
   return REVIEW_STATE.pending
 }
 
+// 最后一票够不够格：这一轮收下的判定里，有没有一位有实测记录的验收员。
+// 没有 reviewBasis 的旧房间不带 advisory 标记，照旧算非参考——行为不变。
+export const advisoryOnlyOf = ({ messages = [], stageIndex, evidenceId = null, floor = 0 } = {}) => {
+  const verdicts = (Array.isArray(messages) ? messages : []).filter(message => (
+    message?.kind === 'verdict' &&
+    (message.meta?.stage ?? 0) === stageIndex &&
+    (message.seq ?? 0) > floor &&
+    (evidenceId === null || evidenceId === undefined ||
+      message.meta?.evidenceId === undefined || message.meta?.evidenceId === evidenceId)
+  ))
+  return verdicts.length > 0 && verdicts.every(message => message.meta?.advisory === true)
+}
+
+// 完成关为什么停：这一票没有实测记录（advisory），或高风险房间没有独立复核。
+// 两件事都只在“让房间完成”的那一票上判；中间步骤照旧。
+export const signoffReasonOf = ({ advisoryOnly = false, highRisk = false, independence = null } = {}) => (
+  advisoryOnly === true
+    ? 'advisory'
+    : highRisk === true && independence !== 'vendor' ? 'independence' : null
+)
+
 const verdictOutcome = ({ ids, verdicts }) => {
   const total = ids.length
   const required = total
