@@ -438,19 +438,6 @@ export const createTurnCapture = ({
         // 重启后基座会重放这一回合；带上 turnId，seed 认得它已经处理过。
         meta: { kind: 'turn_stopped', turnId },
       })
-      // 低风险步骤派的是快模型验收。这一拍没跑完就换回强模型再来一次：
-      // 快模型用来省时间，不用来省质量；换模型失败也照常往下走。
-      const verifierMember = memberOf(room, memberId)
-      if (verifierMember?.roleKind === 'verifier' && verifierMember?.body?.fast === true && typeof adjustModel === 'function') {
-        try {
-          await Promise.resolve(adjustModel(roomId, {
-            member: memberId,
-            engine: verifierMember.body.engine ?? '',
-            model: '',
-          }))
-          store.appendMessage(roomId, { kind: 'system', text: '验收员这一拍没跑完；换回强模型再核一次。' })
-        } catch {}
-      }
       // 验收员没跑完：这一拍复核当场作废，不让房间空等下一次超时。
       review.fail?.({
         memberId,

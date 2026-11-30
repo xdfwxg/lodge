@@ -43,6 +43,8 @@ const EXPECTED = [
 
   ['rewind', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'active'), stage('decision', 'pending')] }), 0, ALLOW],
   ['rewind', COMMAND_BY.LEAD, room({ stages: [stage('deliverable', 'passed')] }), 0, ALLOW],
+  // 已交付的房间也能退回：人只事后否决，结果摆出来之后才看得清要不要重做。
+  ['rewind', COMMAND_BY.YOU, room({ state: 'idle', stages: [stage('deliverable', 'passed')] }), 0, ALLOW],
   ['rewind', COMMAND_BY.SYSTEM, room({ stages: [stage('deliverable', 'active')] }), 0, '不能由这个身份'],
   ['rewind', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'pending')] }), 0, '还没开始'],
 

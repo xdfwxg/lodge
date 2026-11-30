@@ -286,20 +286,3 @@ test('an open decision card asks the user with the planner question', () => {
   })
 })
 
-test('the last vote with no qualified verifier waits for the person', () => {
-  const needs = roomNeedsYou(room({ pendingSignoff: { stage: 1, evidenceId: 'e-10' } }), [evidence()])
-  assert.equal(needs.kind, 'decision')
-  assert.equal(needs.pendingSignoff, true)
-  assert.match(needs.label, /没有实测记录/)
-  assert.match(needs.detail, /按结果完成/)
-  assert.equal(copyIssueOf(needs.label), null)
-  assert.equal(copyIssueOf(needs.detail), null)
-})
-
-test('a high-risk completion asks the person about independent review', () => {
-  const needs = roomNeedsYou(room({ pendingSignoff: { stage: 1, reason: 'independence' } }), [evidence()])
-  assert.equal(needs.kind, 'decision')
-  assert.match(needs.label, /高风险/)
-  assert.match(needs.label, /独立复核/)
-  assert.equal(copyIssueOf(needs.label), null)
-})

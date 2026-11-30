@@ -484,6 +484,8 @@ export function createStore() {
     },
     humanChoice: (stage, choice, note = '') => post(`/api/rooms/${state.activeId}/human-choice`, { stage, choice, note }),
     rework: (stage, note) => post(`/api/rooms/${state.activeId}/rework`, { stage, note }),
+    // 人看过已交付的结果之后要求退回：已交付的房间会重新打开。
+    rewind: (stage, note) => post(`/api/rooms/${state.activeId}/rewind`, { stage, note }),
     retry: (stage, note) => post(`/api/rooms/${state.activeId}/retry`, { stage, note }),
     continueChat: note => post(`/api/rooms/${state.activeId}/chat-continue`, { note }),
     resumeChat: () => post(`/api/rooms/${state.activeId}/chat-resume`, {}),

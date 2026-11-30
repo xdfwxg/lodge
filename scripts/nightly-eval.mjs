@@ -1,4 +1,4 @@
-// 真实评测的夜间入口：真实房间、规划、执行、验收探针，按顺序跑并写一份日报。
+// 真实评测的夜间入口：真实房间、规划、执行探针，按顺序跑并写一份日报。
 // 不进 check:done：它需要 Lodge、基座和真实模型；失败时非零退出并弹通知。
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -26,12 +26,6 @@ export const NIGHTLY_STAGES = Object.freeze([
     name: '执行探针',
     script: 'evals/execution-probe/run.mjs',
     args: [],
-  },
-  {
-    id: 'verifier',
-    name: '验收探针',
-    script: 'evals/verifier-probe/run.mjs',
-    args: ['--runs', '5', '--out', 'evals/verifier-probe/results/nightly', '--write-pool'],
   },
 ])
 
@@ -88,17 +82,6 @@ const health = async url => {
   }
 }
 
-// 验收探针靠 Lodge 启动时的缺陷注入目录；没开就跳过这一项，并在日报里写明原因。
-const reviewPatchEnabled = async lodgeUrl => {
-  try {
-    const response = await fetch(`${lodgeUrl}/api/health`, { signal: AbortSignal.timeout(3_000) })
-    const body = response.ok ? await response.json() : null
-    return body?.probes?.reviewPatch === true
-  } catch {
-    return false
-  }
-}
-
 const notify = text => {
   try {
     spawnSync('osascript', ['-e', `display notification ${JSON.stringify(text)} with title "Lodge 夜间评测失败"`], { encoding: 'utf8' })
@@ -108,7 +91,6 @@ const notify = text => {
 export const main = async ({
   spawn = spawnSync,
   check = health,
-  probeEnabled = reviewPatchEnabled,
   now = () => new Date(),
   env = process.env,
   notify: notifyFn = notify,
@@ -132,13 +114,7 @@ export const main = async ({
   ].filter(Boolean).join('；')
   const stages = []
   if (environment === '') {
-    const reviewPatch = await probeEnabled(lodgeUrl)
     for (const stage of NIGHTLY_STAGES) {
-      if (stage.id === 'verifier' && !reviewPatch) {
-        stages.push({ ...stage, status: 'skipped', ms: 0, reason: 'Lodge 没开缺陷注入' })
-        log(`[nightly] ${stage.name}：跳过（Lodge 没开缺陷注入）`)
-        continue
-      }
       const started = Date.now()
       log(`[nightly] 开始 ${stage.name}`)
       const result = spawn(process.execPath, [join(root, stage.script), ...stage.args], {

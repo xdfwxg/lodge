@@ -5,7 +5,7 @@
 // 加一条规则只改这里，别在调用方补一个 if。
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { proofBoundOf } from './proofs.js'
-import { advisoryOnlyOf, resultEvidenceFor, reviewState, signoffReasonOf } from './verifiers.js'
+import { resultEvidenceFor, reviewState } from './verifiers.js'
 import { verifierIds } from '../../../room-members.js'
 import { PROOF_DIR, PROOF_FILE } from '../../../../../shared/proof.js'
 import { REVIEW_STATE } from '../../../../../shared/states.js'
@@ -150,19 +150,9 @@ export const acceptanceOf = ({ room, stageIndex, messages, evidence, floor = 0, 
       stage,
       facts: null,
       blockers: [{ code: 'no-result', reason: 'conflict', text: '执行官还没有交回结果，不能验收' }],
-      advisoryOnly: false,
-      signoffReason: null,
     }
   }
   const facts = deliveryFactsOf({ evidence: found })
-  // 这一次签收有没有一位有实测记录的验收员；没有时完成关要人确认（见 settle.js）。
-  const advisoryOnly = advisoryOnlyOf({
-    messages: ordered,
-    stageIndex,
-    evidenceId: found.id,
-    floor,
-  })
-  const signoffReason = signoffReasonOf({ advisoryOnly })
   // 没有验收员的房间按结果证据签收：判定这一侧没有可等的人。
   const verdictArgs = {
     room,
@@ -195,5 +185,5 @@ export const acceptanceOf = ({ room, stageIndex, messages, evidence, floor = 0, 
   ]
   // 放行过的和正常通过的要在结果里分开：房间要能记下“这是人拍的板”。
   const released = allowHumanRelease === true && strict.some(item => item.code === 'verdict-rejected')
-  return { ok: blockers.length === 0, stage, facts, blockers, evidence: found, released, advisoryOnly, signoffReason }
+  return { ok: blockers.length === 0, stage, facts, blockers, evidence: found, released }
 }

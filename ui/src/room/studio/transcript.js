@@ -47,6 +47,7 @@ export function StudioTranscript({
   onSteerQueue = null,
   onKeepPromise = null,
   onDiscussChat = null,
+  onRewind = null,
   onRework = null,
   onChoose = null,
   onReadArtifact = null,
@@ -195,6 +196,13 @@ export function StudioTranscript({
               onDiscussChat,
               onKeepPromise,
               onDownload: () => { downloadDeliveryRecord(room) },
+              // 交付卡代表最后一份交付：退回的是最后一个交付步骤，不是收尾的结论步骤。
+              onRewind: (() => {
+                if (typeof onRewind !== 'function') return null
+                const stages = room.stages ?? []
+                const at = stages.map(stage => stage.kind).lastIndexOf('deliverable')
+                return at < 0 ? null : note => onRewind(at, note)
+              })(),
               onRead: onReadArtifact,
             }))))
   }

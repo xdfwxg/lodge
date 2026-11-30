@@ -436,6 +436,39 @@ test('a terminal round cannot be updated through the work-round store', () => {
   }
 })
 
+test('a delivered round can be reopened for a person-requested rewind, and then written', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({ id: 'room-1', name: '工作室', roomType: 'studio', state: 'idle', activeRoundId: null, lastRoundId: null, members: [] })
+    store.startWorkRound({ roomId: 'room-1', round: { id: 'round-1', roomId: 'room-1', ordinal: 1, status: 'active', goal: 'x', stages: [{ title: 'a', state: 'passed' }] } })
+    store.finishWorkRound({
+      roomId: 'room-1',
+      roundId: 'round-1',
+      status: 'completed',
+      patch: { completedAt: 123, completedCommit: 'abc', completion: { stages: [] } },
+    })
+    // 普通写入口拒绝终态轮次；只有 resume / rewind 这条重开路能打开它。
+    assert.throws(() => store.updateRound('room-1', current => {
+      current.stages = [{ title: 'a', state: 'active' }]
+      return { events: [] }
+    }), /已结束的轮次不能再改/)
+    const reopened = store.reopenWorkRound({ roomId: 'room-1', roundId: 'round-1' })
+    assert.equal(reopened.round.status, 'active')
+    assert.equal(reopened.round.completedAt, undefined)
+    assert.equal(reopened.round.completedCommit, undefined)
+    assert.equal(reopened.room.state, 'active')
+    assert.equal(reopened.room.activeRoundId, 'round-1')
+    const updated = store.updateRound('room-1', current => {
+      current.stages = [{ title: 'a', state: 'active' }]
+      return { events: [] }
+    })
+    assert.equal(updated.stages[0].state, 'active')
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('finishing a round cancels its open assignments in the same transaction', () => {
   const { dir, store } = temp()
   try {

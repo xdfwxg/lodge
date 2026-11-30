@@ -194,9 +194,7 @@ export const createRoundActions = deps => {
       const choice = body.choice === 'accept' ? 'accept' : body.choice === 'rework' ? 'rework' : ''
       if (choice === '') return fail('invalid', '选择只能是接受或重做')
       const handoff = humanHandoffStageOf(room, readMessages(room.id))
-      // 完成关的卡不是规划师交给人：pendingSignoff 也是“这一步在等你决定”。
-      const signoff = room.pendingSignoff?.stage
-      if (handoff !== stage && signoff !== stage) return fail('conflict', '这一步没有等你决定')
+      if (handoff !== stage) return fail('conflict', '这一步没有等你决定')
       if (choice === 'accept') {
         // 人选「直接判通过」就是人工放行：验收员退回过也照样签，房间留一条放行记录。
         const result = await stages.accept(room, { stage, force: true, humanRelease: true })

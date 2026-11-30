@@ -9,7 +9,6 @@ npm test                 # 服务端、共享契约和 UI 单元测试
 npm run test:e2e         # 房间端到端
 npm run check:regressions
 npm run check:acceptance # 检查这张表引用的用例都还在
-npm run eval:verifier-probe -- --validate
 npm run eval:planning-probe -- --validate
 npm run eval:execution-probe -- --validate
 npm run base:rs:test      # 薄基座契约、持久化、pi/claude/codex 驱动、沙箱、行为、扩展门、杀进程矩阵
@@ -32,7 +31,7 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 | 交付自带可重跑的证明；平台逐条执行 entry 和 clause step，缺一条或跑红不能确认；验收员重跑入口并补反例 | `server/crew/rooms/studio/delivery/proof-runner.test.js`、`server/crew/rooms/studio/runtime/result.test.js`、`server/crew/rooms/studio/runtime/prompts.test.js`、`server/crew/rooms/studio/acceptance/review-prompts.test.js`、`server/crew/rooms/studio/acceptance/gates.test.js`、`server/crew/rooms/studio/delivery/delivery.test.js` | 无 |
 | 执行官只写自己的工作包：包同时决定写边界和要证明的 clause；越界改动在 git 副本里退回并留证据 | `server/crew/rooms/studio/delivery/write-boundary.test.js`、`server/crew/workspace/guard.test.js` | 无 |
 | 验收员 PASS 只能引用自己复核副本里的证据 | `server/crew/rooms/studio/acceptance/read-boundary.test.js` | 无 |
-| 验收模型按探针实测分池，误放率过高的模型被平台拒绝；高风险步骤没有实测过的验收员时组队退回 | `shared/verifier-pool.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js`、`evals/verifier-probe/run.mjs` | 真实模型（不进 `check:done`） |
+| 验收员不按能力检测派活（接入即胜任）：高风险照常开两位，不因“没测过”退回或降级 | `server/crew/rooms/studio/plan/apply-plan.test.js`、`server/crew/rooms/studio/plan/verifier-crew.test.js` | 无 |
 | 规划师与执行官有真实模型探针，按模型记录成绩 | `evals/planning-probe/run.mjs`、`evals/execution-probe/run.mjs` | 真实模型（不进 `check:done`） |
 | 规划师组队：执行官按工作包定数，验收员 1–3 位，平台校验模型/厂商/合并 | `shared/crew-proposal.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js`、`server/crew/gate/mcp-server.test.js` | 无 |
 | 投递失败重试沿用同一拍，不新建 Assignment | `server/crew/rooms/studio/delivery/handoff.test.js`、`server/crew/assignments.test.js`、`shared/states.test.js` | 无 |
@@ -95,7 +94,8 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 | 新房间入口与房型选择 | `ui/src/new-room-dialog.test.js` | 无 |
 | 房间列表顺序（待办在前、归档在后） | `ui/src/views/sidebar.test.js` | 无 |
 | 人工门没有死路（交给人后可见输入动作） | `ui/src/room/studio/human-gate.test.js`、`server/crew/rooms/studio/delivery/human-handoff.test.js` | 无 |
-| 完成关：最后一票没有一位有实测记录的验收员，或高风险没有独立复核时，不自动完成；由人按结果确认或退回，记录写清谁判的、按什么记录判的 | `server/crew/rooms/studio/acceptance/review/settle.test.js`、`server/crew/rooms/studio/plan/service-stages.test.js`、`server/crew/attention.test.js`、`ui/src/room/studio/human-gate.test.js`、`ui/src/room/studio/delivery-record.test.js`、`ui/src/room/studio/delivery-card.test.js` | 无 |
+| 验收通过就交付（没有完成关）；已交付的房间能由人从交付卡退回重做，终态轮次只经 reopen 主动重开 | `server/crew/rooms/studio/acceptance/review/settle.test.js`、`server/crew/rooms/studio/plan/service-stages.test.js`、`server/crew/store-rounds.test.js`、`ui/src/room/studio/delivery-card.test.js`、`shared/studio-commands.test.js` | 无 |
+
 | 提示词与工具面的确定性顺序 | `server/crew/rooms/studio/delivery/prompt-order.test.js`、`server/crew/tool-scope.test.js` | 无 |
 | 判定工具（MCP gate） | `shared/gate.test.js`、`server/crew/gate/mcp-server.test.js`、`server/crew/gate/tool.test.js`、`server/crew/rooms/studio/runtime/planner-flow.test.js`、`server/crew/rooms/studio/runtime/review-flow.test.js`、`server/crew/rooms/studio/runtime/worker-capture.test.js`、`server/crew/rooms/studio/runtime/integration-flow.test.js`、`server/crew/engine.test.js`、`server/crew/permission.test.js`、`server/crew/external-actions.test.js` | 真实基座可选 |
 | 卡片有效期（阶段 + 重做轮次 + assignment） | `shared/attempt.test.js`、`server/crew/assignments.test.js`、`server/crew/attention.test.js`、`server/crew/kernel/live/approval-bridge.test.js`、`ui/src/room/question-card.test.js` | 无 |
@@ -221,6 +221,7 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 
 ## 最近真实运行
 
+- 2026-12-01：**接入即胜任落地：删掉整套验收能力检测。** 探针池、`basis`/`advisory` 标记、按记录排序/排除、高风险“必须有实测记录”的门槛、完成关，以及交付卡和交付记录里的依据文案全部删除；验收员默认用引擎的默认模型，只按结构开人（普通一位、高风险两位、优先不同程序、建房点名优先）。验收通过就交付，不再因为验收员“没测过”停一次；已交付的房间能从交付卡退回重做——终态轮次只经 `reopenWorkRound` 主动重开，普通写入口仍拒绝。评测保留代点签收兜底：房间若仍停在签收，评测会代点并记 `delivered-after-signoff`；当前流程不再产生签收。验证：`server/crew/rooms/studio/plan/apply-plan.test.js`（高风险没有实测记录照常开工）、`server/crew/rooms/studio/plan/verifier-crew.test.js`、`server/crew/rooms/studio/acceptance/review/settle.test.js`、`server/crew/rooms/studio/plan/service-stages.test.js`、`server/crew/store-rounds.test.js`（终态轮次只经 reopen 可写）、`ui/src/room/studio/delivery-card.test.js`、`ui/src/room/studio/delivery-record.test.js`、`shared/studio-commands.test.js`；`npm test` 2136 全绿。
 - 2026-12-01：**外部动作从“逐条卡”改成“按一步的形状批一次”。** 房间选“外部动作先问”时，批准一次的这一类动作在这一步里直接放行、只记账；换一类、换一步都重新问，聊天室（没有“这一步”）仍逐次问。卡片在按下之前写明“同意后，这一步里同类动作不再挨个问”。实现分三处：纯规则 `server/crew/approval-shape.js`（哪一步、哪一类、能不能覆盖），审批桥 `kernel/live/approvals.js`（已批过就不再出卡；允许时把这一类记进轮次，事件 `approval.shape_granted` / `approval.shape_allowed`），卡片 `ui/src/approval-card.js`（多一句说明）。验证：`server/crew/approval-shape.test.js`、`server/crew/kernel/live/live-approvals.test.js`（同类不再出卡、换类仍问、允许后放行）、`ui/src/approval-card.test.js`；`npm test` 全绿。
 - 2026-11-30：**独立性从“闸”改成“事实”（设计修正）。** 之前换身体会被拒：`kernel/live/body-swap.js` 在房间本来跨厂商时，不让把成员换成同一引擎，理由是“换完会失去跨厂商复核”。这是拿身体的身份当保证——平台该判的是这位验收员做过的事留下的记录（`basis`），不是它属于哪家。改成：换身体照常进行，换完不再同源就写一条事实（“现在执行和复核都跑在 X 上；交付卡会按这个事实标注，不再写独立复核”），`independence` 重新算并落库；收尾不看它，组队仍优先挑不同的程序。文案一并改成“程序”而不是“厂商/模型”：`digest.js` 的状态词是“同源复核”，记录与回退提示同步。验证：`server/crew/kernel/live/body-swap.test.js` 从断言拒绝改为断言放行且留下事实，`apply-plan`/`kind`/`digest` 的断言同步；`npm test` 2132 全绿。
 - 2026-11-30：**hello-proof 第一次在无人值守下交付并通过（690s，0 返工，DeepSeek 经 anthropic 端点）**。这一轮之前连续失败的根因被逐个修掉：检查命令按 300 字节截断后仍拿去执行（平台判一份对的交付没做到）、`git status` 把新写的目录收成一行导致证明点名的新文件仍被写边界退回、复核交接身份漏了“契约改过”被去重吞掉、驱动按字节切中文 panic（`pi.rs` 尾部截断改成字符边界，四处同类点一起换）、规划师没有执行权只能盲写例子（改为可跑只读命令、副本仍只读）。同一轮的验收员给出了真实判断（proof 用 `$(cat)` 比较放过多余空行；契约检查有覆盖缺口），规划师按真实输出改了契约例子。墙钟 690 秒偏长，下一步看回合分布。
