@@ -20,7 +20,7 @@ export const engineOptionsLine = engines => {
       return model !== '' ? `${item.id} → ${model}` : `${item.id} → （model 留空，用 CLI 自己的模型）`
     })
     .join('；')
-  return `可用引擎（engine）与默认模型（model）：${options}。engine 只填箭头左边那一项；model 填箭头右边整串，带斜杠也照抄，不要拆开。`
+  return `可用引擎（engine）与默认模型（model）：${options}。engine 只填箭头左边那一项；model 填箭头右边整串，带斜杠也照抄，不要拆开。不确定就留空 model（用这台引擎的默认模型），不要写厂商名或别的模型名——这台机器上没有的名字会被退回。`
 }
 
 export const alignmentPrompt = (goal, handoffBrief = null, engines = [], suite = []) => [
