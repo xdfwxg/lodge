@@ -236,6 +236,12 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     if (issue.error !== undefined) { await reject(issue.error); return }
     if (issue.warning !== undefined) poolWarnings.push(issue.warning)
   }
+  // 高风险入口：没有一位实测过的验收员，不在这一步上开工。
+  // 探针是 qualify 的唯一来源；没有记录就先准备一位，或把这一步拆成低风险。
+  if (verifierPlan.slots > 1 && !verifierCrew.some(verifier => verifier.basis === 'eligible')) {
+    await reject('这一步是高风险，需要一位有实测记录的验收员；先准备一位，或把这一步拆成低风险。')
+    return
+  }
   if (verifierCrew.length < verifierPlan.slots) {
     store.appendMessage(roomId, {
       kind: 'system',
@@ -300,12 +306,12 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     if (verifier.role !== '验收员' || typeof verifier.basis !== 'string') continue
     reviewBasis[verifier.memberId] = { engine: verifier.engine, model: verifier.model, basis: verifier.basis }
   }
-  if (Object.keys(reviewBasis).length > 0) {
-    store.updateRound(roomId, current => {
-      current.reviewBasis = reviewBasis
-      return { events: [] }
-    })
-  }
+  // 风险等级随队伍一起落库：完成关要用它判“高风险有没有独立复核”。
+  store.updateRound(roomId, current => {
+    current.highRisk = verifierPlan.slots > 1
+    if (Object.keys(reviewBasis).length > 0) current.reviewBasis = reviewBasis
+    return { events: [] }
+  })
 
   const current = store.readRoom(roomId)
   // 启动态只有规划师，房间的交付路径还指着规划师的只读副本；组队后改到第一位执行官的 worktree。

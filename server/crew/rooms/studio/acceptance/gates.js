@@ -30,5 +30,11 @@ export const gateFor = (room, index, messages, evidence, { allowHumanRelease = f
     const [first] = acceptance.blockers
     return deny(first.reason, first.text)
   }
-  return { ok: true, stage, released: acceptance.released === true }
+  return {
+    ok: true,
+    stage,
+    released: acceptance.released === true,
+    advisoryOnly: acceptance.advisoryOnly === true,
+    signoffReason: acceptance.signoffReason ?? null,
+  }
 }

@@ -22,6 +22,11 @@ export const advanceProgress = (room, { progressed, at = Date.now() }) => {
     room.noProgress = 0
     return { paused: false }
   }
+  // 完成关在等人看结果：这不是空转，不能因为没人产出就把房间暂停。
+  if (room.pendingSignoff?.stage === activeIndex) {
+    room.noProgress = 0
+    return { paused: false }
+  }
   room.noProgress = Number(room.noProgress ?? 0) + 1
   if (room.noProgress >= NO_PROGRESS_LIMIT && room.state === ROOM_STATE.active) {
     room.state = ROOM_STATE.paused

@@ -118,6 +118,15 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     const updated = updateRound(room.id, current => {
       gate = gateFor(current, index, readMessages(room.id), readEvidence?.(room.id), { allowHumanRelease })
       if (!gate.ok) return null
+      // 完成关：这一票没有实测记录的验收员，或高风险没有独立复核；人的确认要跟着房间走。
+      // 只有人签的这一步才记；系统自动推进的中间步骤不冒充人的确认。
+      if (typeof gate.signoffReason === 'string' && by === 'you') {
+        current.humanSignoff = {
+          ...(current.humanSignoff ?? {}),
+          [index]: { reason: gate.signoffReason, at: Date.now() },
+        }
+      }
+      if (current.pendingSignoff?.stage === index) delete current.pendingSignoff
       // 阶段怎么往前走只有 stage-transitions.js 一处说了算。
       const moved = passStage(current, index, { by })
       if (moved === null) {
@@ -142,6 +151,16 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       store.appendEvent?.(room.id, 'stage.human_release', { stage: index })
     }
     room = updated
+    if (typeof gate?.signoffReason === 'string' && by === 'you') {
+      appendMessage(room.id, {
+        kind: 'system',
+        text: gate.signoffReason === 'independence'
+          ? '这一步是高风险，验收没有独立复核；由你确认完成。'
+          : '这一步的验收没有实测记录；由你确认完成。',
+        meta: { kind: 'human_signoff', stage: index, reason: gate.signoffReason },
+      })
+      store.appendEvent?.(room.id, 'stage.human_signoff', { stage: index, reason: gate.signoffReason })
+    }
     // 新阶段从这一刻的 HEAD 起算；不依赖派发路径有没有走到 startStage。
     if (next >= 0) room = rememberStageBase(room, next)
     if (!room.demo) roomFiles.writeGoal(room)
@@ -229,6 +248,8 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       current.lastPlannerDecision = null
       // 重做会重新合并：上一次没解开的冲突和自动修复次数都从头算。
       current.mergeConflict = null
+      if (current.pendingSignoff?.stage === index) delete current.pendingSignoff
+      if (current.humanSignoff !== undefined) delete current.humanSignoff[index]
       if (current.stageRepairs !== undefined) delete current.stageRepairs[index]
       return { events: [{ type: 'stage.rework', payload: { stage: index, note } }] }
     })
@@ -277,6 +298,8 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       current.blocked = null
       current.lastPlannerDecision = null
       current.openQuestion = null
+      if (current.pendingSignoff !== undefined) delete current.pendingSignoff
+      if (current.humanSignoff !== undefined) delete current.humanSignoff[index]
       return { events: [{ type: 'stage.rewind', payload: { stage: index, note } }] }
     })
     if (updated === null) return fail('conflict', '这一步的状态变了，再试一次')

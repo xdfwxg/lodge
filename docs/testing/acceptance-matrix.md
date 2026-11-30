@@ -32,7 +32,7 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 | 交付自带可重跑的证明；平台逐条执行 entry 和 clause step，缺一条或跑红不能确认；验收员重跑入口并补反例 | `server/crew/rooms/studio/delivery/proof-runner.test.js`、`server/crew/rooms/studio/runtime/result.test.js`、`server/crew/rooms/studio/runtime/prompts.test.js`、`server/crew/rooms/studio/acceptance/review-prompts.test.js`、`server/crew/rooms/studio/acceptance/gates.test.js`、`server/crew/rooms/studio/delivery/delivery.test.js` | 无 |
 | 执行官只写自己的工作包：包同时决定写边界和要证明的 clause；越界改动在 git 副本里退回并留证据 | `server/crew/rooms/studio/delivery/write-boundary.test.js`、`server/crew/workspace/guard.test.js` | 无 |
 | 验收员 PASS 只能引用自己复核副本里的证据 | `server/crew/rooms/studio/acceptance/read-boundary.test.js` | 无 |
-| 验收模型按探针实测分池，误放率过高的模型被平台拒绝 | `shared/verifier-pool.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js`、`evals/verifier-probe/run.mjs` | 真实模型（不进 `check:done`） |
+| 验收模型按探针实测分池，误放率过高的模型被平台拒绝；高风险步骤没有实测过的验收员时组队退回 | `shared/verifier-pool.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js`、`evals/verifier-probe/run.mjs` | 真实模型（不进 `check:done`） |
 | 规划师与执行官有真实模型探针，按模型记录成绩 | `evals/planning-probe/run.mjs`、`evals/execution-probe/run.mjs` | 真实模型（不进 `check:done`） |
 | 规划师组队：执行官按工作包定数，验收员 1–3 位，平台校验模型/厂商/合并 | `shared/crew-proposal.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js`、`server/crew/gate/mcp-server.test.js` | 无 |
 | 投递失败重试沿用同一拍，不新建 Assignment | `server/crew/rooms/studio/delivery/handoff.test.js`、`server/crew/assignments.test.js`、`shared/states.test.js` | 无 |
@@ -95,6 +95,7 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 | 新房间入口与房型选择 | `ui/src/new-room-dialog.test.js` | 无 |
 | 房间列表顺序（待办在前、归档在后） | `ui/src/views/sidebar.test.js` | 无 |
 | 人工门没有死路（交给人后可见输入动作） | `ui/src/room/studio/human-gate.test.js`、`server/crew/rooms/studio/delivery/human-handoff.test.js` | 无 |
+| 完成关：最后一票没有一位有实测记录的验收员，或高风险没有独立复核时，不自动完成；由人按结果确认或退回，记录写清谁判的、按什么记录判的 | `server/crew/rooms/studio/acceptance/review/settle.test.js`、`server/crew/rooms/studio/plan/service-stages.test.js`、`server/crew/attention.test.js`、`ui/src/room/studio/human-gate.test.js`、`ui/src/room/studio/delivery-record.test.js`、`ui/src/room/studio/delivery-card.test.js` | 无 |
 | 提示词与工具面的确定性顺序 | `server/crew/rooms/studio/delivery/prompt-order.test.js`、`server/crew/tool-scope.test.js` | 无 |
 | 判定工具（MCP gate） | `shared/gate.test.js`、`server/crew/gate/mcp-server.test.js`、`server/crew/gate/tool.test.js`、`server/crew/rooms/studio/runtime/planner-flow.test.js`、`server/crew/rooms/studio/runtime/review-flow.test.js`、`server/crew/rooms/studio/runtime/worker-capture.test.js`、`server/crew/rooms/studio/runtime/integration-flow.test.js`、`server/crew/engine.test.js`、`server/crew/permission.test.js`、`server/crew/external-actions.test.js` | 真实基座可选 |
 | 卡片有效期（阶段 + 重做轮次 + assignment） | `shared/attempt.test.js`、`server/crew/assignments.test.js`、`server/crew/attention.test.js`、`server/crew/kernel/live/approval-bridge.test.js`、`ui/src/room/question-card.test.js` | 无 |

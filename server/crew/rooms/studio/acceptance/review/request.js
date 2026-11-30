@@ -42,7 +42,7 @@ export const reviewBeatOf = ({ evidenceId, verifier, retried = false, amendedAt 
   { evidence: `review:${evidenceId}:${verifier}:${retried ? 'retry' : 'first'}${amendedAt > 0 ? `:a${amendedAt}` : ''}` }
 )
 
-export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, advanceStage = null, sendToMember = null, runCommand = runCheck }) => {
+export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null }) => {
   const room = store.readRoom(roomId)
   // 谁能发起、阶段和房间在什么状态，只有命令目录说了算。
   const refusal = commandRefusal({ command: 'verify', room: { ...room, state: roomStatusOf(room) }, by: COMMAND_BY.YOU, stageIndex })
@@ -252,6 +252,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       reviewAssignment: null,
       advanceStage: null,
       handoffTrigger,
+      emit,
     })
     return {
       requested: false,
@@ -305,6 +306,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         reviewAssignment: null,
         advanceStage,
         handoffTrigger,
+        emit,
       })
       return { requested: false, stage: stageIndex, reason: 'reused-verdict' }
     }

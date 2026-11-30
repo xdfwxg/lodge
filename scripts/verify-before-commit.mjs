@@ -6,17 +6,16 @@ const VCS_WRITE = /(?:^|[;&|]+)\s*git(?:\s+[^\s;&|]+)*\s+(?:commit|push)\b/
 
 export const isVcsWrite = command => VCS_WRITE.test(String(command ?? ''))
 
-// 门禁要验被提交的那棵树。hook 的设置里会先 cd 到项目根，在 worktree 里提交时
-// 那一步把 cwd 钉在主仓，check:done 就在干净的主仓上跑成假绿。
-// payload.cwd 是这次 Bash 调用真正所在的目录，以它为准；拿不到才回落到当前目录。
-export const verifyCwdOf = (payload = {}) => {
-  const cwd = typeof payload?.cwd === 'string' ? payload.cwd : ''
-  if (cwd === '') return process.cwd()
-  try {
-    return statSync(cwd).isDirectory() ? cwd : process.cwd()
-  } catch {
-    return process.cwd()
+// hook 在哪个 checkout 里被触发，就在哪个 checkout 里跑门禁。
+// 优先用 hook 负载里的 cwd（worktree 会话就是 worktree）；拿不到或不是目录才回退到进程 cwd。
+export const verifyCwdOf = payload => {
+  const cwd = typeof payload?.cwd === 'string' ? payload.cwd.trim() : ''
+  if (cwd !== '') {
+    try {
+      if (statSync(cwd).isDirectory()) return cwd
+    } catch {}
   }
+  return process.cwd()
 }
 
 const main = () => {
