@@ -186,7 +186,7 @@ impl TurnSandbox {
             .unwrap_or(DEFAULT_PROCESSES)
             .clamp(MIN_PROCESSES, MAX_PROCESSES);
         let engine_home = if super::enabled() {
-            Some(prepare_engine_home(&scratch.path().join("home"), inputs.home.as_deref())?)
+            Some(crate::sandbox::engine_home::prepare_engine_home(&scratch.path().join("home"), inputs.home.as_deref())?)
         } else {
             None
         };
@@ -543,44 +543,6 @@ fn canonical_dedup(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
 
 /// 沙箱里的引擎目录：登录与模型配置拷进去，锁文件、信任文件写在里面，不碰真实的 ~/.pi。
 /// 拷而不是链，免得引擎刷新令牌时写到沙箱外的真文件。建不起来就让回合失败，不裸跑。
-fn prepare_engine_home(dir: &Path, home: Option<&Path>) -> Result<PathBuf, String> {
-    let agent = dir.join(".pi").join("agent");
-    std::fs::create_dir_all(&agent).map_err(|error| format!("沙箱里的引擎目录建不起来：{error}"))?;
-    if let Some(home) = home {
-        let source = home.join(".pi").join("agent");
-        for name in ["auth.json", "models.json", "models-store.json", "settings.json"] {
-            let from = source.join(name);
-            if from.is_file() {
-                std::fs::copy(&from, agent.join(name))
-                    .map_err(|error| format!("引擎配置 {name} 拷不进沙箱：{error}"))?;
-            }
-        }
-        let bin = source.join("bin");
-        if bin.is_dir() {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(&bin, agent.join("bin"))
-                .map_err(|error| format!("引擎 bin 链不进沙箱：{error}"))?;
-        }
-        // claude 按 HOME 找配置；严格档 HOME 是假的，所以把它的设置和登录一起带进来。
-        let claude = dir.join(".claude");
-        std::fs::create_dir_all(&claude).map_err(|error| format!("claude 配置目录建不起来：{error}"))?;
-        for name in ["settings.json", ".credentials.json"] {
-            let from = home.join(".claude").join(name);
-            if from.is_file() {
-                std::fs::copy(&from, claude.join(name))
-                    .map_err(|error| format!("claude 配置 {name} 拷不进沙箱：{error}"))?;
-            }
-        }
-        let global = home.join(".claude.json");
-        if global.is_file() {
-            std::fs::copy(&global, dir.join(".claude.json"))
-                .map_err(|error| format!("claude 全局配置拷不进沙箱：{error}"))?;
-        }
-    }
-    std::fs::create_dir_all(agent.join("sessions"))
-        .map_err(|error| format!("引擎会话目录建不起来：{error}"))?;
-    Ok(agent)
-}
 
 #[cfg(test)]
 mod tests {
@@ -661,7 +623,7 @@ mod tests {
         let home = root.join("home");
         std::fs::create_dir_all(home.join(".pi").join("agent").join("bin")).unwrap();
         std::fs::write(home.join(".pi").join("agent").join("auth.json"), "{}").unwrap();
-        let agent = prepare_engine_home(&root.join("sandbox"), Some(&home)).unwrap();
+        let agent = crate::sandbox::engine_home::prepare_engine_home(&root.join("sandbox"), Some(&home)).unwrap();
         assert!(agent.join("auth.json").is_file(), "auth is copied, not linked");
         assert!(agent.join("sessions").is_dir());
         assert!(agent.join("bin").exists(), "the engine bin is linked in");
@@ -678,7 +640,7 @@ mod tests {
         std::fs::write(home.join(".claude").join(".credentials.json"), "{}").unwrap();
         std::fs::write(home.join(".claude.json"), "{}").unwrap();
         let sandbox = root.join("sandbox");
-        prepare_engine_home(&sandbox, Some(&home)).unwrap();
+        crate::sandbox::engine_home::prepare_engine_home(&sandbox, Some(&home)).unwrap();
         assert!(sandbox.join(".claude").join("settings.json").is_file());
         assert!(sandbox.join(".claude").join(".credentials.json").is_file());
         assert!(sandbox.join(".claude.json").is_file(), "global config sits at HOME root");

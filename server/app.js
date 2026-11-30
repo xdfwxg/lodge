@@ -49,7 +49,11 @@ export const createLodgeApp = async ({ root, env = process.env, onListenerLost =
 
 const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null }) => {
   // 桌面版由 Electron 主进程代理写操作；令牌只活在进程内，不写环境、不上日志。
-  const actionToken = env.LODGE_DESKTOP === '1' ? randomUUID() : null
+  // 桌面版自己生成；`npm run dev` 由 dev 脚本生成一个并同时交给 Vite 代理，
+  // 这样开发态和桌面态是同一种边界，不再有“开发时写操作完全没令牌”的缺口。
+  const actionToken = typeof env.LODGE_ACTION_TOKEN === 'string' && env.LODGE_ACTION_TOKEN !== ''
+    ? env.LODGE_ACTION_TOKEN
+    : (env.LODGE_DESKTOP === '1' ? randomUUID() : null)
   const clients = new Set()
   let service = null
   let progressWriter = null

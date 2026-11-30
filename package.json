@@ -10,7 +10,7 @@
     "node": ">=22.5"
   },
   "scripts": {
-    "dev": "concurrently -k -n server,ui -c blue,green \"node server/index.js\" \"vite\"",
+    "dev": "node scripts/dev.mjs",
     "dev:server": "node server/index.js",
     "dev:ui": "vite",
     "build": "vite build",

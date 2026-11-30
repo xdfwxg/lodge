@@ -9,6 +9,7 @@
 //! 3. 别人的工作副本、基座数据目录、用户密钥目录连读都不给。
 //! 4. 出网只有两条路：走基座代理，或显式不设边界；没有「悄悄放开」。
 
+mod engine_home;
 mod plan;
 pub(crate) mod win_plan;
 #[cfg(target_os = "macos")]

@@ -286,10 +286,10 @@ fn probe_call_seen(stdout: &str) -> bool {
                 .get("message")
                 .and_then(|message| message.get("content"))
                 .and_then(Value::as_array)
-                .is_some_and(|items| items.iter().any(|item| (
+                .is_some_and(|items| items.iter().any(|item|
                     item.get("type").and_then(Value::as_str) == Some("tool_use")
                         && named(item.get("name").and_then(Value::as_str).unwrap_or(""))
-                ))),
+                )),
             "item.completed" | "item.started" => {
                 let item = frame.get("item");
                 item.map(|item| item.get("type").and_then(Value::as_str).unwrap_or("")) == Some("mcp_tool_call")
