@@ -65,6 +65,10 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     ))
     .map(item => `${item.id}（${item.models?.default ? `默认模型 ${item.models.default}` : '模型由 CLI 决定'}）`)
     .join('；')
+  // 普通目录不能合并、也不能原地开第二位执行官：这是工作文件夹的事实，退回时一并给。
+  const workspaceFact = () => (workspaceOf(room).capabilities().merge === true
+    ? ''
+    : '这个工作文件夹是普通目录：一步只能有一位执行官，工作包不能再拆。')
   const reject = async (message) => {
     const current = store.readRoom(roomId) ?? room
     const round = current.workRound ?? {}
@@ -77,7 +81,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     const clean = String(message).replace(/[。．.]+$/u, '')
     if (count < rejectionLimit && lead !== null && typeof sendToMember === 'function') {
       // 退回的时候把事实再给一遍：重试那一回合看不到开场的引擎清单，只写“不合规”它会再猜一次。
-      void sendToMember(roomId, lead.id, `队伍或方案还不合规：${clean}。这台机器上能用的是 ${offered()}。engine 只填左边那个名字，model 可以留空。改一版，再用 submit_plan 提交。`).catch(() => {})
+      void sendToMember(roomId, lead.id, `队伍或方案还不合规：${clean}。这台机器上能用的是 ${offered()}。engine 只填左边那个名字，model 可以留空。${workspaceFact()}改一版，再用 submit_plan 提交。`).catch(() => {})
       return
     }
     systemNotice({
@@ -197,6 +201,10 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     .map(item => item.name ?? item.id)
   const idleText = idleNames.length === 0 ? '' : `${idleNames.join('、')} 已装好，但现在还不能在工作室干活。`
   const needed = executorsNeeded(proposal.plan.stages)
+  if (workspaceOf(room).capabilities().merge !== true && proposal.crew.executors.length > 1) {
+    await reject('这个工作文件夹是普通目录：一步只能有一位执行官；把工作包并成一位能做的一步')
+    return
+  }
   if (proposal.crew.executors.length !== needed) {
     await reject(needed === 1
       ? '这一版只有一块独立工作包，只留一位执行官。'
