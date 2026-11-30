@@ -1,6 +1,31 @@
+import { spawnSync } from 'node:child_process'
 import { frameIssue, helloOf } from '../shared/base-contract.js'
 
 const DEFAULT_BASE = 'http://127.0.0.1:8799'
+
+// 同步桥：工作区端口是同步的（guard/result 在同步调用栈里对账），Node 没有同步 fetch。
+// 这一段只做一次 HTTP POST，真正的 git 由基座在边界里跑；没有第二条执行路径。
+// Electron 里服务以 ELECTRON_RUN_AS_NODE 起动，同一个进程就是 node。
+const SYNC_BRIDGE = [
+  "const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'))",
+  "const http = require('node:http')",
+  'const url = new URL(input.url)',
+  'const body = JSON.stringify(input.payload)',
+  'const finish = value => process.stdout.write(JSON.stringify(value), () => process.exit(0))',
+  'const request = http.request({',
+  '  hostname: url.hostname, port: url.port, path: url.pathname, method: "POST",',
+  '  headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) },',
+  '  timeout: input.timeout,',
+  '}, response => {',
+  '  let text = ""',
+  '  response.setEncoding("utf8")',
+  '  response.on("data", chunk => { text += chunk })',
+  '  response.on("end", () => finish({ status: response.statusCode, body: text }))',
+  '})',
+  'request.on("timeout", () => request.destroy(new Error("timeout")))',
+  'request.on("error", error => finish({ status: 0, error: String((error && error.message) || error) }))',
+  'request.end(body)',
+].join('\n')
 
 // 状态码是协议事实，随错误一起交上去：谁要判断“这个东西还在不在”，认状态，不认措辞。
 // 基座换语言、改文案都不影响这个判断。
@@ -206,6 +231,47 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ work, command, timeoutMs }),
       timeout: timeoutMs + 5_000,
+    }),
+
+    // 受控 git：工作区的同步调用栈走这里。桥只发一次 HTTP；git 由基座在边界里跑
+    // （进程树、RLIMIT、不出网、超时杀进程组）。roots 是这次调用要碰的目录声明。
+    runGitSync: ({ work, args, roots = [], timeoutMs = 120_000 } = {}) => {
+      const bridged = spawnSync(process.execPath, ['-e', SYNC_BRIDGE], {
+        input: JSON.stringify({
+          url: new URL('/api/sandbox/git', baseUrl).href,
+          payload: { work, args, roots, timeoutMs },
+          timeout: timeoutMs + 5_000,
+        }),
+        encoding: 'utf8',
+        timeout: timeoutMs + 20_000,
+        maxBuffer: 32 * 1024 * 1024,
+      })
+      if (bridged.error !== undefined) throw new Error(`base 同步请求失败：${bridged.error.message}`)
+      if (bridged.status !== 0) {
+        throw new Error(`base 同步请求失败（exit ${bridged.status}）：${String(bridged.stderr ?? '').slice(0, 200)}`)
+      }
+      let answer = null
+      try {
+        answer = JSON.parse(String(bridged.stdout ?? ''))
+      } catch {}
+      if (answer === null || typeof answer.status !== 'number') {
+        throw new Error(`base 同步请求没有可读的回答：${String(bridged.stdout ?? '').slice(0, 200)}`)
+      }
+      if (answer.status === 0) {
+        throw new Error(`base 同步请求失败：${String(answer.error ?? '连不上')}`)
+      }
+      if (answer.status < 200 || answer.status >= 300) {
+        throw failure({ status: answer.status }, '/api/sandbox/git', String(answer.body ?? answer.error ?? ''))
+      }
+      return JSON.parse(answer.body === '' ? 'null' : answer.body)
+    },
+
+    // 截图渲染：基座登记过的平台执行者；本机没有浏览器时回 {out: null}。
+    capture: ({ file, out, width = 1200, height = 900, timeoutMs = 120_000 } = {}) => json('/api/sandbox/capture', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ file, out, width, height, timeoutMs }),
+      timeout: timeoutMs + 10_000,
     }),
 
     createGroup: payload => json('/api/groups', {

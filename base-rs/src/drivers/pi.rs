@@ -238,7 +238,7 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
         .arg("-e")
         .arg(extension_path);
     // 边界落到命令上：代理环境、引擎目录、平台包装。落不下来就不跑，不静默降级。
-    let mut command = match sandbox.apply(command) {
+    let mut command = match sandbox.apply(command, Some(ctx.turn_id.as_str())) {
         Ok(command) => command,
         Err(reason) => {
             settle(

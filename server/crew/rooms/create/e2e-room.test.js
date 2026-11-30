@@ -16,12 +16,12 @@ import { createStore } from '../../store.js'
 const temp = prefix => mkdtempSync(join(tmpdir(), prefix))
 
 // 固定脚本运行时：不启动 CLI，被 @ 的席位立刻回一条可预测的消息。
-const scriptedEngine = (store, { approvalReview = true, authenticated, tools } = {}) => {
+const scriptedEngine = (store, { approvalReview = true, mcpApproval, authenticated, tools } = {}) => {
   const history = []
   let seq = 0
   return {
     capabilities: () => ({ provisioning: true, mentions: true, mcp: false }),
-    instances: async () => [{ id: 'fake', engine: 'fake', available: true, ...(authenticated === undefined ? {} : { authenticated }), capabilities: { approvalReview, ...(tools === undefined ? {} : { tools }), scope: 'exact' } }],
+    instances: async () => [{ id: 'fake', engine: 'fake', available: true, ...(authenticated === undefined ? {} : { authenticated }), capabilities: { approvalReview, ...(mcpApproval === undefined ? {} : { mcpApproval }), ...(tools === undefined ? {} : { tools }), scope: 'exact' } }],
     createMemberBot: async ({ name }) => ({ id: `member-${name}`, name, engine: 'fake', model: 'fake-model' }),
     setBotSkills: async (botId, skills) => ({ assignedSkills: skills }),
     createRoom: async ({ name }) => ({ id: `chat-${name}`, sessionRef: `thread-${name}` }),
@@ -339,6 +339,42 @@ test('a delivery room refuses exec members whose model cannot ask', async () => 
     assert.match(result.error, /不会逐次确认外部动作/)
     assert.match(result.error, /聊天室/)
     assert.deepEqual(store.readRooms(), [])
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true })
+    if (previous === undefined) delete process.env.CREW_WORKSPACE_ROOT
+    else process.env.CREW_WORKSPACE_ROOT = previous
+  }
+})
+
+test('an engine without a native approval channel can still take an exec seat when the base gateway asks', async () => {
+  const previous = process.env.CREW_WORKSPACE_ROOT
+  const root = temp('lodge-gateway-workspace-')
+  process.env.CREW_WORKSPACE_ROOT = root
+  const dataDir = temp('lodge-gateway-data-')
+  const store = createStore({ dataDir })
+  // 没有原生审批通道，但有网关审批：外部 MCP 工具由基座在转发前问人。
+  const engine = scriptedEngine(store, { approvalReview: false, mcpApproval: true })
+  const ports = createCrewPorts()
+  try {
+    const result = await createRealRoom({
+      store,
+      engine,
+      live: fakeLive(),
+      emit: () => {},
+      body: {
+        goal: '写一个文件',
+        roomType: 'studio',
+        verify: 'test',
+        plan: {
+          done: ['文件存在'],
+          stages: [{ title: '写文件', kind: 'deliverable', deliverable: 'A.md 存在' }],
+        },
+      },
+      ports,
+    })
+    assert.equal(result.ok, true, result.error ?? '')
+    assert.doesNotMatch(result.error ?? '', /不会逐次确认外部动作/)
   } finally {
     rmSync(dataDir, { recursive: true, force: true })
     rmSync(root, { recursive: true, force: true })

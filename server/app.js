@@ -193,6 +193,10 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     roleSkills: { ready: ensureSkillPacks },
     // 证明/反例由基座在边界里跑；Lodge 自己不再 spawn agent 命令。
     runSandboxed: payload => baseForAttachments.runSandboxed(payload),
+    // 工作副本的 git 也走基座：目录和参数由产品给，限制和进程树在基座。
+    runGitSync: payload => baseForAttachments.runGitSync(payload),
+    // 截图渲染由基座登记的执行者跑；产品只说截哪份、放哪里。
+    capture: payload => baseForAttachments.capture(payload),
   })
   // progress.md 是给人看的镜像：每次房间事件都写一遍 + fsync 没必要，合并到 1.5 秒一次。
   let progressTimer = null

@@ -1,5 +1,6 @@
 //! HTTP 层只做协议转换：参数校验、路由、SSE 封装；业务在 store / turns / driver。
 
+pub mod approvals;
 pub mod bots;
 pub mod config;
 pub mod events;
@@ -36,6 +37,13 @@ pub fn internal(error: impl std::fmt::Display) -> ApiError {
     )
 }
 
+/// 审批端点单独的监听：沙箱只放行这个端口，引擎碰不到产品 API。
+pub fn approval_router(app: Arc<App>) -> Router {
+    Router::new()
+        .route("/api/approvals", post(approvals::ask))
+        .with_state(app)
+}
+
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/api/health", get(config::health))
@@ -65,6 +73,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/threads/:thread/respond", post(threads::respond))
         .route("/api/threads/:thread/messages", get(threads::messages))
         .route("/api/sandbox/run", post(sandbox::run))
+        // 受控 git：克隆、worktree、快照、回退、提交；目录和参数都限定在声明根里。
+        .route("/api/sandbox/git", post(sandbox::git))
+        // 平台登记的渲染执行者：读一份声明根里的页面，写一张图；整轮不出网。
+        .route("/api/sandbox/capture", post(sandbox::capture))
         .route("/api/mcp/servers", get(mcp::list).post(mcp::create))
         .route(
             "/api/mcp/servers/:name",

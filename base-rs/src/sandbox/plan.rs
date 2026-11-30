@@ -125,9 +125,70 @@ pub struct TurnSandbox {
     session_home: Option<PathBuf>,
     /// 被 deny 盖住但确实可写的根：规则里排在 deny 之后重新放开。
     late_allow: Vec<PathBuf>,
+    /// late_allow 那些根的祖先：被 deny 盖住时，路径查找要能 lstat 到每一级目录。
+    #[cfg_attr(windows, allow(dead_code))]
+    late_allow_ancestors: Vec<PathBuf>,
+    /// 允许在这几个目录里绑 unix socket（本机进程间通信）；TCP 监听仍然不许。
+    /// 只有声明过的平台执行者（渲染器）用它，回合本身是空的。
+    #[cfg_attr(windows, allow(dead_code))]
+    unix_bind: Vec<PathBuf>,
+    /// 允许注册的 mach 服务名前缀（渲染器的进程间通信要用）；回合本身是空的。
+    #[cfg_attr(windows, allow(dead_code))]
+    mach_register: Vec<String>,
 }
 
 impl TurnSandbox {
+    /// 平台自己的受控执行（证明、反例、git）：在一个声明根里跑，写只落在声明的根里。
+    /// 和回合共用同一套进程/文件/网络限制，但这个执行者属于产品，不是 agent：
+    /// 它能写声明的根（含 `.git`），读仍受密钥/基座目录的 deny 约束，网络关闭。
+    pub fn plan_platform(
+        work: &Path,
+        roots: &[PathBuf],
+        base_dir: &str,
+        turn_id: &str,
+        processes: Option<u32>,
+    ) -> Result<TurnSandbox, String> {
+        let mut plan = Self::plan(TurnInputs {
+            turn_id: turn_id.to_string(),
+            work: work.display().to_string(),
+            other_worktrees: Vec::new(),
+            base_dir: base_dir.to_string(),
+            home: crate::platform::home_dir(),
+            network: Network::None,
+            file_bytes: None,
+            processes,
+            strict: false,
+            allow_work_write: true,
+            engine_binary: None,
+            mcp_reads: Vec::new(),
+            local_ports: Vec::new(),
+            session_home: None,
+        })?;
+        for root in roots {
+            // 原样和真实路径都要：Seatbelt 按打开时的路径匹配（`/tmp` 与 `/private/tmp`）。
+            let real = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+            for form in [root.clone(), real.clone()] {
+                if !plan.writable.iter().any(|item| item == &form) {
+                    plan.writable.push(form);
+                }
+            }
+            // 平台执行者的根里 `.git` 也是可写的：提交、worktree 都要写元数据。
+            plan.git_deny
+                .retain(|deny| !(deny.starts_with(root) || deny.starts_with(&real)));
+        }
+        // 这些根被 deny 盖住时，规则里要排在 deny 之后重新放开（最后匹配生效）。
+        plan.late_allow = plan
+            .writable
+            .iter()
+            .filter(|root| plan.read_deny.iter().any(|deny| root.starts_with(deny) && *root != deny))
+            .cloned()
+            .collect();
+        plan.late_allow.sort();
+        plan.late_allow.dedup();
+        plan.late_allow_ancestors = ancestors_of(&plan.late_allow);
+        Ok(plan)
+    }
+
     pub fn plan(inputs: TurnInputs) -> Result<TurnSandbox, String> {
         let work = if inputs.work.trim().is_empty() {
             PathBuf::from("/tmp")
@@ -170,6 +231,7 @@ impl TurnSandbox {
             .collect();
         late_allow.sort();
         late_allow.dedup();
+        let late_allow_ancestors = ancestors_of(&late_allow);
         let scratch_deny = path_forms(&scratch_root);
         let scratch_allow = path_forms(scratch.path());
         let mut git_deny = git_deny_roots(&work);
@@ -265,6 +327,9 @@ impl TurnSandbox {
             local_ports,
             session_home,
             late_allow,
+            late_allow_ancestors,
+            unix_bind: Vec::new(),
+            mach_register: Vec::new(),
         })
     }
 
@@ -306,6 +371,36 @@ impl TurnSandbox {
     #[cfg_attr(windows, allow(dead_code))]
     pub fn git_deny(&self) -> &[PathBuf] {
         &self.git_deny
+    }
+
+    /// 平台执行者的本机 socket 目录：调用方声明，基座只按这些目录放行 unix bind。
+    pub fn allow_unix_bind(mut self, dirs: &[PathBuf]) -> Self {
+        for dir in dirs {
+            for form in path_forms(dir) {
+                if !self.unix_bind.contains(&form) {
+                    self.unix_bind.push(form);
+                }
+            }
+        }
+        self
+    }
+
+    pub fn unix_bind(&self) -> &[PathBuf] {
+        &self.unix_bind
+    }
+
+    /// 平台执行者要注册的 mach 服务名前缀：按前缀放行，不放开整个命名空间。
+    pub fn allow_mach_register(mut self, prefixes: &[String]) -> Self {
+        for prefix in prefixes {
+            if !self.mach_register.contains(prefix) {
+                self.mach_register.push(prefix.clone());
+            }
+        }
+        self
+    }
+
+    pub fn mach_register(&self) -> &[String] {
+        &self.mach_register
     }
 
     pub fn network(&self) -> &Network {
@@ -369,6 +464,10 @@ impl TurnSandbox {
     #[cfg_attr(windows, allow(dead_code))]
     pub fn late_allow(&self) -> &[PathBuf] {
         &self.late_allow
+    }
+
+    pub fn late_allow_ancestors(&self) -> &[PathBuf] {
+        &self.late_allow_ancestors
     }
 
     /// 引擎入口：Windows 沙箱按它给专用账户授权读。
@@ -485,6 +584,26 @@ fn git_deny_roots(work: &Path) -> Vec<PathBuf> {
 }
 
 /// 一条路径的原样形态和 realpath 形态：Seatbelt 按打开时的路径匹配，两种都要。
+/// 一组根的各级祖先目录（不含根本身，不含 `/`）：被 deny 盖住时路径查找要能走到它们。
+fn ancestors_of(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut ancestors: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        let mut current = root.parent();
+        while let Some(path) = current {
+            if path.parent().is_none() {
+                break;
+            }
+            if !ancestors.contains(&path.to_path_buf()) {
+                ancestors.push(path.to_path_buf());
+            }
+            current = path.parent();
+        }
+    }
+    ancestors.sort();
+    ancestors.dedup();
+    ancestors
+}
+
 fn path_forms(path: &Path) -> Vec<PathBuf> {
     let mut forms = vec![path.to_path_buf()];
     if let Ok(real) = std::fs::canonicalize(path) {
@@ -547,6 +666,7 @@ fn canonical_dedup(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sandbox::seatbelt;
 
     fn temp_root(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("lodge-plan-test-{name}-{}", std::process::id()));
@@ -817,6 +937,52 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    // 网关要回问基座：代理档里基座端口和被声明过的本地服务一样放行；
+    // 严格档（读白名单）也走同一条网络规则，不然审批请求发不出去。
+    #[test]
+    fn the_base_port_is_reachable_in_strict_proxy_turns() {
+        let root = temp_root("base-port");
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let plan = TurnSandbox::plan(TurnInputs {
+            turn_id: format!("base-port-{}", std::process::id()),
+            work: work.display().to_string(),
+            other_worktrees: Vec::new(),
+            base_dir: String::new(),
+            home: None,
+            network: Network::Proxy { port: 8899 },
+            file_bytes: None,
+            processes: None,
+            strict: true,
+            allow_work_write: true,
+            engine_binary: None,
+            mcp_reads: Vec::new(),
+            local_ports: vec![8799],
+            session_home: None,
+        })
+        .unwrap();
+        assert!(plan.local_ports().contains(&8799));
+        let profile = seatbelt::render(
+            plan.writable(),
+            plan.read_deny(),
+            plan.read_allow(),
+            plan.read_ancestors(),
+            plan.scratch_deny(),
+            plan.scratch_allow(),
+            plan.git_deny(),
+            plan.late_allow(),
+            plan.network(),
+            plan.local_ports(),
+            plan.unix_bind(),
+            plan.mach_register(),
+            plan.late_allow_ancestors(),
+        );
+        assert!(profile.contains("(remote ip \"localhost:8899\")"), "代理档照旧只开代理");
+        assert!(profile.contains("(remote ip \"localhost:8799\")"), "基座端口也要能连回");
+        drop(plan);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     #[test]
     fn a_plan_owns_its_scratch_and_takes_it_with_it() {
         let plan = TurnSandbox::plan(TurnInputs {
@@ -902,6 +1068,9 @@ mod tests {
                 plan.late_allow(),
                 plan.network(),
                 plan.local_ports(),
+                plan.unix_bind(),
+                plan.mach_register(),
+                plan.late_allow_ancestors(),
             ),
         )
         .unwrap();
@@ -1009,6 +1178,9 @@ mod tests {
                 plan.late_allow(),
                 plan.network(),
                 plan.local_ports(),
+                plan.unix_bind(),
+                plan.mach_register(),
+                plan.late_allow_ancestors(),
             ),
         )
         .unwrap();
@@ -1122,6 +1294,9 @@ mod tests {
                 plan.late_allow(),
                 plan.network(),
                 plan.local_ports(),
+                plan.unix_bind(),
+                plan.mach_register(),
+                plan.late_allow_ancestors(),
             ),
         )
         .unwrap();

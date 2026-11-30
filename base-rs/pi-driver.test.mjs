@@ -365,13 +365,29 @@ try {
     'sandbox blocks writes outside the worktree',
   )
 
-  // 出网：沙箱只放行基座代理，代理再按白名单拒绝 example.com。
+  // 出网：沙箱只放行基座代理。带回合身份的 curl 会先收到一张 egress 卡（测试替人拒绝）；
+  // 没有卡时静态白名单也会拒绝。两条路径的产物都是「主机没有连上」。
+  const beforeEgress = events.length
+  const answeredEgress = new Set()
+  const egressCards = async () => (await client.threadMessages(group.threadId)).messages
+    .filter(message => message.kind === 'question' && message.card?.tool === 'egress')
+  const denyPendingEgress = async () => {
+    for (const card of await egressCards()) {
+      if (answeredEgress.has(card.card.requestId)) continue
+      answeredEgress.add(card.card.requestId)
+      await engine.answerCard({
+        sessionRef: group.threadId,
+        requestId: card.card.requestId,
+        behavior: 'deny',
+      })
+    }
+  }
   await client.sendGroupMessage(group.id, '出网')
-  await waitFor(
-    () => events.some(event => event.type === 'message'
-      && String(event.message?.text ?? '').startsWith('egress:denied')),
-    'egress proxy refuses hosts outside the allowlist',
-  )
+  await waitFor(async () => {
+    await denyPendingEgress()
+    return events.slice(beforeEgress).some(event => event.type === 'message'
+      && String(event.message?.text ?? '').startsWith('egress:denied'))
+  }, 'a denied host is not connected', 100)
 
   // 回环不是后门：平台自己的端口不能被成员经代理或直连碰到。
   await client.sendGroupMessage(group.id, `回环:${port}`)
@@ -451,12 +467,13 @@ try {
   )
 
   // 审批卡：真实工具名，回答后回合继续。
+  const beforeAsk = events.length
   await client.sendGroupMessage(group.id, '权限')
   await waitFor(
-    () => events.some(event => event.type === 'message' && event.message?.card?.requestType === 'permission'),
+    () => events.slice(beforeAsk).some(event => event.type === 'message' && event.message?.card?.requestType === 'permission'),
     'pi permission card',
   )
-  const cardEvent = events.find(event => event.type === 'message' && event.message?.card?.requestType === 'permission')
+  const cardEvent = events.slice(beforeAsk).find(event => event.type === 'message' && event.message?.card?.requestType === 'permission')
   assert.equal(cardEvent.message.card.tool, 'bash')
   // 命令要跟着卡进房间，审批桥靠它认出推送、安装、删除这类外部动作。
   assert.equal(cardEvent.message.card.subtitle, 'git push origin main')

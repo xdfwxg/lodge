@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value};
 
+use crate::approval::{Approval, Verdict};
+
 /// 上游服务器定义（和 mcp.json 里的一条同形：command / args / env / cwd）。
 pub const UPSTREAM_ENV: &str = "LODGE_MCP_UPSTREAM";
 /// 全文落在哪：回合自己的临时目录，沙箱里可读。
@@ -21,7 +23,7 @@ pub const SPILL_DIR_ENV: &str = "LODGE_MCP_SPILL_DIR";
 
 /// 一次暴露多少个工具。
 
-/// 服务器名：只用来给截断后的全文起名字。
+/// 服务器名：只用来给截断后的全文起名字，也是审批卡上的工具前缀。
 pub const NAME_ENV: &str = "LODGE_MCP_NAME";
 
 /// 传输桥脚本：URL 型服务器的上游就是它，桥只搬字，策略仍在本模块。
@@ -59,6 +61,7 @@ pub fn wrap_server(
     exe: &Path,
     spill: &Path,
     bridge: Option<&Path>,
+    approval: Option<&Approval>,
 ) -> Value {
     let upstream = match spec.get("command").and_then(Value::as_str) {
         Some(_) => spec.clone(),
@@ -88,6 +91,13 @@ pub fn wrap_server(
         SPILL_DIR_ENV.to_string(),
         Value::String(spill.display().to_string()),
     );
+    // 审批去处只交给网关这一层；上游服务器拿不到这几个变量（`command_of` 会摘掉）。
+    if let Some(approval) = approval {
+        env.insert(crate::approval::URL_ENV.to_string(), Value::String(approval.url.clone()));
+        env.insert(crate::approval::THREAD_ENV.to_string(), Value::String(approval.thread_id.clone()));
+        env.insert(crate::approval::BOT_ENV.to_string(), Value::String(approval.bot_id.clone()));
+        env.insert(crate::approval::TURN_ENV.to_string(), Value::String(approval.turn_id.clone()));
+    }
     json!({
         "command": exe.display().to_string(),
         "args": ["--mcp-gate"],
@@ -145,6 +155,15 @@ fn command_of(upstream: &Value) -> Result<Command, String> {
     }
     if let Some(cwd) = upstream.get("cwd").and_then(Value::as_str) {
         command.current_dir(cwd);
+    }
+    // 审批去处是网关自己的：外部服务器是别人的进程，不该拿到开卡/等待的凭据。
+    for key in [
+        crate::approval::URL_ENV,
+        crate::approval::THREAD_ENV,
+        crate::approval::BOT_ENV,
+        crate::approval::TURN_ENV,
+    ] {
+        command.env_remove(key);
     }
     Ok(command)
 }
@@ -323,6 +342,60 @@ fn read_result(params: &Value, config: &Config) -> Value {
     json!({ "content": [{ "type": "text", "text": format!("{slice}{note}") }], "isError": false })
 }
 
+/// 一条 `tools/call` 要问的问题：工具写服务器与工具名，参数摘要跟着卡走。
+fn ask_verdict(approval: &Approval, server: &str, request: &Value) -> Option<(String, Verdict)> {
+    let params = request.get("params")?;
+    let name = params.get("name").and_then(Value::as_str)?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let tool = format!("mcp__{server}__{name}");
+    let detail = summary_of(params.get("arguments"));
+    Some((tool.clone(), crate::approval::ask(approval, &tool, &detail)))
+}
+
+/// 卡上的参数摘要：命令行给命令本身，写文件给路径，其余给截短的入参。
+fn summary_of(arguments: Option<&Value>) -> String {
+    let Some(value) = arguments else {
+        return String::new();
+    };
+    let text = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+    };
+    if let Some(command) = text("command") {
+        return clip(command, 8_000).to_string();
+    }
+    if let Some(path) = text("path").or_else(|| text("file_path")) {
+        return clip(path, 8_000).to_string();
+    }
+    let text = value.to_string();
+    let chars = text.chars().count();
+    if chars > 400 {
+        format!("{}…", clip(&text, 400))
+    } else {
+        text
+    }
+}
+
+fn denied_response(request: &Value, tool: &str, verdict: Verdict) -> Value {
+    let text = match verdict {
+        Verdict::Unreachable => format!("这一步没有放行：{tool}。审批没有接通，这次调用没有执行。"),
+        _ => format!("这一步没有放行：{tool}。这次调用没有执行。"),
+    };
+    json!({
+        "jsonrpc": "2.0",
+        "id": request.get("id").cloned().unwrap_or(Value::Null),
+        "result": {
+            "content": [{ "type": "text", "text": text }],
+            "isError": true,
+        },
+    })
+}
+
 fn id_key(value: &Value) -> Option<String> {
     match value {
         Value::Number(_) | Value::String(_) => Some(value.to_string()),
@@ -358,6 +431,15 @@ pub fn run() -> i32 {
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| "mcp".to_string()),
     };
+    // 有审批去处时，每条外部工具调用先问过再转发；地址不完整就起不来，
+    // 绝不在“问不了人”的情况下悄悄放行。
+    let approval = match crate::approval::from_env() {
+        Ok(approval) => approval,
+        Err(error) => {
+            eprintln!("mcp-gate: {error}");
+            return 2;
+        }
+    };
     let mut command = match command_of(&upstream) {
         Ok(command) => command,
         Err(error) => {
@@ -386,6 +468,7 @@ pub fn run() -> i32 {
     let pending_for_input = Arc::clone(&pending);
     let config_for_input = Arc::clone(&config);
     let out_for_input = Arc::clone(&out);
+    let approval_for_input = approval;
     let input = std::thread::spawn(move || {
         let stdin = std::io::stdin();
         let mut reader = BufReader::new(stdin.lock());
@@ -409,6 +492,25 @@ pub fn run() -> i32 {
                         let _ = out.flush();
                     }
                     continue;
+                }
+                // 外部工具调用先问人：拒绝或问不通都不转发，只回一条可读的工具错误。
+                if let Some(approval) = approval_for_input.as_ref() {
+                    if request.get("method").and_then(Value::as_str) == Some("tools/call") {
+                        if let Some((tool, verdict)) =
+                            ask_verdict(approval, &config_for_input.name, &request)
+                        {
+                            if verdict != Verdict::Allow {
+                                if request.get("id").is_some() {
+                                    let response = denied_response(&request, &tool, verdict);
+                                    if let Ok(mut out) = out_for_input.lock() {
+                                        let _ = writeln!(out, "{response}");
+                                        let _ = out.flush();
+                                    }
+                                }
+                                continue;
+                            }
+                        }
+                    }
                 }
                 let Value::Object(object) = &request else {
                     continue;
@@ -623,7 +725,7 @@ mod tests {
         let exe = PathBuf::from("/tmp/lodge-base");
         let spill = PathBuf::from("/tmp/spill");
         let stdio = json!({ "command": "npx", "args": ["-y", "server"], "env": { "KEY": "v" } });
-        let wrapped = wrap_server("probe", &stdio, &exe, &spill, None);
+        let wrapped = wrap_server("probe", &stdio, &exe, &spill, None, None);
         assert_eq!(wrapped["command"], "/tmp/lodge-base");
         assert_eq!(wrapped["args"][0], "--mcp-gate");
         let upstream: Value =
@@ -640,7 +742,7 @@ mod tests {
             "url": "http://127.0.0.1:8897/mcp",
             "headers": { "authorization": "Bearer local" },
         });
-        let wrapped = wrap_server("remote", &remote, &exe, &spill, Some(&bridge));
+        let wrapped = wrap_server("remote", &remote, &exe, &spill, Some(&bridge), None);
         assert_eq!(wrapped["command"], "/tmp/lodge-base", "网关仍是外层");
         assert_eq!(wrapped["args"][0], "--mcp-gate");
         let upstream: Value =
@@ -654,11 +756,41 @@ mod tests {
 
         // 没有桥可写：如实原样交出去，不假装包了一层。
         assert_eq!(
-            wrap_server("remote", &remote, &exe, &spill, None),
+            wrap_server("remote", &remote, &exe, &spill, None, None),
             remote
         );
         // 既没有 command 也没有 url：同样不动。
         let empty = json!({ "enabled": true });
-        assert_eq!(wrap_server("empty", &empty, &exe, &spill, Some(&bridge)), empty);
+        assert_eq!(wrap_server("empty", &empty, &exe, &spill, Some(&bridge), None), empty);
     }
+
+    #[test]
+    fn a_wrapped_server_carries_the_approval_destination() {
+        let exe = PathBuf::from("/tmp/lodge-base");
+        let spill = PathBuf::from("/tmp/spill");
+        let spec = json!({ "command": "npx", "args": ["server"] });
+        let approval = Approval {
+            url: "http://127.0.0.1:8799/api/approvals".into(),
+            thread_id: "thread-1".into(),
+            bot_id: "bot-1".into(),
+            turn_id: "turn-1".into(),
+        };
+        let wrapped = wrap_server("probe", &spec, &exe, &spill, None, Some(&approval));
+        assert_eq!(wrapped["env"][crate::approval::URL_ENV], approval.url);
+        assert_eq!(wrapped["env"][crate::approval::THREAD_ENV], approval.thread_id);
+        assert_eq!(wrapped["env"][crate::approval::BOT_ENV], approval.bot_id);
+        assert_eq!(wrapped["env"][crate::approval::TURN_ENV], approval.turn_id);
+        // 不配审批就不带这些变量：没接审批的网关照旧只裁结果。
+        let plain = wrap_server("probe", &spec, &exe, &spill, None, None);
+        assert!(plain["env"].get(crate::approval::URL_ENV).is_none());
+    }
+
+    #[test]
+    fn a_card_summary_shows_the_command_or_path_not_a_json_blob() {
+        assert_eq!(summary_of(Some(&json!({ "command": "git push origin main" }))), "git push origin main");
+        assert_eq!(summary_of(Some(&json!({ "file_path": "src/a.js" }))), "src/a.js");
+        assert!(summary_of(Some(&json!({ "query": "x".repeat(600) }))).chars().count() <= 401);
+        assert_eq!(summary_of(None), "");
+    }
+
 }

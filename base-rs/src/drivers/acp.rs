@@ -97,7 +97,7 @@ async fn turn(
     for (key, value) in profile.env {
         command.env(key, value.replace("{scratch}", &sandbox.scratch().display().to_string()));
     }
-    let mut command = match sandbox.apply(command) {
+    let mut command = match sandbox.apply(command, Some(ctx.turn_id.as_str())) {
         Ok(command) => command,
         Err(reason) => {
             return Some((

@@ -1,11 +1,9 @@
 import * as log from '../log.js'
 import { isExecutor } from '../room-members.js'
 import { createHash } from 'node:crypto'
-import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { promisify } from 'node:util'
 import { roomDir, roomRootOf, worktreeRoot } from '../paths.js'
 import { syncLocalEnvironment } from './fs.js'
 import { chooseFreePort } from './ports.js'
@@ -49,9 +47,7 @@ const enableWorktreeConfig = source => {
 // git provider：当前唯一实现。业务只通过 workspace.js 的端口调用这些动作。
 export const id = 'git'
 
-const exec = promisify(execFile)
 const MAX_OUTPUT = 64 * 1024
-const MAX_BUFFER = 8 * 1024 * 1024
 const clip = text => (text.length > MAX_OUTPUT ? `${text.slice(0, MAX_OUTPUT)}\n…（输出已截断）` : text)
 
 // 机器上没有全局 git 身份时，commit/merge 会直接失败；房间自己的记录统一用固定身份。
@@ -65,31 +61,45 @@ const requirePath = cwd => {
   return cwd
 }
 
-const git = (cwd, args) => execFileSync('git', [...GIT_RAW_PATH, ...args], {
-  cwd: requirePath(cwd),
-  encoding: 'utf8',
-  stdio: ['ignore', 'pipe', 'pipe'],
-})
+// 所有 git 调用只走这一条：由基座在边界里执行。
+// 生产组合根注入基座客户端；测试进程由 scripts/test-runner.mjs 注入本地 exec。
+// 没有配置端口就拒绝，不退回到本地 exec——那样边界就漏了。
+let gitRunner = null
+export const setGitRunner = fn => {
+  gitRunner = typeof fn === 'function' ? fn : null
+}
+
+// 一次调用里产品要碰的目录：工作目录本身，加上显式给出的根（比如克隆的源仓库）。
+// 用户选的源仓库可以在任何地方，产品是声明它的人；基座只执行这份声明。
+const executeGit = (cwd, args, { roots = [], timeoutMs = 120_000 } = {}) => {
+  if (typeof gitRunner !== 'function') throw new Error('没有配置受控 git 端口')
+  const work = requirePath(cwd)
+  const declared = [...new Set([work, ...roots.filter(root => typeof root === 'string' && root !== '')])]
+  const result = gitRunner({ work, args, roots: declared, timeoutMs })
+  if (result === null || typeof result !== 'object') throw new Error('受控 git 端口没有返回结果')
+  if (result.timedOut === true) throw new Error('受控 git 超时了；先看工作副本是不是卡住了')
+  if (result.code !== 0) {
+    const message = String(result.stderr ?? '').trim() || `git 退出 ${result.code}`
+    const error = new Error(message)
+    error.code = result.code
+    error.stdout = String(result.stdout ?? '')
+    error.stderr = String(result.stderr ?? '')
+    throw error
+  }
+  return String(result.stdout ?? '')
+}
+
+const git = (cwd, args, options) => executeGit(cwd, [...GIT_RAW_PATH, ...args], options)
 
 // 读 git 可能失败：失败要能认出来。以前失败返回空字符串，调用方把“读不到”当成“干净/
 // 没改动”，于是合并冲突会在读不到工作区时被当成已经解决。现在带一个 ok 标记。
 const gitAsync = async (args, cwd) => {
   try {
-    const { stdout } = await exec('git', [...GIT_RAW_PATH, ...args], { cwd: requirePath(cwd), timeout: 20_000, maxBuffer: MAX_BUFFER })
-    return { ok: true, stdout }
+    return { ok: true, stdout: executeGit(cwd, [...GIT_RAW_PATH, ...args], { timeoutMs: 20_000 }) }
   } catch (error) {
     return { ok: false, stdout: typeof error?.stdout === 'string' ? error.stdout : '' }
   }
 }
-
-export const gitAvailable = (() => {
-  try {
-    execFileSync('git', ['--version'], { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
-})()
 
 export const capabilities = () => ({
   vcs: 'git',
@@ -97,7 +107,8 @@ export const capabilities = () => ({
   diff: 'patch',
   candidate: true,
   merge: true,
-  commit: gitAvailable,
+  // 提交由基座在边界里执行，能力始终在。
+  commit: true,
 })
 
 export const scratchRoot = () => worktreeRoot()
@@ -204,9 +215,9 @@ export const revertPaths = ({ path, files }) => {
 }
 
 export const probeSource = ({ source }) => {
-  if (!gitAvailable) return { ok: false, error: '本机 git 不可用；先安装 git' }
+  if (typeof source !== 'string' || source === '') return { ok: false, error: '缺少工作文件夹' }
   try {
-    execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: source, stdio: 'ignore' })
+    executeGit(source, ['rev-parse', '--is-inside-work-tree'], { timeoutMs: 20_000 })
     return { ok: true }
   } catch {
     return { ok: false, error: '工作文件夹不是 git 仓库；先 git init，或留空让规划师在临时仓库里判断' }
@@ -217,14 +228,14 @@ export const probeSource = ({ source }) => {
 const ensureRepo = path => {
   mkdirSync(path, { recursive: true })
   try {
-    execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: path, stdio: 'ignore' })
+    executeGit(path, ['rev-parse', '--is-inside-work-tree'], { timeoutMs: 20_000 })
     return path
   } catch {}
-  execFileSync('git', ['init', '-q'], { cwd: path })
+  git(path, ['init', '-q'])
   const readme = join(path, 'README.md')
   if (!existsSync(readme)) writeFileSync(readme, `# ${basename(path)}\n`)
-  execFileSync('git', ['add', 'README.md'], { cwd: path })
-  execFileSync('git', [...GIT_IDENTITY, 'commit', '-q', '-m', 'room: initial'], { cwd: path })
+  git(path, ['add', 'README.md'])
+  git(path, [...GIT_IDENTITY, 'commit', '-q', '-m', 'room: initial'])
   return path
 }
 
@@ -300,10 +311,7 @@ export const prepareRoom = ({ source, short, members }) => {
         ports[member.id] = takePort()
         continue
       }
-      execFileSync('git', ['clone', '--quiet', '--no-hardlinks', source, path], {
-        cwd: base,
-        stdio: ['ignore', 'ignore', 'pipe'],
-      })
+      git(base, ['clone', '--quiet', '--no-hardlinks', source, path], { roots: [source] })
       stripTrackedSecrets(path)
       byMember[member.id] = { path, kind: 'clone' }
     }
@@ -369,10 +377,7 @@ export const addMember = ({ room, member }) => {
     ensureLocalExcludes(path, base)
     stripTrackedSecrets(path)
   } else {
-    execFileSync('git', ['clone', '--quiet', '--no-hardlinks', source, path], {
-      cwd: base,
-      stdio: ['ignore', 'ignore', 'pipe'],
-    })
+    git(base, ['clone', '--quiet', '--no-hardlinks', source, path], { roots: [source] })
     stripTrackedSecrets(path)
   }
   return {
@@ -546,7 +551,7 @@ export const probeWorktree = ({ path }) => {
   if (typeof path !== 'string' || path === '') return 'skip'
   if (!existsSync(path)) return 'missing'
   try {
-    execFileSync('git', ['-C', path, 'rev-parse', '--is-inside-work-tree'], { stdio: ['ignore', 'ignore', 'ignore'] })
+    executeGit(path, ['rev-parse', '--is-inside-work-tree'], { timeoutMs: 20_000 })
     return 'ok'
   } catch {
     return 'broken'
@@ -768,11 +773,11 @@ export const persistRoom = ({ room, files = [] }) => {
     .filter(file => file !== '' && !file.startsWith('..') && !file.startsWith('/') && !isLocalOnly(file))
   const paths = [...new Set([rel, ...extra])]
   try {
-    execFileSync('git', ['add', '-f', '-A', '--', rel], { cwd: repo, stdio: 'ignore' })
-    if (extra.length > 0) execFileSync('git', ['add', '-A', '--', ...extra], { cwd: repo, stdio: 'ignore' })
-    const status = execFileSync('git', ['status', '--porcelain', '--', ...paths], { cwd: repo, encoding: 'utf8' })
+    git(repo, ['add', '-f', '-A', '--', rel])
+    if (extra.length > 0) git(repo, ['add', '-A', '--', ...extra])
+    const status = git(repo, ['status', '--porcelain', '--', ...paths])
     if (status.trim() === '') return true
-    execFileSync('git', [...GIT_IDENTITY, 'commit', '-q', '-m', commitMessageOf({ room, files: extra }), '--', ...paths], { cwd: repo, stdio: 'ignore' })
+    git(repo, [...GIT_IDENTITY, 'commit', '-q', '-m', commitMessageOf({ room, files: extra }), '--', ...paths])
     log.info(`room committed: ${room.id} ${paths.join(' ')}`)
     return true
   } catch (error) {

@@ -169,7 +169,7 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 
 - 建房时把实例的 `images` 和成员工具权限写进 `member.body.capabilities`；声明不是验证。
 - 验收员没显式指定引擎时，先选声明能看图的实例，其中再优先不同厂商；没有能看图的才退回跨厂商独立复核。眼睛和独立性只能保一个时，先保眼睛。切换和兜底记在 `engineFallbacks`。
-- HTML 交付在复核前由平台用无头 Chrome 截图（`screenshot.js`）、做像素检查（`visual-audit.js`），上传附件库并放进验收提示词；交付卡把渲染图放最前。
+- HTML 交付在复核前由平台截图（`screenshot.js` 只说截哪份、放哪里；渲染在基座登记的平台执行者 `POST /api/sandbox/capture` 里）、做像素检查（`visual-audit.js`），上传附件库并放进验收提示词；交付卡把渲染图放最前。
 - 判定可带 `visual: { seen, colors, contrast }`；平台只校验形状，不要求两次渲染颜色数相同。缺了标 `visualMissing`，交付卡写「这次验收只看文字证据，渲染图没有核对」；`seen:false` 是合法结果，如实标注。
 - 成本按房间实际用量记账，上限沿用基座预算；没有静默升级。
 

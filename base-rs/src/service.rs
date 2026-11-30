@@ -114,6 +114,10 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     }
     app.store.save_lease(&lease).map_err(StartError::Internal)?;
 
+    // 要盯的目录是这一回合的声明：不在声明根里、不是 git 工作区就拒绝开跑，不假装在盯。
+    let watch_roots = crate::work_watch::declared_roots(&crate::model::declared_watch(&settings))
+        .map_err(StartError::BadRequest)?;
+
     let turn_id = Uuid::new_v4().to_string();
     let cancel = CancelToken::new();
     let started = app.turns.try_register(
@@ -151,6 +155,9 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         eprintln!("lodge-base-slice: 记录群忙碌失败: {error}");
     }
     app.events.emit(group_frame(busy));
+
+    // 回合活了才开始报目录改动；回合结束（含失败收口）看门自己停。
+    crate::work_watch::spawn(&app, thread_id.clone(), bot_id.clone(), turn_id.clone(), watch_roots);
 
     let model = bot
         .get("modelSelection")
@@ -284,19 +291,42 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             Err(error) => eprintln!("lodge-base-slice: 读 MCP 服务器失败: {error}"),
         }
     }
+    // 引擎自己有审批通道的（pi 的扩展、ACP 的权限请求），MCP 工具已经会先问；
+    // 没有通道的，由基座网关在转发前问同一个端点——一视同仁，但不重复问两遍。
+    let kind = driver_kind_of(&bot);
+    let native_approval = match kind {
+        DriverKind::Pi => true,
+        DriverKind::ExecJson(id) | DriverKind::Acp(id) => crate::drivers::profiles::find(id)
+            .map(|profile| profile.capabilities.approval_review)
+            .unwrap_or(false),
+        _ => false,
+    };
+    // 沙箱能连回基座才问得了：network none 时连回环都不通，闸门不装，
+    // 那些工具照旧只跑在“没有网络”的边界里（基座不假装问过谁）。
+    let gate_approval = approval_mode == "ask" && !native_approval && !matches!(network, Network::None);
     // MCP 提供方（比如电脑操作桥）如果在本机回环上，沙箱只放行它的端口；
-    // 端口是声明的一部分，不是另开一个网络。
+    // 端口是声明的一部分，不是另开一个网络。网关要回问基座，只放行审批端口；
+    // 产品 API 端口不进沙箱，引擎碰不到受限执行和文件端点。
     let mut local_ports: Vec<u16> = servers
         .values()
         .filter_map(|server| server.get("url").and_then(Value::as_str))
         .filter_map(loopback_port)
         .collect();
+    if gate_approval {
+        local_ports.push(app.approval_port);
+    }
     local_ports.sort();
     local_ports.dedup();
+    // 同一个审批去处：MCP 网关和 shell 薄壳都用这一份（同一张卡、同一个回答通道）。
+    let approval = gate_approval.then(|| crate::approval::Approval {
+        url: format!("http://127.0.0.1:{}/api/approvals", app.approval_port),
+        thread_id: thread_id.clone(),
+        bot_id: bot_id.clone(),
+        turn_id: turn_id.clone(),
+    });
 
     // 契约工具由 Lodge 声明前缀；基座只做透传，不认“哪个服务器是判定工具”。
     let contract_tools = lease_contract_tools(&settings);
-    let kind = driver_kind_of(&bot);
     // 严格档的读白名单要知道引擎装在哪：pi / claude / codex 各用各的入口。
     let engine_binary = match kind {
         DriverKind::ExecJson(id) | DriverKind::Acp(id) => crate::drivers::profiles::find(id)
@@ -404,12 +434,17 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
                 let spec = if platform_owned {
                     server
                 } else {
+                    // 工作区已经同意的提供方（`mcp.auto`）沿用同一份声明：不再逐条问。
+                    let ask = approval
+                        .as_ref()
+                        .filter(|_| !auto_mcp_servers.contains(&name));
                     crate::mcp_gate::wrap_server(
                         &name,
                         &server,
                         &exe,
                         &spill,
                         bridge.as_deref(),
+                        ask,
                     )
                 };
                 (name, spec)

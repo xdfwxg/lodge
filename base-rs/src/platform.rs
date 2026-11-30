@@ -116,6 +116,32 @@ pub fn split_roots(value: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+/// 启动方声明的可执行工作根：`LODGE_WORK_ROOTS`，加上系统临时目录
+/// （平台的一次性副本在那里）。基座不猜产品的目录。
+pub fn work_roots() -> Vec<PathBuf> {
+    // 原样和真实路径都收：Seatbelt 按打开时的路径匹配，`/tmp` 与 `/private/tmp` 是两份规则。
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for raw in split_roots(&std::env::var("LODGE_WORK_ROOTS").unwrap_or_default()) {
+        if !raw.is_dir() {
+            continue;
+        }
+        roots.push(raw.clone());
+        if let Ok(real) = std::fs::canonicalize(&raw) {
+            roots.push(real);
+        }
+    }
+    let temp = std::env::temp_dir();
+    if temp.is_dir() {
+        roots.push(temp.clone());
+        if let Ok(real) = std::fs::canonicalize(&temp) {
+            roots.push(real);
+        }
+    }
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
 /// 工作目录是否在根下。Windows 路径大小写不敏感。
 pub fn path_under(path: &Path, root: &Path) -> bool {
     let path = path.to_string_lossy().to_lowercase();

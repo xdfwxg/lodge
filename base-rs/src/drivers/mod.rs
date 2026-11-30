@@ -141,7 +141,12 @@ pub enum DriverKind {
 /// 一台引擎能表达多细、能做哪些事；由驱动声明，发现时验证过才对外生效。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Capabilities {
+    /// 引擎自己的审批通道：它会为工具调用停下来等人（pi 的扩展、ACP 的权限请求）。
     pub approval_review: bool,
+    /// 外部 MCP 工具调用会先问人：引擎自己没有通道时，由基座网关在转发前问
+    /// （`mcp_gate`）；有原生通道的（pi / ACP）走原生这条，不重复问。
+    /// 它说的是“这类调用会交给人决定”，不是“引擎原生支持审批”。
+    pub mcp_approval: bool,
     pub streaming: bool,
     pub tools: bool,
     /// 能不能把房间声明的契约工具（gate）挂进这一回合。
@@ -372,6 +377,26 @@ fn skill_summary(text: &str) -> String {
     String::new()
 }
 
+/// 一张卡属于哪个回合：驱动手里有 `DriverContext`，网关的审批请求只有几个 id，
+/// 两边都用这一份，卡的形状和落库不各写一遍。
+pub(crate) struct AskTarget<'a> {
+    pub thread_id: &'a str,
+    pub bot_id: &'a str,
+    pub turn_id: &'a str,
+    pub lease_id: Option<&'a str>,
+}
+
+impl<'a> AskTarget<'a> {
+    pub(crate) fn of(ctx: &'a DriverContext) -> Self {
+        Self {
+            thread_id: &ctx.thread_id,
+            bot_id: &ctx.bot_id,
+            turn_id: &ctx.turn_id,
+            lease_id: Some(&ctx.lease.id),
+        }
+    }
+}
+
 pub(crate) fn emit_question(
     app: &App,
     ctx: &DriverContext,
@@ -381,20 +406,40 @@ pub(crate) fn emit_question(
     detail: &str,
     options: &[String],
 ) -> bool {
+    ask_card(app, AskTarget::of(ctx), request_id, tool, text, detail, options, None)
+}
+
+/// 卡的唯一形状：落库 + 发事件。谁的通道开出来的都一样。
+/// `host` 只给出口审批用（主机, 端口）；别的卡不写这两个字段。
+pub(crate) fn ask_card(
+    app: &App,
+    target: AskTarget<'_>,
+    request_id: &str,
+    tool: &str,
+    text: &str,
+    detail: &str,
+    options: &[String],
+    host: Option<(&str, u16)>,
+) -> bool {
+    let mut payload = json!({
+        "requestId": request_id,
+        "requestType": "permission",
+        "tool": tool,
+        "subtitle": detail,
+        "options": options,
+    });
+    if let Some((host, port)) = host {
+        payload["host"] = json!(host);
+        payload["port"] = json!(port);
+    }
     if let Err(error) = app.store.save_card(&CardRow {
         request_id: request_id.to_string(),
-        thread_id: ctx.thread_id.clone(),
-        bot_id: ctx.bot_id.clone(),
-        turn_id: ctx.turn_id.clone(),
+        thread_id: target.thread_id.to_string(),
+        bot_id: target.bot_id.to_string(),
+        turn_id: target.turn_id.to_string(),
         tool: tool.to_string(),
-        lease_id: Some(ctx.lease.id.clone()),
-        payload: json!({
-            "requestId": request_id,
-            "requestType": "permission",
-            "tool": tool,
-            "subtitle": detail,
-            "options": options,
-        }),
+        lease_id: target.lease_id.map(str::to_string),
+        payload,
     }) {
         eprintln!("lodge-base-slice: 保存审批卡失败: {error}");
         return false;
@@ -405,19 +450,23 @@ pub(crate) fn emit_question(
         "tool": tool,
         "subtitle": detail,
     });
+    if let Some((host, port)) = host {
+        card["host"] = json!(host);
+        card["port"] = json!(port);
+    }
     if !options.is_empty() {
         card["options"] = json!(options);
     }
     app.events.emit(message_frame(
-        &ctx.thread_id,
+        target.thread_id,
         json!({
             "id": uuid::Uuid::new_v4().to_string(),
             "at": now(),
             "role": "agent",
             "kind": "question",
             "text": text,
-            "turnId": ctx.turn_id,
-            "from": { "botId": ctx.bot_id },
+            "turnId": target.turn_id,
+            "from": { "botId": target.bot_id },
             "card": card,
         }),
     ));

@@ -26,6 +26,7 @@ const REAL_RUN = new Set([
   'base-rs/soak.test.mjs',
   'base-rs/mcp-approval.test.mjs',
   'base-rs/codex-mcp-real.test.mjs',
+  'base-rs/codex-egress-real.test.mjs',
 ])
 const isRealRun = file => REAL_RUN.has(file)
 const isRunnable = file => NODE_TEST_PATTERNS.some(pattern => pattern.test(file)) || E2E_SPEC_PATTERN.test(file) || isBaseTest(file)

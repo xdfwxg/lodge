@@ -31,6 +31,12 @@ export const engineBlockReason = (engine, { requireActing = false } = {}) => {
 
 export const engineReady = (engine, options = {}) => engineBlockReason(engine, options) === ''
 
+// 外部动作会不会先问人：有的引擎自己有审批通道（`approvalReview`），
+// 没有的由基座网关在外部 MCP 工具转发前问（`mcpApproval`）。判定只在这里写一次。
+export const asksBeforeExternalAction = engine => (
+  engine?.capabilities?.approvalReview === true || engine?.capabilities?.mcpApproval === true
+)
+
 // 实例 id 是唯一入口；模型或厂商名写错时，先按“哪个实例正好提供这个模型”认一次，
 // 认不出来再把可用的清单原样交回去，让规划师同一回合就能改对。
 export const resolveEngine = (engines, engineId, modelId = '') => {

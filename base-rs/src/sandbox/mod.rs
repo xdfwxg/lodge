@@ -57,6 +57,15 @@ pub const ENV_KEEP: &[&str] = &[
     "PROCESSOR_ARCHITECTURE",
 ];
 
+/// 代理 URL：带回合身份时把 turn id 放在 userinfo 里，出口代理据此找到回合；
+/// 不带身份就退回原来的白名单行为。
+fn proxy_url(port: u16, auth: Option<&str>) -> String {
+    match auth.filter(|auth| !auth.is_empty()) {
+        Some(auth) => format!("http://{auth}@127.0.0.1:{port}"),
+        None => format!("http://127.0.0.1:{port}"),
+    }
+}
+
 /// 回合孩子和受限执行共用同一份环境策略：先清空，再只放行声明过的几样。
 pub fn scrub_env(command: &mut tokio::process::Command) {
     command.env_clear();
@@ -94,10 +103,12 @@ pub(crate) fn enabled() -> bool {
 impl TurnSandbox {
     /// 把边界落到命令上：代理环境变量、沙箱里的引擎目录、平台包装。
     /// 落不下来就返回原因，调用方必须让回合失败，不能降级裸跑。
-    pub fn apply(&self, mut command: Command) -> Result<Command, String> {
+    /// `proxy_auth` 是这一回合在代理里的身份（turn id）：出口代理靠它找到回合，
+    /// 把非模型连接交给人决定；没有身份时退回原来的白名单。turn id 是 UUID，无需转义。
+    pub fn apply(&self, mut command: Command, proxy_auth: Option<&str>) -> Result<Command, String> {
         // 出网只走基座代理：引擎和它拉起的工具都从 HTTP(S)_PROXY 走，DNS 交给代理。
         if let Network::Proxy { port } = self.network() {
-            let proxy = format!("http://127.0.0.1:{port}");
+            let proxy = proxy_url(*port, proxy_auth);
             for key in [
                 "HTTP_PROXY",
                 "HTTPS_PROXY",
@@ -138,6 +149,9 @@ impl TurnSandbox {
                     self.late_allow(),
                     self.network(),
                     self.local_ports(),
+                    self.unix_bind(),
+                    self.mach_register(),
+                    self.late_allow_ancestors(),
                 ),
             )
             .map_err(|error| format!("沙箱配置写不出来：{error}"))?;
@@ -352,5 +366,17 @@ mod tree_tests {
         let _ = child.kill();
         let _ = child.wait();
         assert!(pids.len() >= 1, "孙子进程也算：{pids:?}");
+    }
+}
+
+#[cfg(test)]
+mod proxy_url_tests {
+    use super::proxy_url;
+
+    #[test]
+    fn the_proxy_url_carries_the_turn_when_known() {
+        assert_eq!(proxy_url(8899, Some("turn-1")), "http://turn-1@127.0.0.1:8899");
+        assert_eq!(proxy_url(8899, None), "http://127.0.0.1:8899");
+        assert_eq!(proxy_url(8899, Some("")), "http://127.0.0.1:8899");
     }
 }

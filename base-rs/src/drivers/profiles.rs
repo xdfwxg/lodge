@@ -224,6 +224,10 @@ fn parse(text: &str) -> Option<&'static Profile> {
             .and_then(|caps| caps.get("approvalReview"))
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        mcp_approval: capabilities
+            .and_then(|caps| caps.get("mcpApproval"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         streaming: capabilities
             .and_then(|caps| caps.get("streaming"))
             .and_then(Value::as_bool)

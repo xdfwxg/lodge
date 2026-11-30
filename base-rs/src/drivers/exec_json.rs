@@ -179,7 +179,7 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
         }
     }
     // 边界落到命令上：代理环境、平台包装。落不下来就不跑，不静默降级。
-    let mut command = match sandbox.apply(command) {
+    let mut command = match sandbox.apply(command, Some(ctx.turn_id.as_str())) {
         Ok(command) => command,
         Err(reason) => {
             settle_turn(
