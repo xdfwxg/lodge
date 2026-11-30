@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addedFilesOf, allowedFilesFor, filesOutsidePackage, ownsProofFileFor } from './write-boundary.js'
+import { addedFilesOf, allowedFilesFor, filesOutsidePackage, ownsProofFileFor, reservedFilesFor } from './write-boundary.js'
 
 const room = ({ orchestration = 'parallel' } = {}) => ({
   orchestration,
@@ -19,15 +19,15 @@ const stage = over => ({
   ...over,
 })
 
-test('parallel packages map to executors in order; the proof file is always allowed', () => {
-  assert.deepEqual(allowedFilesFor({ room: room(), stage: stage(), memberId: 'a' }), ['src/export.js', 'lodge-proof.json', 'lodge-proof'])
-  assert.deepEqual(allowedFilesFor({ room: room(), stage: stage(), memberId: 'b' }), ['README.md', 'lodge-proof.json', 'lodge-proof'])
+test('parallel packages map to executors in order; each executor writes only its own proof shard', () => {
+  assert.deepEqual(allowedFilesFor({ room: room(), stage: stage(), memberId: 'a' }), ['src/export.js', 'lodge-proof.json', 'lodge-proof/1.json'])
+  assert.deepEqual(allowedFilesFor({ room: room(), stage: stage(), memberId: 'b' }), ['README.md', 'lodge-proof.json', 'lodge-proof/2.json'])
 })
 
 test('the orchestration recorded on the round still splits packages per executor', () => {
   // 房间字段没有 orchestration、只有轮次上有时，也不能退化成“谁都能写”。
   const roundScoped = { orchestration: null, workRound: { orchestration: 'parallel' }, members: room().members }
-  assert.deepEqual(allowedFilesFor({ room: roundScoped, stage: stage(), memberId: 'b' }), ['README.md', 'lodge-proof.json', 'lodge-proof'])
+  assert.deepEqual(allowedFilesFor({ room: roundScoped, stage: stage(), memberId: 'b' }), ['README.md', 'lodge-proof.json', 'lodge-proof/2.json'])
 })
 
 test('a single executor owns every package in the stage', () => {
@@ -143,4 +143,49 @@ test('the package that owns lodge-proof.json keeps it at the root', () => {
   assert.equal(ownsProofFileFor({ room: parallel, stage: parallel.stages[0], memberId: 'b' }), true)
   // 单执行官拿走全部包时，他自然拥有证明文件。
   assert.equal(ownsProofFileFor({ room: { ...parallel, orchestration: 'pipeline' }, stage: parallel.stages[0], memberId: 'a' }), true)
+})
+
+test('another package’s proof shard is reserved: naming it in the proof does not excuse it', () => {
+  // 真房演练：执行官 2 补写 1.json “补齐核心交付”，两条分支就在同一个分片上撞车。
+  const proofText = JSON.stringify({ cases: [{ run: 'node tools/check.mjs' }], note: 'lodge-proof/1.json 同步' })
+  assert.deepEqual(reservedFilesFor({ room: room(), stage: stage(), memberId: 'b' }), [
+    'src/export.js',
+    'lodge-proof/1.json',
+  ])
+  assert.deepEqual(filesOutsidePackage({
+    files: ['lodge-proof/1.json'],
+    allowed: allowedFilesFor({ room: room(), stage: stage(), memberId: 'b' }),
+    added: ['lodge-proof/1.json'],
+    proofText,
+    reserved: reservedFilesFor({ room: room(), stage: stage(), memberId: 'b' }),
+  }), ['lodge-proof/1.json'])
+  // 自己的分片照常可写，证明点名也照常放行自己的证明脚本。
+  assert.deepEqual(filesOutsidePackage({
+    files: ['lodge-proof/2.json'],
+    allowed: allowedFilesFor({ room: room(), stage: stage(), memberId: 'b' }),
+    added: ['lodge-proof/2.json'],
+    proofText,
+    reserved: reservedFilesFor({ room: room(), stage: stage(), memberId: 'b' }),
+  }), [])
+})
+
+test('a repair turn may write exactly the files the platform named as conflicting', () => {
+  const repairing = {
+    ...room(),
+    stageRepairs: { 1: { attempts: 1, worker: 'b', files: ['lodge-proof/1.json', 'src/export.js'] } },
+  }
+  assert.deepEqual(allowedFilesFor({ room: repairing, stage: stage(), memberId: 'b', stageIndex: 1 }), [
+    'README.md',
+    'lodge-proof/1.json',
+    'src/export.js',
+    'lodge-proof.json',
+    'lodge-proof/2.json',
+  ])
+  // 点名解冲突的文件不再算“别人的”：否则唯一被派去修的人反而写不了它。
+  assert.deepEqual(reservedFilesFor({ room: repairing, stage: stage(), memberId: 'b', stageIndex: 1 }), [])
+  // 同一个房间换一个人看，还是照常按包划线。
+  assert.deepEqual(reservedFilesFor({ room: repairing, stage: stage(), memberId: 'a', stageIndex: 1 }), [
+    'README.md',
+    'lodge-proof/2.json',
+  ])
 })

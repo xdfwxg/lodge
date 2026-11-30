@@ -29,10 +29,10 @@ const changedSinceManifest = (before, current) => {
 // 单人和并行都用这一份——并行经理以前漏掉了这一步，两个执行官各自写出了整份交付。
 export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort }) => {
   if (repoPath === null || repoPath === undefined || repoPath === '') return null
-  const allowed = allowedFilesFor({ room, stage, memberId, root: repoPath })
+  const allowed = allowedFilesFor({ room, stage, memberId, root: repoPath, stageIndex })
   if (allowed === null) return null
   // 别的包认领的文件：辅助目录放行也不能碰，否则两个分支会在同一路径上撞车。
-  const reserved = reservedFilesFor({ room, stage, memberId, root: repoPath })
+  const reserved = reservedFilesFor({ room, stage, memberId, root: repoPath, stageIndex })
   // 证明可能写在根目录，也可能按包写在 lodge-proof/<n>.json；两种都要读，
   // 否则并行阶段的辅助脚本会被当成包外改动退掉。
   const proofTexts = []
@@ -62,10 +62,15 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
       files: outside.slice(0, 50),
       reverted: Array.isArray(reverted.reverted) ? reverted.reverted.slice(0, 50) : [],
     }
+    // 别人的证明分片也按越界算，但提示不能指向“辅助脚本”：这里的修法是写自己那份。
+    const foreignProofs = outside.filter(file => file.startsWith(`${PROOF_DIR}/`))
+    const onlyForeignProofs = foreignProofs.length === outside.length && foreignProofs.length > 0
     store.appendMessage(roomId, {
       kind: 'system',
       text: outOfBounds.reverted.length > 0
-        ? `这一步改了这一步之外的文件，已退回：${outOfBounds.files.slice(0, 5).join('、')}。新加的辅助脚本要在证明里点名，或放在证明入口所在的目录。`
+        ? onlyForeignProofs
+          ? `这一步写了别的包的证明分片，已退回：${outOfBounds.files.slice(0, 5).join('、')}。每份分片只归对应的执行官写。`
+          : `这一步改了这一步之外的文件，已退回：${outOfBounds.files.slice(0, 5).join('、')}。新加的辅助脚本要在证明里点名，或放在证明入口所在的目录。`
         : `这一步改了这一步之外的文件：${outOfBounds.files.slice(0, 5).join('、')}；没有退回，请验收时核对。`,
     })
     return outOfBounds
