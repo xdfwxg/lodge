@@ -93,3 +93,21 @@ test('the approval card leads with the target, hides the command, and keeps one 
   buttons(tree)[1].props.onClick()
   assert.deepEqual(calls, ['deny', 'allow'])
 })
+
+test('a card that would cover the whole step says so before you press', async () => {
+  const { ApprovalCard } = await load()
+  const tree = render(ApprovalCard({
+    approval: {
+      memberName: '执行官',
+      label: '推送到远端',
+      kind: 'push',
+      target: 'main',
+      summary: 'git push origin main',
+      shapeApplies: true,
+      gate: { decision: 'review', reasons: [] },
+    },
+    onDecide: () => {},
+  }))
+  // 按步的形状批一次：按之前就把“这次同意覆盖到哪”说清。
+  assert.match(text(tree), /同意后，这一步里同类动作不再挨个问/)
+})

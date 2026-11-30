@@ -354,7 +354,10 @@ test('an external command is held for the human instead of being auto-allowed', 
       behavior: 'allow',
     }])
     assert.equal(ctx.room().approvals[0].state, 'allowed')
-    assert.match(ctx.store.readMessages('room-1').at(-1).text, /可以做/)
+    // 决定之后有一条同类的形状记录：这一步里同类的动作不再逐条问。
+    const afterDecide = ctx.store.readMessages('room-1').map(message => message.text ?? '')
+    assert.ok(afterDecide.some(text => /可以做/.test(text)))
+    assert.ok(afterDecide.some(text => /这一步里同类的动作会按这次批准直接放行/.test(text)))
   } finally {
     ctx.close()
   }

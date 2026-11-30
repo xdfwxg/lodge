@@ -315,3 +315,46 @@ test('two clicks in the same instant answer the base only once', async () => {
   assert.match(second.reason, /正在处理/)
   assert.equal(ctx.answered.length, 1, '只回答基座一次')
 })
+
+test('a kind approved for this step stops asking until the step changes', async () => {
+  const ctx = setup('verify')
+  ctx.room().policy = { files: 'direct', network: 'proxy', external: 'ask' }
+  // 第一步已经批过“推送”：同类动作直接放行，不出卡、只记账。
+  ctx.room().shapeApprovals = { 0: { kinds: ['push'], at: 1 } }
+  await ctx.approvals.answerPermission(ctx.entry, 'worker', {
+    card: { requestType: 'permission', requestId: 's1', action: 'exec', tool: 'Bash', subtitle: 'git push origin feature' },
+  }, () => {})
+  assert.deepEqual(ctx.answered.at(-1), { sessionRef: 'thread-worker', requestId: 's1', behavior: 'allow' })
+  assert.equal(ctx.room().approvals.length, 0, '按步放行不再出卡')
+  // 换一类仍然要问。
+  await ctx.approvals.answerPermission(ctx.entry, 'worker', {
+    card: { requestType: 'permission', requestId: 's2', action: 'exec', tool: 'Bash', subtitle: 'npm install left-pad' },
+  }, () => {})
+  assert.equal(ctx.room().approvals.length, 1)
+  assert.equal(ctx.room().approvals[0].kind, 'install')
+  assert.equal(ctx.room().approvals[0].shapeApplies, true)
+})
+
+test('allowing one action grants that kind to the rest of the step', async () => {
+  const ctx = setup('verify')
+  ctx.room().policy = { files: 'direct', network: 'proxy', external: 'ask' }
+  await ctx.approvals.answerPermission(ctx.entry, 'worker', {
+    card: { requestType: 'permission', requestId: 'g1', action: 'exec', tool: 'Bash', subtitle: 'git push origin main' },
+  }, () => {})
+  const approval = ctx.room().approvals[0]
+  await ctx.approvals.decideApproval({
+    entry: ctx.entry,
+    roomId: 'room-1',
+    approvalId: approval.id,
+    decision: 'allow',
+    refresh: () => {},
+  })
+  assert.deepEqual(ctx.room().shapeApprovals?.[0]?.kinds, ['push'])
+  assert.ok(ctx.messages.some(message => /这一步里同类的动作会按这次批准直接放行/.test(message.text ?? '')))
+  // 下一次同类动作不再出卡。
+  await ctx.approvals.answerPermission(ctx.entry, 'worker', {
+    card: { requestType: 'permission', requestId: 'g2', action: 'exec', tool: 'Bash', subtitle: 'git push origin main' },
+  }, () => {})
+  assert.equal(ctx.room().approvals.length, 1, '还是最早那张，不再新增')
+  assert.deepEqual(ctx.answered.at(-1), { sessionRef: 'thread-worker', requestId: 'g2', behavior: 'allow' })
+})
