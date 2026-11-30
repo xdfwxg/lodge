@@ -15,6 +15,7 @@ import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { humanLabelOf } from '../../../human-name.js'
 import { usageBudgetExceeded } from '../../../../../shared/usage.js'
 import { pauseForBudget } from '../../../rounds/budget.js'
+import { clauseIdsOf, packageOfWorker } from '../delivery/write-boundary.js'
 import { PROOF_FILE, packageProofFile } from '../../../../../shared/proof.js'
 import { beginWriteGuard } from '../../../workspace/guard.js'
 
@@ -281,18 +282,9 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     }
     const parallel = assignees.length > 1
     const packages = Array.isArray(stage.packages) ? stage.packages : []
-    const packageFor = worker => {
-      if (packages.length === 0) return null
-      if (assignees.length > 1) return packages[assignees.indexOf(worker)] ?? null
-      return packages.length === 1 ? packages[0] : packages
-    }
-    // 把“这位执行官这一拍要证明哪些 clause”写进交接账本；结果采集按同一份算，
-    // 不再从别处重新推导，避免并行/退回时人和包错位。
-    const clausesFor = worker => {
-      const assigned = packageFor(worker)
-      const list = Array.isArray(assigned) ? assigned : (assigned === null ? [] : [assigned])
-      return [...new Set(list.flatMap(item => (Array.isArray(item?.clauseIds) ? item.clauseIds : [])).filter(Boolean))]
-    }
+    // “谁拿到哪一块、要证明哪些 clause”只有一份映射（write-boundary.js），写边界和交接账本共用。
+    const packageFor = worker => packageOfWorker({ packages, assignees, memberId: worker })
+    const clausesFor = worker => clauseIdsOf({ packages, assignees, memberId: worker })
     if (dispatchPlan.note !== '') store.appendMessage(roomId, { kind: 'system', text: dispatchPlan.note })
     const readOnly = activeStageReadOnly(room) || stage.readOnly === true
     const promptFor = worker => studioWorkerPrompt({

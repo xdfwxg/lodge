@@ -78,7 +78,7 @@
 | 判定缺失先催一次，再交给人 | `rooms/studio/acceptance/review/verdict.js` | `planner-flow.test.js`、`review-flow.test.js`、`worker-capture.test.js`、`integration-flow.test.js` |
 | 返工、预算、截止有上限 | `relay.js`、`auto-rework.js`、`rooms/studio/plan/stage.js` | `relay.test.js`、`auto-rework.test.js`、`stage-timeout.test.js` |
 | 引擎隔离、依赖方向、禁止编排框架 | `negative-list.test.js`、`layer-boundaries.test.js` | 同名测试 |
-| 状态词和用户文案不漂 | `shared/states.js` 静态扫描、`shared/product-copy.js` | `states.test.js`、`copy.test.js` |
+| 状态词和用户文案不漂 | `shared/states.js` 静态扫描、`shared/product-copy.js` | `shared/states.test.js`、`ui/src/copy.test.js`、`server/crew/copy.test.js` |
 
 ## 仍然靠提示词的地方
 

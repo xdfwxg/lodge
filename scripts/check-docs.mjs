@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -47,6 +47,32 @@ must('README links 思想.md', docs['README.md'].includes('(思想.md)'))
 must('README links Lodge.md', docs['README.md'].includes('(Lodge.md)'))
 for (const file of ['architecture', 'design', 'agent-design', 'operations']) {
   must(`README links docs/${file}.md`, docs['README.md'].includes(`(docs/${file}.md)`))
+}
+
+// 文档里点名的测试文件必须真的存在：写了一个早就删掉/改名的测试，等于没有证据。
+// 文档常用裸文件名（`copy.test.js`），所以按全仓库测试文件的 basename 一起认。
+const testFiles = []
+const collectTests = dir => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'target') continue
+    const path = resolve(dir, entry.name)
+    if (entry.isDirectory()) { collectTests(path); continue }
+    if (/\.(?:test|spec)\.(?:js|mjs)$/.test(entry.name)) testFiles.push(relative(root, path).replaceAll('\\', '/'))
+  }
+}
+for (const dir of ['server', 'shared', 'ui/src', 'scripts', 'evals', 'electron', 'base-rs', 'e2e']) {
+  collectTests(resolve(root, dir))
+}
+for (const [file, text] of Object.entries({ ...docs, ...judgmentDocs })) {
+  for (const match of text.matchAll(/`([^`]+\.(?:test|spec)\.(?:js|mjs))`/g)) {
+    const target = match[1].trim()
+    if (target.includes(' ')) continue
+    // 引用可以写全路径，也可以写相对 server/crew 之类的尾部路径；尾部必须恰好对上一份测试。
+    // 对不上或对上多份（引用有歧义、或者旧文件删了另有同名）都算没有证据。
+    const matches = testFiles.filter(file => file === target || file.endsWith(`/${target}`))
+    const known = existsSync(resolve(root, target)) || matches.length === 1
+    must(`${file} cites an existing test ${target}`, known)
+  }
 }
 
 // 文档互链必须落到真实文件。

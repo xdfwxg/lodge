@@ -12,21 +12,25 @@ const reviewersOf = (room, stageIndex) => {
   return Array.isArray(stored) && stored.length > 0 ? stored : verifierIds(room)
 }
 
+// “这一轮复核到底怎么了”只有这一个判断：收齐、有一条退回就废、还有人在看。
+// 发起复核（request）和收口（settle）都读它，不再各算一次 quorum。
+export const reviewStateOf = ({ total, required = total, passed = 0, rejected = 0, missing = [] }) => {
+  if (total === 0) return REVIEW_STATE.none
+  if (passed >= required) return REVIEW_STATE.pass
+  // 退回的票数已经多到不可能再过：不必等剩下的人。
+  if (rejected > total - required) return REVIEW_STATE.reject
+  // 该说话的人都说了、还是不够：同样按退回收口。
+  if (missing.length === 0) return REVIEW_STATE.reject
+  return REVIEW_STATE.pending
+}
+
 const verdictOutcome = ({ ids, verdicts }) => {
   const total = ids.length
   const required = total
   const passes = verdicts.filter(verdictPassed).length
   const rejects = verdicts.filter(message => !verdictPassed(message))
   const missing = ids.filter(id => !verdicts.some(message => message.authorId === id))
-  const state = total === 0
-    ? REVIEW_STATE.none
-    : passes >= required
-      ? REVIEW_STATE.pass
-      : rejects.length > total - required
-        ? REVIEW_STATE.reject
-        : missing.length === 0
-          ? REVIEW_STATE.reject
-          : REVIEW_STATE.pending
+  const state = reviewStateOf({ total, required, passed: passes, rejected: rejects.length, missing })
   return { state, total, required, received: verdicts.length, missing, verdicts, rejects }
 }
 

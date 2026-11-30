@@ -3,10 +3,11 @@ import { fail, ok } from '../result.js'
 import { normalizePlan, startInitialStage, studioConstraints } from '../rooms/studio/runtime/facade.js'
 import { buildStages } from '../room-types/studio.js'
 import { ROOM_STATE } from '../../../shared/states.js'
+import { isExecutor } from '../room-members.js'
 import { buildRound, composeRoundView, shortTitleOf } from './record.js'
 
-const isWorker = member => member.role === 'worker' || member.roleKind === 'executor'
-const workerOf = room => (room.members ?? []).find(isWorker) ?? null
+
+const workerOf = room => (room.members ?? []).find(isExecutor) ?? null
 const verifiersOf = room => (room.members ?? []).filter(member => member.role === 'verifier' || member.roleKind === 'verifier')
 
 export const startRound = async ({ store, live, emit, room, body, roomFiles, startMessage = null }) => {
@@ -89,7 +90,7 @@ export const startRound = async ({ store, live, emit, room, body, roomFiles, sta
     room: view,
     plan: planned.plan,
     align: false,
-    workers: [worker, ...(room.members ?? []).filter(member => member !== worker && isWorker(member))],
+    workers: [worker, ...(room.members ?? []).filter(member => member !== worker && isExecutor(member))],
     lead,
     worker,
     roster: room.members ?? [],

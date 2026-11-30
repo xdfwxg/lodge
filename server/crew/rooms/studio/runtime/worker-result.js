@@ -124,6 +124,8 @@ export const captureWorkerResult = async (deps) => {
           // 修复回合的冲突文件随交接下发，这里原样交给边界。
           scope: assignment?.context?.repairScope ?? [],
         })
+        // 读不到改动：边界已经把人叫停了，这一拍不再提交候选、不进证据。
+        if (outOfBounds?.unread === true) return
         // 并行阶段一个包一份证明：认领了 lodge-proof.json 的那个包留在根目录（交付里就一个写者），
         // 没认领的包如果写了根证明才挪成它这一包的分片——两个包才不会在同一路径上撞车。
         const workerIndex = Math.max(0, (dispatch?.workers ?? []).indexOf(memberId))

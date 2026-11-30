@@ -39,15 +39,22 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       && String(message.text ?? '').includes('这一轮的方案已经定过'))
     if (told) return
     const text = '这一轮的方案已经定过；新提交的方案没有生效。要改这一步就退回它，或交给人决定重做。'
-    store.appendMessage(roomId, { kind: 'system', text })
     const lead = leadMemberOf(room)
+    let toldLead = false
     if (lead !== null && typeof sendToMember === 'function') {
-      void sendToMember(
-        roomId,
-        lead.id,
-        '这一轮的方案已经定过，新方案没有生效。要改这一步就调用 rewind 退回，或交给人决定重做；不要再用 submit_plan。',
-      ).catch(() => {})
+      try {
+        await sendToMember(
+          roomId,
+          lead.id,
+          '这一轮的方案已经定过，新方案没有生效。要改这一步就调用 rewind 退回，或交给人决定重做；不要再用 submit_plan。',
+        )
+        toldLead = true
+      } catch {}
     }
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: lead === null || toldLead ? text : `${text}（没能通知规划师，它下一次提交还会撞上同一条规则。）`,
+    })
     return
   }
   const reject = async (message) => {

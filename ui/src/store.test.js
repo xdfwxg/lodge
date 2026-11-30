@@ -35,3 +35,18 @@ test('a burst of patches reaches the interface once per frame, not once per patc
   assert.equal(notified, 1)
   off()
 })
+
+test('an older snapshot never rolls a room back', async () => {
+  const { mergeRoomSnapshot, roomIsStale } = await import('./store.js')
+  // 手里的房间已经到版本 9；先发的快照晚到，带的是版本 7。
+  const local = [{ id: 'r1', version: 9, state: 'paused', messages: [{ id: 'm1', ts: 1, seq: 1, text: '新的一条' }] }]
+  const fresh = [{ id: 'r1', version: 7, state: 'active', messages: [{ id: 'm0', ts: 0, seq: 0, text: '旧的一条' }] }]
+  assert.equal(roomIsStale(fresh[0], local[0]), true)
+  const merged = mergeRoomSnapshot(local, fresh)[0]
+  assert.equal(merged.state, 'paused', '旧快照不能把房间退回 active')
+  assert.equal(merged.version, 9)
+  assert.deepEqual(merged.messages.map(message => message.id), ['m0', 'm1'], '历史消息照样合并')
+  // 同版本或更新的快照照常覆盖。
+  assert.equal(roomIsStale({ id: 'r1', version: 9 }, local[0]), false)
+  assert.equal(mergeRoomSnapshot(local, [{ id: 'r1', version: 10, state: 'idle' }])[0].state, 'idle')
+})

@@ -10,6 +10,7 @@ import { SPRING_SHAPE, spring, useMorph } from './motion.js'
 import { t } from './copy.js'
 import { Lingchong } from './lingchong.js'
 import { useHoverPeek } from './use-hover-peek.js'
+import { roomBusy } from '../../../shared/room-status.js'
 
 // -------------------------------------------------------------------------
 // The header island is the room's status screen. One surface wraps the
@@ -136,7 +137,7 @@ function GoalClosed({ view, room, actions, live = '', compact = false, plan = fa
           className: 'bt-goal-closed-ico',
           'data-tone': tone,
           'data-chat': chat ? 'true' : undefined,
-          'data-live': (room.busyMembers ?? []).length > 0 || room.working === true ? 'true' : undefined,
+          'data-live': roomBusy(room) ? 'true' : undefined,
           'data-track': !chat && total > 0 ? 'true' : undefined,
           'aria-hidden': true,
         },

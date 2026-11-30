@@ -1,3 +1,4 @@
+import { isExecutor } from '../room-members.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statfsSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -89,7 +90,7 @@ export const prepareRoom = ({ source, short, members }) => {
       environment[member.id] = syncLocalEnvironment(source, path, { copyEnv: member.role !== 'verifier' })
       ports[member.id] = takePort()
     }
-    const workers = members.filter(member => member.role === 'worker')
+    const workers = members.filter(isExecutor)
     let integration = null
     if (workers.length > 1) {
       const path = join(base, 'integration')

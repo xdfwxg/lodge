@@ -33,6 +33,7 @@ const view = {
 const room = {
   id: 'room-1',
   name: '欢迎语落地',
+  state: 'active',
   admin: 'lead',
   members: ['lead'],
   busy: false,

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { emptyTestBodies } from './test-globs.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const index = JSON.parse(readFileSync(join(root, 'evals/regressions/index.json'), 'utf8'))
@@ -24,6 +25,8 @@ for (const entry of entries) {
   const source = readFileSync(join(root, test), 'utf8')
   if (!/\btest\s*\(/.test(source)) {
     errors.push(`${entry.id}: ${test} has no test()`)
+  } else if (emptyTestBodies(source).length > 0) {
+    errors.push(`${entry.id}: ${test} has a test with no assertion`)
   }
 }
 

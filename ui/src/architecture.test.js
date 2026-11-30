@@ -153,3 +153,13 @@ test('the room shell never imports a room mode', () => {
     'views/room-view.js imports a room-specific module',
   )
 })
+
+test('the UI reads the stop fact through needsYou, not raw room fields', () => {
+  // 「停没停」只有一份事实（服务端 stopOf → needsYou）。界面直接读 blocked/reviewDue
+  // 就是第二份判断，迟早和服务端说的不一样。
+  for (const file of sourceFiles) {
+    const text = readFileSync(file, 'utf8')
+    assert.doesNotMatch(text, /\broom\??\.blocked\b/, `${rel(file)} reads room.blocked instead of needsYou`)
+    assert.doesNotMatch(text, /\broom\??\.reviewDue\b/, `${rel(file)} reads room.reviewDue instead of needsYou`)
+  }
+})

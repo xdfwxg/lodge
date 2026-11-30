@@ -1,3 +1,4 @@
+import { isExecutor } from '../room-members.js'
 import { instancesAtNeed } from '../instances.js'
 import { availableEngines, engineBlockReason, engineReady, modelBlockReason, resolveEngine } from '../../../shared/engine-readiness.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../shared/desktop-mcp.js'
@@ -43,7 +44,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
     const name = typeof body.name === 'string' ? body.name.trim().slice(0, 32) : ''
     if (name === '') return fail('invalid', '先给成员起个名字')
     if (room.workspace?.capabilities?.desktop === true && role === 'worker'
-      && (room.members ?? []).some(member => member.role === 'worker' || member.roleKind === 'executor')) {
+      && (room.members ?? []).some(isExecutor)) {
       return fail('conflict', '这台电脑一次只能有一位执行官；先移除已有的执行官，再加新的')
     }
     if ((room.members ?? []).some(member => String(member.name ?? '').toLowerCase() === name.toLowerCase())) {

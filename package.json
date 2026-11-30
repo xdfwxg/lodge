@@ -30,8 +30,8 @@
     "check:deps": "depcruise . --config .dependency-cruiser.cjs --output-type err",
     "check:acceptance": "node scripts/check-acceptance.mjs",
     "check:regressions": "node scripts/check-regressions.mjs",
-    "check:done": "npm test && npm run check:unused && npm run check:deps && npm run check:base-vocab && npm run check:skills && npm run check:prompts && npm run test:ui && npm run smoke:electron && npm run check:docs && npm run check:acceptance && npm run check:regressions && npm run check:sandbox && npm run eval:rooms -- --validate && npm run eval:long-task && npm run eval:history-bench",
-    "check:ci": "npm test && npm run check:unused && npm run check:deps && npm run check:skills && npm run check:prompts && npm run test:ui && npm run check:docs && npm run check:acceptance && npm run check:regressions && npm run check:sandbox && npm run eval:rooms -- --validate && npm run eval:long-task && npm run eval:history-bench",
+    "check:done": "node scripts/run-gates.mjs",
+    "check:ci": "node scripts/run-gates.mjs --ci",
     "setup:hooks": "node scripts/setup-hooks.mjs",
     "gc:base": "node scripts/base-gc.mjs",
     "data:restore": "node scripts/data-restore.mjs",
@@ -82,7 +82,9 @@
     "check:prompts": "node scripts/check-prompt-budget.mjs",
     "base:rs:codex:skill": "npm run base:rs:build && node base-rs/codex-skill.test.mjs",
     "check:base-vocab": "node scripts/check-base-vocabulary.mjs",
-    "base:rs:codex:mcp": "npm run base:rs:build && node base-rs/codex-mcp-real.test.mjs"
+    "base:rs:codex:mcp": "npm run base:rs:build && node base-rs/codex-mcp-real.test.mjs",
+    "check:base": "npm run base:rs:unit && npm run base:rs:test",
+    "gc:worktrees": "node scripts/gc-worktrees.mjs"
   },
   "dependencies": {
     "chrome-devtools-mcp": "1.13.0",

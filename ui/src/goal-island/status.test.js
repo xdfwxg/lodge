@@ -93,3 +93,13 @@ test('a working room and an idle room with a pending need are not idle', () => {
   assert.equal(islandStatusOf(studio({ state: 'idle', activeRoundId: null, needsYou: { kind: 'rework', stage: 0 } })).key, 'waiting')
   assert.equal(islandStatusOf(studio({ state: 'idle', activeRoundId: null, needsYou: { kind: 'signoff', stage: 0, actionable: false } })).key, 'idle')
 })
+
+test('a member error keeps the server’s own words on the island', () => {
+  // 服务端已经说清“验收员的登录失效了”，岛上不能把它盖成一句通用的“没做成”。
+  assert.equal(
+    islandStatusOf(studio({ state: 'paused', needsYou: { kind: 'error', label: '验收员的登录失效了' } })).barLabel,
+    '验收员的登录失效了',
+  )
+  // 没有具体说法时退回通用词。
+  assert.equal(islandStatusOf(studio({ state: 'paused', needsYou: { kind: 'error' } })).barLabel, '没做成')
+})

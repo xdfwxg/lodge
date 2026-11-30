@@ -1,4 +1,4 @@
-import { AUTO_CHECK_STATUS, CHAT_PHASE, CHAT_STATUS, OPEN_ROUND_STATUSES, PLANNER_DECISION_KIND, ROOM_STATE, ROOM_STATUS, ROUND_STATUS, STAGE_STATUS } from './states.js'
+import { AUTO_CHECK_STATUS, CHAT_PHASE, CHAT_STATUS, OPEN_ROUND_STATUSES, PAUSE_REASON, PLANNER_DECISION_KIND, ROOM_STATE, ROOM_STATUS, ROUND_STATUS, STAGE_STATUS } from './states.js'
 
 // 房间状态和轮次状态是两层事实；界面不再用一个 complete 同时表示两者。
 export const roomStatusOf = room => {
@@ -7,6 +7,25 @@ export const roomStatusOf = room => {
   if (room?.state === ROOM_STATE.stopped) return ROOM_STATUS.stopped
   if (room?.state === ROOM_STATE.active || (typeof room?.activeRoundId === 'string' && room.activeRoundId !== '')) return ROOM_STATUS.active
   return ROOM_STATUS.idle
+}
+
+// 输入框能不能说话：房间停了、或者不是人自己按的暂停，都不能说。
+// 人自己按的暂停不是锁——想说“继续”，直接在输入框里说。
+export const inputLocked = room => {
+  if (room?.state === ROOM_STATE.stopped) return true
+  return room?.state === ROOM_STATE.paused && room?.pauseReason !== PAUSE_REASON.user
+}
+
+// “这一轮是不是在跑”只有一处判断：停止键、岛的动画、行内状态都读它。
+// 严格按“有回合真的在动”算：基座执行工具时可能不报 working，未结束的交接同样算在跑；
+// 房间已经暂停/停止就不算，哪怕上一拍的信号还没清干净。
+export const roomBusy = room => {
+  if (roomStatusOf(room) !== ROOM_STATUS.active) return false
+  if (room?.working === true) return true
+  if (Array.isArray(room?.busyMembers) && room.busyMembers.length > 0) return true
+  if ((Array.isArray(room?.turnQueue) ? room.turnQueue : []).some(item => item?.state === 'queued')) return true
+  if ((Array.isArray(room?.assignments) ? room.assignments : []).some(item => item?.status === 'sent' || item?.status === 'working')) return true
+  return ['selecting', 'running', 'summarizing', 'thinking'].includes(chatStatusOf(room))
 }
 
 export const roundStatusOf = value => value?.workRound?.status ?? value?.status ?? null

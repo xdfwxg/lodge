@@ -18,7 +18,7 @@ export const createRunActions = deps => {
     const updated = deps.updateRoom(room.id, current => {
       if (current.state !== ROOM_STATE.active) return null
       current.state = ROOM_STATE.paused
-      current.pauseReason = 'user'
+      current.pauseReason = PAUSE_REASON.user
       current.idle = false
       return { events: [{ type: 'room.paused', payload: { reason: 'user' } }] }
     })

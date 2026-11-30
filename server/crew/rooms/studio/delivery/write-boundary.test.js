@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addedFilesOf, allowedFilesFor, filesOutsidePackage, ownsProofFileFor, reservedFilesFor } from './write-boundary.js'
+import { addedFilesOf, allowedFilesFor, clauseIdsOf, filesOutsidePackage, ownsProofFileFor, packageOfWorker, reservedFilesFor } from './write-boundary.js'
 
 const room = ({ orchestration = 'parallel' } = {}) => ({
   orchestration,
@@ -49,6 +49,19 @@ test('a member outside the dispatch has no package claim', () => {
 })
 
 test('clauses follow the same package mapping as the write boundary', () => {
+  const packages = [
+    { title: '导出', files: ['src/export.js'], clauseIds: ['export', 'docs'] },
+    { title: '说明', files: ['README.md'], clauseIds: ['docs', 'readme'] },
+  ]
+  // 并行：一人一包，clause 跟着包走。
+  assert.deepEqual(clauseIdsOf({ packages, assignees: ['a', 'b'], memberId: 'a' }), ['export', 'docs'])
+  assert.deepEqual(clauseIdsOf({ packages, assignees: ['a', 'b'], memberId: 'b' }), ['docs', 'readme'])
+  // 一个人拿走全部包：clause 合并去重。
+  assert.deepEqual(clauseIdsOf({ packages, assignees: ['a'], memberId: 'a' }), ['export', 'docs', 'readme'])
+  // 包和写边界是同一份映射：他拿到的那一块就是他能写的那些文件。
+  assert.deepEqual(packageOfWorker({ packages, assignees: ['a', 'b'], memberId: 'b' }), packages[1])
+  assert.deepEqual(packageOfWorker({ packages, assignees: ['a'], memberId: 'a' }), packages)
+  assert.equal(packageOfWorker({ packages, assignees: ['a', 'b'], memberId: 'c' }), null)
 })
 
 test('files outside the package are detected, including directory prefixes', () => {

@@ -19,3 +19,6 @@ export const CHAT_STATE_WORD = Object.freeze({
 })
 
 export const DELIVERED_WORD = '已交付'
+
+// 待办的说法只有一份，在共享层：界面只转出，不再维护自己的表。
+export { needWord } from '../../../shared/product-copy.js'

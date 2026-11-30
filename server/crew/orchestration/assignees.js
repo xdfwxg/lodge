@@ -1,8 +1,9 @@
 // 规划师提案里的成员 id / 名字，由这一处映射到真实执行官。
 // 验收与规划成员不由提案派发；未知 token 直接丢弃。
+import { isExecutor } from '../room-members.js'
 const MAX_ASSIGNEES = 8
 
-const isExecutor = member => member?.role === 'worker' || member?.roleKind === 'executor'
+
 
 export const resolveAssigneeTokens = (tokens, roster) => {
   if (!Array.isArray(tokens) || tokens.length === 0) return []

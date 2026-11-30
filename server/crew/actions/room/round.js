@@ -2,7 +2,7 @@ import { roomModeOfRoom } from '../../rooms/kinds.js'
 import { accepted, created, fail, ok } from '../../result.js'
 import { withAttachments } from '../../../../shared/attachments.js'
 import { normalizeAttachments } from '../../attachments.js'
-import { ROOM_STATE, ROUND_STATUS, STAGE_STATE } from '../../../../shared/states.js'
+import { PAUSE_REASON, ROOM_STATE, ROUND_STATUS, STAGE_STATE } from '../../../../shared/states.js'
 import { usageBudgetExceeded } from '../../../../shared/usage.js'
 import { BUDGET_SPENT, pauseForBudget } from '../../rounds/budget.js'
 import { answerDecision } from '../../../../shared/decision.js'
@@ -67,9 +67,9 @@ export const createRoundActions = deps => {
       room = readRoom(room.id) ?? room
       // 人自己按的暂停，一开口就是继续：先恢复房间，再把这句话按原来的路交出去。
       // 只说“继续”时不需要再派一次活——resume 会把断点上的那一棒接回来。
-      if (room.state === ROOM_STATE.paused && room.pauseReason === 'user' && room.live === true) {
+      if (room.state === ROOM_STATE.paused && room.pauseReason === PAUSE_REASON.user && room.live === true) {
         const resumed = store.updateRoom(room.id, current => {
-          if (current.state !== ROOM_STATE.paused || current.pauseReason !== 'user') return null
+          if (current.state !== ROOM_STATE.paused || current.pauseReason !== PAUSE_REASON.user) return null
           current.state = ROOM_STATE.active
           current.pauseReason = null
           current.noProgress = 0

@@ -11,7 +11,7 @@ import { dispatchOf } from '../../../assignment-projections.js'
 import { hasLaterWorkStage } from '../acceptance/review-policy.js'
 import { systemNotice } from '../../../notices.js'
 import { deliverableStageIndex } from './turn-utils.js'
-import { leadMemberOf } from '../../../room-members.js'
+import { leadMemberOf, isExecutor } from '../../../room-members.js'
 import { transitionAssignment } from '../../../assignments.js'
 
 // 规划师把这一回合用掉了：派给它的那份答复交接也就结束了。
@@ -232,7 +232,7 @@ export const handlePlannerTurn = async (deps) => {
     // 启动态只有规划师：没有 submit_plan 就没人开工。先私下催一次，第二次收口给人。
     if (role === 'lead' && memberId !== null && memberId === leadMemberOf(room)?.id) {
       const bootstrap = !(room.members ?? []).some(member => (
-        member.roleKind === 'executor' || member.role === 'worker'
+        isExecutor(member)
       ))
       const waiting = (room.openQuestion !== null && room.openQuestion !== undefined && room.openQuestion !== '') ||
         room.pendingDecision?.status === 'open'
@@ -291,7 +291,7 @@ export const handlePlannerTurn = async (deps) => {
       String(turn?.reply ?? '').trim() !== '' &&
       (room.openQuestion === null || room.openQuestion === undefined || room.openQuestion === '') &&
       // 启动态还没有执行官：对齐由 submit_plan 推进，不在这里自动过。
-      (room.members ?? []).some(member => member.roleKind === 'executor' || member.role === 'worker') &&
+      (room.members ?? []).some(member => isExecutor(member)) &&
       typeof confirmStage === 'function'
     ) {
       void Promise.resolve(confirmStage(roomId, alignIndex)).catch(() => {})

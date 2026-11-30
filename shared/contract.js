@@ -11,6 +11,19 @@ const list = (value, max, each) => (
 // 契约 id 和阶段/工作包里的 clauseIds 用同一个归一化，避免 C1 与 c1 互相认不出。
 export const clauseIdOf = value => text(value, 40).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
 
+// 覆盖表里的一条是不是在说这条要求：标点、空白、大小写都不算差别，互相包含也算。
+// 判定工具和业务门禁共用这一份，谁也不再各写一个 matcher。
+export const coverageKeyOf = value => String(value ?? '')
+  .normalize('NFKC')
+  .toLowerCase()
+  .replace(/[\s`*_#~\-—–·.,，。；;：:!?！？、'"“”‘’()（）[\]【】{}「」《》<>/\\|]+/g, '')
+
+export const coverageTextMatches = (entry, requirement) => {
+  const item = coverageKeyOf(entry?.item)
+  const target = coverageKeyOf(requirement)
+  return item.length >= 2 && target.length >= 2 && (item.includes(target) || target.includes(item))
+}
+
 const idOf = (value, index) => {
   const slug = clauseIdOf(value)
   return slug === '' ? `o${index + 1}` : slug

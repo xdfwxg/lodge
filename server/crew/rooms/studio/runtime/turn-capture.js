@@ -5,7 +5,7 @@ import { createTurnDiagnostics } from './diagnostics.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { closureToolsOf, receiptIssueOf } from '../../../../../shared/turn-receipt.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
-import { ASSIGNMENT_TERMINAL, OPEN_ROUND_STATUSES, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
+import { ASSIGNMENT_TERMINAL, OPEN_ROUND_STATUSES, PAUSE_REASON, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 import { askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf, modelAdjustmentOf } from '../../../../../shared/gate.js'
 import {
   activeDispatchAssignments as activeDispatch,
@@ -292,7 +292,7 @@ export const createTurnCapture = ({
       // 人按了暂停：这不是失败，也不是“没交回”。交接留在原地，继续时按断点续上；
       // 标成 failed 会让 resume 以为这一步已经死了，房间就再也接不回来。
       const pausedRoom = store.readRoom(roomId)
-      if (pausedRoom?.state === ROOM_STATE.paused && pausedRoom?.pauseReason === 'user') {
+      if (pausedRoom?.state === ROOM_STATE.paused && pausedRoom?.pauseReason === PAUSE_REASON.user) {
         writeTurn('paused', { stopReason })
         store.appendEvent(roomId, 'turn.paused', { turnId, memberId, stage: stageIndex })
         if (assignment !== null && ['created', 'sent', 'working'].includes(assignment.status)) {

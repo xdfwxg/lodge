@@ -14,6 +14,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # 门禁里有基座单测与契约（check:base），CI 也要有 Rust。
+      - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npx playwright install-deps chromium
       # 与本地 check:done 同一套（桌面壳冒烟在 macOS job 里跑）。

@@ -195,6 +195,7 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 - 两个破坏性命令都支持 `--dry-run`：只列出会恢复或删除的备份、数据库和工作区，不动任何文件；先干跑一次再真跑。
 - 成对恢复：`npm run data:restore -- --all` 恢复最新数据库和最新工作区归档；也可以 `--workspaces <name>` 单独恢复。目标目录已存在时默认拒绝，`--force` 才覆盖。
 - 停止窗口不删数据；退出 app 会停 Lodge 和它启动的基座。
+- 删房**不删工作副本**（那是用户的东西），副本会一直留在 `CREW_WORKTREE_ROOT`（默认 `~/CrewWorktrees`）。没人认领的副本用 `npm run gc:worktrees` 干跑列出来，确认后 `-- --apply` 删除。
 - 用空数据目录启动 Lodge **不会**再自动清基座：第二个实例或临时目录也长这样，自动清理会误删别人正在用的主持和群。确实要清时，确认没有别的实例在用这台基座，再 `LODGE_CLEAR_BASE_ON_FRESH=1` 启动一次，或直接 `npm run gc:base -- --apply --force`。
 
 ## 发布
@@ -216,7 +217,7 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 
 长聊天压测用 `npm run soak -- --minutes 30`：按真实总线灌流式增量，输出回合数、消息数和堆内存，不进入 `check:done`。
 
-提交钩子在仓库的 `.githooks/pre-commit`，`npm install` 后由 `prepare` 自动接上，也可手动 `npm run setup:hooks`；它跑完整的 `npm run check:done`（含界面端到端、Electron 冒烟、技能包结构、题库自检、长任务与历史检索基准）。CI 跑同一套但跳过 Electron 冒烟（`npm run check:ci`），桌面壳冒烟在独立的 macOS job；发布流程在 Mac 上跑界面端到端、Electron 冒烟和打包后 GUI 冒烟，Windows/Linux 也跑界面端到端再打包。`check:acceptance` 不只看矩阵里的文件是否存在，会实际执行矩阵链接的 Node 单测；视觉基线在 `e2e/visual.spec.mjs` 和 `e2e/island-visual.spec.mjs`（Mac 录基线，Linux 跳过），首屏、长列表和并发读取预算在 `e2e/budget.spec.mjs`。
+提交钩子在仓库的 `.githooks/pre-commit`，`npm install` 后由 `prepare` 自动接上，也可手动 `npm run setup:hooks`；它跑完整的 `npm run check:done`（含界面端到端、Electron 冒烟、**基座单测与契约**、技能包结构、题库自检、长任务与历史检索基准）。门禁清单只有一份（`scripts/gates.mjs`），CI 从同一份派生、只跳过 Electron 冒烟（`npm run check:ci`），桌面壳冒烟在独立的 macOS job；发布流程在 Mac 上跑界面端到端、Electron 冒烟和打包后 GUI 冒烟，Windows/Linux 也跑界面端到端再打包。`check:acceptance` 不只看矩阵里的文件是否存在，会实际执行矩阵链接的 Node 单测；视觉基线在 `e2e/visual.spec.mjs` 和 `e2e/island-visual.spec.mjs`（Mac 录基线，Linux 跳过），首屏、长列表和并发读取预算在 `e2e/budget.spec.mjs`。
 
 ## 基座成绩单
 

@@ -1,3 +1,4 @@
+import { isExecutor } from '../../../room-members.js'
 import { evidenceView } from '../../../evidence.js'
 // 工作室的状态守卫：状态是事实的投影，写入前对照事实和结构。
 // 现在是影子模式（只记诊断，不拦）；影子一段都干净后，再把 strict 打开。
@@ -56,7 +57,7 @@ export const invariantViolations = room => {
   const leads = (room?.members ?? []).filter(member => member?.role === 'lead' || member?.roleKind === 'planner')
   if (leads.length > 1) out.push('房间有多个规划师')
   if (room?.workspace?.capabilities?.desktop === true) {
-    const executors = (room?.members ?? []).filter(member => member?.role === 'worker' || member?.roleKind === 'executor')
+    const executors = (room?.members ?? []).filter(isExecutor)
     if (executors.length > 1) out.push('电脑工作区有多位执行官')
   }
   return out

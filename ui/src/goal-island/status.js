@@ -1,6 +1,7 @@
-import { chatStatusOf, idleDelivered, roomStatusOf } from '../../../shared/room-status.js'
+import { chatStatusOf, idleDelivered, roomBusy, roomStatusOf } from '../../../shared/room-status.js'
+import { PAUSE_REASON } from '../../../shared/states.js'
 import { needsAction } from '../needs.js'
-import { CHAT_STATE_WORD, ROOM_STATE_WORD } from '../room/status-words.js'
+import { CHAT_STATE_WORD, ROOM_STATE_WORD, needWord } from '../room/status-words.js'
 
 // 岛屿状态机：状态键共享，工作室和聊天室各自读自己的词表。
 export const ISLAND_STATUS = Object.freeze({
@@ -27,11 +28,7 @@ export const ISLAND_STATUS = Object.freeze({
   }),
 })
 
-export const islandWorking = room => (
-  room?.working === true ||
-  (Array.isArray(room?.busyMembers) ? room.busyMembers.length > 0 : false) ||
-  ['selecting', 'running', 'summarizing', 'thinking'].includes(chatStatusOf(room))
-)
+export const islandWorking = room => roomBusy(room)
 
 const studioState = room => {
   const status = roomStatusOf(room)
@@ -40,7 +37,7 @@ const studioState = room => {
   if (status === 'stopped') return 'stopped'
   // 人自己按的暂停才是“已暂停”；审批、提问、出错这类暂停有更准的词，不该被它盖掉。
   if (status === 'paused') {
-    if (room?.pauseReason !== 'user' && waiting) return 'waiting'
+    if (room?.pauseReason !== PAUSE_REASON.user && waiting) return 'waiting'
     return 'paused'
   }
   // 只要这一轮还在跑，就不是“空闲中”；没有当前回合时让岛显示当前阶段。
@@ -67,22 +64,10 @@ const chatState = room => {
 // “等你决定”只留给真需要人拍板的分叉；阻塞、退回、合并冲突各有自己的词。
 const waitingWordOf = need => {
   if (need === null || need === undefined) return null
-  switch (need.kind) {
-    case 'decision': return '等你决定'
-    case 'question': return '待回答'
-    case 'approval': return '待确认'
-    case 'blocked': return '停住了'
-    case 'rework': return '待重做'
-    case 'merge': return '合并冲突'
-    case 'parallel': return '卡住了'
-    case 'review-timeout': return '验收没完成'
-    case 'stalled': return '停住了'
-    case 'connection': return '连接断了'
-    case 'mcp': return '连接中断'
-    case 'budget': return '额度用完了'
-    case 'error': return need.label || '出错了'
-    default: return need.label || null
-  }
+  // 成员出错时服务端会说清是谁、为什么，原话优先于通用词。
+  if (need.kind === 'error' && typeof need.label === 'string' && need.label !== '') return need.label
+  // 其余待办的说法只有一份（shared/product-copy.js 的 NEED_WORD），行和岛只是预算不同。
+  return needWord(need.kind, 'island') ?? need.label ?? null
 }
 
 export const islandStatusOf = (room, kind = 'studio') => {

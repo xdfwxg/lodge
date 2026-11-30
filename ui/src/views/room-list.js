@@ -2,7 +2,7 @@ import { chatStatusOf, idleDelivered } from '../../../shared/room-status.js'
 import { CHAT_STATUS } from '../../../shared/states.js'
 import { stripAttachmentTags } from '../../../shared/attachments.js'
 import { hasNeedsAction, needsAction } from '../needs.js'
-import { CHAT_STATE_WORD, DELIVERED_WORD, ROOM_STATE_WORD } from '../room/status-words.js'
+import { CHAT_STATE_WORD, DELIVERED_WORD, ROOM_STATE_WORD, needWord } from '../room/status-words.js'
 
 const lastAtOf = room => (room.messages ?? [])
   .reduce((max, message) => Math.max(max, message.ts ?? 0), 0) || room.completedAt || 0
@@ -64,29 +64,12 @@ export const toneOf = room => {
   return room.live === true ? 'active' : 'idle'
 }
 
-const NEEDS_META = {
-  result: '看结果',
-  signoff: '验收通过',
-  review: '验收员在看',
-  decision: '待拍板',
-  question: '待回答',
-  rework: '待重做',
-  merge: '待处理冲突',
-  parallel: '待处理',
-  approval: '待确认',
-  idle: '可以继续',
-  error: '没做成',
-  budget: '额度用完',
-  mcp: '连接中断',
-  connection: '连接中断',
-  blocked: '待处理',
-}
 
 // The row only shows a status word when the room needs you. Complete and live
 // rooms stay quiet; the dot carries their state and the accessible label says it.
 export const metaOf = room => {
   const needs = needsAction(room)
-  return room.archivedAt || needs === null ? '' : NEEDS_META[needs.kind] ?? '待处理'
+  return room.archivedAt || needs === null ? '' : needWord(needs.kind, 'row') ?? '待处理'
 }
 
 const stateLabelOf = room => {

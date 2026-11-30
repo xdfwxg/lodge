@@ -1,4 +1,5 @@
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { inputLocked } from '../../../shared/room-status.js'
 import { Composer } from '../composer.js'
 import { BodySwapDialog } from '../room/body-swap-dialog.js'
 import { StatePanel } from '../state-panel.js'
@@ -168,7 +169,7 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
   }, [])
 
   // 人自己按的暂停不是锁：想说“继续”或下一句，直接在输入框里说。
-  const locked = room.state === 'stopped' || (room.state === 'paused' && room.pauseReason !== 'user')
+  const locked = inputLocked(room)
   const members = useMemo(() => {
     if (Array.isArray(room.members) && room.members.length > 0) return room.members
     return state.roles ?? []
@@ -366,10 +367,10 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
           brand: room.lodge === true,
           onSent: followBottom,
           // 人自己按的暂停不换文案：岛已经说了“已暂停”，输入框就是他平时说话的地方。
-          placeholder: room.state === 'paused' && room.pauseReason !== 'user'
-            ? '已暂停 · 先处理上面的事'
-            : room.state === 'stopped'
-              ? '已停止 · 不会再派新活'
+          placeholder: room.state === 'stopped'
+            ? '已停止 · 不会再派新活'
+            : inputLocked(room)
+              ? '已暂停 · 先处理上面的事'
               : composerPlaceholder,
           disabled: state.phase === 'loading' || locked,
           stopControl,

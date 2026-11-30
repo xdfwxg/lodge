@@ -1,3 +1,4 @@
+import { isExecutor } from '../../room-members.js'
 import { fail, ok } from '../../result.js'
 import { APPROVAL_STATE, PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 import { roomModeOfRoom } from '../../rooms/kinds.js'
@@ -66,7 +67,7 @@ export const createBodySwap = ({ store, engine, emit }) => {
     spec.mcp = grantBrowserToAll([{ mcp: spec.mcp }])[0].mcp
     const writes = member.permissions?.write === true || member.permissions?.exec === true
     const desktopRoom = room.workspace?.capabilities?.desktop === true
-    const allowedExtra = grant => desktopRoom && (member.roleKind === 'executor' || member.role === 'worker') && grant?.server === DESKTOP_MCP_SERVER_NAME
+    const allowedExtra = grant => desktopRoom && isExecutor(member) && grant?.server === DESKTOP_MCP_SERVER_NAME
     if ((member.role === 'lead' || member.role === 'verifier' || writes) && spec.mcp.some(grant => !isBrowserGrant(grant) && !allowedExtra(grant))) {
       return fail('invalid', '有写或执行权的成员只能用只读浏览器，不能挂其他外部工具。')
     }

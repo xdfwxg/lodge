@@ -162,3 +162,16 @@ test('base HTTP paths stay inside the base adapter', () => {
   const engine = readFileSync(new URL('../engine.js', import.meta.url), 'utf8')
   assert.doesNotMatch(engine, /\/api\//, 'engine.js knows a base HTTP path')
 })
+
+test('only the store opens the database', () => {
+  // 一个库一个打开者：多开一个就又有了第二份写入路径，事务和往返视图都守不住。
+  const openers = walk('.').filter(file => (
+    file.endsWith('.js') &&
+    !file.endsWith('.test.js') &&
+    /from\s+['"](?:node:sqlite|better-sqlite3)['"]/.test(readFileSync(join(root, file), 'utf8'))
+  ))
+  const allowed = new Set(['store.js', 'data-recovery.js'])
+  const extra = openers.filter(file => !allowed.has(file))
+  assert.deepEqual(extra, [], `数据库只允许 store.js 和 data-recovery.js 打开：${extra.join('、')}`)
+  assert.deepEqual([...allowed].filter(file => !openers.includes(file)), [], '登记的两个打开者必须真的还在打开')
+})

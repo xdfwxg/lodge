@@ -1,4 +1,5 @@
 import * as log from '../log.js'
+import { isExecutor } from '../room-members.js'
 import { createHash } from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs'
@@ -70,12 +71,14 @@ const git = (cwd, args) => execFileSync('git', [...GIT_RAW_PATH, ...args], {
   stdio: ['ignore', 'pipe', 'pipe'],
 })
 
+// 读 git 可能失败：失败要能认出来。以前失败返回空字符串，调用方把“读不到”当成“干净/
+// 没改动”，于是合并冲突会在读不到工作区时被当成已经解决。现在带一个 ok 标记。
 const gitAsync = async (args, cwd) => {
   try {
     const { stdout } = await exec('git', [...GIT_RAW_PATH, ...args], { cwd: requirePath(cwd), timeout: 20_000, maxBuffer: MAX_BUFFER })
-    return stdout
+    return { ok: true, stdout }
   } catch (error) {
-    return typeof error?.stdout === 'string' ? error.stdout : ''
+    return { ok: false, stdout: typeof error?.stdout === 'string' ? error.stdout : '' }
   }
 }
 
@@ -278,7 +281,7 @@ export const prepareRoom = ({ source, short, members }) => {
     }
     for (const member of members) {
       const path = join(base, member.id)
-      if (member.role === 'worker') {
+      if (isExecutor(member)) {
         const branch = `crew/${short}/${member.id}`
         git(source, ['worktree', 'add', '-b', branch, path, 'HEAD'])
         ensureLocalExcludes(path, base)
@@ -304,7 +307,7 @@ export const prepareRoom = ({ source, short, members }) => {
       stripTrackedSecrets(path)
       byMember[member.id] = { path, kind: 'clone' }
     }
-    const workers = members.filter(member => member.role === 'worker')
+    const workers = members.filter(isExecutor)
     // 多执行官时，房间的交付目录是集成 worktree；各执行分支合并到这里，源仓库主分支不动。
     let integration = null
     if (workers.length > 1) {
@@ -352,7 +355,7 @@ export const addMember = ({ room, member }) => {
   mkdirSync(base, { recursive: true })
   enableWorktreeConfig(source)
   let branch = null
-  if (member.role === 'worker') {
+  if (isExecutor(member)) {
     branch = `crew/${short}/${member.id}`
     // 同一成员被移除后再加回来时，旧分支还在；先清掉，否则 worktree add -b 会失败。
     try {
@@ -375,7 +378,7 @@ export const addMember = ({ room, member }) => {
   return {
     path,
     branch,
-    kind: member.role === 'worker' ? 'worktree' : member.role === 'verifier' ? 'verify' : 'clone',
+    kind: isExecutor(member) ? 'worktree' : member.role === 'verifier' ? 'verify' : 'clone',
     port: nextMemberPort(room),
     environment: syncLocalEnvironment(source, path, { copyEnv: member.role !== 'verifier' }),
   }
@@ -623,7 +626,10 @@ export const pruneMembers = room => {
       try {
         rmSync(target, { recursive: true, force: true })
         removed = true
-      } catch {}
+      } catch (error) {
+        // 清理失败不吞：留下来的副本是磁盘上的孤儿，下次只能靠人找。
+        log.warn(`workspace cleanup failed: ${target} ${error?.message ?? error}`)
+      }
     }
     if (removed) pruned.add(member)
   }
@@ -640,7 +646,9 @@ export const cleanupRoom = ({ source, workspaces }) => {
     if (item.kind === 'worktree' || item.kind === 'verify') {
       try {
         git(source, ['worktree', 'remove', '--force', item.path])
-      } catch {}
+      } catch (error) {
+        log.warn(`worktree remove failed: ${item.path} ${error?.message ?? error}`)
+      }
     } else {
       rmSync(item.path, { recursive: true, force: true })
     }
@@ -662,11 +670,11 @@ export const cleanupRoom = ({ source, workspaces }) => {
 export const rangeChanges = async ({ path, base }) => {
   if (typeof base !== 'string' || base === '') return { diff: '', files: [] }
   const scope = diffScope
-  const diff = await gitAsync(['diff', `${base}..HEAD`, '--no-color', '--relative', '--', ...scope], path)
-  const files = (await gitAsync(['diff', '--name-only', '--relative', `${base}..HEAD`, '--', ...scope], path))
-    .split('\n')
-    .filter(Boolean)
-  return { diff: clip(diff), files }
+  const read = await gitAsync(['diff', `${base}..HEAD`, '--no-color', '--relative', '--', ...scope], path)
+  if (!read.ok) return { diff: '', files: [], unread: true }
+  const listing = await gitAsync(['diff', '--name-only', '--relative', `${base}..HEAD`, '--', ...scope], path)
+  if (!listing.ok) return { diff: '', files: [], unread: true }
+  return { diff: clip(read.stdout), files: listing.stdout.split('\n').filter(Boolean) }
 }
 
 // 阶段起点没记下来时的兜底：执行官自己的候选提交里改了哪些文件。
@@ -696,21 +704,29 @@ export const changedFilesSince = ({ path, base }) => {
 export const changes = async ({ path }) => {
   // 房间自己的运行记录与本地环境不是交付内容，不进入验收 diff。
   const scope = diffScope
-  const status = (await gitAsync(['status', '--porcelain', '--', ...scope], path)).trim()
+  const readStatus = await gitAsync(['status', '--porcelain', '--', ...scope], path)
+  // 读不到工作区不是“干净”：调用方要能据此停下，不能把没读到当成没改动。
+  if (!readStatus.ok) return { diff: '', status: '', note: '读不到工作区', files: [], unread: true }
+  const status = readStatus.stdout.trim()
   if (status === '') return { diff: '', status: '', note: '', files: [] }
 
-  const inside = (await gitAsync(['rev-parse', '--is-inside-work-tree'], path)).trim()
+  const readInside = await gitAsync(['rev-parse', '--is-inside-work-tree'], path)
+  const inside = readInside.ok ? readInside.stdout.trim() : ''
   if (inside !== 'true') return { diff: '', status, note: '工作文件夹不是 git 仓库，无法生成 diff', files: [] }
 
-  let diff = await gitAsync(['diff', 'HEAD', '--no-color', '--relative', '--', ...scope], path)
-  const tracked = (await gitAsync(['diff', 'HEAD', '--name-only', '--relative', '--', ...scope], path))
-    .split('\n')
-    .filter(Boolean)
-  const untracked = (await gitAsync(['ls-files', '--others', '--exclude-standard', '--', ...scope], path))
-    .split('\n')
-    .filter(Boolean)
+  const readDiff = await gitAsync(['diff', 'HEAD', '--no-color', '--relative', '--', ...scope], path)
+  const readTracked = await gitAsync(['diff', 'HEAD', '--name-only', '--relative', '--', ...scope], path)
+  const readUntracked = await gitAsync(['ls-files', '--others', '--exclude-standard', '--', ...scope], path)
+  // 任何一次读失败都不算“读到了”：漏掉一半改动和完全没读到一样危险。
+  if (!readDiff.ok || !readTracked.ok || !readUntracked.ok) {
+    return { diff: '', status, note: '读不到工作区', files: [], unread: true }
+  }
+  let diff = readDiff.stdout
+  const tracked = readTracked.stdout.split('\n').filter(Boolean)
+  const untracked = readUntracked.stdout.split('\n').filter(Boolean)
   for (const file of untracked.slice(0, 20)) {
-    diff += await gitAsync(['diff', '--no-index', '--no-color', '/dev/null', file], path)
+    const readFile = await gitAsync(['diff', '--no-index', '--no-color', '/dev/null', file], path)
+    diff += readFile.stdout
   }
   const note = untracked.length > 20 ? `未跟踪文件 ${untracked.length} 个，diff 只取前 20 个` : ''
   return { diff: clip(diff), status, note, files: [...new Set([...tracked, ...untracked])].slice(0, 200) }

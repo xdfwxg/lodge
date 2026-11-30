@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  extractJudgmentJson, gateResultOf, judgmentAnchorOf, judgmentFromGate, judgmentOf, normalizeJudgment, plannerDecisionOf, validateJudgment, verdictPassed,
+  extractJudgmentJson, gateResultOf, judgmentAnchorOf, judgmentFromGate, judgmentOf, normalizeJudgment, plannerDecisionOf, validateJudgment, verdictDecisionOf, verdictInputError, verdictPassed,
 } from './judgment.js'
 
 const verdict = (text, extra = {}) => normalizeJudgment({ type: 'verdict', text, stage: 1, evidenceId: 'e1', actorId: 'v1', ...extra })
@@ -290,4 +290,38 @@ test('a judgment written in Chinese is understood, not silently dropped', () => 
     coverageGaps: [],
   })
   assert.deepEqual(judgment.judgments, [{ clauseId: 'c1', decision: 'pass', evidence: '例子通过' }])
+})
+
+test('a reject must land on a row that will survive normalisation', () => {
+  const gate = input => verdictInputError({ decision: 'REJECT', reason: '不行', ...input })
+  // 空行会被归一化丢掉：工具收下它、业务就只剩一条没有落点的退回。
+  assert.match(gate({ judgments: [{ decision: 'fail' }] }) ?? '', /落到一处会失败/)
+  assert.match(gate({ coverageGaps: [{ clauseId: 'c1' }] }) ?? '', /落到一处会失败/)
+  // 写全了的照样收。
+  assert.equal(gate({ judgments: [{ decision: 'fail', clauseId: 'c1', evidence: '读起来像模板' }] }), null)
+  assert.equal(gate({ coverageGaps: [{ clauseId: 'c1', why: '没有检查盯语气' }] }), null)
+})
+
+test('the decision spellings are the same ones the tool prints', () => {
+  assert.equal(verdictDecisionOf('接受'), 'PASS')
+  assert.equal(verdictDecisionOf('通过'), 'PASS')
+  assert.equal(verdictDecisionOf('失败'), 'REJECT')
+  assert.equal(verdictDecisionOf('随便'), null)
+})
+
+test('note is accepted as the reason, like the tool’s schema says', () => {
+  assert.equal(verdictInputError({
+    decision: 'PASS',
+    note: '看过一遍',
+    outsideDiff: '无',
+    coverage: [{ item: 'a', evidence: 'b' }],
+  }), null)
+})
+
+test('a note-only verdict is built by the business too, not just accepted by the tool', () => {
+  const judgment = judgmentFromGate({
+    type: 'verdict',
+    input: { decision: 'PASS', note: '看过一遍', outsideDiff: '无', coverage: [{ item: 'a', evidence: 'b' }] },
+  })
+  assert.equal(judgment?.reason, '看过一遍')
 })

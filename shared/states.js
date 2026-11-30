@@ -194,6 +194,7 @@ export const ATTENTION_KIND = Object.freeze({
 })
 
 export const PAUSE_REASON = Object.freeze({
+  user: 'user',
   member_error: 'member_error',
   approval: 'approval',
   budget: 'budget',

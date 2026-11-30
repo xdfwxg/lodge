@@ -23,11 +23,22 @@ const mergeMessages = (fresh = [], local = []) => {
   return [...byId.values()].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || (a.ts ?? 0) - (b.ts ?? 0))
 }
 
+// 房间带写入版本（store 的乐观并发版本）。快照和实时事件会乱序到达：
+// 版本更旧的那份只补消息，不覆盖字段——否则先发的请求后到，界面会退回旧状态。
+export const roomIsStale = (incoming, local) => {
+  const next = Number(incoming?.version)
+  const current = Number(local?.version)
+  return Number.isFinite(next) && Number.isFinite(current) && next < current
+}
+
 export const mergeRoomSnapshot = (localRooms, freshRooms) => {
   const byId = new Map((localRooms ?? []).map(room => [room.id, room]))
   return (freshRooms ?? []).map(fresh => {
     const local = byId.get(fresh.id)
-    return local === undefined ? fresh : { ...fresh, messages: mergeMessages(fresh.messages, local.messages) }
+    if (local === undefined) return fresh
+    const messages = mergeMessages(fresh.messages, local.messages)
+    // 旧的快照：字段用手里更新过的，只补消息。
+    return roomIsStale(fresh, local) ? { ...local, messages } : { ...fresh, messages }
   })
 }
 
@@ -111,6 +122,9 @@ export function createStore() {
   }
 
   const acceptRoom = room => {
+    const local = state.rooms.find(item => item.id === room.id)
+    // 迟到的事件比手里的旧：整条丢掉，等下一次真正更新的事件。
+    if (roomIsStale(room, local)) return
     const known = state.rooms.some(item => item.id === room.id)
     const rooms = known
       ? state.rooms.map(item => (item.id === room.id
@@ -136,16 +150,17 @@ export function createStore() {
       const data = await response.json()
       if (stopped || data?.room?.id !== roomId) return
       for (const message of data.room.messages ?? []) seen.add(message.id)
-      const rooms = state.rooms.map(room => (
-        room.id === roomId
-          ? {
-            ...room,
-            ...data.room,
-            brief: data.room.brief ?? room.brief,
-            rounds: data.room.rounds ?? room.rounds,
-          }
-          : room
-      ))
+      const rooms = state.rooms.map(room => {
+        if (room.id !== roomId) return room
+        // 详情请求比手里的实时事件旧：只补历史消息，字段保持更新过的那份。
+        if (roomIsStale(data.room, room)) return { ...room, messages: data.room.messages ?? room.messages }
+        return {
+          ...room,
+          ...data.room,
+          brief: data.room.brief ?? room.brief,
+          rounds: data.room.rounds ?? room.rounds,
+        }
+      })
       patch({ rooms })
     } catch {
       // 详情取不到就先用摘要渲染；下一次打开或重连还会再取。

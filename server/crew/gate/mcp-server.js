@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { normalizeAskDecision } from '../../../shared/decision.js'
+import { verdictDecisionOf, verdictInputError } from '../../../shared/judgment.js'
+import { clauseIdOf, coverageTextMatches } from '../../../shared/contract.js'
 import { normalizeCrewProposal } from '../../../shared/crew-proposal.js'
 import { commandSyntaxErrorOf } from '../checks/command-syntax.js'
 import { randomUUID } from 'node:crypto'
@@ -25,19 +27,6 @@ const gateContextOf = () => {
   }
 }
 
-const normalizeCoverage = value => String(value ?? '')
-  .normalize('NFKC')
-  .toLowerCase()
-  .replace(/[\s`*_#~\-—–·.,，。；;：:!?！？、'"“”‘’()（）[\]【】{}「」《》<>/\\|]+/g, '')
-
-const sameRequirement = (entry, statement) => {
-  const item = normalizeCoverage(entry?.item)
-  const target = normalizeCoverage(statement)
-  return item.length >= 2 && target.length >= 2 && (item.includes(target) || target.includes(item))
-}
-
-const coverageIdOf = value => String(value ?? '').trim().toLowerCase()
-  .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
 
 // 契约要求里没被覆盖的那几条：id 对得上，或说的话对得上，都算覆盖。
 // 只要求覆盖“平台判不了”的那几条：判得了的要求不用验收员复述，平台自己的事实更强。
@@ -46,8 +35,8 @@ const missingRequirementsOf = (context, coverage) => {
   return (Array.isArray(context?.requirements) ? context.requirements : [])
     .filter(requirement => requirement?.needsYou !== false)
     .filter(requirement => !entries.some(entry => {
-    const id = coverageIdOf(entry?.clauseId)
-    return (id !== '' && id === coverageIdOf(requirement.id)) || sameRequirement(entry, requirement.statement)
+    const id = clauseIdOf(entry?.clauseId)
+    return (id !== '' && id === clauseIdOf(requirement.id)) || coverageTextMatches(entry, requirement.statement)
   }))
 }
 
@@ -514,13 +503,6 @@ const toolOk = (id, text, structuredContent) => reply(id, {
   structuredContent,
 })
 
-const verdictDecision = value => {
-  const raw = String(value ?? '').trim().toUpperCase()
-  if (raw === 'PASS' || raw === '通过') return 'PASS'
-  if (raw === 'REJECT' || raw === '不通过') return 'REJECT'
-  return null
-}
-
 const plannerDecision = value => {
   const raw = String(value ?? '').trim().toLowerCase()
   if (raw === 'rework' || raw === '返工' || raw === '重做') return 'rework'
@@ -630,25 +612,14 @@ const callTool = (id, params) => {
   const reason = String(args.reason ?? args.note ?? '').trim()
   if (reason === '') return toolFailure(id, '缺少 reason：请用一句话说明判定依据。')
   if (name === 'submit_verdict') {
-    const decision = verdictDecision(args.decision)
-    if (decision === null) return toolFailure(id, 'decision 只能是 通过 / 不通过。')
+    // 判定规则只有一份（shared/judgment.js）：工具收下的，业务也一定收下。
+    // 这里只多做一件工具特有的事：按 .crew/gate-context.json 核对契约要求有没有被覆盖。
+    const error = verdictInputError(args)
+    if (error !== null) return toolFailure(id, error)
+    const decision = verdictDecisionOf(args.decision)
     const outsideDiff = typeof args.outsideDiff === 'string' ? args.outsideDiff.trim() : ''
-    if (decision === 'PASS' && outsideDiff === '') {
-      return toolFailure(id, '通过要写一条 diff 之外的风险；没有就写「无」。')
-    }
     if (decision === 'PASS') {
       const raw = Array.isArray(args.coverage) ? args.coverage : []
-      const valid = raw.filter(item => (
-        item !== null &&
-        typeof item === 'object' &&
-        typeof item.item === 'string' &&
-        item.item.trim() !== '' &&
-        typeof item.evidence === 'string' &&
-        item.evidence.trim() !== ''
-      ))
-      if (raw.length === 0 || valid.length !== raw.length) {
-        return toolFailure(id, '通过必须带 coverage：逐条写清目标或交付物里的要求原文（item）和你实际读过的文件、跑过的检查或看到的结果（evidence）。')
-      }
       const context = gateContextOf()
       if (context !== null) {
         const missing = missingRequirementsOf(context, raw)
@@ -661,37 +632,14 @@ const callTool = (id, params) => {
       }
     }
     const findings = Array.isArray(args.findings) ? args.findings.slice(0, 10) : []
-    const blocking = findings.filter(item => (
-      item !== null &&
-      typeof item === 'object' &&
-      (item.severity === 'blocker' || item.severity === 'major') &&
-      typeof item.check === 'string' &&
-      item.check.trim() !== ''
-    ))
-    if (decision === 'REJECT' && blocking.length === 0) {
-      return toolFailure(id, '不通过至少要有一条带 check 的 blocker/major：check 写你实际跑的哪条检查或目标哪一行会因它失败。只有 minor 的问题请判通过。')
-    }
-    if (decision === 'PASS' && blocking.length > 0) {
-      return toolFailure(id, '判通过不能同时带 blocker/major；要么改成不通过，要么先把问题降级并写清理由。')
-    }
-    const protectedRaw = Array.isArray(args.protectedFiles)
+    const protectedFiles = Array.isArray(args.protectedFiles)
       ? args.protectedFiles
         .filter(item => typeof item === 'string' && item.trim() !== '')
         .map(item => item.trim().replaceAll('\\', '/').replace(/^\.\//, ''))
       : []
-    if (protectedRaw.length > 20) {
-      return toolFailure(id, '受保护文件超过 20 个，无法逐条确认；先缩小改动范围。')
-    }
-    const protectedFiles = protectedRaw
     let visual
     if (args.visual !== undefined) {
       const raw = args.visual
-      if (raw === null || typeof raw !== 'object' || typeof raw.seen !== 'boolean') {
-        return toolFailure(id, 'visual 必须包含 seen（true/false）；colors、contrast 用平台给的整数。')
-      }
-      if (raw.seen === false && (raw.colors !== undefined || raw.contrast !== undefined)) {
-        return toolFailure(id, '看不到画面时不要填写 colors/contrast；seen:false 只说明没核对。')
-      }
       visual = {
         seen: raw.seen,
         ...(Number.isInteger(raw.colors) && raw.colors >= 0 ? { colors: raw.colors } : {}),

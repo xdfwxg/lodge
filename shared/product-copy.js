@@ -1,5 +1,33 @@
-// 用户能看到的词只有这一套。新增状态先加进 STATUS_LABELS，再写进界面。
-export const STATUS_LABELS = Object.freeze([
+// 每种待办在两种预算下的说法：侧栏行里短，岛上可以是一句。状态词表从这张表派生，
+// 同一个理由只有一处叫法（以前行和岛各维护一张表，“额度用完 / 额度用完了”就是这么漂的）。
+export const NEED_WORD = Object.freeze({
+  decision: Object.freeze({ row: '待拍板', island: '等你决定' }),
+  question: Object.freeze({ row: '待回答', island: '待回答' }),
+  approval: Object.freeze({ row: '待确认', island: '待确认' }),
+  blocked: Object.freeze({ row: '停住了', island: '停住了' }),
+  rework: Object.freeze({ row: '待重做', island: '待重做' }),
+  merge: Object.freeze({ row: '合并冲突', island: '合并冲突' }),
+  parallel: Object.freeze({ row: '卡住了', island: '卡住了' }),
+  'review-timeout': Object.freeze({ row: '验收没完成', island: '验收没完成' }),
+  stalled: Object.freeze({ row: '停住了', island: '停住了' }),
+  connection: Object.freeze({ row: '连接断了', island: '连接断了' }),
+  mcp: Object.freeze({ row: '连接中断', island: '连接中断' }),
+  budget: Object.freeze({ row: '额度用完', island: '额度用完了' }),
+  error: Object.freeze({ row: '没做成', island: '没做成' }),
+  result: Object.freeze({ row: '看结果', island: '看结果' }),
+  signoff: Object.freeze({ row: '验收通过', island: '验收通过' }),
+  review: Object.freeze({ row: '验收员在看', island: '验收员在看' }),
+  idle: Object.freeze({ row: '可以继续', island: '可以继续' }),
+})
+
+export const needWord = (kind, surface = 'island') => {
+  const entry = NEED_WORD[kind]
+  if (entry === undefined) return null
+  return entry[surface] ?? entry.island
+}
+
+// 房间自己的状态词：与待办无关的那几个。
+const STATE_WORDS = Object.freeze([
   '待处理',
   '正在请人',
   '进行中',
@@ -9,19 +37,14 @@ export const STATUS_LABELS = Object.freeze([
   '已暂停',
   '已停止',
   '已归档',
-  '待确认',
-  '待拍板',
   '聊到这儿了',
-  '待回答',
-  '待重做',
-  '待处理冲突',
-  '验收员在看',
-  '验收通过',
-  '看结果',
-  '可以继续',
-  '没做成',
-  '连接中断',
 ])
+
+// 用户能看到的词只有这一套：状态词 + 每种待办的两种说法，去重后一份。
+export const STATUS_LABELS = Object.freeze([...new Set([
+  ...STATE_WORDS,
+  ...Object.values(NEED_WORD).flatMap(entry => [entry.row, entry.island]),
+])])
 
 // 主界面不出现的内部词。中文按包含匹配，英文按整词匹配。
 const CJK_TERMS = ['席位', '引擎', '基座', '产物', '返工', '审批', '编排']

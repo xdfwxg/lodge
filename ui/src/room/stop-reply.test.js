@@ -106,3 +106,14 @@ test('an open handoff keeps the stop square even when the base reports nobody wo
   assert.equal(turnRunning(room({ busyMembers: [], assignments: [{ status: 'working', toMemberId: 'executor' }] })), true)
   assert.equal(turnRunning(room({ busyMembers: [], assignments: [{ status: 'sent', toMemberId: 'executor' }] })), true)
 })
+
+test('a room whose runtime dropped is not "running": no stop square when nothing can be stopped', async () => {
+  const { turnRunning } = await load()
+  assert.equal(turnRunning({ state: 'active', live: false, chat: { running: true } }), false)
+  assert.equal(turnRunning({ state: 'active', live: false, busyMembers: [{ id: 'a' }] }), false)
+})
+
+test('choosing tonight’s cast has no stop square: there is no turn to stop', async () => {
+  const { turnRunning } = await load()
+  assert.equal(turnRunning({ state: 'active', live: true, chat: { running: false, phase: 'selecting' } }), false)
+})

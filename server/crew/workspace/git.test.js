@@ -566,3 +566,11 @@ test('a local submodule is reported as a gitlink, not followed into its files', 
     rmSync(subRepo, { recursive: true, force: true })
   }
 })
+
+test('a failed git read is reported as unread, not as a clean worktree', async () => {
+  const { changes } = await import('./git.js')
+  // 不存在的目录：git 读不出来。以前会静默返回空状态，看起来像“没有改动”。
+  const state = await changes({ path: '/nonexistent/lodge-unread-probe' })
+  assert.equal(state.unread, true)
+  assert.equal(state.status, '')
+})

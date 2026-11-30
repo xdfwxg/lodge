@@ -3,6 +3,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { join, resolve } from 'node:path'
 import { ROOM_CHAT_BULLETIN } from '../server/crew/room-chat.js'
+import { isExecutor } from '../server/crew/room-members.js'
 import { pickChatRoom } from './eval-chat-room.mjs'
 
 const baseUrl = process.env.CREW_BASE_URL ?? 'http://127.0.0.1:8799'
@@ -37,7 +38,7 @@ const visible = publicRooms.find(item => item.id === room.id)
 if (visible === undefined) throw new Error(`房间 ${room.id} 不在 Lodge 状态里`)
 const members = (room.members ?? []).map(member => member.body?.ref).filter(ref => typeof ref === 'string' && ref !== '')
 const lead = (room.members ?? []).find(member => member.role === 'lead' || member.roleKind === 'planner')
-const executor = (room.members ?? []).find(member => member.roleKind === 'executor' || member.role === 'worker')?.name
+const executor = (room.members ?? []).find(isExecutor)?.name
 if (typeof executor !== 'string' || executor === '') throw new Error('房间没有执行者 handle')
 
 let group = null

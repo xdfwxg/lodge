@@ -72,14 +72,11 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     const targets = assignees.length > 0 ? assignees : workerIds(room)
     if (targets.length > 0) {
       const missed = missingClaims
-      store.appendMessage(roomId, {
-        kind: 'system',
-        text: [
-          ...(missed.length === 0 ? [] : [`这一步还有要求没被认领：${missed.join('、')}；`]),
-          ...(unchecked.length === 0 ? [] : [`这几条要求还没有检查：${unchecked.join('、')}；`]),
-          '已让执行官补交。',
-        ].join(''),
-      })
+      const preamble = [
+        ...(missed.length === 0 ? [] : [`这一步还有要求没被认领：${missed.join('、')}；`]),
+        ...(unchecked.length === 0 ? [] : [`这几条要求还没有检查：${unchecked.join('、')}；`]),
+      ].join('')
+      // 先把账记上，再真的送出去；送没送到决定这条系统消息怎么说。
       store.updateRound(roomId, current => {
         current.claimNudges = { ...(current.claimNudges ?? {}), [stageIndex]: nudges + 1 }
         return { events: [{ type: 'review.claims_missing', payload: { stage: stageIndex, unclaimed: missed, unchecked } }] }
@@ -90,9 +87,23 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         '确实没做到的，说明卡在哪，不要硬认领，也不要硬凑检查。',
         INTERNAL_PROMPT_MARKER,
       ].join('\n')
+      let delivered = 0
       for (const worker of targets) {
-        void Promise.resolve(sendToMember(worker, text, { intent: 'rework' })).catch(() => {})
+        try {
+          await Promise.resolve(sendToMember(worker, text, { intent: 'rework' }))
+          delivered += 1
+        } catch {
+          // 送不到就不说“已让补交”：房间只写它真做的事。
+        }
       }
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: delivered === targets.length
+          ? `${preamble}已让执行官补交。`
+          : delivered > 0
+            ? `${preamble}已让 ${delivered}/${targets.length} 位执行官补交，其余的没送到。`
+            : `${preamble}文书没送到执行官；下一步等重试。`,
+      })
       return { requested: false, stage: stageIndex, reason: 'handoff', unclaimed: missed, unchecked }
     }
   }

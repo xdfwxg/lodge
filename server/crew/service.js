@@ -221,6 +221,8 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
     } catch (error) {
       return fail('unavailable', `读不到冲突目录：${error?.message ?? error}`)
     }
+    // 读不到工作区不等于“冲突已解决”：fail closed，人再点一次就行。
+    if (state?.unread === true) return fail('unavailable', '读不到冲突目录里的改动；稍后重试')
     const status = typeof state?.status === 'string' ? state.status.trim() : ''
     const diff = typeof state?.diff === 'string' ? state.diff : ''
     if (/^(UU|AA|DD|AU|UA|DU|UD) /m.test(status)) return fail('conflict', '还有没解决的冲突文件')

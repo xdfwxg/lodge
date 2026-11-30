@@ -1,3 +1,4 @@
+import { isExecutor } from '../room-members.js'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { copyWorkspace } from './fs.js'
@@ -87,7 +88,7 @@ export const prepareRoom = ({ source, short, members }) => {
 }
 
 export const addMember = ({ room, member }) => {
-  if (member.role === 'worker') throw new Error('普通目录原地修改只能有一个执行官')
+  if (isExecutor(member)) throw new Error('普通目录原地修改只能有一个执行官')
   const source = room?.sourceRepo
   const used = Math.max(0, ...Object.values(room?.ports ?? {}).filter(value => Number.isFinite(value)))
   if (member.role === 'verifier' || member.role === 'lead') {

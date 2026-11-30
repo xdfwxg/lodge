@@ -17,7 +17,10 @@ export const leadMemberOf = room => {
     ?? null
 }
 
-export const workerMembers = room => (room?.members ?? []).filter(member => kindOf(member) === 'executor')
+// “这位是不是执行官”只有这一处判断（roleKind 优先，老数据退回 role）。
+export const isExecutor = member => kindOf(member) === 'executor'
+
+export const workerMembers = room => (room?.members ?? []).filter(isExecutor)
 
 export const verifierMembers = room => (room?.members ?? []).filter(member => kindOf(member) === 'verifier')
 

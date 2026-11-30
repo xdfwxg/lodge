@@ -1,6 +1,6 @@
 import { Fragment, createElement as h } from 'react'
 import { GoalIslandHeader } from '../../goal-island/adapter.js'
-import { roomStatusOf, roundStatusOf } from '../../../../shared/room-status.js'
+import { idleDelivered, roomStatusOf, roundStatusOf } from '../../../../shared/room-status.js'
 import { ROUND_STATUS } from '../../../../shared/states.js'
 import { PausedPanel } from '../paused-panel.js'
 import { StudioTranscript } from './transcript.js'
@@ -119,7 +119,7 @@ export const studioView = {
   },
   presence: () => null,
   // 只有交付过的一轮，输入框才是下一轮的目标；停下的一轮，下一句是接着这一轮说。
-  canStartRound: ({ room }) => roomStatusOf(room) === 'idle' && roundStatusOf(room) === ROUND_STATUS.completed,
+  canStartRound: ({ room }) => idleDelivered(room),
   composerPlaceholder: ({ room, members }) => {
     if (roundStatusOf(room) === ROUND_STATUS.stopped) return '接着这一轮说点什么…'
     if (roomStatusOf(room) === 'idle') return '说说下一轮要做什么…'

@@ -36,15 +36,30 @@ const repairFilesFor = ({ scope, root }) => (Array.isArray(scope) ? scope : [])
   .filter(file => file !== '' && !file.startsWith('..') && !isAbsolute(file))
 
 // 返回这位执行官这一步允许改的相对路径；null 表示不限制。
+// 这一拍谁拿到哪一块：并行按包顺序一一对应，一个人时拿走该步全部包。
+// 写边界和交接账本（clauseIds）共用这一个映射，避免人和包错位。
+export const packageOfWorker = ({ packages, assignees, memberId }) => {
+  const list = Array.isArray(packages) ? packages.filter(Boolean) : []
+  if (list.length === 0) return null
+  if (!Array.isArray(assignees) || assignees.length <= 1) return list.length === 1 ? list[0] : list
+  const at = assignees.indexOf(memberId)
+  return at < 0 ? null : (list[at] ?? null)
+}
+
+export const clauseIdsOf = ({ packages, assignees, memberId }) => {
+  const assigned = packageOfWorker({ packages, assignees, memberId })
+  const list = Array.isArray(assigned) ? assigned : (assigned === null ? [] : [assigned])
+  return [...new Set(list.flatMap(item => (Array.isArray(item?.clauseIds) ? item.clauseIds : [])).filter(Boolean))]
+}
+
 export const allowedFilesFor = ({ room, stage, memberId, root = '', scope = [] }) => {
   const packages = Array.isArray(stage?.packages) ? stage.packages.filter(Boolean) : []
   if (packages.length === 0) return null
   const assignees = assigneesOf({ room, stage, packages })
   if (!assignees.includes(memberId)) return null
   const mine = assignees.indexOf(memberId)
-  const allowed = assignees.length > 1
-    ? filesOf(packages[mine])
-    : packages.flatMap(filesOf)
+  const assigned = packageOfWorker({ packages, assignees, memberId })
+  const allowed = Array.isArray(assigned) ? assigned.flatMap(filesOf) : filesOf(assigned)
   const normalized = [...new Set(allowed.map(file => normalize(file, root)).filter(Boolean))]
   if (normalized.length === 0) return null
   // 证明不属于任何工作包，但每份证明分片只有一个主人：并行时只放行自己的那份。

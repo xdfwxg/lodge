@@ -1,18 +1,11 @@
 import { createElement as h, useState } from 'react'
 import { StopIcon } from '../icons.js'
-import { chatStatusOf } from '../../../shared/room-status.js'
+import { chatStatusOf, roomBusy } from '../../../shared/room-status.js'
 
-// 只认真正在跑的回合：近两分钟的工具活动只是展示用的在场信号，回合结束后不能继续留着停止键。
-export const turnRunning = room => {
-  if (room?.state !== 'active' || room?.live !== true) return false
-  const busy = Array.isArray(room.busyMembers) && room.busyMembers.length > 0
-  const queued = (Array.isArray(room.turnQueue) ? room.turnQueue : [])
-    .some(item => item?.state === 'queued')
-  // 基座在工具执行期间可能不报 working；未结束的交接同样说明这一轮还在跑。
-  const open = (Array.isArray(room.assignments) ? room.assignments : [])
-    .some(item => item?.status === 'sent' || item?.status === 'working')
-  return busy || queued || open || ['running', 'summarizing', 'thinking'].includes(chatStatusOf(room))
-}
+// 只认真正在跑的回合（判断在 shared/room-status.js 的 roomBusy）：近两分钟的工具活动只是展示用的在场信号，
+// 回合结束后不能继续留着停止键。
+// 选班底那一拍还没有可停的回合（停掉的是主持人自己），不亮停止键。
+export const turnRunning = room => room?.live === true && roomBusy(room) && chatStatusOf(room) !== 'selecting'
 
 // 输入条上的刹车：只停下这次回复，不改变房间状态，也不加确认步骤。
 export function StopReply({ room, label = '停止回复', icon: Icon = StopIcon, onInterrupt = null }) {

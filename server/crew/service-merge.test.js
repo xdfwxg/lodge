@@ -154,3 +154,14 @@ test('accepting a stage that is not waiting says so in plain words', async () =>
   assert.match(result.error, /不在等你确认/)
 })
 
+
+test('an unreadable workspace keeps the conflict instead of calling it resolved', async () => {
+  const ctx = setup(room(), { unread: true, status: '', diff: '' })
+  const result = await ctx.service.roomRequest('room-merge', 'resolve-merge', { method: 'POST' })
+  assert.equal(result.ok, false)
+  assert.match(result.error, /读不到/)
+  // 读不到 ≠ 已解决：冲突还在，也不去复核。
+  assert.equal(ctx.room().mergeConflict.stage, 1)
+  assert.equal(ctx.room().mergeResolved, undefined)
+  assert.deepEqual(ctx.resolved, [])
+})

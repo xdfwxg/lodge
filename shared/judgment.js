@@ -313,6 +313,85 @@ const GATE_PLANNER = new Map([
 ])
 
 // MCP gate 直接给结构化字段，不再经过首行文本；字段仍汇入同一份契约。
+// 提交一份验收判定之前的入口校验：判定工具（MCP）和业务落库共用这一份。
+// 返回一句能直接给模型看的原因，或者 null 表示这条判定合法。
+// 两边各写一套的时候，工具收下的判定会被业务静默丢掉，真房里只会表现为“验收没反应”。
+// 提交里的 decision 写法 → PASS / REJECT。工具和业务读同一张表，
+// 否则会出现“工具收下了 接受，业务却把它当成没写判定”。
+export const verdictDecisionOf = value => {
+  const decision = GATE_VERDICT.get(String(value ?? '').trim().toLowerCase())
+  if (decision === 'pass') return 'PASS'
+  if (decision === 'reject') return 'REJECT'
+  return null
+}
+
+export const verdictInputError = input => {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) return '判定要是一个对象。'
+  const decision = GATE_VERDICT.get(String(input.decision ?? '').trim().toLowerCase())
+  if (decision === undefined) return 'decision 只能是 通过 / 不通过。'
+  const reason = clip(input.reason ?? input.message ?? input.note, LIMITS.reason)
+  if (reason === '') return '缺少 reason：请用一句话说明判定依据。'
+  const outsideDiff = clip(input.outsideDiff, LIMITS.outsideDiff)
+  if (decision === 'pass' && outsideDiff === '') return '通过要写一条 diff 之外的风险；没有就写「无」。'
+  if (decision === 'pass') {
+    const raw = Array.isArray(input.coverage) ? input.coverage : []
+    const valid = raw.filter(item => (
+      item !== null &&
+      typeof item === 'object' &&
+      typeof item.item === 'string' &&
+      item.item.trim() !== '' &&
+      typeof item.evidence === 'string' &&
+      item.evidence.trim() !== ''
+    ))
+    if (raw.length === 0 || valid.length !== raw.length) {
+      return '通过必须带 coverage：逐条写清目标或交付物里的要求原文（item）和你实际读过的文件、跑过的检查或看到的结果（evidence）。'
+    }
+  }
+  const findings = Array.isArray(input.findings) ? input.findings.slice(0, 10) : []
+  // 和 normalizeFindings 一样要求 title：没标题的那条落库时会被丢掉，不能拿它当退回的落点。
+  const blocking = findings.filter(item => (
+    item !== null &&
+    typeof item === 'object' &&
+    clip(item.title, LIMITS.title) !== '' &&
+    (item.severity === 'blocker' || item.severity === 'major') &&
+    typeof item.check === 'string' &&
+    item.check.trim() !== ''
+  ))
+  // 退回要落到一处会失败、而且能落库的地方：带 check 的 blocker/major、
+  // 判 fail 且带 clauseId + evidence 的条款，或者带 clauseId + why 的覆盖缺口。
+  // 只说“我看不对”、或者写一条落库时会被归一化丢掉的空行，都不是一次有效退回。
+  const judgments = Array.isArray(input.judgments) ? input.judgments : []
+  const gaps = Array.isArray(input.coverageGaps) ? input.coverageGaps : []
+  const judgedFail = judgments.some(item => (
+    JUDGMENT_DECISION[String(item?.decision ?? '').trim().toLowerCase()] === 'fail' &&
+    clauseIdOf(item?.clauseId) !== '' &&
+    clip(item?.evidence, LIMITS.coverageEvidence) !== ''
+  ))
+  const gapReject = gaps.some(item => clauseIdOf(item?.clauseId) !== '' && clip(item?.why, LIMITS.gapWhy) !== '')
+  const scopedReject = blocking.length > 0 || judgedFail || gapReject
+  if (decision === 'reject' && !scopedReject) {
+    return '不通过要落到一处会失败的地方：带 check 的 blocker/major（写清哪条检查会红）、判 fail 的条款，或者覆盖缺口。只有 minor 的问题请判通过。'
+  }
+  if (decision === 'pass' && blocking.length > 0) {
+    return '判通过不能同时带 blocker/major；要么改成不通过，要么先把问题降级并写清理由。'
+  }
+  if (decision === 'pass' && gaps.length > 0) {
+    return '有覆盖缺口就不能判通过：缺口本身就是没被检查盯住的地方。'
+  }
+  const protectedFiles = Array.isArray(input.protectedFiles) ? input.protectedFiles : []
+  if (protectedFiles.length > 20) return '受保护文件超过 20 个，无法逐条确认；先缩小改动范围。'
+  if (input.visual !== undefined) {
+    const visual = input.visual
+    if (visual === null || typeof visual !== 'object' || typeof visual.seen !== 'boolean') {
+      return 'visual 必须包含 seen（true/false）；colors、contrast 用平台给的整数。'
+    }
+    if (visual.seen === false && (visual.colors !== undefined || visual.contrast !== undefined)) {
+      return '看不到画面时不要填写 colors/contrast；seen:false 只说明没核对。'
+    }
+  }
+  return null
+}
+
 export const judgmentFromGate = ({
   type,
   input,
@@ -322,14 +401,14 @@ export const judgmentFromGate = ({
   at = Date.now(),
 }) => {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return null
+  // 判定走同一道入口校验：工具收下的，业务也要收下；工具没收的，业务也不会被喂进来。
+  if (type === 'verdict' && verdictInputError(input) !== null) return null
   const table = type === 'planner' ? GATE_PLANNER : GATE_VERDICT
   const decision = table.get(String(input.decision ?? '').trim().toLowerCase())
   if (decision === undefined) return null
-  const reason = clip(input.reason ?? input.message, LIMITS.reason)
+  const reason = clip(input.reason ?? input.message ?? input.note, LIMITS.reason)
   if (reason === '') return null
   const outsideDiff = type === 'verdict' ? clip(input.outsideDiff, LIMITS.outsideDiff) : ''
-  // 和 gate MCP 的入口校验保持一致：PASS 不能绕过“diff 之外的一条风险”。
-  if (type === 'verdict' && decision === 'pass' && outsideDiff === '') return null
   const coverage = type === 'verdict' ? normalizeCoverage(input.coverage) : []
   const judgments = type === 'verdict' ? normalizeJudgments(input.judgments) : []
   const coverageGaps = type === 'verdict' ? normalizeCoverageGaps(input.coverageGaps) : []

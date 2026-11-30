@@ -49,6 +49,16 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
     try {
       dirty = await provider.changes({ path: repoPath })
     } catch {}
+    if (dirty?.unread === true) {
+      // 读不到改动就无法判断有没有越界：不猜、不放行，这一步先不算完成。
+      store.appendMessage(roomId, { kind: 'system', text: '读不到工作副本里的改动；这一步先不算完成，稍后再试。' })
+      const blocked = store.updateRound(roomId, current => {
+        current.blocked = { stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'unread', at: Date.now() }
+        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: 'boundary', source: 'unread' } }] }
+      })
+      if (blocked !== null) emit?.('room', blocked)
+      return { files: [], reverted: [], unread: true }
+    }
     const outside = filesOutsidePackage({
       files: dirty.files ?? [],
       allowed,
@@ -148,6 +158,8 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     const stage = room.stages?.[stageIndex] ?? null
     // 回合结束后先退回工作包之外的改动，再做候选提交：越界内容不能混进这次交付。
     const outOfBounds = await enforceWriteBoundary({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort, scope })
+    // 读不到改动：边界已经把人叫停了，这里也不能继续把“结果已经好了”送去复核。
+    if (outOfBounds?.unread === true) return
     if (Array.isArray(outOfBounds) && outOfBounds.length > 0) {
       // 写边界也被记进摩擦账本：谁、哪一步、改了哪些包外的文件。
       store.updateRound?.(roomId, current => {

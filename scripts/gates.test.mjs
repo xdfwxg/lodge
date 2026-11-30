@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { GATE_STEPS, MAC_ONLY, gateScripts, gatesFor } from './gates.mjs'
+
+const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts ?? {}
+
+test('every gate step names a real package script', () => {
+  for (const step of GATE_STEPS) {
+    const [script, ...args] = step.split(' ')
+    assert.equal(typeof scripts[script], 'string', `门禁引用了不存在的脚本：${step}`)
+    assert.ok(args.length === 0 || args[0] === '--', `门禁步骤的参数要跟在 -- 后面：${step}`)
+  }
+})
+
+test('CI skips only the macOS-only steps and keeps everything else', () => {
+  const all = gatesFor()
+  const ci = gatesFor({ ci: true })
+  assert.deepEqual(ci, all.filter(step => !MAC_ONLY.has(step.split(' ')[0])))
+  assert.ok(all.length - ci.length === MAC_ONLY.size, '差的正好是 macOS 专属的几步')
+  assert.equal(ci[0], 'test', '单测永远第一步')
+  assert.ok(ci.includes('check:base'), '基座测试必须在门禁里，CI 也一样')
+})
+
+test('the gate closure reaches the base tests and stops at unreferenced scripts', () => {
+  const reached = gateScripts(scripts)
+  assert.ok(reached.has('check:base'))
+  assert.ok(reached.has('base:rs:unit') && reached.has('base:rs:test'), 'check:base 会跑基座两套测试')
+  assert.equal(reached.has('base:rs:soak'), false, '没人引用的脚本不算门禁覆盖')
+})

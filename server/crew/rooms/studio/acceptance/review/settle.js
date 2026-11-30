@@ -6,6 +6,7 @@ import { leadMemberOf, workerIds } from '../../../../room-members.js'
 import { latestDispatchAssignment, transitionAssignment } from '../../../../assignments.js'
 import { memberDisplayName } from '../../../../members/labels.js'
 import { relayAfterVerdict } from '../../delivery/relay.js'
+import { reviewStateOf } from '../verifiers.js'
 import { ASSIGNMENT_STATUS, ROOM_STATE } from '../../../../../../shared/states.js'
 import { hasLaterWorkStage } from '../review-policy.js'
 import { rememberAcceptanceChecks } from '../suite.js'
@@ -50,9 +51,17 @@ export const settleReview = ({
   const passed = round.passed ?? 0
   const rejected = round.rejects ?? 0
   const required = round.required ?? round.total
-  const reachedQuorum = passed >= required
-  const impossible = rejected > round.total - required
   const waiting = session.waiting()
+  // 收口规则和发起复核用的是同一份（reviewStateOf）：够票就过，退票够多就不可能过。
+  const state = reviewStateOf({
+    total: round.total,
+    required,
+    passed,
+    rejected,
+    missing: waiting,
+  })
+  const reachedQuorum = state === 'pass'
+  const impossible = state === 'reject'
   const settled = reachedQuorum || impossible || waiting.length === 0
 
   if (!settled) {
