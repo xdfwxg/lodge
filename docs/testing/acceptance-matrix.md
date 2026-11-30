@@ -178,7 +178,7 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 | A3 | 重复回答无效 | `base-rs/contract.test.mjs`、`base-rs/mcp-approval.test.mjs` |
 | A4 | 重启后旧卡作废、写清原因、基座收到拒绝 | `base-rs/kill-matrix.test.mjs`、`base-rs/behavior.test.mjs` |
 | R1 | `Last-Event-ID` 只补缺失、不重复、顺序不变 | `base-rs/contract.test.mjs` |
-| R2 | `hello` 是具名事件（`event: hello`），带 `resumed` 与当前游标；游标按新流重新开始 | `base-rs/contract.test.mjs`、`base-rs/kill-matrix.test.mjs`、`server/base-events.test.js` |
+| R2 | `hello` 是具名事件（`event: hello`），带 `resumed` 与当前游标；`resumed: true` 只在回放窗口真的补齐时给出，窗口装不下或游标超前都算没接全 | `base-rs/contract.test.mjs`、`base-rs/kill-matrix.test.mjs`、`server/base-events.test.js` |
 | R3 | 断线重连后不重复帧、不丢终态 | `base-rs/contract.test.mjs`、`base-rs/soak.test.mjs` |
 | S1 | 要沙箱却立不起来时拒绝回合（fail closed） | `base-rs/self-check.test.mjs`、`base-rs/sandbox-run.test.mjs` |
 | S2 | 基准三遍：标准 36/36、负对照 32/32、严格 33/33 | `npm run check:sandbox` |

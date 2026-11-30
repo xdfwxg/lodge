@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import * as log from '../../log.js'
 import { createBodySwap } from '../../kernel/live/body-swap.js'
 import { createLiveApprovals } from '../../kernel/live/approvals.js'
+import { cardAnswerLedgerOf, markCardAnswer } from '../../card-ledger.js'
 import { createMessageProjector } from '../../kernel/live/projection.js'
 import { createRoomRefresher } from '../../kernel/live/refresh.js'
 import { createMemberSync } from '../../kernel/live/sync.js'
@@ -25,12 +26,7 @@ const RESEND_MAX_MS = 2 * 60 * 60 * 1000
 const sweepStaleCards = (store, roomId, before) => {
   const room = store.readRoom(roomId)
   const messages = store.readMessages(roomId)
-  const answered = new Set([
-    ...(Array.isArray(room?.cardAnswers) ? room.cardAnswers : []),
-    ...messages
-      .filter(message => message.kind === 'system' && message.meta?.kind === 'card-answered')
-      .map(message => message.meta?.requestId),
-  ])
+  const answered = cardAnswerLedgerOf(room)
   // 只收比 attach 更早的卡；attach 期间实时送来的问题还在等，不能当成旧卡。
   const stale = [...new Set(messages
     .filter(message => (
@@ -41,6 +37,8 @@ const sweepStaleCards = (store, roomId, before) => {
     .map(message => message.meta.card.requestId))]
     .filter(requestId => !answered.has(requestId))
   for (const requestId of stale) {
+    // 失效也是了结：记进同一本账，界面不会再把它当成一张还能回答的卡。
+    markCardAnswer(store, roomId, requestId)
     store.appendMessage(roomId, {
       kind: 'system',
       text: '房间重新连接，之前等回答的问题已失效。',
@@ -168,9 +166,6 @@ export const createLiveRooms = ({
       members: new Map(),
       strategy,
       syncing: new Set(),
-      // 答过的卡要能从库里重建：重启后基座里可能还拿着同一张请求，
-      // 只靠内存集合的话同一个问题会被回答两次。
-      answeredCards: new Set(Array.isArray(room.cardAnswers) ? room.cardAnswers : []),
       heldCards: new Map(),
       deciding: new Set(),
       approvalTimers: new Map(),

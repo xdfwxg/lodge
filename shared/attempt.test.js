@@ -65,7 +65,8 @@ test('a card is open, answered or stale from the room facts', () => {
   const messages = [{ kind: 'rework', seq: 4, meta: { stage: 1 } }]
   const scope = { stage: 1, floor: 4 }
   assert.equal(cardStateOf(room, card(scope), messages), 'open')
-  assert.equal(cardStateOf(room, card(scope), [...messages, { kind: 'system', meta: { kind: 'card-answered', requestId: 'req-1' } }]), 'answered')
+  // 消息只是叙述：了结与否只认 room.cardAnswers 这一本账。
+  assert.equal(cardStateOf(room, card(scope), [...messages, { kind: 'system', meta: { kind: 'card-answered', requestId: 'req-1' } }]), 'open')
   assert.equal(cardStateOf(room, card(scope), [...messages, { kind: 'rework', seq: 9, meta: { stage: 1 } }]), 'stale')
   assert.equal(cardStateOf({ ...room, cardAnswers: ['req-1'] }, card(scope), messages), 'answered')
 })

@@ -289,6 +289,47 @@ test('interleaved members keep their own streams', async () => {
   assert.equal(verify.text, '验收员的话 ')
 })
 
+test('a new turn does not swallow the previous turn’s buffered tail', async () => {
+  const ctx = setup()
+  const base = ctx.room()
+  base.roomType = 'chat'
+  base.chat = { speaker: 'executor' }
+  const room = { ...base, chatRoom: { id: 'chat-1', sessionRef: 'thread-1' } }
+  const entry = { roomId: room.id }
+  ctx.chat.subscribe(entry, room)
+  ctx.subscribed[0].onEvent({ type: 'delta', delta: '第一轮', turnId: 't-1' })
+  ctx.subscribed[0].onEvent({ type: 'delta', delta: '的话', turnId: 't-1' })
+  // 攒着的尾巴还没写，下一条回合的增量就到了：攒头按回合分开，谁的文本都不丢。
+  ctx.subscribed[0].onEvent({ type: 'delta', delta: '第二轮', turnId: 't-2' })
+  await new Promise(resolve => setTimeout(resolve, 160))
+  const first = ctx.messages.find(message => message.meta?.turnId === 't-1')
+  const second = ctx.messages.find(message => message.meta?.turnId === 't-2')
+  assert.equal(first.text, '第一轮的话')
+  assert.equal(second.text, '第二轮')
+})
+
+test('finishing one member does not drop another member’s buffered text', async () => {
+  const ctx = setup()
+  const base = ctx.room()
+  base.roomType = 'chat'
+  base.chat = { speaker: 'verifier' }
+  const room = { ...base, chatRoom: { id: 'chat-1', sessionRef: 'thread-1' } }
+  const entry = { roomId: room.id }
+  ctx.chat.subscribe(entry, room)
+  ctx.subscribed[0].onEvent({ type: 'room', room: { ...base, busyRef: 'b-verifier' } })
+  ctx.subscribed[0].onEvent({ type: 'delta', delta: '验收一', turnId: 't-v' })
+  ctx.subscribed[0].onEvent({ type: 'delta', delta: '验收二', turnId: 't-v' })
+  // 另一个人先说完：他收他的流，验收员攒着的半句不能跟着被丢掉。
+  ctx.subscribed[0].onEvent({ type: 'room', room: { ...base, busyRef: 'b-executor' } })
+  ctx.subscribed[0].onEvent({ type: 'delta', delta: '执行', turnId: 't-e' })
+  ctx.subscribed[0].onEvent({
+    message: { id: 'm-exec', kind: 'text', role: 'agent', authorRef: 'b-executor', text: '执行完了', at: Date.now() + 1 },
+  })
+  await new Promise(resolve => setTimeout(resolve, 160))
+  const verifier = ctx.messages.find(message => message.authorId === 'verifier')
+  assert.equal(verifier.text, '验收一验收二')
+})
+
 test('a conclusion review reply never enters the timeline through streaming', () => {
   const ctx = setup()
   const base = ctx.room()

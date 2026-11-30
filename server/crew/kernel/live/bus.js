@@ -126,21 +126,24 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
     const id = sameTurn ? prior.id : `stream:${room.id}:${memberId}:${turnId}`
     // 增量先攒着：每个 token 都落库 + 写 FTS + 发一次同步，是这条链上最贵的写法。
     // 120 毫秒合并一次，界面上的打字感不变，库和同步的次数降两个数量级。
+    // 攒头按消息 id（成员 + 回合）串：同一个人换回合时，上一回合还没写的尾巴不会被写进下一回合，
+    // 也不会因为下一个回合的第一个增量到达而丢掉。
     const buffers = entry.deltaBuffers ?? (entry.deltaBuffers = new Map())
     const existing = store.readMessage(room.id, id)
-    const buffer = sameTurn ? buffers.get(memberId) : undefined
+    const buffer = sameTurn ? buffers.get(id) : undefined
     const base = buffer !== undefined ? buffer.text : (sameTurn && typeof existing?.text === 'string' ? existing.text : '')
     const next = {
       id,
       text: base + event.delta,
       turnId,
+      memberId,
       roomId: room.id,
       timer: buffer?.timer ?? null,
     }
     streams.set(memberId, { id, turnId })
     // 第一个增量立刻出现（占位气泡不能等）；之后的增量攒到下一拍一起写。
     if (buffer !== undefined) {
-      buffers.set(memberId, next)
+      buffers.set(id, next)
       return
     }
     store.upsertMessage({
@@ -152,18 +155,18 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
       text: toDisplayText(current, next.text),
       meta: { streaming: true, turnId },
     })
-    next.timer = setTimeout(() => flushDelta(entry, memberId, current), 120)
+    next.timer = setTimeout(() => flushDelta(entry, id, current), 120)
     next.timer.unref?.()
-    buffers.set(memberId, next)
+    buffers.set(id, next)
   }
 
   // 把攒着的增量一次性写进时间线。
-  const flushDelta = (entry, memberId, room) => {
+  const flushDelta = (entry, id, room) => {
     const buffers = entry.deltaBuffers
-    const buffer = buffers?.get(memberId)
+    const buffer = buffers?.get(id)
     if (buffer === undefined) return
     clearTimeout(buffer.timer)
-    buffers.delete(memberId)
+    buffers.delete(id)
     const current = store.readRoom(room.id) ?? room
     const text = toDisplayText(current, buffer.text)
     store.upsertMessage({
@@ -171,20 +174,24 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
       roomId: room.id,
       ts: Date.now(),
       kind: 'chat',
-      authorId: memberId,
+      authorId: buffer.memberId,
       text,
       meta: { streaming: true, turnId: buffer.turnId },
     })
   }
 
+  // 这一位成员的流结束了：属于他的攒头（连同定时器）一起收掉，别人的不动。
+  // 以前这里清掉所有人的攒头：一个人说完，另一个人正在流的尾巴就被带走了。
+  const dropDelta = (entry, memberId) => {
+    const state = streamOf(entry).get(memberId)
+    if (state === undefined) return
+    const buffer = entry.deltaBuffers?.get(state.id)
+    if (buffer === undefined) return
+    clearTimeout(buffer.timer)
+    entry.deltaBuffers.delete(state.id)
+  }
+
   const finishStream = (entry, room, message) => {
-    // 终版会把整段文字覆盖上去：攒着的增量不再需要，定时器也一起收掉。
-    if (entry.deltaBuffers !== undefined && entry.deltaBuffers.size > 0) {
-      for (const [memberKey, buffer] of entry.deltaBuffers) {
-        clearTimeout(buffer.timer)
-        entry.deltaBuffers.delete(memberKey)
-      }
-    }
     // 用户/系统发进来的话不是成员的发言，不能拿来收口成员的流。
     if (message.role === 'user') return false
     if (message.kind !== 'text' && message.kind !== 'turn') return false
@@ -203,6 +210,7 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
       if (hiddenExisting !== null) {
         store.upsertMessage({ ...hiddenExisting, meta: { ...(hiddenExisting.meta ?? {}), stale: true } })
       }
+      dropDelta(entry, memberId)
       streamOf(entry).delete(memberId)
       rememberFinal(entry, message.id)
       return true
@@ -211,6 +219,7 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
     const state = streams.get(memberId)
     const raw = message.kind === 'turn' ? message.turn?.reply : message.text
     if (typeof raw !== 'string' || raw.trim() === '') {
+      dropDelta(entry, memberId)
       streams.delete(memberId)
       return false
     }
@@ -240,6 +249,7 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
           meta: { ...(existing.meta ?? {}), stale: true, final: true, baseId: message.id },
         })
       }
+      dropDelta(entry, memberId)
       streams.delete(memberId)
       rememberFinal(entry, message.id)
       return true
@@ -254,6 +264,7 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
       meta: { ...(existing?.meta ?? {}), streaming: false, final: true, baseId: message.id },
       ...(workRoundId === undefined ? {} : { workRoundId }),
     })
+    dropDelta(entry, memberId)
     streams.delete(memberId)
     rememberFinal(entry, message.id)
     return true
@@ -606,6 +617,10 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
   const detach = entry => {
     entry.chat?.unsubscribe?.()
     delete entry.chat
+    // 订阅已经摘了，攒着的增量也不能再落：房间停了/摘了之后写一个迟到的气泡，
+    // 时间线上就会出现一句没有收尾的流式消息。
+    for (const buffer of entry.deltaBuffers?.values() ?? []) clearTimeout(buffer.timer)
+    entry.deltaBuffers?.clear()
   }
 
   return { ensure, subscribe, send, detach, syncMembers, markRead, setMembers }

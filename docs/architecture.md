@@ -154,7 +154,7 @@ Lodge 只依赖基座的一小片；这一片足以跑起聊天室和工作室�
 - `/api/bots`：成员身体——创建、改、删、技能、叫停、模型选择。
 - `/api/groups`：房间群、成员、@ 开关、持有、已读。
 - `/api/threads/`：线程历史与订阅前的事件。
-- `/api/events`：SSE 流（`delta` / `message` / `room`）。Lodge 整个进程只开一条：开局是具名事件 `event: hello`（带 `resumed` 与游标），之后按 `?threads=` 只送订阅了的线程，引擎再按线程扇出给房间与成员。
+- `/api/events`：SSE 流（`delta` / `message` / `room`）。Lodge 整个进程只开一条：开局是具名事件 `event: hello`（带游标与 `resumed`），之后按 `?threads=` 只送订阅了的线程，引擎再按线程扇出给房间与成员。`resumed: true` 的含义是“从你的游标到现在，一帧都没落下”——回放窗口装不下、游标跑到了最新序号前面，都算没接全，客户端据此去历史里补，而不是悄悄漏掉中间。
 - `/api/instances`、`/api/config`：运行时、模型目录。
 - `/api/mcp/servers`：MCP 增删改查；按回合的 gate 配置由 Lodge 用工具范围生成。
 - `/api/attachments`、`/api/files`：附件与文件。

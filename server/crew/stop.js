@@ -26,7 +26,7 @@ export const stopOf = (room, messages = []) => {
     const approvals = pendingApprovals(room).filter(item => scopeIsValid(item.scope, { room, messages }))
     if (approvals.length > 0) return { kind: 'approval', stage: null, label: '待确认' }
     // 基座的问答卡也在等人：最后一张没回答、且仍属于当前这一步的卡，才算数。
-    const answered = answeredCardIds(room, messages)
+    const answered = answeredCardIds(room)
     const card = [...messages].reverse().find(message => (
       message.kind === 'question' &&
       typeof message.meta?.card?.requestId === 'string' &&

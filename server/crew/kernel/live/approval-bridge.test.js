@@ -574,7 +574,6 @@ test('an approval timeout expires only its own card', async () => {
     members: new Map(),
     approvalTimers: new Map(),
     heldCards: new Map(),
-    answeredCards: new Set(),
   }
   await live.expireApprovals(entry, 'room-1', '确认超时', { approvalId: 'a1' })
   assert.equal(room.approvals.find(item => item.id === 'a1').state, 'expired')

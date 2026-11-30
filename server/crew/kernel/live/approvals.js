@@ -12,29 +12,12 @@ import { canSkipApproval } from '../../room-access.js'
 import { appendHumanContext } from '../../human-context.js'
 import { APPROVAL_STATE, PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 import { roomPolicyOf } from '../../../../shared/room-policy.js'
+import { cardAnswerLedgerOf, markCardAnswer } from '../../card-ledger.js'
 
 const APPROVAL_TIMEOUT = 10 * 60 * 1000
 // 暂停后给人和卡片留一段真正的回答时间；不能和暂停同一刻自动拒绝。
 const APPROVAL_EXPIRY_GRACE = 30 * 60 * 1000
-const ANSWERED_KEEP = 500
 const PENDING_LIMIT = 50
-
-// 已回答的卡只用于去重，保留最近一批即可；待确认的卡不能丢，它们还在基座里等人。
-const rememberAnswer = (entry, requestId) => {
-  entry.answeredCards.add(requestId)
-  while (entry.answeredCards.size > ANSWERED_KEEP) {
-    entry.answeredCards.delete(entry.answeredCards.values().next().value)
-  }
-}
-
-const markRoomAnswer = (store, roomId, requestId) => {
-  store.updateRoom(roomId, current => {
-    const answers = Array.isArray(current.cardAnswers) ? current.cardAnswers : []
-    if (answers.includes(requestId)) return null
-    current.cardAnswers = [...answers, requestId].slice(-200)
-    return { events: [] }
-  })
-}
 
 export const createLiveApprovals = ({
   store,
@@ -138,7 +121,7 @@ export const createLiveApprovals = ({
     const room = store.readRoom(entry.roomId)
     if (room === null) return
     if (pendingApprovals(room).length >= PENDING_LIMIT) {
-      rememberAnswer(entry, card.requestId)
+      markCardAnswer(store, entry.roomId, card.requestId)
       if (typeof sessionRef === 'string' && sessionRef !== '') {
         await engine.answerCard({ sessionRef, requestId: card.requestId, behavior: 'deny' }).catch(() => {})
       }
@@ -251,8 +234,9 @@ export const createLiveApprovals = ({
     if (!supportsRuntime(engine, 'approvals')) return
     const card = message?.card
     if (card?.requestType !== 'permission' || typeof card.requestId !== 'string') return
-    if (entry.answeredCards.has(card.requestId) || entry.heldCards.has(card.requestId)) return
+    if (entry.heldCards.has(card.requestId)) return
     const room = store.readRoom(entry.roomId)
+    if (cardAnswerLedgerOf(room).has(card.requestId)) return
     const member = memberOf(room, memberId)
     const readOnly = readOnlyFor(room)
     const directVerifier = room?.workspace?.provider === 'direct' &&
@@ -290,7 +274,6 @@ export const createLiveApprovals = ({
       }, cardSession)
       return
     }
-    rememberAnswer(entry, card.requestId)
     try {
       const result = await engine.answerCard({
         sessionRef: cardSession,
@@ -298,7 +281,7 @@ export const createLiveApprovals = ({
         behavior: allowed ? 'allow' : 'deny',
       })
       if (result?.ok === false) throw new Error(result.error ?? '房间没接受这次确认')
-      markRoomAnswer(store, entry.roomId, card.requestId)
+      markCardAnswer(store, entry.roomId, card.requestId)
       if (!allowed) {
         const blockedByReadOnly = readOnly && (card.action === 'write' || card.action === 'exec')
         store.appendMessage(entry.roomId, {
@@ -312,12 +295,11 @@ export const createLiveApprovals = ({
       }
       refresh(entry, { force: true })
     } catch (error) {
-      entry.answeredCards.delete(card.requestId)
       const reason = String(error?.message ?? error)
       // 基座已经不在等这张卡（例如重启后重放历史）：本地收起来，别让人对着一张死卡。
       // 基座两种说法都算“这张卡已经不在等了”（重放旧卡时最常遇到）。
       if (/nothing is waiting|没有这张卡/i.test(reason)) {
-        markRoomAnswer(store, entry.roomId, card.requestId)
+        markCardAnswer(store, entry.roomId, card.requestId)
         refresh(entry, { force: true })
         return
       }
@@ -332,9 +314,8 @@ export const createLiveApprovals = ({
     const text = typeof message === 'string' ? message.trim() : ''
     if (text === '') return { ok: false, reason: '先写下答案' }
     const room = store.readRoom(roomId)
-    // 内存里的集合重启会丢；库里答过的也要算数，否则同一张卡能答第二次。
-    const persistedAnswers = Array.isArray(room?.cardAnswers) ? room.cardAnswers : []
-    if (entry.answeredCards.has(requestId) || persistedAnswers.includes(requestId)) {
+    // 库里的账本是唯一答案：内存集合重启会丢，消息里的记录会一直长。
+    if (cardAnswerLedgerOf(room).has(requestId)) {
       return { ok: false, reason: '这个问题已经回答过' }
     }
     const messages = store.readMessages?.(roomId) ?? []
@@ -355,8 +336,7 @@ export const createLiveApprovals = ({
     try {
       const result = await engine.answerCard({ sessionRef, requestId, behavior: 'answer', message: text })
       if (result?.ok === false) throw new Error(result.error ?? 'Lodge 服务没有接受这个回答')
-      rememberAnswer(entry, requestId)
-      markRoomAnswer(store, roomId, requestId)
+      markCardAnswer(store, roomId, requestId)
       appendHumanContext({
         store,
         roomId,
@@ -376,7 +356,7 @@ export const createLiveApprovals = ({
       // 基座那边已经不在等这张卡（例如房间重启过）：本地视为回答过，别让人对着死卡点。
       // 基座两种说法都算“这张卡已经不在等了”（重放旧卡时最常遇到）。
       if (/nothing is waiting|没有这张卡/i.test(reason)) {
-        rememberAnswer(entry, requestId)
+        markCardAnswer(store, roomId, requestId)
         store.appendMessage(roomId, {
           kind: 'system',
           text: '这张问题已经不在等待，自动收起了。',
@@ -441,7 +421,7 @@ export const createLiveApprovals = ({
       return { ok: false, reason: '房间已经不在等这次确认；请重新发起。' }
     }
     entry.heldCards.delete(approval.requestId)
-    rememberAnswer(entry, approval.requestId)
+    markCardAnswer(store, roomId, approval.requestId)
     const state = decision === 'allow' ? APPROVAL_STATE.allowed : APPROVAL_STATE.denied
     const updated = setApprovalState(roomId, approvalId, state)
     store.appendMessage(roomId, {

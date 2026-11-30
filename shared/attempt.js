@@ -47,23 +47,15 @@ export const scopeIsValid = (scope, { room, messages = [] }) => {
   return true
 }
 
-export const answeredCardIds = (room, messages = []) => {
-  const ids = new Set(Array.isArray(room?.cardAnswers) ? room.cardAnswers : [])
-  for (const message of Array.isArray(messages) ? messages : []) {
-    if (
-      message?.kind === 'system' &&
-      message?.meta?.kind === 'card-answered' &&
-      typeof message.meta.requestId === 'string'
-    ) {
-      ids.add(message.meta.requestId)
-    }
-  }
-  return ids
-}
+// 卡了结的唯一账本：room.cardAnswers。回答过的、被判定失效的、基座已经不在等的，
+// 都由写入方记进这一份；界面和停止逻辑不再从消息里二次推断。
+export const answeredCardIds = room => new Set(
+  Array.isArray(room?.cardAnswers) ? room.cardAnswers : [],
+)
 
 export const cardStateOf = (room, message, messages = []) => {
   const requestId = message?.meta?.card?.requestId
-  if (typeof requestId === 'string' && answeredCardIds(room, messages).has(requestId)) return 'answered'
+  if (typeof requestId === 'string' && answeredCardIds(room).has(requestId)) return 'answered'
   if (!scopeIsValid(message?.meta?.card?.scope, { room, messages })) return 'stale'
   return 'open'
 }

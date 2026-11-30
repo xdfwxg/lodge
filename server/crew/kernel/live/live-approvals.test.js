@@ -37,16 +37,15 @@ const setup = trust => {
   const entry = {
     roomId: room.id,
     members: new Map([['worker', { sessionRef: 'thread-worker' }]]),
-    answeredCards: new Set(),
     heldCards: new Map(),
     approvalTimers: new Map(),
   }
   return { approvals, entry, answered, events, messages, room: () => room }
 }
 
-test('answered cards keep only the latest batch', async () => {
+test('answered cards live in one bounded ledger on the room', async () => {
   const ctx = setup('verify')
-  for (let index = 0; index < 501; index += 1) {
+  for (let index = 0; index < 201; index += 1) {
     await ctx.approvals.answerCard({
       entry: ctx.entry,
       roomId: 'room-1',
@@ -56,9 +55,9 @@ test('answered cards keep only the latest batch', async () => {
       refresh: () => {},
     })
   }
-  assert.equal(ctx.entry.answeredCards.size, 500)
-  assert.equal(ctx.entry.answeredCards.has('q0'), false)
-  assert.equal(ctx.entry.answeredCards.has('q500'), true)
+  assert.equal(ctx.room().cardAnswers.length, 200)
+  assert.equal(ctx.room().cardAnswers.includes('q0'), false)
+  assert.equal(ctx.room().cardAnswers.includes('q200'), true)
   const context = [...ctx.messages].reverse().find(message => message.kind === 'human-context')
   assert.equal(context.text, '继续')
   assert.equal(context.meta.source, 'answer')
@@ -221,7 +220,7 @@ test('a question card is answered once in the member thread', async () => {
     behavior: 'answer',
     message: '选 A',
   })
-  assert.equal(ctx.entry.answeredCards.has('q1'), true)
+  assert.equal(ctx.room().cardAnswers.includes('q1'), true)
   const again = await ctx.approvals.answerCard({
     entry: ctx.entry,
     roomId: 'room-1',

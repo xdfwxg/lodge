@@ -89,8 +89,12 @@ impl EventBus {
     }
 
     pub fn replay_after(&self, seq: u64) -> Vec<(u64, Value)> {
+        self.replay_after_limit(seq, REPLAY_LIMIT * 4)
+    }
+
+    fn replay_after_limit(&self, seq: u64, limit: usize) -> Vec<(u64, Value)> {
         // 环形缓冲只留最近 500 条；更早的断线从存储补，不再在缺口处悄悄继续。
-        let mut frames = self.store.events_after(seq, REPLAY_LIMIT * 4);
+        let mut frames = self.store.events_after(seq, limit);
         let mut seen: std::collections::HashSet<u64> = frames.iter().map(|(item, _)| *item).collect();
         {
             let buffer = self.buffer.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -123,15 +127,20 @@ impl EventBus {
     ) -> Sse<impl tokio_stream::Stream<Item = Result<Event, std::convert::Infallible>>> {
         let cursor = self.cursor_of(&headers);
         let from = cursor.unwrap_or(0);
+        // 先订阅再取这两个数：订阅之后发出的帧要么在存储里、要么在广播里，不会两边都没有。
+        let receiver = self.subscribe();
+        let last_seq = self.last_seq();
+        let replay_all = self.replay_after(from);
+        // “接住了游标”和“中间一帧没丢”是两件事。回放窗口装不下从 from 到现在的全部，
+        // 只能补到窗口边界；这时候必须说自己没接全，客户端才会去历史里补，而不是悄悄漏掉中间。
+        let complete = replay_complete(from, replay_all.len(), last_seq);
         let hello = json!({
             "kind": "hello",
-            "cursor": format!("{}:{}", self.stream_id, self.last_seq()),
-            "resumed": cursor.is_some(),
+            "cursor": format!("{}:{}", self.stream_id, last_seq),
+            "resumed": cursor.is_some() && complete,
         });
-        let receiver = self.subscribe();
         let threads = threads.filter(|list| !list.is_empty()).map(Arc::new);
-        let replay: Vec<(u64, Value)> = self
-            .replay_after(from)
+        let replay: Vec<(u64, Value)> = replay_all
             .into_iter()
             .filter(|(_, frame)| frame_matches(frame, threads.as_deref()))
             .collect();
@@ -171,6 +180,12 @@ pub fn frame_thread(frame: &Value) -> Option<&str> {
         // runtime 帧把自己的线程放在 event 里（delta、卡片、终态都是）。
         .or_else(|| frame.get("event").and_then(|event| event.get("threadId")).and_then(Value::as_str))
         .or_else(|| frame.get("group").and_then(|group| group.get("threadId")).and_then(Value::as_str))
+}
+
+/// 从 from 到 last_seq 之间的每一条都补到了，才算“接着上次”。
+/// 补到的条数少于漏掉的条数（窗口放不下），或游标跑到了最新序号前面（存储被重置），都不算。
+pub fn replay_complete(from: u64, replayed: usize, last_seq: u64) -> bool {
+    from <= last_seq && replayed as u64 >= last_seq - from
 }
 
 /// 这帧要不要送给这个订阅：订阅没写线程就全送；写了就只送本线程的。
@@ -244,6 +259,27 @@ mod tests {
         let mut sorted = seen.clone();
         sorted.sort_unstable();
         assert_eq!(seen, sorted, "广播顺序必须就是 seq 顺序");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_replay_shorter_than_the_missed_range_is_not_a_resume() {
+        let path = std::env::temp_dir().join(format!("lodge-events-window-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = Arc::new(Store::open(&path).unwrap());
+        let bus = EventBus::new(store).expect("bus");
+        // 超过存储窗口（2000）加环形缓冲（500）：再多的帧补不回来。
+        for index in 1..=2600u64 {
+            bus.emit(json!({ "kind": "message", "threadId": "t", "message": { "id": format!("m{index}"), "at": index as i64 } }));
+        }
+        let window = bus.replay_after_limit(0, 10);
+        assert!(window.len() < 2600, "窗口装不下全部");
+        assert!(!replay_complete(0, window.len(), bus.last_seq()), "窗口装不下就不是续上");
+        // 没超过窗口：这才是真的接上了。
+        let recent = bus.replay_after(2500);
+        assert!(replay_complete(2500, recent.len(), bus.last_seq()));
+        // 游标跑到最新序号前面（存储被重置）同样不算接上。
+        assert!(!replay_complete(bus.last_seq() + 5, 0, bus.last_seq()));
         let _ = std::fs::remove_file(&path);
     }
 
