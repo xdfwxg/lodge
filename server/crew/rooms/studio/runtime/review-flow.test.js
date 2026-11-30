@@ -1719,7 +1719,8 @@ test('a red contract check goes straight back to the executor without a verifier
   })
   const sent = []
   const review = createReviewCoordinator({
-    runCommand: () => ({ status: 'passed' }),
+    // 平台跑检查和跑契约例子走同一个执行端口：交回的检查是红的，例子因此“跑不起来”。
+    runCommand: () => ({ status: 'failed', exit: 1, output: 'boom' }),
     store,
     roomId: 'room-1',
     emit: () => {},
@@ -1942,7 +1943,12 @@ test('a contract that changed only its examples reuses the pass instead of a sec
   const sent = []
   const advanced = []
   const review = createReviewCoordinator({
-    runCommand: () => ({ status: 'passed' }),
+    // 例子也在同一个执行端口上跑：它要给出期待的输出，平台才比得上。
+    runCommand: async ({ command }) => (
+      /slug\.mjs/.test(String(command))
+        ? { status: 'passed', exit: 0, stdout: 'a-b' }
+        : { status: 'passed', exit: 0, stdout: '' }
+    ),
     store,
     roomId: 'room-1',
     emit: () => {},

@@ -26,6 +26,8 @@ export const capabilities = () => ({
 })
 
 export { probeSource, isolatedCopy, removeIsolatedCopy, manifest }
+// 原地目录的副本和普通目录放在同一个根里：副本端口要求每个 provider 说清自己的根。
+export const scratchRoot = copyRoot
 
 const portBase = () => {
   const value = Number(process.env.CREW_WORKTREE_PORT_BASE ?? 4100)

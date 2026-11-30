@@ -57,16 +57,15 @@ test('native tools follow the member permissions', () => {
   assert.equal(workCopyFor({}), 'read-only', 'no declaration means a read-only copy')
 })
 
-test('members without native tools get the strict profile; tool users get the standard one', () => {
-  assert.equal(executionProfileFor({ permissions: {} }), 'strict')
-  assert.equal(executionProfileFor({ permissions: { read: false, write: false, exec: false } }), 'strict')
-  // 有工具的成员暂时留在标准档：严格档下判定工具起不来（见 tool-scope.js 的注释）。
-  assert.equal(executionProfileFor({ permissions: { read: true } }), 'standard')
-  assert.equal(executionProfileFor({ permissions: { read: true, write: true, exec: true } }), 'standard')
+test('every engine that can start in a throwaway HOME gets the strict profile', () => {
+  // 严格档是默认：有没有工具都一样——边界只看引擎能不能在一次性 HOME 里起来。
+  assert.equal(executionProfileFor('pi'), 'strict')
+  assert.equal(executionProfileFor('claude'), 'strict')
+  assert.equal(executionProfileFor(''), 'strict')
 })
 
 test('codex cannot run in a throwaway HOME, so its members stay on the standard profile', () => {
-  assert.equal(executionProfileFor({ permissions: {} }, 'codex'), 'standard')
-  assert.equal(executionProfileFor({ permissions: {} }, 'pi'), 'strict')
-  assert.equal(executionProfileFor({ permissions: {} }, 'claude'), 'strict')
+  assert.equal(executionProfileFor('codex'), 'standard')
+  assert.equal(executionProfileFor('pi'), 'strict')
+  assert.equal(executionProfileFor('claude'), 'strict')
 })

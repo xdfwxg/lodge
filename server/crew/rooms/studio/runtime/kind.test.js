@@ -31,6 +31,7 @@ test('a same-vendor fallback says the review is not independent', () => {
 test('reworking a step clears its old review timeout', () => {
   const room = {
     state: 'active',
+    assignments: [],
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
     members: [{ id: 'verifier', name: '验收员', role: 'verifier' }],
   }
@@ -52,6 +53,7 @@ test('reworking a step clears its old review timeout', () => {
 test('a rework the platform already dispatched is not a card for the user', () => {
   const room = {
     state: 'active',
+    assignments: [],
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
     verifiers: ['v1'],
     members: [
@@ -82,6 +84,7 @@ test('a handoff nobody picked up stops counting as work in progress', () => {
   const now = Date.now()
   const room = {
     state: 'active',
+    assignments: [],
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
     verifiers: ['v1'],
     members: [
@@ -116,6 +119,7 @@ test('a handoff nobody picked up stops counting as work in progress', () => {
 test('a repeated review timeout names the verifier once', () => {
   const room = {
     state: 'active',
+    assignments: [],
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
     members: [{ id: 'verifier', name: '验收员', role: 'verifier' }],
   }
@@ -153,6 +157,7 @@ test('the alignment round keeps only the planner in the base room chat', () => {
 test('a finished review is shown even when a member is still marked busy', () => {
   const room = {
     state: 'active',
+    assignments: [],
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
     members: [{ id: 'verifier', name: '验收员', role: 'verifier' }],
     busyMembers: ['verifier'],
@@ -172,6 +177,7 @@ test('a finished review is shown even when a member is still marked busy', () =>
 test('a review that never got a valid verdict says so in its own words', () => {
   const room = {
     state: 'active',
+    assignments: [],
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
     members: [{ id: 'verifier', name: '验收员', role: 'verifier' }],
     busyMembers: ['verifier'],
@@ -194,6 +200,7 @@ test('a stage whose handoff failed hands the room back instead of sitting on 待
   // 房间只写「这一步没有交回结果；待处理」而 needsYou 是空的——人没有下一步可点。
   const room = {
     state: 'active',
+    assignments: [],
     stages: [{ title: '交付证明', kind: 'deliverable', state: 'active' }],
     members: [
       { id: 'executor', name: '执行官', role: 'worker' },
@@ -239,6 +246,7 @@ test('a stage whose handoff failed hands the room back instead of sitting on 待
 test('a review that never started says so instead of "the verifier is looking"', () => {
   const room = {
     state: 'active',
+    assignments: [],
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
     verifiers: ['v1'],
     members: [
@@ -265,6 +273,7 @@ test('a review that never started says so instead of "the verifier is looking"',
 test('a result that just landed does not flash "review never started"', () => {
   const room = {
     state: 'active',
+    assignments: [],
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
     verifiers: ['v1'],
     members: [{ id: 'worker', name: '执行官', role: 'worker' }, { id: 'v1', name: '验收员', role: 'verifier' }],
@@ -288,6 +297,7 @@ test('an active step with nobody working and nothing waiting is a visible stall,
   // 以前这里返回 null，界面什么都不显示，人只能干等（真房两次半小时）。
   const room = {
     state: 'active',
+    assignments: [],
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
     members: [{ id: 'verifier', name: '验收员', role: 'verifier' }],
     verifiers: ['verifier'],
@@ -305,6 +315,7 @@ test('an active step with nobody working and nothing waiting is a visible stall,
 test('a turn that just ended is not called stalled while the platform folds its result', () => {
   const room = {
     state: 'active',
+    assignments: [],
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
     verifiers: ['v1'],
     members: [{ id: 'worker', name: '执行官', role: 'worker' }, { id: 'v1', name: '验收员', role: 'verifier' }],

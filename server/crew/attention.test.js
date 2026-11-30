@@ -6,6 +6,7 @@ const member = (id, name, role, roleKind) => ({ id, name, role, roleKind, permis
 const room = (over = {}) => ({
   state: 'active',
   busy: false,
+  assignments: [],
   members: [member('planner', '规划师', 'lead', 'planner'), member('worker', '执行官', 'worker', 'executor'), member('verifier', '验收员', 'verifier', 'verifier')],
   openQuestion: null,
   stages: [

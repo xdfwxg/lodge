@@ -23,7 +23,8 @@ test('an executor lease is one object with tools, copy, mcp, budget and sandbox'
   assert.deepEqual(lease.mcp.servers, ['desktop', 'github', 'lodge_gate'])
   assert.deepEqual(lease.mcp.auto, ['desktop'], '工作区已同意的提供方不再逐条问')
   assert.equal(lease.approval, 'auto')
-  assert.equal(lease.profile, 'standard')
+  // 执行官也走严格档：自己的副本可写，副本之外读不到。codex 是唯一例外。
+  assert.equal(lease.profile, 'strict')
   assert.equal(lease.network, 'proxy')
   assert.ok(lease.budget.toolCalls > 0)
   assert.ok(lease.limits.processes > 0)

@@ -19,6 +19,9 @@ export const defaultWorkspace = gitWorkspace
 
 export const workspaceById = id => providers.get(id)
 
+// 注册表的唯一清单：一致性测试遍历它，新 provider 漏登记或漏实现副本端口都会红。
+export const workspaceProviderIds = () => [...providers.keys()]
+
 export const workspaceProvider = room => {
   const id = room?.workspace?.provider ?? gitWorkspace.id
   const provider = providers.get(id)

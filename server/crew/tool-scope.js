@@ -78,12 +78,12 @@ export const workCopyFor = member => {
   return permissions.write === true || permissions.exec === true ? 'read-write' : 'read-only'
 }
 
-// 没有原生工具的成员（聊天参与者、主持人）走严格档：读只给白名单，HOME 是一次性的。
-// 有工具的成员（规划/执行/验收）暂时走标准档：严格档下真实 pi 的判定工具起不来——
-// 服务器脚本在一次性 HOME 之外，基座已经会按服务器记录的 `readRoots` 放开，
-// 但规划师仍然交不回方案（2026-11-30 两次真跑），根因没查清之前不把工作室切过去。
-// 引擎在一次性 HOME 里起不来的（codex 读真实 ~/.codex）也只能标准档。
+// 严格档是产品的默认：读只给白名单，HOME 是一次性的，成员只能看见自己需要的那份。
+// 唯一例外是 codex——它要从真实 ~/.codex 读 key，在一次性 HOME 里起不来；它的真实回合只在标准档验证过。
+// 工作室曾经因为判定工具交不回方案留在标准档，根因是门禁把完整入参写进固定的 /tmp spool，
+// 而严格档只允许写用户临时根。入参改随回合回执上交后，真实 pi + 严格档已经交回
+// （见 sandbox/plan.rs 的门禁回归与 `npm run base:rs:pi:real`）。
 const NO_STRICT_PROFILE = new Set(['codex'])
-export const executionProfileFor = (member, engine = '') => (
-  nativeToolsFor(member).length === 0 && !NO_STRICT_PROFILE.has(engine) ? 'strict' : 'standard'
+export const executionProfileFor = (engine = '') => (
+  NO_STRICT_PROFILE.has(engine) ? 'standard' : 'strict'
 )

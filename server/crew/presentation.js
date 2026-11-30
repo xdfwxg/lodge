@@ -43,7 +43,9 @@ export const presentRoom = (room, messages = [], assignments = []) => {
   const view = {
     ...visible,
     ...(projection ?? {}),
-    ...(projection === null ? {} : { assignments }),
+    // 交接列表是停因和“平台还有没有活”的输入：presentRoom 造出来的房间永远带着它，
+    // 哪怕这一轮一条交接都没有——缺字段和“没有交接”必须是两件事。
+    assignments: Array.isArray(assignments) ? assignments : [],
   }
   const attention = roomAttention(view, messages)
   const baseDelivery = presentation?.deliveryOf?.(view, messages) ?? null

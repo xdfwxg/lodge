@@ -105,6 +105,87 @@ try {
   }, 'strict pi shell', 900)
   console.log('real pi strict shell: ok')
 
+  // 严格档 + 判定工具：上一轮真房卡住的最后一步。
+  // 旧链路里每次成功的工具调用都会往 /tmp 的 spool 写一份入参，写失败就回 ok:false；
+  // 现在回执自带入参、不再写文件，这条冒烟证明门禁服务器在严格档里真的能交回方案。
+  const gateScript = join(dir, '..', 'server', 'crew', 'gate', 'mcp-server.js')
+  const repoRoot = join(dir, '..')
+  await client.createMcpServer({
+    name: 'lodge_gate',
+    command: process.execPath,
+    args: [gateScript],
+    enabled: true,
+    gated: false,
+    readRoots: [repoRoot],
+  })
+  const gateWork = mkdtempSync(join(tmpdir(), 'lodge-pi-gate-'))
+  const gateBot = (await client.createBot({
+    name: '严格门禁',
+    modelSelection: { instanceId: 'pi', model: pi.models?.default ?? '' },
+    settings: {
+      cwd: gateWork,
+      lease: {
+        profile: 'strict',
+        // 产品在建房时把判定工具声明成“契约工具”（lease.tools.contract），调用不弹审批卡；这里照抄同一份声明。
+        tools: { native: ['bash'], contract: ['mcp__lodge_gate__'] },
+        work: { copy: 'read-write' },
+        mcp: { servers: ['lodge_gate'] },
+        scope: { read: [], write: [], exec: false, network: [] },
+      },
+    },
+  })).bot
+  await client.patchGroup(group.id, { memberIds: [bot.id, strictBot.id, gateBot.id] })
+  const planArgs = JSON.stringify({
+    contract: {
+      outcomes: [{
+        id: 'run',
+        statement: '能跑',
+        observable: '命令退出码为 0',
+        acceptance: { kind: 'evidence', examples: [{ input: 'echo ok', expect: 'ok' }] },
+      }],
+      boundaries: ['只改 src/run.js'],
+      nonGoals: ['不做界面'],
+    },
+    plan: {
+      stages: [{
+        title: '实现',
+        deliverable: 'src/run.js 能跑',
+        clauseIds: ['run'],
+        packages: [{ title: '实现', files: ['src/run.js'], clauseIds: ['run'] }],
+      }],
+    },
+    crew: { executors: [{ engine: 'pi', model: pi.models?.default ?? 'x' }] },
+  })
+  const beforeGate = (await client.threadMessages(group.threadId)).messages.length
+  const dumpGate = async label => {
+    const messages = (await client.threadMessages(group.threadId)).messages.slice(beforeGate)
+    console.log(`strict gate (${label}):`, JSON.stringify(messages.map(message => ({
+      kind: message.kind,
+      text: String(message.text ?? '').slice(0, 300),
+      meta: message.meta?.kind ?? null,
+      ok: message.meta?.ok ?? null,
+      submissions: message.digest?.receipt?.submissions ?? null,
+    })), null, 1))
+  }
+  await client.sendGroupMessage(
+    group.id,
+    `调用判定工具 lodge_gate_submit_plan（工具列表里可能显示成 mcp__lodge_gate__submit_plan），把下面这份方案原样作为参数提交；不要改内容，不要跑别的命令：\n${planArgs}`,
+    { mentions: [gateBot.id] },
+  )
+  try {
+    await waitFor(async () => {
+      const messages = (await client.threadMessages(group.threadId)).messages
+      return messages.slice(beforeGate).some(message => {
+        const submissions = message?.digest?.receipt?.submissions
+        return Array.isArray(submissions) && submissions.some(item => String(item?.tool ?? '').includes('submit_plan'))
+      })
+    }, 'strict gate submit_plan', 1800)
+  } catch (error) {
+    await dumpGate('timeout')
+    throw error
+  }
+  console.log('real pi strict gate: ok')
+
   await client.sendGroupMessage(
     group.id,
     'Write a 3000 word essay about the history of tea. Do not stop early.',

@@ -160,6 +160,7 @@ impl TurnSandbox {
             }
         }
         let read_deny = deny_roots(candidates, &work);
+        let git_common = git_common_dir(&work);
         // 被 deny 盖住、又确实可写的那些根：规则里排在 deny 之后重新放开（最后匹配生效）。
         // 工作副本（在 HOME 或基座目录下时）、引擎会话目录（在基座数据目录里）都走这一条。
         let mut late_allow: Vec<PathBuf> = writable
@@ -171,7 +172,11 @@ impl TurnSandbox {
         late_allow.dedup();
         let scratch_deny = path_forms(&scratch_root);
         let scratch_allow = path_forms(scratch.path());
-        let git_deny = git_deny_roots(&work);
+        let mut git_deny = git_deny_roots(&work);
+        if let Some(common) = &git_common {
+            git_deny.extend(path_forms(common));
+            git_deny = canonical_dedup(git_deny);
+        }
         let file_bytes = inputs
             .file_bytes
             .unwrap_or(DEFAULT_FILE_BYTES)
@@ -201,6 +206,10 @@ impl TurnSandbox {
                 PathBuf::from("/dev"),
             ];
             roots.extend(path_forms(&work));
+            // 链接出来的工作副本：git 的元数据在源仓库的 `.git` 里，读它才答得了 status/diff。
+            if let Some(common) = &git_common {
+                roots.extend(path_forms(common));
+            }
             roots.extend(path_forms(scratch.path()));
             roots.extend(path_forms(&std::env::temp_dir()));
             if let Some(home) = &inputs.home {
@@ -429,6 +438,34 @@ fn deny_roots(candidates: Vec<PathBuf>, work: &Path) -> Vec<PathBuf> {
         deny.extend(forms);
     }
     canonical_dedup(deny)
+}
+
+/// 工作副本是 git worktree 时，`.git` 只是一个指到源仓库的指针；真正的元数据
+/// （objects、refs、config）在 `<源仓库>/.git` 里。读它才能 `git status` / `git diff`；
+/// 写仍然由 `git_deny` 挡住——提交归平台，成员不该改仓库元数据。
+/// 只放开 `.git` 这一层，源仓库的工作树（可能含 `.env`）仍然在允许根之外。
+fn git_common_dir(work: &Path) -> Option<PathBuf> {
+    let dot = work.join(".git");
+    if dot.is_dir() {
+        return Some(dot);
+    }
+    let text = std::fs::read_to_string(&dot).ok()?;
+    let target = text.trim().strip_prefix("gitdir:")?.trim();
+    if target.is_empty() {
+        return None;
+    }
+    let path = Path::new(target);
+    let gitdir = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        work.join(path)
+    };
+    // `<common>/worktrees/<name>` → `<common>`；不是这个形状就不猜。
+    let parent = gitdir.parent()?;
+    if parent.file_name().and_then(|name| name.to_str()) != Some("worktrees") {
+        return None;
+    }
+    parent.parent().map(Path::to_path_buf)
 }
 
 /// `.git` 在每条路径形态下都只读。Seatbelt 按打开时的路径匹配，工作副本常是软链
@@ -844,5 +881,265 @@ mod tests {
         );
         drop(plan);
         assert!(!scratch.exists(), "the scratch goes away with the turn");
+    }
+
+
+    // 成员的工作副本是 git worktree：它的 `.git` 是一个指针，真正的元数据在源仓库的
+    // `.git/worktrees/<name>` 里。严格档只放行工作副本本身，git 一读元数据就会失败——
+    // 而“git 状态可读”是边界的能力契约。这条测试问的是这个事实，不是规则字面。
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_linked_worktree_still_answers_git_status_in_strict() {
+        use std::process::Stdio;
+
+        if !super::super::seatbelt::available() {
+            return;
+        }
+        let root = temp_root("git-status-strict");
+        // 真房的工作副本从用户自己的仓库开出来：源仓库不在临时目录里。
+        // 源码放在 HOME 下（严格档不读 HOME），才能问出“git 元数据在允许根之外”这件事。
+        let home_root = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("Library")
+            .join("Caches");
+        let source = home_root.join(format!("lodge-git-source-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&source);
+        std::fs::create_dir_all(&source).unwrap();
+        let git = |args: &[&str], cwd: &Path| {
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(cwd)
+                .env("GIT_AUTHOR_NAME", "Lodge")
+                .env("GIT_AUTHOR_EMAIL", "lodge@localhost")
+                .env("GIT_COMMITTER_NAME", "Lodge")
+                .env("GIT_COMMITTER_EMAIL", "lodge@localhost")
+                .output()
+                .unwrap()
+        };
+        assert!(git(&["init", "-q"], &source).status.success());
+        std::fs::write(source.join("hello.txt"), "hello\n").unwrap();
+        assert!(git(&["add", "hello.txt"], &source).status.success());
+        assert!(git(&["commit", "-qm", "base"], &source).status.success());
+        let work = root.join("work");
+        assert!(git(&["worktree", "add", "--detach", work.to_str().unwrap(), "HEAD"], &source).status.success());
+        let plan = TurnSandbox::plan(TurnInputs {
+            turn_id: format!("git-status-{}", std::process::id()),
+            work: work.display().to_string(),
+            other_worktrees: Vec::new(),
+            base_dir: root.join("base").display().to_string(),
+            home: std::env::var_os("HOME").map(PathBuf::from),
+            network: Network::Open,
+            file_bytes: None,
+            processes: None,
+            strict: true,
+            allow_work_write: true,
+            engine_binary: None,
+            mcp_reads: Vec::new(),
+            local_ports: Vec::new(),
+            session_home: None,
+        })
+        .unwrap();
+        let profile = plan.scratch().join("sandbox.sb");
+        std::fs::write(
+            &profile,
+            super::super::seatbelt::render(
+                plan.writable(),
+                plan.read_deny(),
+                plan.read_allow(),
+                plan.read_ancestors(),
+                plan.scratch_deny(),
+                plan.scratch_allow(),
+                plan.git_deny(),
+                plan.late_allow(),
+                plan.network(),
+                plan.local_ports(),
+            ),
+        )
+        .unwrap();
+        let home = plan.scratch().join("home");
+        std::fs::create_dir_all(home.join("Library")).unwrap();
+        // 和 apply 一样：严格档不读系统/真实 HOME 的 git 配置，给一份空配置。
+        let gitconfig = plan.scratch().join("gitconfig");
+        std::fs::write(&gitconfig, "").unwrap();
+        let output = tokio::process::Command::new(super::super::seatbelt::SANDBOX_EXEC)
+            .arg("-f")
+            .arg(&profile)
+            .arg("--")
+            .arg("git")
+            .arg("-C")
+            .arg(&work)
+            .arg("status")
+            .arg("--porcelain")
+            .current_dir(&work)
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("TMPDIR", std::env::temp_dir())
+            .env("GIT_CONFIG_GLOBAL", &gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null())
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git status must work inside a linked worktree under strict; stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        // 读放开不等于写放开：提交仍然归平台，成员改不了仓库元数据。
+        let commit = tokio::process::Command::new(super::super::seatbelt::SANDBOX_EXEC)
+            .arg("-f")
+            .arg(&profile)
+            .arg("--")
+            .arg("git")
+            .arg("-C")
+            .arg(&work)
+            .args(["-c", "user.name=Lodge", "-c", "user.email=lodge@localhost"])
+            .args(["commit", "--allow-empty", "-qm", "probe"])
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("TMPDIR", std::env::temp_dir())
+            .env("GIT_CONFIG_GLOBAL", &gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null())
+            .output()
+            .await
+            .unwrap();
+        assert!(!commit.status.success(), "git commits must stay refused under strict");
+        drop(plan);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&source);
+    }
+
+    // 真房遗留：严格档成为默认后，规划师的判定工具连续交不回方案。边界这里是最可能断的一环：
+    // 门禁服务器在严格档里起不起得来、调不调得通。这条测试把真正的脚本放进真正渲染出的
+    // 规则里跑一遍，说的是可执行的事实，不是规则字面。
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn the_gate_server_starts_and_answers_inside_the_strict_boundary() {
+        use std::process::Stdio;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        if !super::super::seatbelt::available() {
+            return;
+        }
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root")
+            .to_path_buf();
+        let script = repo.join("server").join("crew").join("gate").join("mcp-server.js");
+        if !script.is_file() {
+            return;
+        }
+        let root = temp_root("gate-strict");
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let plan = TurnSandbox::plan(TurnInputs {
+            turn_id: format!("gate-strict-{}", std::process::id()),
+            work: work.display().to_string(),
+            other_worktrees: Vec::new(),
+            base_dir: root.join("base").display().to_string(),
+            home: std::env::var_os("HOME").map(PathBuf::from),
+            network: Network::Open,
+            file_bytes: None,
+            processes: None,
+            strict: true,
+            allow_work_write: true,
+            engine_binary: None,
+            mcp_reads: vec![repo.clone()],
+            local_ports: Vec::new(),
+            session_home: None,
+        })
+        .unwrap();
+        let profile = plan.scratch().join("sandbox.sb");
+        std::fs::write(
+            &profile,
+            super::super::seatbelt::render(
+                plan.writable(),
+                plan.read_deny(),
+                plan.read_allow(),
+                plan.read_ancestors(),
+                plan.scratch_deny(),
+                plan.scratch_allow(),
+                plan.git_deny(),
+                plan.late_allow(),
+                plan.network(),
+                plan.local_ports(),
+            ),
+        )
+        .unwrap();
+        // 和 apply 一样：严格档的 HOME 是回合里的一次性目录。
+        let home = plan.scratch().join("home");
+        std::fs::create_dir_all(home.join("Library")).unwrap();
+        let mut command = tokio::process::Command::new(super::super::seatbelt::SANDBOX_EXEC);
+        command
+            .arg("-f")
+            .arg(&profile)
+            .arg("--")
+            .arg("node")
+            .arg(&script)
+            .current_dir(&work)
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("TMPDIR", std::env::temp_dir())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().expect("spawn the gate inside the boundary");
+        let stderr = child.stderr.take().unwrap();
+        let errs = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let sink = errs.clone();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let mut text = sink.lock().unwrap();
+                text.push_str(&line);
+                text.push('\n');
+            }
+        });
+        let mut stdin = child.stdin.take().unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
+        async fn read_line(
+            lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+        ) -> Result<String, String> {
+            tokio::time::timeout(std::time::Duration::from_secs(20), lines.next_line())
+                .await
+                .map_err(|_| "the gate did not answer within 20s".to_string())
+                .and_then(|line| line.map_err(|error| error.to_string()))
+                .map(|line| line.unwrap_or_default())
+        }
+        let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}"#;
+        stdin.write_all(format!("{init}\n").as_bytes()).await.unwrap();
+        stdin.flush().await.unwrap();
+        let hello = read_line(&mut stdout).await.unwrap_or_else(|error| panic!("{error}; stderr: {}", errs.lock().unwrap()));
+        assert!(
+            hello.contains("lodge-gate"),
+            "the gate must answer inside the strict boundary; got {hello}; stderr: {}",
+            errs.lock().unwrap()
+        );
+        // 测试输入放在 fixtures/：基座的源码里不出现上层的词（门禁扫 src）。
+        // 这段 JSON 只是交给产品自己的门禁服务器，基座不解析它。
+        let plan_args: serde_json::Value =
+            serde_json::from_str(include_str!("../../fixtures/gate-plan.json")).unwrap();
+        let call = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": { "name": "submit_plan", "arguments": plan_args }
+        });
+        stdin.write_all(format!("{call}\n").as_bytes()).await.unwrap();
+        stdin.flush().await.unwrap();
+        let answer = read_line(&mut stdout).await.unwrap_or_else(|error| panic!("{error}; stderr: {}", errs.lock().unwrap()));
+        assert!(
+            answer.contains("\"kind\":\"plan\"") && !answer.contains("\"isError\":true"),
+            "submit_plan must work inside the strict boundary; got {answer}; stderr: {}",
+            errs.lock().unwrap()
+        );
+        let _ = child.kill().await;
+        drop(plan);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

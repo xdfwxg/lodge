@@ -37,7 +37,7 @@ export const createReviewCoordinator = ({
   return {
     request: (stageIndex, options = {}) => startReview({
       ...options,
-      store, roomId, session, stageIndex, handoffTrigger, previews, attachments, advanceStage, sendToMember,
+      store, roomId, session, stageIndex, handoffTrigger, previews, attachments, advanceStage, sendToMember, runCommand,
     }),
     consume: params => consumeVerdict({
       store, roomId, session, runCommand, advanceStage, handoffTrigger, ...params,

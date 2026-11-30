@@ -1,0 +1,25 @@
+{
+  "contract": {
+    "outcomes": [
+      {
+        "id": "run",
+        "statement": "能跑",
+        "observable": "命令退出码为 0",
+        "acceptance": { "kind": "evidence", "examples": [{ "input": "echo ok", "expect": "ok" }] }
+      }
+    ],
+    "boundaries": ["只改 src/run.js"],
+    "nonGoals": ["不做界面"]
+  },
+  "plan": {
+    "stages": [
+      {
+        "title": "实现",
+        "deliverable": "src/run.js 能跑",
+        "clauseIds": ["run"],
+        "packages": [{ "title": "实现", "files": ["src/run.js"], "clauseIds": ["run"] }]
+      }
+    ]
+  },
+  "crew": { "executors": [{ "engine": "pi", "model": "x" }] }
+}

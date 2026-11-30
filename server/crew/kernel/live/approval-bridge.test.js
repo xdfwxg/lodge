@@ -161,7 +161,7 @@ test('a permission card from replayed history is not put back into the room', as
     await ctx.live.attach(ctx.room())
     const messages = ctx.store.readMessages('room-1')
     assert.equal(messages.some(message => message.kind === 'question'), false)
-    assert.equal(roomNeedsYou(ctx.room(), messages), null)
+    assert.equal(roomNeedsYou({ ...ctx.room(), assignments: [] }, messages), null)
   } finally {
     ctx.close()
   }
@@ -194,7 +194,7 @@ test('a permission card already stored before a restart is marked answered', asy
       message.meta?.kind === 'card-answered' &&
       message.meta?.requestId === 'req-stored'
     )))
-    assert.equal(roomNeedsYou(ctx.room(), messages), null)
+    assert.equal(roomNeedsYou({ ...ctx.room(), assignments: [] }, messages), null)
   } finally {
     ctx.close()
   }

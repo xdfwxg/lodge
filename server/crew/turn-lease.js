@@ -107,7 +107,7 @@ export const turnLeaseFor = ({
     ? (member?.approval ?? 'ask')
     : (supportsToolScoping(engine) ? approvalOf(policy) : 'ask'),
   budget: budgetFor(member),
-  profile: executionProfileFor(member, engine),
+  profile: executionProfileFor(engine),
   limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
   network: policy === null ? 'proxy' : networkModeOf(policy),
   })

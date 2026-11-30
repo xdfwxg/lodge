@@ -10,6 +10,7 @@ import { beginWriteGuard } from '../../../../workspace/guard.js'
 import { applyProbePatch } from '../../delivery/probe-patch.js'
 import { runProof } from '../../delivery/proof-runner.js'
 import { evidenceChecksOf, runAcceptance, uncheckedOutcomesOf } from '../acceptance-checks.js'
+import { runCheck } from '../../checks/runner.js'
 import { acceptanceCheck } from './checks/acceptance.js'
 import { settleReview } from './settle.js'
 import { CHECK_RED, CHECK_UNRUN, EXAMPLE_RED, needsVerifierOf } from '../proofs.js'
@@ -35,7 +36,7 @@ import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
 
 // 发起一轮复核：算清谁该看、把结果渲染成图、给每位验收员刷新复核副本并送出请求。
 // 这里只负责“把请求送到”；收到之后怎么算、算完去哪，是 verdict.js 和 settle.js 的事。
-export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, advanceStage = null, sendToMember = null }) => {
+export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, advanceStage = null, sendToMember = null, runCommand = runCheck }) => {
   const room = store.readRoom(roomId)
   // 谁能发起、阶段和房间在什么状态，只有命令目录说了算。
   const refusal = commandRefusal({ command: 'verify', room: { ...room, state: roomStatusOf(room) }, by: COMMAND_BY.YOU, stageIndex })
@@ -124,6 +125,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     baseRef: room.stageBases?.[stageIndex] ?? room.startHead ?? null,
     behavior: stage?.behavior ?? 'change',
     changedFiles: meta.changedFiles,
+    runCommand,
   })
   if (acceptance.length > 0) {
     store.appendEvent(roomId, 'review.acceptance', {

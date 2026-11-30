@@ -18,6 +18,11 @@ const latestForStage = (messages, kind, stage, after = -1) => [...messages]
   ))
 
 export const studioStop = (room, messages = []) => {
+  // 交接列表是“有没有活”的输入。缺字段不等于没有交接：以前用 `?? []` 静默兜底，
+  // 换一个调用方（自动返工、CLI、评测）就会得到一张看起来正常、实际错的停因卡。
+  if (!Array.isArray(room?.assignments)) {
+    throw new Error('工作室的停因需要 room.assignments：用 presentRoom 造房间，或由对账器合并好交接再问')
+  }
   const index = (Array.isArray(room.stages) ? room.stages : []).findIndex(stage => stage.state === STAGE_STATE.active)
   if (index < 0) return null
   const stage = room.stages[index]

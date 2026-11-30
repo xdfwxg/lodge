@@ -127,10 +127,10 @@ const summaryOfProbes = probes => {
 export const probeExamples = async ({ examples, cwd, runCommand = runCheck }) =>
   summaryOfProbes(await probesOf(examples, cwd, runCommand))
 
-const runAll = async (checks, cwd, origin) => {
+const runAll = async (checks, cwd, origin, runCommand = runCheck) => {
   const results = []
   for (const check of checks) {
-    const run = await runCheck({ origin, cwd, command: check.command })
+    const run = await runCommand({ origin, cwd, command: check.command })
     results.push({
       origin: run.origin,
       command: check.command,
@@ -148,7 +148,7 @@ const runAll = async (checks, cwd, origin) => {
 //   1. 退回改动前（整个改动没发生）；
 //   2. 只退回实现、保留交付里的测试（实现坏了，测试还全绿 → 这条检查抓不住缺陷）。
 // 两边都绿、或实现坏了还绿，都说明它测不到这次交付，只当事实交给验收员。
-export const runAcceptance = async ({ checks = [], room, ref = null, baseRef = null, behavior = 'change', changedFiles = [] }) => {
+export const runAcceptance = async ({ checks = [], room, ref = null, baseRef = null, behavior = 'change', changedFiles = [], runCommand = runCheck }) => {
   if (checks.length === 0) return []
   const source = typeof room?.sourceRepo === 'string' && room.sourceRepo !== '' ? room.sourceRepo : room?.repoPath
   const workspace = workspaceOf(room)
@@ -160,18 +160,18 @@ export const runAcceptance = async ({ checks = [], room, ref = null, baseRef = n
   let mutated = null
   try {
     copy = workspace.isolatedCopy({ source, ref })
-    const current = await runAll(checks, copy.path, CHECK_ORIGINS.contract)
+    const current = await runAll(checks, copy.path, CHECK_ORIGINS.contract, runCommand)
     // 例子跑在同一份交付副本上：验收员看到的期望输出，就是平台比对的那份。
     const probes = []
     for (const check of checks) {
-      probes.push(check.examples === undefined ? null : await probesOf(check.examples, copy.path))
+      probes.push(check.examples === undefined ? null : await probesOf(check.examples, copy.path, runCommand))
     }
     let baseline = checks.map(() => ({ status: 'unknown', exit: null, output: '' }))
     if (behavior !== 'preserve' && typeof baseRef === 'string' && baseRef !== '') {
       try {
         // 缺陷一：把交付退回改动前，等于“这次改动没发生”。
         base = workspace.isolatedCopy({ source, ref: baseRef })
-        baseline = await runAll(checks, base.path, CHECK_ORIGINS.probe)
+        baseline = await runAll(checks, base.path, CHECK_ORIGINS.probe, runCommand)
       } catch {
         base = null
       }
@@ -196,7 +196,7 @@ export const runAcceptance = async ({ checks = [], room, ref = null, baseRef = n
             rmSync(target, { force: true })
           }
         }
-        mutation = await runAll(checks, mutated.path, CHECK_ORIGINS.probe)
+        mutation = await runAll(checks, mutated.path, CHECK_ORIGINS.probe, runCommand)
       } catch {
         mutated = null
       }
