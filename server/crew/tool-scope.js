@@ -78,12 +78,7 @@ export const workCopyFor = member => {
   return permissions.write === true || permissions.exec === true ? 'read-write' : 'read-only'
 }
 
-// 严格档是产品的默认：读只给白名单，HOME 是一次性的，成员只能看见自己需要的那份。
-// 唯一例外是 codex——它要从真实 ~/.codex 读 key，在一次性 HOME 里起不来；它的真实回合只在标准档验证过。
-// 工作室曾经因为判定工具交不回方案留在标准档，根因是门禁把完整入参写进固定的 /tmp spool，
-// 而严格档只允许写用户临时根。入参改随回合回执上交后，真实 pi + 严格档已经交回
-// （见 sandbox/plan.rs 的门禁回归与 `npm run base:rs:pi:real`）。
-const NO_STRICT_PROFILE = new Set(['codex'])
-export const executionProfileFor = (engine = '') => (
-  NO_STRICT_PROFILE.has(engine) ? 'standard' : 'strict'
-)
+// 严格档没有例外：每个成员都在一次性 HOME、读白名单里跑。
+// pi / claude / codex 都在真实回合里验过：codex 的配置从 CODEX_HOME 读，凭据由基座注入环境，
+// 不碰真实 ~/.codex；`/etc` 与 `/private/etc` 两种写法都放行（见 sandbox/plan.rs 的 codex 回归）。
+// 要放开某位成员只能在租约里显式写 `profile: "standard"`，不在这里开口子。

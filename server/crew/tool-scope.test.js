@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { executionProfileFor, nativeToolsFor, toolScopeFor, workCopyFor } from './tool-scope.js'
+import { nativeToolsFor, toolScopeFor, workCopyFor } from './tool-scope.js'
 
 test('every member hides the base agents surface', () => {
   for (const roleKind of ['planner', 'executor', 'verifier', 'participant']) {
@@ -57,15 +57,3 @@ test('native tools follow the member permissions', () => {
   assert.equal(workCopyFor({}), 'read-only', 'no declaration means a read-only copy')
 })
 
-test('every engine that can start in a throwaway HOME gets the strict profile', () => {
-  // 严格档是默认：有没有工具都一样——边界只看引擎能不能在一次性 HOME 里起来。
-  assert.equal(executionProfileFor('pi'), 'strict')
-  assert.equal(executionProfileFor('claude'), 'strict')
-  assert.equal(executionProfileFor(''), 'strict')
-})
-
-test('codex cannot run in a throwaway HOME, so its members stay on the standard profile', () => {
-  assert.equal(executionProfileFor('codex'), 'standard')
-  assert.equal(executionProfileFor('pi'), 'strict')
-  assert.equal(executionProfileFor('claude'), 'strict')
-})

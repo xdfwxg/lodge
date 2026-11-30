@@ -201,6 +201,9 @@ impl TurnSandbox {
                 PathBuf::from("/Applications"),
                 PathBuf::from("/opt"),
                 PathBuf::from("/private/etc"),
+                // `/etc` 是它的符号链接写法：Seatbelt 按打开时的路径匹配，只给 /private 那一份，
+                // 通过 `/etc/...` 打开的读取仍会被拒（真机：codex 读系统配置直接 EPERM）。
+                PathBuf::from("/etc"),
                 PathBuf::from("/private/var/db"),
                 PathBuf::from("/private/var/run"),
                 PathBuf::from("/dev"),
@@ -883,6 +886,96 @@ mod tests {
         assert!(!scratch.exists(), "the scratch goes away with the turn");
     }
 
+
+    // codex 是 Node 启动器 + 原生二进制，配置从 CODEX_HOME 读。严格档要能把它完整跑起来：
+    // 包根可读、配置目录在回合里、凭据由基座注入——这是“凭据留在回合进程里”那条债的探针。
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn codex_loads_its_config_inside_the_strict_boundary() {
+        use std::process::Stdio;
+        if !super::super::seatbelt::available() {
+            return;
+        }
+        let Some(binary) = std::env::var_os("LODGE_CODEX_BIN").map(PathBuf::from).or_else(|| {
+            std::process::Command::new("which").arg("codex").output().ok()
+                .filter(|output| output.status.success())
+                .map(|output| PathBuf::from(String::from_utf8_lossy(&output.stdout).trim()))
+        }) else {
+            return;
+        };
+        if !binary.exists() {
+            return;
+        }
+        let root = temp_root("codex-strict");
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let plan = TurnSandbox::plan(TurnInputs {
+            turn_id: format!("codex-strict-{}", std::process::id()),
+            work: work.display().to_string(),
+            other_worktrees: Vec::new(),
+            base_dir: root.join("base").display().to_string(),
+            home: std::env::var_os("HOME").map(PathBuf::from),
+            network: Network::Open,
+            file_bytes: None,
+            processes: None,
+            strict: true,
+            allow_work_write: true,
+            engine_binary: Some(binary.clone()),
+            mcp_reads: Vec::new(),
+            local_ports: Vec::new(),
+            session_home: None,
+        })
+        .unwrap();
+        let profile = plan.scratch().join("sandbox.sb");
+        std::fs::write(
+            &profile,
+            super::super::seatbelt::render(
+                plan.writable(),
+                plan.read_deny(),
+                plan.read_allow(),
+                plan.read_ancestors(),
+                plan.scratch_deny(),
+                plan.scratch_allow(),
+                plan.git_deny(),
+                plan.late_allow(),
+                plan.network(),
+                plan.local_ports(),
+            ),
+        )
+        .unwrap();
+        let home = plan.scratch().join("home");
+        std::fs::create_dir_all(home.join("Library")).unwrap();
+        let codex_home = plan.scratch().join("codex");
+        std::fs::create_dir_all(&codex_home).unwrap();
+        let gitconfig = plan.scratch().join("gitconfig");
+        std::fs::write(&gitconfig, "").unwrap();
+        let output = tokio::process::Command::new(super::super::seatbelt::SANDBOX_EXEC)
+            .arg("-f")
+            .arg(&profile)
+            .arg("--")
+            .arg(&binary)
+            .arg("mcp")
+            .arg("list")
+            .current_dir(&work)
+            .env_clear()
+            .env("HOME", &home)
+            .env("CODEX_HOME", &codex_home)
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("TMPDIR", std::env::temp_dir())
+            .env("GIT_CONFIG_GLOBAL", &gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null())
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "codex must load its config inside the strict boundary; stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        drop(plan);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     // 成员的工作副本是 git worktree：它的 `.git` 是一个指针，真正的元数据在源仓库的
     // `.git/worktrees/<name>` 里。严格档只放行工作副本本身，git 一读元数据就会失败——

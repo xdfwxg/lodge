@@ -275,6 +275,7 @@ const on = await runProbes({ label: 'on', sandboxed: true, basePort: 20500 })
     ['server/crew/screenshot.js', '本机 Chrome 渲染本地 HTML：页面走 data: 来源（读不到 file://）+ 网络 flags，screenshot.test.js 锁住'],
     ['server/crew/visual-audit.js', 'sips 读图片'],
     ['server/crew/checks/command-syntax.js', 'sh -n 只解析、不执行：命令来自契约例子或执行官交回的检查，平台只想知道 shell 认不认它；不产生任何副作用，也不出网'],
+    ['server/crew/gate/mcp-server.js', '判定工具：把执行官刚交回的检查在成员自己的回合沙箱里跑一遍（同一层边界，继承引擎的环境）；只跑成员自己写的命令，不比它的 bash 多一分能力'],
   ])
   const unknownExec = execUsers.filter(file => !platformExec.has(file))
   const staleExec = [...platformExec.keys()].filter(file => !execUsers.includes(file))

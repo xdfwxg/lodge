@@ -38,6 +38,32 @@ test('a check command may be long enough for a real comparison', () => {
   assert.equal(response.result.structuredContent.ok, true)
 })
 
+test('a check that is red on the executor\'s own delivery is refused in the same turn', () => {
+  // 真房连续两轮：检查读不存在的字段 / 把期望写反，复核时红了才退回，白烧一整轮。
+  const response = handleMessage({
+    jsonrpc: '2.0', id: 17, method: 'tools/call',
+    params: {
+      name: 'submit_work',
+      arguments: { summary: '交回', files: ['a.txt'], checks: [{ outcomeId: 'c1', command: 'test -f definitely-not-here.txt' }] },
+    },
+  })
+  assert.equal(response.result.isError, true)
+  assert.match(response.result.content[0].text, /在你自己的交付上是红的/)
+  assert.match(response.result.content[0].text, /退出码 1/)
+})
+
+test('a check that passes on the delivery is accepted', () => {
+  const response = handleMessage({
+    jsonrpc: '2.0', id: 16, method: 'tools/call',
+    params: {
+      name: 'submit_work',
+      arguments: { summary: '交回', files: ['a.txt'], checks: [{ outcomeId: 'c1', command: 'echo ok' }] },
+    },
+  })
+  assert.equal(response.result.isError, undefined)
+  assert.equal(response.result.structuredContent.kind, 'work')
+})
+
 test('a check command the shell cannot parse is refused in the same turn', () => {
   const response = handleMessage({
     jsonrpc: '2.0', id: 19, method: 'tools/call',

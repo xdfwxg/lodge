@@ -1,4 +1,4 @@
-import { executionProfileFor, nativeToolsFor, supportsToolScoping, toolScopeFor, workCopyFor } from './tool-scope.js'
+import { nativeToolsFor, supportsToolScoping, toolScopeFor, workCopyFor } from './tool-scope.js'
 import { CLOSURE_TOOLS, closureToolsOf } from '../../shared/turn-receipt.js'
 import { TURN_BUDGET } from '../../shared/turn-budget.js'
 
@@ -107,7 +107,8 @@ export const turnLeaseFor = ({
     ? (member?.approval ?? 'ask')
     : (supportsToolScoping(engine) ? approvalOf(policy) : 'ask'),
   budget: budgetFor(member),
-  profile: executionProfileFor(engine),
+  // 每个引擎都走严格档；要放开某位成员只能在租约里显式写 standard。
+  profile: 'strict',
   limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
   network: policy === null ? 'proxy' : networkModeOf(policy),
   })

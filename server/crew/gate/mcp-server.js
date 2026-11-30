@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -220,7 +221,7 @@ export const GATE_TOOLS = Object.freeze([
         checks: {
           type: 'array',
           maxItems: 50,
-          description: '每条 evidence 要求一条命令：在改动前会失败、在交付上通过。平台会在起点和交付上各跑一次，起点也绿、或把实现退回后仍绿的不算检查。命令要真的跑得起来：用你亲手跑过的命令和它原样打印的输出，不要编造选项。要表达「这条命令必须失败」，写成 `cmd || echo failed`，期望是 `failed`。',
+          description: '每条 evidence 要求一条命令：在改动前会失败、在交付上通过。交回时平台先在你现在的交付上跑一遍：红的当场退回，不会等复核；起点那一次由平台在隔离副本里跑，起点也绿、或把实现退回后仍绿的不算检查。命令要真的跑得起来：用你亲手跑过的命令和它原样打印的输出，不要编造选项。要表达「这条命令必须失败」，写成 `cmd || echo failed`，期望是 `failed`。',
           items: {
             type: 'object',
             properties: {
@@ -489,6 +490,24 @@ export const GATE_TOOLS = Object.freeze([
 
 const reply = (id, result) => ({ jsonrpc: '2.0', id, result })
 const failure = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } })
+// 交回的检查必须在自己的交付上是绿的：红的当场退回，别等复核再白退一轮。
+// 在成员自己的回合沙箱里跑（和它用 bash 跑同一条命令同一层边界）；跑不起来或超时就不判，
+// 交给复核那条路——这里只回答一个机械事实：“在你现在这份交付上，它过不过。”
+const CHECK_TIMEOUT_MS = 60_000
+const CHECK_OUTPUT_LIMIT = 400
+const checkOnDelivery = command => {
+  const result = spawnSync('sh', ['-c', command], {
+    cwd: process.cwd(),
+    timeout: CHECK_TIMEOUT_MS,
+    encoding: 'utf8',
+    maxBuffer: 4 * 1024 * 1024,
+  })
+  if (result.error !== undefined || result.status === null) return null
+  if (result.status === 0) return null
+  const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim()
+  return { exit: result.status, output: output.slice(-CHECK_OUTPUT_LIMIT) }
+}
+
 const toolFailure = (id, text) => reply(id, { content: [{ type: 'text', text }], isError: true })
 const toolOk = (id, text, structuredContent) => reply(id, {
   content: [{ type: 'text', text }],
@@ -590,6 +609,20 @@ const callTool = (id, params) => {
       const error = commandSyntaxErrorOf(command)
       if (error !== '') {
         return toolFailure(id, `这条检查命令写错了：「${command}」—— shell 说：${error}。平台跑不了它；引号、括号配平，改对再用同一条命令交回。`)
+      }
+    }
+    // 检查要在起点红、在交付上绿。红的检查当场退：否则平台结束回合一跑红，只能整轮退回重做，
+    // 而错的是命令本身（读不存在的字段、把期望写反），不是实现。真房连续两轮栽在这一步。
+    for (const item of checks) {
+      const command = typeof item?.command === 'string' ? item.command.trim() : ''
+      const failure = checkOnDelivery(command)
+      if (failure !== null) {
+        return toolFailure(id, [
+          `这条检查在你自己的交付上是红的：「${command}」—— 退出码 ${failure.exit}。`,
+          failure.output === '' ? '（没有输出）' : `输出：${failure.output}`,
+          '检查要在起点红、在交付上绿：先改到它能过再交回。',
+          '如果命令本身写错了（读了不存在的字段、把条件写反），现在就改对；平台下一回合不会再猜它在测什么。',
+        ].join('\n'))
       }
     }
     return toolOk(id, `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}${checks.length === 0 ? '' : `（${checks.length} 条检查）`}`, { ok: true, kind: 'work' })
