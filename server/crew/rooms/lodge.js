@@ -49,7 +49,6 @@ const roomRecord = ({ host, chatRoom, dir }) => ({
   noProgress: 0,
   turnQueue: [],
   heldMembers: [],
-  heldMessages: {},
   version: 1,
 })
 

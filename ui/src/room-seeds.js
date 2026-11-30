@@ -19,34 +19,11 @@ export const chatStudioSeed = ({ room, conclusion, handoffBrief, conclusionId = 
   }
 }
 
-// 顶层房间不会完成为 complete，回执就从房间本身拼：阶段、验收、改动，不搬过程。
-const deliveryOf = room => {
-  if (room?.delivery !== null && room?.delivery !== undefined) return room.delivery
-  const stages = Array.isArray(room?.stages) ? room.stages : []
-  if (stages.length === 0 || stages.some(stage => stage.state !== STAGE_STATE.passed)) return null
-  const messages = Array.isArray(room?.messages) ? room.messages : []
-  const results = messages.filter(message => message.kind === 'evidence' && message.meta?.kind === 'result')
-  const verdicts = messages
-    .filter(message => message.kind === 'verdict')
-    .map(message => ({ pass: message.meta?.pass === true }))
-  const files = new Set()
-  for (const message of messages) {
-    for (const file of message.meta?.files ?? []) files.add(file)
-  }
-  return {
-    name: room?.name ?? '这次做出来的',
-    stages,
-    results,
-    verdicts,
-    changedFiles: [...files],
-    openQuestions: [],
-  }
-}
-
 // 工作室 → 聊天室只带回执：结果、完成度、验收与开放问题，不搬房间过程。
+// 有没有交付、交付了什么由服务端投影（room.delivery）；界面不再从阶段和消息里重算。
 export const returnToChatSeed = room => {
-  const delivery = deliveryOf(room)
-  if (delivery === null || delivery === undefined) return null
+  const delivery = room?.delivery ?? null
+  if (delivery === null) return null
   const verdicts = (delivery.stages ?? []).flatMap(stage => stage.verdicts ?? delivery.verdicts ?? [])
   const passed = verdicts.filter(verdict => verdict.pass === true).length
   const stages = delivery.stages ?? []

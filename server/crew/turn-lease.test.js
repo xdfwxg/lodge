@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { assertLease, hostLease, turnLeaseFor, VERIFIER_BUDGET } from './turn-lease.js'
+import { supportsToolScoping } from './tool-scope.js'
 
 const executor = {
   roleKind: 'executor',
@@ -48,11 +49,18 @@ test('a planner lease is read-only and cannot submit verdicts', () => {
 
 test('room policy decides approval and network; an engine that cannot scope keeps asking', () => {
   const policy = { files: 'direct', network: 'model', external: 'auto' }
-  const scoped = turnLeaseFor({ member: executor, engine: 'pi', policy })
+  const scoped = turnLeaseFor({ member: executor, engine: 'pi', scope: 'exact', policy })
   assert.equal(scoped.network, 'model')
-  assert.equal(scoped.approval, 'auto', '支持收窄的引擎可以按房间策略省掉逐次审批')
-  const blunt = turnLeaseFor({ member: executor, engine: 'codex', policy })
+  assert.equal(scoped.approval, 'auto', '声明了 exact 的引擎可以按房间策略省掉逐次审批')
+  const blunt = turnLeaseFor({ member: executor, engine: 'codex', scope: 'coarse', policy })
   assert.equal(blunt.approval, 'ask', '收窄不了的引擎只能继续问人')
+})
+
+test('tool scoping reads the base-declared scope, not the engine name', () => {
+  assert.equal(supportsToolScoping('exact'), true)
+  assert.equal(supportsToolScoping('pi'), false)
+  assert.equal(supportsToolScoping('coarse'), false)
+  assert.equal(supportsToolScoping(undefined), false)
 })
 
 test('a host seat has no tools, a read-only copy and the strict profile', () => {

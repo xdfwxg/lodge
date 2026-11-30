@@ -27,6 +27,11 @@ test('every room mode implements the same substitutable contract', () => {
   }
 })
 
+test('a chat room has no room-type stop hook; member errors come from the room-level pause', () => {
+  // 聊天室没有“待处理的结论”；stop.js 的房间级暂停分支已经说清成员出错，房型钩子不该再有第二份。
+  assert.equal(roomPresentationOfRoom({ roomType: 'chat' }).stopOf, undefined)
+})
+
 test('the studio mode exposes who is in the base room chat', () => {
   const mode = roomModeForType('studio')
   assert.equal(typeof mode.chatMembersOf, 'function')

@@ -28,6 +28,8 @@ const BOUNDARY_CROSSING = /(^|[\s;&|(`])(curl|wget|nc|ncat|telnet|ssh|scp|sftp|r
 export const crossesBoundary = input => BOUNDARY_CROSSING.test(String(input?.command ?? ''))
 // 写在自己工作副本里的文件不问人：副本就是这次交付的现场，边界由沙箱和写包对账兜底。
 // 从进程自己的工作目录算，所以相对路径和绝对路径都按同一条规则判断。
+// 这是基座侧的独立实现（基座不 import 产品代码）；产品侧对应的是
+// server/crew/workspace/paths.js 的 isWithin，两边各自守自己的边界。
 const insideWorkspace = input => {
   const value = input !== null && typeof input === 'object' ? input : {}
   const target = typeof value.path === 'string'
@@ -129,7 +131,7 @@ export default function registerBaseExtension(pi) {
     if (name === '') return
     // 房间禁止的手先拦：契约工具也要过角色的 gate 矩阵。
     if (denied(name)) {
-      return { block: true, reason: '这间房禁止使用这项工具；换一种做法，或先让房间放开。' }
+      return { block: true, reason: '这个群禁止使用这项工具；换一种做法，或先让群放开。' }
     }
     // 房间契约工具是房间的一部分，不属于成员的能力授权。
     if (isContractTool(name)) return
@@ -138,7 +140,7 @@ export default function registerBaseExtension(pi) {
     // 网关的读回工具可能带服务器前缀：mcp__<server>__lodge_mcp_read。
     if (name === GATE_READ_TOOL || name.endsWith(`__${GATE_READ_TOOL}`)) return
     if (!granted(name)) {
-      return { block: true, reason: '这个成员没有这项工具；要加就先让房间开。' }
+      return { block: true, reason: '这个成员没有这项工具；要加就先让群开。' }
     }
     if (READ_ONLY.has(name) || autoServer(name)) return
     // 本机的读和跑不问人；只有会打出去或不可逆的命令才停下来问。

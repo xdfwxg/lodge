@@ -16,16 +16,19 @@ const optionsOf = judgment => (
 )
 
 // 规划师把这一步交给人以后，界面要给出一个明确动作，而不是只剩输入框。
+// 闸门存不存在由服务端的 needsYou 说（stop.js 那一份）；界面只把这一步画出来，不再自己推。
 export const humanGateOf = room => {
+  const need = room?.needsYou
+  if (need === null || need === undefined || need.kind !== 'decision') return null
   const stages = Array.isArray(room?.stages) ? room.stages : []
-  const index = stages.findIndex(stage => stage.state === 'active')
-  if (index < 0 || room?.state !== 'active') return null
+  const index = Number.isInteger(need.stage) ? need.stage : stages.findIndex(stage => stage.state === 'active')
+  if (index < 0 || stages[index] === undefined || room?.state !== 'active') return null
   // 完成关：最后一票没有一位有实测记录的验收员，平台不自动收口，请人看过结果再定。
-  if (room.pendingSignoff?.stage === index) {
+  if (need.pendingSignoff === true) {
     return {
       stage: index,
-      title: '这一步的验收没有实测记录',
-      reason: `第 ${index + 1} 步「${stages[index].title ?? ''}」的验收员没有实测记录；结果已经好了，按结果完成还是退回重做，由你定。`,
+      title: typeof need.label === 'string' && need.label !== '' ? need.label : '这一步的验收没有实测记录',
+      reason: `第 ${index + 1} 步「${stages[index].title ?? ''}」的结果已经好了；按结果完成还是退回重做，由你定。`,
       actionRequired: '',
       rejected: false,
       signoff: true,

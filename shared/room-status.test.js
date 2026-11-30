@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chatModeOf, chatStartedOf, chatStatusOf, idleDelivered, roomDeletableNow, roomStatusOf, roundOpen, roundStatusOf, stageStatusOf, stagesCompletedOf } from './room-status.js'
+import { chatModeOf, chatStartedOf, chatStatusOf, idleDelivered, roomBusy, roomDeletableNow, roomStatusOf, roundOpen, roundStatusOf, stageStatusOf, stagesCompletedOf } from './room-status.js'
 
 test('room lifecycle never reports a delivered round as a room state', () => {
   assert.equal(roomStatusOf({ state: 'idle' }), 'idle')
@@ -56,9 +56,14 @@ test('stage status folds the stage and the room-level blockers into one word', (
   assert.equal(stageStatusOf({ stages, mergeConflict: { stage: 0 } }, 0), 'blocked')
   assert.equal(stageStatusOf({ stages, blocked: { stage: 0 } }, 0), 'blocked')
   assert.equal(stageStatusOf({ stages, openQuestion: '要 A 还是 B？' }, 0), 'waiting')
-  assert.equal(stageStatusOf({ stages, autoCheck: { stage: 0, status: 'limit-reached' } }, 0), 'waiting')
   assert.equal(stageStatusOf({ stages, lastPlannerDecision: { stage: 0, kind: 'human' } }, 0), 'waiting')
   assert.equal(stageStatusOf({ stages, lastPlannerDecision: { stage: 0, kind: 'rework' } }, 0), 'active')
+})
+
+test('a busy room is read from busy members, not a stray working field', () => {
+  // 存储层的房间没有 working 字段；它只由岛的投影从 roomBusy 得出。
+  assert.equal(roomBusy({ state: 'active', activeRoundId: 'r', working: true }), false)
+  assert.equal(roomBusy({ state: 'active', activeRoundId: 'r', busyMembers: ['m'] }), true)
 })
 
 test('chat mode is derived from the round phase, not stored twice', () => {

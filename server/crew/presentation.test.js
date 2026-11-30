@@ -74,7 +74,6 @@ test('room events and state share one projected status and independence label', 
   const presented = presentRoom(room, messages)
   assert.deepEqual(presented.needsYou, { kind: 'signoff', stage: 0, label: '', actionable: false })
   assert.equal(presented.independenceLabel, '你来确认')
-  assert.deepEqual(presented.capabilities, { dispatch: false })
   assert.equal(room.needsYou, undefined, 'projection does not mutate the stored room')
 })
 

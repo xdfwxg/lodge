@@ -32,6 +32,7 @@ const load = async () => {
 const room = () => ({
   state: 'active',
   stages: [{ title: '查机票', state: 'active' }],
+  needsYou: { kind: 'decision', stage: 0 },
   lastPlannerDecision: {
     stage: 0,
     kind: 'human',
@@ -74,7 +75,7 @@ test('the last vote with no qualified verifier becomes a signoff gate with two c
   const gate = humanGateOf({
     state: 'active',
     stages: [{ title: '写一份说明', state: 'active' }],
-    pendingSignoff: { stage: 0 },
+    needsYou: { kind: 'decision', stage: 0, pendingSignoff: true, label: '这一步的验收没有实测记录' },
   })
   assert.equal(gate.signoff, true)
   assert.equal(gate.options.length, 2)
@@ -84,12 +85,22 @@ test('the last vote with no qualified verifier becomes a signoff gate with two c
   assert.equal(gate.rejected, false)
 })
 
+test('a gate needs the server’s needsYou, not a re-derived stage fact', async () => {
+  const { humanGateOf } = await load()
+  assert.equal(humanGateOf({
+    state: 'active',
+    stages: [{ title: '写一份说明', state: 'active' }],
+    pendingSignoff: { stage: 0 },
+    lastPlannerDecision: { stage: 0, kind: 'human', verdictId: 'v1', judgment: {} },
+  }), null)
+})
+
 test('a signoff gate explains the missing record, never the bodies', async () => {
   const { humanGateOf } = await load()
   const gate = humanGateOf({
     state: 'active',
     stages: [{ title: '升级依赖', state: 'active' }],
-    pendingSignoff: { stage: 0, reason: 'advisory' },
+    needsYou: { kind: 'decision', stage: 0, pendingSignoff: true, label: '这一步的验收没有实测记录' },
   })
   assert.match(gate.title, /没有实测记录/)
   assert.doesNotMatch(gate.reason, /独立复核/)

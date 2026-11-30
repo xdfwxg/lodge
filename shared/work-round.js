@@ -12,7 +12,6 @@ export const ROUND_FIELDS = Object.freeze([
   'lastPlannerDecision',
   'pendingDecision',
   'planRejections',
-  'autoCheck',
   'stopAdvice',
   'blocked',
   'mergeConflict',

@@ -1,4 +1,4 @@
-import { chatStatusOf, idleDelivered } from '../../../shared/room-status.js'
+import { chatStatusOf, idleDelivered, roomStatusOf } from '../../../shared/room-status.js'
 import { CHAT_STATUS } from '../../../shared/states.js'
 import { stripAttachmentTags } from '../../../shared/attachments.js'
 import { hasNeedsAction, needsAction } from '../needs.js'
@@ -73,23 +73,15 @@ export const metaOf = room => {
 }
 
 const stateLabelOf = room => {
-  if (room?.archivedAt) return ROOM_STATE_WORD.archived
+  // 房型状态只查一次（roomStatusOf / chatStatusOf），词从共享词表转出。
   if (room?.modeCapabilities?.stages === false) {
     const status = chatStatusOf(room)
-    if (status === CHAT_STATUS.concluded) return CHAT_STATE_WORD.concluded
-    if (status === CHAT_STATUS.summarizing) return CHAT_STATE_WORD.summarizing
-    if ([CHAT_STATUS.running, CHAT_STATUS.thinking, CHAT_STATUS.discussing].includes(status)) return CHAT_STATE_WORD.running
-    if (status === CHAT_STATUS.paused) return CHAT_STATE_WORD.paused
-    if (status === CHAT_STATUS.stopped) return CHAT_STATE_WORD.stopped
-    if (status === CHAT_STATUS.archived) return CHAT_STATE_WORD.archived
-    return CHAT_STATE_WORD.idle
+    // 正在想、正在讨论都算同一句“正在聊”。
+    const key = status === CHAT_STATUS.thinking || status === CHAT_STATUS.discussing ? CHAT_STATUS.running : status
+    return CHAT_STATE_WORD[key] ?? CHAT_STATE_WORD.idle
   }
   if (deliveredOf(room)) return DELIVERED_WORD
-  if (room?.state === 'idle') return ROOM_STATE_WORD.idle
-  if (room?.state === 'stopped') return ROOM_STATE_WORD.stopped
-  if (room?.state === 'paused') return ROOM_STATE_WORD.paused
-  if (room?.state === 'active') return ROOM_STATE_WORD.active
-  return ''
+  return ROOM_STATE_WORD[roomStatusOf(room)] ?? ''
 }
 
 // 可达名称：名称 + 状态 + 未读 + needsYou 文案，rail 态不依赖颜色也能读出来。

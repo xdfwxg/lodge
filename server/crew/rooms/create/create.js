@@ -238,7 +238,7 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     ))
     if (toolLess.length > 0) {
       await discard()
-      return fail('invalid', `${toolLess.map(member => member.name).join('、')}用的模型这一版还不能改文件、跑命令；要动手的活请换 pi。`)
+      return fail('invalid', `${toolLess.map(member => member.name).join('、')}用的模型这一版还不能改文件、跑命令；要动手的活请换一个能动手的模型。`)
     }
     // “只连模型”靠基座的按成员边界；别的引擎收不到这个声明，建房时就说清楚。
     if (networkModeOf(policy) === 'model') {
@@ -252,7 +252,8 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
         await discard()
         return fail('invalid', '这个基座还不支持“只连模型”；先升级基座。')
       }
-      const unscoped = members.filter(member => member.body?.engine !== 'pi')
+      // 基座能不能按成员收窄边界，由它声明的 scope 说；不按引擎名字猜。
+      const unscoped = members.filter(member => member.body?.capabilities?.scope !== 'exact')
       if (unscoped.length > 0) {
         await discard()
         return fail('invalid', `这些成员用的模型不支持“只连模型”：${unscoped.map(member => member.name).join('、')}。`)

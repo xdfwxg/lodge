@@ -6,13 +6,6 @@ import { roomPresentationOfRoom } from './rooms/kinds.js'
 import { stripAttachmentTags } from '../../shared/attachments.js'
 import { prDraftOf } from '../../shared/pr-draft.js'
 
-// 房间能力是 opt-in 开关，不是房型分类；默认关闭，旧房间不受影响。
-const DEFAULT_ROOM_CAPABILITIES = Object.freeze({ dispatch: false })
-const roomCapabilities = room => ({
-  ...DEFAULT_ROOM_CAPABILITIES,
-  ...(room?.capabilities ?? {}),
-})
-
 // 房间事件与状态查询共用同一份投影，UI 不再自己重算业务状态和独立性文案。
 const publicBody = body => {
   if (body === undefined || body === null) return body
@@ -56,7 +49,6 @@ export const presentRoom = (room, messages = [], assignments = []) => {
     // 令牌是凭证，只留在库里；界面和事件流只看到“开没开”，路径由 webhook 动作当场给。
     webhook: { enabled: typeof webhook?.token === 'string' && webhook.token !== '' },
     revision: room.version ?? 1,
-    capabilities: roomCapabilities(room),
     attention,
     needsYou: attention[0] ?? null,
     modeCapabilities: capabilitiesFor(room.roomType),

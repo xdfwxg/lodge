@@ -337,7 +337,7 @@ fn prompt_text(profile: &Profile, system: &str, context: &str, turn: &str) -> St
         prompt.push('\n');
     }
     if !context.is_empty() {
-        prompt.push_str("【房间最近的对话】\n");
+        prompt.push_str("【上下文】\n");
         prompt.push_str(context);
         prompt.push_str("\n\n");
     }

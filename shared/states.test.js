@@ -14,6 +14,7 @@ import {
   ROUND_TRANSITIONS,
   STAGE_STATUS,
   STATE_GROUPS,
+  roundTargetOf,
 } from './states.js'
 import { chatStatusOf, roomStatusOf, roundStatusOf, stageStatusOf } from './room-status.js'
 
@@ -32,6 +33,14 @@ test('round transitions only reference known states', () => {
     assert.ok(values(ROUND_STATUS).includes(from), from)
     for (const to of Object.values(row)) assert.ok(values(ROUND_STATUS).includes(to), to)
   }
+})
+
+test('a round event target is derived from the one transition table', () => {
+  assert.equal(roundTargetOf('complete'), ROUND_STATUS.completed)
+  assert.equal(roundTargetOf('reject'), ROUND_STATUS.rejected)
+  assert.equal(roundTargetOf('stop'), ROUND_STATUS.stopped)
+  assert.equal(roundTargetOf('resume'), ROUND_STATUS.active)
+  assert.equal(roundTargetOf('nope'), undefined)
 })
 
 test('assignment transitions only reference known states', () => {

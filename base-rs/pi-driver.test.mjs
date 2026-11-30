@@ -115,11 +115,11 @@ try {
     'the default member keeps the proxy',
   )
 
-  // 每轮把房间最近的对话带给 pi；不是只给它这一条提示。
+  // 每轮把上下文带给 pi；不是只给它这一条提示。
   await client.sendGroupMessage(group.id, '上下文')
   await waitFor(
     () => events.some(event => event.type === 'message'
-      && String(event.message?.text ?? '').includes('房间最近的对话')
+      && String(event.message?.text ?? '').includes('上下文')
       && String(event.message?.text ?? '').includes('fake pi: hello')),
     'thread context reaches pi',
   )

@@ -1,20 +1,18 @@
 import { Fragment, createElement as h, useState } from 'react'
 import { EngineLogin, useEngineLogin } from '../engine-login.js'
-import { engineBlockLabel, engineBlockReason, engineReadiness } from '../../../shared/engine-readiness.js'
+import { engineBlockCopy, engineBlockLabel, engineBlockReason, engineReadiness } from '../../../shared/engine-readiness.js'
 import { useOverlay } from '../overlay.js'
 
 const engineLabelOf = engine => engine.name ?? engine.id
 
 // 成员只换执行者：成员 id、证据、交接、历史、性格和工具面都不动；模型用执行者的默认配置。
-const BLOCKED_HINTS = {
-  '还不能改文件、跑命令': '这个选项这一版还不能改文件、跑命令。换一个能动手的。',
-  '还没接交回结果的工具': '这个选项还交不回结果，工作室用不了。',
-  '没有配置模型': '这个选项还没有可用模型。',
-}
+// 原因的说法来自 shared；这里只补一句“换一个能动手的”引导。
+const ACTING_HINT = '换一个能动手的。'
 
 const blockedHint = reason => {
-  const text = BLOCKED_HINTS[reason]
-  return text === undefined ? null : h('p', { className: 'crew-field-hint', role: 'alert' }, text)
+  if (reason === '') return null
+  const hint = ['还不能改文件、跑命令', '还没接交回结果的工具'].includes(reason) ? ACTING_HINT : ''
+  return h('p', { className: 'crew-field-hint', role: 'alert' }, `${engineBlockCopy(reason, { subject: '这个选项' })}${hint}`)
 }
 
 export function BodySwapDialog({

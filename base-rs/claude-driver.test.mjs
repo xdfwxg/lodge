@@ -229,7 +229,7 @@ try {
   from = (await messages()).length
   await send('上下文', contextBot)
   await waitSince(from, list => list.some(message => message.kind === 'text'
-    && String(message.text).includes('【房间最近的对话】')
+    && String(message.text).includes('【上下文】')
     && String(message.text).includes('claude: hello')), 'thread context reaches claude')
 
   // 3. 命令形状：默认不传 --model；声明了模型才传；--tools 必须是空串。
@@ -375,7 +375,7 @@ try {
   const contextCalls = readFileSync(join(dataDir, 'engines', contextBot.id, 'invocations.log'), 'utf8')
     .trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
   assert.equal(contextCalls[0].argv.includes('--resume'), false)
-  assert.equal(contextCalls[0].prompt.includes('【房间最近的对话】'), true)
+  assert.equal(contextCalls[0].prompt.includes('【上下文】'), true)
 
   // 正常完结也不留进程。
   await waitFor(() => countFakeClaude() === 0, 'claude processes exit after turns', 80)

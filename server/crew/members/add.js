@@ -1,6 +1,6 @@
 import { isExecutor } from '../room-members.js'
 import { instancesAtNeed } from '../instances.js'
-import { availableEngines, engineBlockReason, engineReady, modelBlockReason, resolveEngine } from '../../../shared/engine-readiness.js'
+import { availableEngines, engineBlockCopy, engineBlockReason, engineReady, modelBlockReason, resolveEngine } from '../../../shared/engine-readiness.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../shared/desktop-mcp.js'
 import { desktopGrant } from '../../desktop-mcp.js'
 import { supportsToolScoping } from '../tool-scope.js'
@@ -65,14 +65,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
     // 没有工具面的引擎（claude / codex v1）根本做不了工作室的活：这一条先于审批讲。
     const issue = engineBlockReason(instance, { requireActing: true })
     if (issue !== '') {
-      if (issue === '登录失效') return fail('invalid', '这个 Agent 还没登录。')
-      if (issue === '还不能改文件、跑命令') return fail('invalid', '这个模型这一版还不能改文件、跑命令。')
-      if (issue === '还没接交回结果的工具') return fail('invalid', '这个模型还交不回结果，工作室用不了。')
-      if (issue === '没有这个 Agent') {
-        const available = availableEngines(instances)
-        return fail('invalid', `这个 Agent 现在不可用；可用：${available === '' ? '没有' : available}`)
-      }
-      return fail('invalid', `这个 Agent 现在不可用：${issue}`)
+      return fail('invalid', engineBlockCopy(issue, { available: availableEngines(instances) }))
     }
     const modelIssue = modelBlockReason(instance, requestedModel)
     if (modelIssue !== '') return fail('invalid', modelIssue)
@@ -125,7 +118,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
       memberWorkspace = provider.addMember({ room, member: spec })
       incarnation = await bodies.incarnate({
         member: spec,
-        config: { engine: instance.id, model, soul, spec: bodySpec, ...(policy === null ? {} : { policy }) },
+        config: { engine: instance.id, model, scope: instance.capabilities?.scope, soul, spec: bodySpec, ...(policy === null ? {} : { policy }) },
         thread: {
           name: `${room.name} · ${name}`,
           goal: room.goal,
@@ -133,6 +126,11 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
           cwd: memberWorkspace.path,
         },
       })
+      // 工具面粒度是基座声明的事实：房间按成员权限收窄时读它。
+      incarnation.body = {
+        ...incarnation.body,
+        capabilities: { ...(incarnation.body.capabilities ?? {}), scope: instance.capabilities?.scope },
+      }
       workspace.writeMemberEnv({ room: { id: room.id }, memberId: id, path: memberWorkspace.path, port: memberWorkspace.port })
       const refs = [...(room.members ?? []).map(member => member.body?.ref), incarnation.body.ref]
       sharedUpdated = await bodies.join({ room, refs })
@@ -151,7 +149,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
           toolSurface: template.toolSurface,
           approval: policy === null
             ? template.approval
-            : (supportsToolScoping(instance.id) ? approvalOf(policy) : 'ask'),
+            : (supportsToolScoping(instance.capabilities?.scope) ? approvalOf(policy) : 'ask'),
           body: incarnation.body,
         }]
         current.worktrees = { ...(current.worktrees ?? {}), [id]: memberWorkspace.path }

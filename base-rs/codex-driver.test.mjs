@@ -234,7 +234,7 @@ try {
   from = (await messages()).length
   await send('上下文', echoBot)
   await waitSince(from, list => list.some(message => message.kind === 'text'
-    && String(message.text).includes('【房间最近的对话】')
+    && String(message.text).includes('【上下文】')
     && String(message.text).includes('codex: hello')), 'thread context reaches codex')
 
   // 4. 凭据：从 0600 文件读出、去掉尾换行，只注入给 codex 子进程。

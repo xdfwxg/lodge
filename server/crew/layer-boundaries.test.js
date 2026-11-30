@@ -95,6 +95,12 @@ test('room engines never import each other', () => {
   }
 })
 
+test('the generic room actions do not import a concrete room engine', () => {
+  // 房型处理器由组合根注入；通用动作层只按动作名分派。
+  const text = readFileSync(join(root, 'actions/room-actions.js'), 'utf8')
+  assert.doesNotMatch(text, /from\s+['"][^'"]*rooms\/(chat|studio)\//, 'room-actions.js imports a concrete room engine')
+})
+
 test('application modules depend on ports, not concrete adapters', () => {
   for (const file of applicationFiles) {
     const text = readFileSync(join(root, file), 'utf8')
