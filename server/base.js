@@ -1,3 +1,5 @@
+import { frameIssue, helloOf } from '../shared/base-contract.js'
+
 const DEFAULT_BASE = 'http://127.0.0.1:8799'
 
 // 状态码是协议事实，随错误一起交上去：谁要判断“这个东西还在不在”，认状态，不认措辞。
@@ -305,12 +307,15 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
               // 基座每条流开头的 hello：带游标与“是不是接着上次”。它没有 id，必须先拦下来，
               // 否则会被当成一条普通帧喂给业务。
               if (eventName === 'hello') {
-                let hello = null
+                let parsed = null
                 try {
-                  hello = data === '' ? null : JSON.parse(data)
+                  parsed = data === '' ? null : JSON.parse(data)
                 } catch (error) {
                   onFrameError?.({ kind: 'hello', error: String(error?.message ?? error) })
                 }
+                // 形状只有一份定义（shared/base-contract.js）：hello 就是 kind=hello 的对象。
+                const hello = helloOf(parsed)
+                if (parsed !== null && hello === null) onFrameError?.({ kind: 'hello', error: 'not a hello frame', data: data.slice(0, 200) })
                 announce(hello?.resumed === true)
                 onHello?.(hello)
                 continue
@@ -333,6 +338,12 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
                 frame = JSON.parse(data)
               } catch (error) {
                 onFrameError?.({ kind: 'parse', error: String(error?.message ?? error) , data: data.slice(0, 200) })
+                continue
+              }
+              // 接缝的形状在这里一次校验：缺 kind、缺 threadId 的帧不送业务，留一条事实。
+              const issue = frameIssue(frame)
+              if (issue !== null) {
+                onFrameError?.({ kind: 'contract', error: issue, data: data.slice(0, 200) })
                 continue
               }
               try {

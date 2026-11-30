@@ -2,6 +2,7 @@ import { createBaseClient } from './base.js'
 import { traceRetire } from './crew/retire-trace.js'
 import { RUNTIME_EVENT } from './crew/runtime-port.js'
 import { actionForTool } from '../shared/tool-action.js'
+import { frameThread } from '../shared/base-contract.js'
 
 // Engine 适配器：把具体基座翻译成 crew 的 runtime 端口与规范化事件。
 // 这是 Lodge 与基座之间唯一的 HTTP/词汇边界。基座冻结：不改基座本体；
@@ -591,10 +592,8 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     }
   }
   const routeFrame = frame => {
-    const thread = frame.threadId
-      ?? frame.event?.threadId
-      ?? frame.group?.threadId
-      ?? null
+    // “这帧属于哪个线程”只有一份规则（shared/base-contract.js），基座按同一份过滤。
+    const thread = frameThread(frame)
     for (const sub of hub.subs.values()) {
       // 没有线程的帧（例如 hello 已在传输层处理）只送给订阅了空集合的；有线程的按集合扇出。
       if (thread !== null && !sub.threads.has(thread)) continue
@@ -693,7 +692,7 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
         }
         return
       }
-      if (frame.kind === 'message' || frame.kind === 'message.patch') {
+      if (frame.kind === 'message') {
         const isPrivate = privateRefs.has(frame.threadId)
         if (!isPrivate && frame.threadId !== sessionRef) return
         const message = normalizeMessage(frame.message, responderNameFor(frame.threadId))

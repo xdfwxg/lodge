@@ -72,9 +72,10 @@ export const nativeToolsFor = member => {
   ]
 }
 
-// 工作副本能不能写也从成员权限派生：有写或执行权的成员拿可写副本。
-// 放进身体设置的 workCopy，基座只按这个声明定边界，不从工具名单里猜。
+// 工作副本能不能写：成员显式声明的优先（规划师能跑命令，但副本只读——跑命令改不了文件）；
+// 没声明时从权限派生，有写或执行权的成员拿可写副本。
 export const workCopyFor = member => {
+  if (member?.workCopy === 'read-only' || member?.workCopy === 'read-write') return member.workCopy
   const permissions = member?.permissions ?? {}
   return permissions.write === true || permissions.exec === true ? 'read-write' : 'read-only'
 }

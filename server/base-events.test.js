@@ -41,7 +41,7 @@ test('a named hello says whether the cursor was honoured and is not handed to ro
   const server = http.createServer((request, response) => {
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     response.write(helloBlock(false))
-    response.write('data: {"kind":"ready","n":1}\n\n')
+    response.write('data: {"kind":"group","group":{"id":"g1","threadId":"thread-1"}}\n\n')
   })
   const baseUrl = await listen(server)
   const client = createBaseClient({ baseUrl })
@@ -59,7 +59,7 @@ test('a named hello says whether the cursor was honoured and is not handed to ro
   })
   await sleep(100)
   controller.abort()
-  assert.deepEqual(frames, [{ kind: 'ready', n: 1 }], 'hello 不进房间的事件流')
+  assert.deepEqual(frames, [{ kind: 'group', group: { id: 'g1', threadId: 'thread-1' } }], 'hello 不进房间的事件流')
   assert.equal(hellos.length, 1)
   assert.equal(hellos[0].resumed, false, '基座没接住游标，客户端要能知道')
   assert.equal(states[0].connected, true)
@@ -86,6 +86,33 @@ test('a clean stream end is reported as a disconnect, not silently ignored', asy
   server.close()
 })
 
+test('a frame off the contract is reported and the stream keeps going', async () => {
+  // 接缝的形状在客户端一次校验：坏帧留一条事实，后面的好帧照常送到房间。
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    response.write(helloBlock(false))
+    response.write('data: {"kind":"ready"}\n\n')
+    response.write('data: {"kind":"group","group":{"id":"g1","threadId":"thread-1"}}\n\n')
+  })
+  const baseUrl = await listen(server)
+  const client = createBaseClient({ baseUrl })
+  const controller = new AbortController()
+  const frames = []
+  const errors = []
+  void client.watchEvents({
+    signal: controller.signal,
+    retryMs: 20,
+    onFrame: frame => frames.push(frame),
+    onFrameError: error => errors.push(error),
+  })
+  await sleep(100)
+  controller.abort()
+  server.closeAllConnections?.()
+  server.close()
+  assert.deepEqual(frames, [{ kind: 'group', group: { id: 'g1', threadId: 'thread-1' } }])
+  assert.equal(errors.some(error => error.kind === 'contract'), true)
+})
+
 test('aborting the watch releases the connection instead of leaking it', async () => {
   let accepted = 0
   let closed = 0
@@ -93,7 +120,7 @@ test('aborting the watch releases the connection instead of leaking it', async (
     accepted += 1
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     response.write(helloBlock(false))
-    response.write('data: {"kind":"ready"}\n\n')
+    response.write('data: {"kind":"group","group":{"id":"g1","threadId":"thread-1"}}\n\n')
     request.on('close', () => { closed += 1 })
   })
   const baseUrl = await listen(server)

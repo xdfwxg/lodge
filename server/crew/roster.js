@@ -180,9 +180,10 @@ export const validateRoster = (members, { requireWorker = true } = {}) => {
   }
   // 规划师只读：能规划、能读，不执行也不写。写和执行都在执行官那一步。
   // 自定义编制没有显式 lead 时，负责人由第一个成员兼任，不套规划师的约束。
+  // 规划师能读、能跑只读命令（副本只读），但不写：交付物的写权只在执行官那里。
   for (const lead of leads) {
-    if (lead.permissions?.read !== true || lead.permissions?.exec === true || lead.permissions?.write === true) {
-      throw new Error(`member contract: lead ${lead.id} must be read-only`)
+    if (lead.permissions?.read !== true || lead.permissions?.write === true) {
+      throw new Error(`member contract: lead ${lead.id} must be readable and never write`)
     }
   }
   const lead = roleMembers(members).lead

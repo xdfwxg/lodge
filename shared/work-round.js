@@ -19,6 +19,10 @@ export const ROUND_FIELDS = Object.freeze([
   'mergeResolved',
   'previews',
   'reviewRetriedAt',
+  // 复核依据：每位验收员的身体有没有探针证据；判定据此标成“参考”，交付前由人决定。
+  'reviewBasis',
+  // 最近一次改契约的时间：复核交接的身份要带上它，改过契约的再复核不是重复。
+  'contractAmendedAt',
   // 交回形状的对账状态（催过没有、哪条要求的旧命令从哪一刻起作废）：跟着轮次走，也要能被房间读到。
   'claimNudges',
   'checkFloors',

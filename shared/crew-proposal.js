@@ -1,6 +1,6 @@
 // 规划师提交的“方案 + 队伍”只在这里归一化形状；模型是否存在、厂商是否独立、
 // 工作区能不能并行，都由服务端再校验，不把 structuredContent 当授权。
-import { MAX_EXAMPLE_FIELD, clauseIdOf, contractExampleTooLongOf, normalizeContract, proseExpectOf } from './contract.js'
+import { MAX_EXAMPLE_FIELD, clauseIdOf, contractExampleTooLongOf, normalizeContract } from './contract.js'
 import { isTestPath } from './test-paths.js'
 
 const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
@@ -10,6 +10,8 @@ const list = (value, max, each) => (Array.isArray(value) ? value.map(each).filte
 const NEGATED = /(不要|不改|禁止|别改|不得)/u
 const PATH_TOKEN = /(?:\.\/)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]*[A-Za-z0-9_-]|\b[A-Za-z0-9_-]+\.(?:txt|md|json|js|mjs|cjs|ts|tsx|jsx|css|html|yml|yaml|toml|sh|py|rs|go|java|rb)\b/gu
 const cleanPath = value => String(value).trim().replace(/^\.\//, '').replace(/[.,。；;]+$/u, '')
+// 平台不替规划师把绝对路径改相对：写错路径是它的事，改也是它的事。
+const isAbsolutePath = value => /^([/\\]|~\/|[A-Za-z]:[\\/])/.test(String(value ?? ''))
 export const pathsOf = value => {
   const found = []
   for (const clause of String(value ?? '').split(/[；;。\n]/u)) {
@@ -78,15 +80,6 @@ export const normalizeCrewProposal = input => {
   if (noExample !== undefined) {
     return { error: `契约要求「${noExample.id}」是能亲眼看到的，但没有给例子：acceptance 写成 {kind:"evidence", examples:[{input:"一条能原样重跑的命令", expect:"它应得的输出"}, {input:"一个边界输入", expect:"它应得的输出"}]}` }
   }
-  // 例子写成描述（「…均存在」「退出码 0」）在平台上永远对不上：当场退回，别等复核时才发现。
-  for (const outcome of contract.outcomes) {
-    for (const example of outcome.acceptance?.examples ?? []) {
-      const prose = proseExpectOf(example.expect)
-      if (prose !== '') {
-        return { error: `契约要求「${outcome.id}」的例子把 expect 写成了描述：「${prose}」。expect 必须是「${example.input}」原样打印出来的内容（比如一行文件名、一行 hash、OK），描述性的句子对不上。` }
-      }
-    }
-  }
   const rawStages = Array.isArray(input.plan?.stages) ? input.plan.stages : []
   if (rawStages.length > 3) return { error: '方案最多拆成 3 步' }
   const stages = []
@@ -110,6 +103,10 @@ export const normalizeCrewProposal = input => {
     for (const [packageIndex, pkg] of stage.packages.entries()) {
       if (pkg.files.length === 0) {
         return { error: `第 ${index + 1} 步第 ${packageIndex + 1} 个工作包没有文件：每个包都要写清要改的文件，写边界才能生效` }
+      }
+      const absolute = pkg.files.filter(isAbsolutePath)
+      if (absolute.length > 0) {
+        return { error: `第 ${index + 1} 步第 ${packageIndex + 1} 个工作包写了绝对路径：${absolute.join('、')}。文件要写仓库根相对路径——执行官在自己的工作副本里没有规划师那条路径。` }
       }
       if (pkg.clauseIds.length === 0) {
         return { error: `第 ${index + 1} 步第 ${packageIndex + 1} 个工作包没有 clauseIds：每条契约要求都要落到一个包` }

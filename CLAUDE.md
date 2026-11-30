@@ -43,6 +43,7 @@
 
 - 通用思想与原则总表：`思想.md`
 - 产品规则与房间细节：`Lodge.md`
+- 围绕 agent 的平台设计（原则与实现对照）：`docs/bots.md`
 - 架构与角色技能：`docs/architecture.md`
 - Agent 设计门禁：`docs/agent-design.md`
 - 长期项目设计：`Lodge.md`「工作室怎么读」与 `docs/architecture.md` 的轮次部分

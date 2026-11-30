@@ -57,5 +57,7 @@ test('native tools follow the member permissions', () => {
   assert.equal(workCopyFor({ permissions: { exec: true } }), 'read-write')
   assert.equal(workCopyFor({ permissions: { read: true } }), 'read-only')
   assert.equal(workCopyFor({}), 'read-only', 'no declaration means a read-only copy')
+  // 规划师能跑命令、但副本只读：跑命令改不了任何文件。
+  assert.equal(workCopyFor({ permissions: { read: true, exec: true, write: false }, workCopy: 'read-only' }), 'read-only')
 })
 

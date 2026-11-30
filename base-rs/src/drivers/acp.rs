@@ -135,8 +135,7 @@ async fn turn(
                     text.push_str(&line);
                     text.push('\n');
                     if text.len() > 8_000 {
-                        let keep = text.len() - 8_000;
-                        *text = text[keep..].to_string();
+                        *text = crate::text::tail_bytes(&text, 8_000).to_string();
                     }
                 }
             }

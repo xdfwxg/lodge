@@ -351,8 +351,7 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                     text.push_str(&line);
                     text.push('\n');
                     if text.len() > 8_000 {
-                        let keep = text.len() - 8_000;
-                        *text = text[keep..].to_string();
+                        *text = crate::text::tail_bytes(&text, 8_000).to_string();
                     }
                 }
             }
@@ -603,7 +602,7 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                 let tail: String = {
                     let mut text = partial;
                     if text.len() > PARTIAL_OUTPUT_LIMIT {
-                        text = text[text.len() - PARTIAL_OUTPUT_LIMIT..].to_string();
+                        text = crate::text::tail_bytes(&text, PARTIAL_OUTPUT_LIMIT).to_string();
                     }
                     text
                 };

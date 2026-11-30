@@ -89,52 +89,46 @@ test('every outcome must say how it will be checked', () => {
   assert.match(unchecked.error, /没有写怎么验收/)
 })
 
-test('an example whose expect is a sentence is refused at the gate, not at review time', () => {
-  // 真房：expect 写成「…均存在」「退出码 0」，平台按命令的输出去比，永远对不上，
-  // 于是一份对的交付被来回判错。描述句不是输出，提交方案时就说清楚。
-  const prose = over => proposal({
+test('the platform does not judge whether an expect reads like output', () => {
+  // 平台只跑命令、比对输出；一句“像描述”的话照样进契约，由运行事实回答对错。
+  // 真房教训的反面：文字规则越长，越像平台在替模型做判断。
+  const prose = proposal({
     contract: {
       ...contract,
       outcomes: [{
         ...contract.outcomes[0],
         acceptance: { kind: 'evidence', examples: [{ input: 'ls assets', expect: '三张切片均存在' }] },
       }],
-      ...over,
     },
   })
-  assert.match(normalizeCrewProposal(prose()).error, /expect 必须是/)
-  const exitCode = proposal({
+  assert.equal(normalizeCrewProposal(prose).error, undefined)
+  // 长命令的上限仍由形状决定：存不下就当场说，不静默截断。
+  const long = proposal({
     contract: {
       ...contract,
       outcomes: [{
         ...contract.outcomes[0],
-        acceptance: { kind: 'evidence', examples: [{ input: 'node tools/check.mjs', expect: '退出码 0' }] },
+        acceptance: { kind: 'evidence', examples: [{ input: `node -e "${'x'.repeat(600)}"`, expect: 'ok' }] },
       }],
     },
   })
-  assert.match(normalizeCrewProposal(exitCode).error, /expect 必须是/)
-  // 一句话但确实是命令打出来的（检查脚本就打印中文句子）：不能因为带标点就判死。
-  const sentence = proposal({
-    contract: {
-      ...contract,
-      outcomes: [{
-        ...contract.outcomes[0],
-        acceptance: { kind: 'evidence', examples: [{ input: 'node tools/check.mjs', expect: '三张切片都在，尺寸正确。' }] },
+  assert.match(normalizeCrewProposal(long).error, /太长/)
+})
+
+test('a package that names an absolute file path is refused, not repaired', () => {
+  // 规划师副本的绝对路径在执行官的工作副本里不存在；平台不替它改，退回让它写相对路径。
+  const result = normalizeCrewProposal(proposal({
+    plan: {
+      stages: [{
+        title: '实现',
+        deliverable: '导出按钮能用',
+        clauseIds: ['export'],
+        packages: [{ title: 'a', files: ['/Users/me/copy/src/a.js'], clauseIds: ['export'] }],
       }],
     },
-  })
-  assert.equal(normalizeCrewProposal(sentence).error, undefined)
-  // 真输出照收：一行文件名、一行 OK。
-  const real = proposal({
-    contract: {
-      ...contract,
-      outcomes: [{
-        ...contract.outcomes[0],
-        acceptance: { kind: 'evidence', examples: [{ input: 'ls assets', expect: 'slice-01.png slice-02.png slice-03.png' }] },
-      }],
-    },
-  })
-  assert.equal(normalizeCrewProposal(real).error, undefined)
+  }))
+  assert.match(result.error, /绝对路径/)
+  assert.match(result.error, /相对路径/)
 })
 
 test('every stage needs a package with files so the write boundary has a shape', () => {

@@ -84,6 +84,7 @@ npm run eval:rooms     # 真实房间评测（需要 Lodge 8787 与基座 8799�
 - [docs/architecture.md](docs/architecture.md)：服务端分层、数据真相、交接与门禁。
 - [docs/design.md](docs/design.md)：界面、交互与文案。
 - [docs/agent-design.md](docs/agent-design.md)：Agent、工具、权限、上下文与失败的设计门禁。
+- [docs/bots.md](docs/bots.md)：围绕 agent 的平台设计——不裁剪能力、约束副作用、看得见、停得下、交得回。
 - [docs/operations.md](docs/operations.md)：运行、基座、打包与恢复。
 - [docs/testing/acceptance-matrix.md](docs/testing/acceptance-matrix.md)：每个能力由哪条测试或真实路径覆盖。
 - [CLAUDE.md](CLAUDE.md)：给 agent 的协作契约。

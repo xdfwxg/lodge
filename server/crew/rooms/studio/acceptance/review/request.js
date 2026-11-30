@@ -35,8 +35,10 @@ import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
 // 发起一轮复核：算清谁该看、把结果渲染成图、给每位验收员刷新复核副本并送出请求。
 // 这里只负责“把请求送到”；收到之后怎么算、算完去哪，是 verdict.js 和 settle.js 的事。
 // 一次复核交接的身份：同一份证据、同一位验收员、同一次重发状态就是同一次交接。
-export const reviewBeatOf = ({ evidenceId, verifier, retried = false }) => (
-  { evidence: `review:${evidenceId}:${verifier}:${retried ? 'retry' : 'first'}` }
+// 契约改过之后要按新标准再复核，那是另一次交接：把改契约的时间带上，否则会被当成重复的接力吞掉
+// （真房：验收员指出契约缺口 → 规划师改契约 → 平台请求再复核 → handoff.deduped，房间空转）。
+export const reviewBeatOf = ({ evidenceId, verifier, retried = false, amendedAt = 0 }) => (
+  { evidence: `review:${evidenceId}:${verifier}:${retried ? 'retry' : 'first'}${amendedAt > 0 ? `:a${amendedAt}` : ''}` }
 )
 
 export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, advanceStage = null, sendToMember = null, runCommand = runCheck }) => {
@@ -541,7 +543,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         // 同一份证据、同一位验收员、同一次重发状态 = 同一次交接。重启后重新发起复核时，
         // 交接账本能认出“这一拍已经发过”，不会再多出一条并行的复核。
         // 真的自动重发一次时 retried 变了，那是一拍新的，照常开新的交接。
-        beat: reviewBeatOf({ evidenceId: evidence.id, verifier, retried: alreadyRetried }),
+        beat: reviewBeatOf({ evidenceId: evidence.id, verifier, retried: alreadyRetried, amendedAt: Number(room?.contractAmendedAt ?? 0) }),
       })
     } catch (error) {
       session.clearTimers(request)

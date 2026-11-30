@@ -113,6 +113,10 @@ export const reservedFilesFor = ({ room, stage, memberId, root = '', scope = [] 
 export const filesOutsidePackage = ({ files, allowed, added, proofText, reserved = [] }) => {
   if (!Array.isArray(allowed) || allowed.length === 0) return []
   const addedSet = Array.isArray(added) ? new Set(added.map(file => normalize(file))) : null
+  // git status 默认把一整个新目录收成一行（`?? test/`）：目录里的每个新文件都算新加，
+  // 不认这一条，执行官新写的 test/ 会被当成“没证明的改动”退回（真房：证明点名了也照样退回）。
+  const addedDirs = addedSet === null ? [] : [...addedSet].filter(file => file.endsWith('/'))
+  const isAdded = file => addedSet !== null && (addedSet.has(file) || addedDirs.some(dir => file.startsWith(dir)))
   const referenced = file => typeof proofText === 'string' && proofText !== '' && proofText.includes(file)
   // 证明点名的新文件，或包里被证明点名去执行的文件的所在目录，就是这个证明的辅助目录：
   // 证明往往只有一条入口（比如包里的 tools/check.mjs），入口再 import 同目录的辅助脚本；
@@ -133,9 +137,9 @@ export const filesOutsidePackage = ({ files, allowed, added, proofText, reserved
       if (file === '') return false
       if (allowed.some(item => file === item || file.startsWith(`${item.replace(/\/+$/, '')}/`))) return false
       if (claimedByOther(file)) return true
-      if (addedSet !== null && addedSet.has(file) && referenced(file)) return false
+      if (isAdded(file) && referenced(file)) return false
       // 只放行“新加”的辅助文件；改已有文件仍然越界。
-      if (addedSet !== null && addedSet.has(file)) {
+      if (isAdded(file)) {
         const dir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : ''
         if (dir !== '' && supportDirs.has(dir)) return false
       }

@@ -122,6 +122,25 @@ test('only new files the proof names are allowed outside the package', () => {
   }), ['tools/prove.sh'])
 })
 
+test('a whole new directory reported by git status is still a set of new files', () => {
+  // 真房：git status 把新写的 test/ 收成一行 `?? test/`，写边界没认出来，
+  // 把执行官新加、证明也点名的 test/check.test.mjs 退回了；复核时那条检查就成了红的。
+  const proofText = JSON.stringify({ entry: 'node tools/check.mjs', steps: [{ run: 'node --test test/check.test.mjs' }] })
+  assert.deepEqual(filesOutsidePackage({
+    files: ['tools/check.mjs', 'test/check.test.mjs'],
+    allowed: ['hello.txt', 'tools/check.mjs'],
+    added: ['test/'],
+    proofText,
+  }), [])
+  // 目录里的新文件没有被证明点名：仍然越界。
+  assert.deepEqual(filesOutsidePackage({
+    files: ['tools/check.mjs', 'test/check.test.mjs'],
+    allowed: ['hello.txt', 'tools/check.mjs'],
+    added: ['test/'],
+    proofText: JSON.stringify({ entry: 'node tools/check.mjs' }),
+  }), ['test/check.test.mjs'])
+})
+
 test('git status tells added files from modified ones', () => {
   assert.deepEqual(addedFilesOf('?? tools/prove.sh\nA  tools/new.mjs\n M src/other.js\nM  src/app.js\n'), [
     'tools/prove.sh',

@@ -120,6 +120,8 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
       }
       // 交回的形状重开了，可以再提醒一次补认领/补检查。
       current.claimNudges = { ...(current.claimNudges ?? {}), [stageIndex]: 0 }
+      // 改契约的时间进复核交接的身份：同一份证据按新标准再复核是另一次交接，不能被去重吞掉。
+      current.contractAmendedAt = Date.now()
       return { events: [{ type: 'contract.amended', payload: { outcomeId, kind: acceptance.kind, stage: stageIndex } }] }
     })
     if (updated === null) return { ok: false, error: '契约里没有这条要求，或契约刚变过' }

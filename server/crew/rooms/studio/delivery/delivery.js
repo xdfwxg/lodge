@@ -97,6 +97,8 @@ export const buildDelivery = (room, messages = []) => {
         evidenceId: message.meta?.evidenceId ?? null,
         // 平台跑过的契约检查：结果卡直接引用这一份，不另存第二份。
         checks: Array.isArray(message.meta?.acceptanceChecks) ? message.meta.acceptanceChecks : [],
+        // 判定依据：没有探针记录的验收员，结论只作参考，交付卡上要看得见。
+        ...(message.meta?.advisory === true ? { advisory: true, reviewBasis: message.meta.reviewBasis ?? null } : {}),
       }))
     return {
       index,

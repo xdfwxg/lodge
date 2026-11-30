@@ -704,7 +704,8 @@ export const changedFilesSince = ({ path, base }) => {
 export const changes = async ({ path }) => {
   // 房间自己的运行记录与本地环境不是交付内容，不进入验收 diff。
   const scope = diffScope
-  const readStatus = await gitAsync(['status', '--porcelain', '--', ...scope], path)
+  // -uall：新目录要展开成文件。默认把 `test/` 收成一行，写边界就拿不到具体哪个文件是新加的。
+  const readStatus = await gitAsync(['status', '--porcelain', '--untracked-files=all', '--', ...scope], path)
   // 读不到工作区不是“干净”：调用方要能据此停下，不能把没读到当成没改动。
   if (!readStatus.ok) return { diff: '', status: '', note: '读不到工作区', files: [], unread: true }
   const status = readStatus.stdout.trim()

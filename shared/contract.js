@@ -67,18 +67,8 @@ export const contractExampleTooLongOf = contract => {
   return null
 }
 
-// 真房：规划师写成 `contains "hello lodge"\nexit=0`——把“包含”当成平台语法，永远对不上。
-// expect 必须是一条命令原样打出来的字，不是一句描述。
-// 真房：规划师写了「…均存在」「退出码 0」，平台拿命令的输出去比，永远对不上，
-// 于是把一份对的交付判成错的。这不是语义判断，是形状：描述句和状态说明一眼就能认出来。
-// 只认明确写着“状态”的说法；不以句号收尾判——命令真的会打印中文句子（真房：检查输出就是
-// “三张切片都在，尺寸正确。”），拿标点当证据会把一条对的例子判死。
-const PROSE_EXPECT = /退出码|均存在|应该是|应该为|^期望[:：]?|^contains\s/i
-export const proseExpectOf = expect => {
-  const value = text(expect, 200)
-  return value !== '' && PROSE_EXPECT.test(value) ? value : ''
-}
-
+// 平台不判 expect 的“文字像不像输出”——那是替模型做它的判断。对不上由运行事实回答：
+// 平台原样跑这条命令，把期望和实际一起摆出来，由契约的主人决定改哪边。
 // 只接受一种输出形状：examples 数组。输入容一个 example 单值（模型顺手写错时不必重排一轮），
 // 归一化后一律是数组——平台、提示词、套件读到的都是同一份。
 export const evidenceExamplesOf = value => {

@@ -171,12 +171,12 @@ test('the event stream parses frames and reconnects with the last id', async () 
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     if (connections === 1) {
       response.write('id: 7\n')
-      response.write(`data: ${JSON.stringify({ kind: 'ready', n: 1 })}\n\n`)
+      response.write(`data: ${JSON.stringify({ kind: 'group', group: { id: 'g1', threadId: 't1', n: 1 } })}\n\n`)
       response.write('data: not-json\n\n')
       response.end()
       return
     }
-    response.write(`data: ${JSON.stringify({ kind: 'ready', n: 2 })}\n\n`)
+    response.write(`data: ${JSON.stringify({ kind: 'group', group: { id: 'g1', threadId: 't1', n: 2 } })}\n\n`)
     // 保持连接，让客户端停在流上，测试结束后 abort。
     setTimeout(() => response.end(), 100)
   })
@@ -191,13 +191,16 @@ test('the event stream parses frames and reconnects with the last id', async () 
       onState: state => states.push(state),
       onFrame: frame => {
         frames.push(frame)
-        if (frame.n === 2) resolve()
+        if (frame.group?.n === 2) resolve()
       },
     })
   })
   try {
     await seen
-    assert.deepEqual(frames, [{ kind: 'ready', n: 1 }, { kind: 'ready', n: 2 }])
+    assert.deepEqual(frames, [
+      { kind: 'group', group: { id: 'g1', threadId: 't1', n: 1 } },
+      { kind: 'group', group: { id: 'g1', threadId: 't1', n: 2 } },
+    ])
     assert.equal(states[0].connected, true)
     assert.equal(connections, 2)
     assert.equal(headers[1]['last-event-id'], '7')

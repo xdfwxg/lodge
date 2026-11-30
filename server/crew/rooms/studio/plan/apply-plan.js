@@ -293,6 +293,20 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     crew.push({ role: '验收员', ...verifier, memberId: verifierResult.body.memberId })
   }
 
+  // 复核依据落成事实：哪一位验收员对应哪一类探针证据（实测过 / 次数不够 / 没有记录）。
+  // 判定时按它标注“参考”，交付前由人决定要不要自己再核一次——不是派了又说它不算数。
+  const reviewBasis = {}
+  for (const verifier of crew) {
+    if (verifier.role !== '验收员' || typeof verifier.basis !== 'string') continue
+    reviewBasis[verifier.memberId] = { engine: verifier.engine, model: verifier.model, basis: verifier.basis }
+  }
+  if (Object.keys(reviewBasis).length > 0) {
+    store.updateRound(roomId, current => {
+      current.reviewBasis = reviewBasis
+      return { events: [] }
+    })
+  }
+
   const current = store.readRoom(roomId)
   // 启动态只有规划师，房间的交付路径还指着规划师的只读副本；组队后改到第一位执行官的 worktree。
   const firstWorker = crew.find(item => item.role === '执行官')
@@ -309,26 +323,19 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       return { events: [] }
     })
   }
-  // 规划师是在自己的只读副本里写方案的，可能把那个绝对路径带进交付物或文件清单；
-  // 执行官在自己的 worktree 里工作，平台把旧路径换成仓库根目录的相对写法。
-  const stalePath = typeof current.repoPath === 'string' ? current.repoPath.replace(/\/+$/, '') : ''
-  const cleanPath = value => {
-    if (typeof value !== 'string' || stalePath === '') return value
-    return value.split(`${stalePath}/`).join('').split(stalePath).join('.')
-  }
   const planForStages = {
     ...proposal.plan,
     contract: proposal.contract,
     stages: proposal.plan.stages.map(stage => ({
       title: stage.title,
-      deliverable: cleanPath(stage.deliverable ?? ''),
+      deliverable: stage.deliverable ?? '',
       behavior: stage.behavior === 'preserve' ? 'preserve' : 'change',
       ...(Array.isArray(stage.clauseIds) ? { clauseIds: stage.clauseIds } : {}),
       ...(Array.isArray(stage.packages)
         ? {
           packages: stage.packages.map(item => ({
             title: item.title,
-            files: (item.files ?? []).map(cleanPath),
+            files: item.files ?? [],
             clauseIds: [...new Set((Array.isArray(item.clauseIds) ? item.clauseIds : []).map(String).filter(Boolean))],
           })),
         }

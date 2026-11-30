@@ -34,7 +34,7 @@ test('too few samples stay insufficient instead of pretending to be measured', (
     ...many(5, { kind: 'clean', outcome: 'correct-pass' }),
   ])
   assert.equal(pool.models['claude:opus'].status, 'insufficient')
-  assert.match(verifierPoolIssue({ pool, engine: 'claude', model: 'opus' }).warning, /测过的次数还不够/)
+  assert.match(verifierPoolIssue({ pool, engine: 'claude', model: 'opus' }).warning, /探针次数还不够/)
 })
 
 test('a model above the false-pass threshold is kept out of the pool', () => {
@@ -58,7 +58,9 @@ test('a model the platform picked itself is not nagged about being unmeasured', 
 
 test('an unmeasured model is allowed with a warning, not silently trusted', () => {
   const pool = poolFromProbeResults([])
-  assert.match(verifierPoolIssue({ pool, engine: 'pi', model: 'pi-3' }).warning, /还没有测过/)
+  assert.match(verifierPoolIssue({ pool, engine: 'pi', model: 'pi-3' }).warning, /还没有探针记录/)
+  // 派了就用它的结论，只是标成参考，不再说“不拿它当质量依据”。
+  assert.doesNotMatch(verifierPoolIssue({ pool, engine: 'pi', model: 'pi-3' }).warning, /不拿它当质量依据/)
   assert.deepEqual(verifierPoolIssue({ pool: null, engine: 'pi', model: 'pi-3' }), {})
 })
 

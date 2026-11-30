@@ -42,9 +42,15 @@ export const planVerifierCrew = ({ stages, contract = null, executors = [], inst
   const byId = new Map(instances.map(item => [item.id, item]))
   const executorVendors = new Set(executors.map(member => vendorOf(byId.get(member.engine) ?? member)))
   const parsed = parseVerifierPool(pool)
+  // 这次复核的依据是哪一类事实：探针实测过（eligible）、测过但次数不够（insufficient）、
+  // 没有任何记录（untested）。它是这个 agent 身体的证据，判定上要如实标出来。
+  const statusOf = (engine, model) => parsed?.models?.[verifierKeyOf({ engine, model })]?.status
+  const basisFrom = status => (status === 'eligible' ? 'eligible' : status === 'insufficient' ? 'insufficient' : 'untested')
+  const basisOf = item => basisFrom(statusOf(item.id, modelOf(item)))
   const rankOf = item => {
-    const status = parsed?.models?.[verifierKeyOf({ engine: item.id, model: modelOf(item) })]?.status
-    return status === 'eligible' ? 0 : status === 'excluded' ? 2 : 1
+    const status = statusOf(item.id, modelOf(item))
+    if (status === 'excluded') return 2
+    return status === 'eligible' ? 0 : 1
   }
   const independent = item => !executorVendors.has(item.vendor)
   const candidates = instances
@@ -57,6 +63,7 @@ export const planVerifierCrew = ({ stages, contract = null, executors = [], inst
       fast: typeof item?.models?.fast === 'string' ? item.models.fast : '',
       vendor: vendorOf(item),
       rank: rankOf(item),
+      basis: basisOf(item),
     }))
     .filter(item => item.rank < 2)
     // 先保独立厂商，再按探针实测排序；同一个引擎不能因为“测过”就压过厂商隔离。
@@ -101,6 +108,8 @@ export const planVerifierCrew = ({ stages, contract = null, executors = [], inst
       engine: candidate.engine,
       model: fast ? candidate.fast : candidate.model,
       name: names[index] ?? `验收员${index + 1}`,
+      // 复核依据跟着真正派出去的那个模型走：换成小快模型时，依据按它的记录算。
+      basis: fast ? basisFrom(statusOf(candidate.engine, candidate.fast)) : candidate.basis,
       // 记下这一位用的是快模型：复核没跑完时平台要换回强模型再来。
       ...(fast ? { fast: true } : {}),
     }

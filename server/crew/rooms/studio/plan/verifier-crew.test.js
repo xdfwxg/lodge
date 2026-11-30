@@ -32,6 +32,34 @@ test('a pinned verifier model is used as given, and wins over the fast default',
   assert.equal(low.verifiers[0].fast, undefined)
 })
 
+test('the review basis says whether this agent body was ever probed', () => {
+  const instances = [instance('pi', 'pi', 'exec/model'), instance('codex', 'codex', 'code')]
+  const pool = {
+    version: 1,
+    updatedAt: 1,
+    thresholds: {},
+    models: {
+      'codex:code': { status: 'eligible', defectSamples: 10, cleanSamples: 5, falsePassRate: 0, falseRejectRate: 0 },
+    },
+  }
+  const plan = planVerifierCrew({
+    stages: [{ packages: [{ files: ['src/a.js'] }] }],
+    executors: [{ engine: 'pi', model: 'exec/model' }],
+    instances,
+    pool,
+  })
+  assert.equal(plan.verifiers[0].engine, 'codex')
+  assert.equal(plan.verifiers[0].basis, 'eligible')
+  // 没有探针记录的身体照常能复核，但依据如实写出来，判定据此标成参考。
+  const unprobed = planVerifierCrew({
+    stages: [{ packages: [{ files: ['src/a.js'] }] }],
+    executors: [{ engine: 'pi', model: 'exec/model' }],
+    instances: [instance('codex', 'codex', 'code')],
+    pool: null,
+  })
+  assert.equal(unprobed.verifiers[0].basis, 'untested')
+})
+
 test('a low-risk room verifies with the engine fast model, a strong one does not', () => {
   const instances = [
     { ...instance('claude', 'claude', ''), models: { default: '', options: [], source: 'cli', fast: 'fast-model' } },

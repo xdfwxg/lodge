@@ -57,21 +57,15 @@ test('an example longer than the limit is refused instead of cut', () => {
   assert.match(result.error, /脚本/)
 })
 
-test('amending an example to a sentence is refused with the reason', () => {
+test('an amended example is taken as written; the platform answers with a run, not a reading', () => {
   const call = input => ({ name: 'mcp__lodge_gate__amend_acceptance', input: JSON.stringify(input) })
-  const prose = amendAcceptanceOf([call({
+  const amended = amendAcceptanceOf([call({
     outcomeId: 'c1',
     kind: 'evidence',
     examples: [{ input: 'node tools/check.mjs', expect: '退出码 0' }],
   })])
-  assert.match(prose.error, /expect 必须是/)
-  const real = amendAcceptanceOf([call({
-    outcomeId: 'c1',
-    kind: 'evidence',
-    examples: [{ input: 'node tools/check.mjs', expect: 'ok' }],
-  })])
-  assert.equal(real.error, undefined)
-  assert.equal(real.acceptance.examples[0].expect, 'ok')
+  assert.equal(amended.error, undefined)
+  assert.equal(amended.acceptance.examples[0].expect, '退出码 0')
 })
 
 test('a gate verdict arrives without parsing the reply text', () => {

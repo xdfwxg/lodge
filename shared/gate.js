@@ -1,7 +1,7 @@
 import { judgmentFromGate } from './judgment.js'
 import { normalizeAskDecision } from './decision.js'
 import { normalizeCrewProposal } from './crew-proposal.js'
-import { MAX_EXAMPLE_FIELD, clauseIdOf, evidenceExamplesOf, exampleTooLongOf, proseExpectOf } from './contract.js'
+import { MAX_EXAMPLE_FIELD, clauseIdOf, evidenceExamplesOf, exampleTooLongOf } from './contract.js'
 
 // 房间内置工具只用这一个 MCP 服务；规划和验收拿它提交判定，不拿外部工具。
 export const GATE_SERVER_NAME = 'lodge_gate'
@@ -220,11 +220,6 @@ export const amendAcceptanceOf = calls => {
           : (input.input === undefined && input.expect === undefined ? undefined : [{ input: input.input, expect: input.expect }]),
       })
       if (examples === null) return { error: '改成要检查证明时，要给一组例子：examples 里每项写 input（一条能原样重跑的命令）和 expect（它应得的输出）' }
-      // expect 是命令打出来的字，不是描述；写成句子在平台上永远对不上。
-      const prose = examples.map(item => proseExpectOf(item.expect)).find(value => value !== '')
-      if (prose !== undefined) {
-        return { error: `例子的 expect 写成了描述：「${prose}」。expect 必须是命令原样打印出来的内容。要表达「这条命令必须失败」，把命令写成能打印一行字的形式（例如 \`cmd || echo 失败\`），expect 写那一行字。` }
-      }
       return { outcomeId, acceptance: { kind: 'evidence', examples } }
     }
     if (input.kind === 'judgment') {

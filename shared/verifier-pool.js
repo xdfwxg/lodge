@@ -95,14 +95,14 @@ export const verifierPoolIssue = ({ pool, engine, model, declared = false }) => 
   const entry = parsed.models[key]
   if (entry === undefined) {
     if (declared) return {}
-    return { warning: `验收员 ${engine}:${model} 还没有测过；这一轮不拿它当质量依据。` }
+    return { warning: `验收员 ${engine}:${model} 的身体还没有探针记录；这次复核会标成参考，交付前你可以自己核一次。` }
   }
   if (entry.status === 'excluded') {
     const rate = typeof entry.falsePassRate === 'number' ? percent(entry.falsePassRate) : '未知'
     return { error: `验收员 ${engine}:${model} 的探针误放率是 ${rate}，超过 ${percent(POOL_MAX_FALSE_PASS_RATE)}；换一位验收员。` }
   }
   if (entry.status === 'insufficient') {
-    return { warning: `验收员 ${engine}:${model} 测过的次数还不够（缺陷 ${entry.defectSamples}/${POOL_MIN_DEFECT_SAMPLES}、对照 ${entry.cleanSamples}/${POOL_MIN_CLEAN_SAMPLES}）；这一轮的结论不拿它当质量依据。` }
+    return { warning: `验收员 ${engine}:${model} 的探针次数还不够（缺陷 ${entry.defectSamples}/${POOL_MIN_DEFECT_SAMPLES}、对照 ${entry.cleanSamples}/${POOL_MIN_CLEAN_SAMPLES}）；这次复核标成参考。` }
   }
   return {}
 }

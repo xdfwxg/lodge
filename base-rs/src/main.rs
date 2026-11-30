@@ -18,6 +18,7 @@ mod selfcheck;
 mod service;
 mod state;
 mod store;
+mod text;
 mod turns;
 
 use std::path::PathBuf;

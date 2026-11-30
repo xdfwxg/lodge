@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { evidenceExamplesOf, invalidatesChecks, normalizeContract, proseExpectOf } from './contract.js'
+import { evidenceExamplesOf, invalidatesChecks, normalizeContract } from './contract.js'
 
 test('a contract keeps observable outcomes and stable ids', () => {
   const contract = normalizeContract({
@@ -23,14 +23,6 @@ test('a long example command survives intact', () => {
   const input = `node -e "const p=require('./lodge-proof.json');console.log([p.entry,...p.steps.map(s=>s.run||s)].join('\\n'))" | while read -r c; do sh -c "$c" >/dev/null 2>&1 || { echo step-fail; exit 1; }; done; echo all-steps-ok; echo done`
   assert.ok(input.length > 200 && input.length < 500, `length ${input.length}`)
   assert.deepEqual(evidenceExamplesOf({ examples: [{ input, expect: 'all-steps-ok' }] }), [{ input, expect: 'all-steps-ok' }])
-})
-
-test('an expectation written as “contains …” is treated as prose, not output', () => {
-  // 真房：规划师把“包含”当平台语法写进 expect，例子永远对不上，来回改两趟就停了。
-  assert.notEqual(proseExpectOf('contains "hello lodge"\nexit=0'), '')
-  assert.notEqual(proseExpectOf('  Contains hello'), '')
-  // 不是描述的行照旧放行：expect 就是命令原样打印的字。
-  assert.equal(proseExpectOf('hello lodge\nexit=0'), '')
 })
 
 test('an outcome without a statement or observable signal is dropped', () => {

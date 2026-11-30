@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createBaseClient } from '../server/base.js'
+import { isBaseFrame } from '../shared/base-contract.js'
 import { createEngine } from '../server/engine.js'
 
 const dir = dirname(fileURLToPath(import.meta.url))
@@ -289,6 +290,8 @@ try {
   assert.equal(first.hello?.named, true, 'hello 必须是 `event: hello`：不带名时客户端认不出续传结论和缺口')
   assert.equal(first.hello?.resumed, false, '没有游标就是从头开始')
   assert.ok(firstFrames.length > 0)
+  // 真实基座发出的每条帧都要过接缝契约：种类、路由字段、消息/事件/群的形状。
+  for (const item of firstFrames) assert.equal(isBaseFrame(item.frame), true, JSON.stringify(item.frame).slice(0, 200))
   const cursorId = firstFrames[firstFrames.length - 1].id
   assert.match(cursorId, /^[^:]+:\d+$/)
   firstController.abort()
@@ -308,6 +311,7 @@ try {
   })
   const replayed = replayStream.frames
   secondController.abort()
+  for (const item of replayed) assert.equal(isBaseFrame(item.frame), true, JSON.stringify(item.frame).slice(0, 200))
   assert.equal(replayStream.hello?.resumed, true, '带同一个 streamId 的游标要能续上')
   const cursorSeq = Number(cursorId.split(':').pop())
   const seqs = replayed.map(item => Number(item.id.split(':').pop()))

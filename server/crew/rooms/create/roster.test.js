@@ -15,14 +15,16 @@ test('a verifier with write access fails closed', () => {
   assert.throws(() => validateRoster(bad), /verifier/)
 })
 
-test('a planner with exec or write access fails closed', () => {
-  for (const [permissions, toolSurface] of [
-    [{ read: true, exec: true, write: false }, ['read', 'exec']],
-    [{ read: true, exec: false, write: true }, ['read', 'write']],
-  ]) {
-    const bad = ROLES.map(member => member.role === 'lead' ? { ...member, permissions, toolSurface } : member)
-    assert.throws(() => validateRoster(bad), /lead .* read-only/)
-  }
+test('a planner may run read-only commands but never write', () => {
+  // 规划师能跑命令（写给平台原样跑的例子前先看真实输出），但不能写。
+  const canRun = ROLES.map(member => member.role === 'lead'
+    ? { ...member, permissions: { read: true, exec: true, write: false }, toolSurface: ['read', 'exec'] }
+    : member)
+  assert.doesNotThrow(() => validateRoster(canRun))
+  const writes = ROLES.map(member => member.role === 'lead'
+    ? { ...member, permissions: { read: true, exec: true, write: true }, toolSurface: ['read', 'exec', 'write'] }
+    : member)
+  assert.throws(() => validateRoster(writes), /lead .* never write/)
 })
 
 test('an executor without its own worktree fails closed', () => {
