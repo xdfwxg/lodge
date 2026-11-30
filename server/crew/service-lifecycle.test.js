@@ -36,6 +36,13 @@ const setup = (room, liveOverrides = {}, portOverrides = {}, storeOverrides = {}
       current = next
       return next
     },
+    updateRound: (id, mutate) => {
+      const next = { ...current }
+      const change = mutate(next)
+      if (change === null || change === undefined || change === false) return null
+      current = next
+      return next
+    },
     deleteRoom: id => {
       deleted = id
       current = null

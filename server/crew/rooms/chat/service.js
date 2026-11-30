@@ -1,4 +1,6 @@
 import { fail, ok } from '../../result.js'
+import { usageBudgetExceeded } from '../../../../shared/usage.js'
+import { BUDGET_SPENT, pauseForBudget } from '../../rounds/budget.js'
 import { plainRuntimeError } from '../../base-error.js'
 import { chatTransitionEvent, transitionChat } from './state.js'
 import { systemNotice } from '../../notices.js'
@@ -26,12 +28,6 @@ const conclusionReviewerOf = (room, messages) => {
 }
 
 // 聊天室只有 room.chat；结论之后继续聊，不经过工作室的 stages/gates，也不需要确认。
-const chatBudgetExceeded = room => {
-  const budget = Number(room?.usage?.budgetMicroUsd ?? room?.budgetMicroUsd ?? 0)
-  if (!Number.isFinite(budget) || budget <= 0) return false
-  if (room?.usage?.costStatus === 'unknown') return false
-  return (Number(room?.usage?.costMicroUsd) || 0) >= budget
-}
 
 export const createServiceChat = ({ store, live, emit }) => {
   const { appendMessage, readMessages, updateRoom } = store
@@ -42,8 +38,9 @@ export const createServiceChat = ({ store, live, emit }) => {
     if (room.live !== true || typeof live.continueChat !== 'function' || live.isAttached?.(room.id) !== true) {
       return fail('conflict', '聊天室还没有连上 Agent')
     }
-    if (chatBudgetExceeded(room)) {
-      return fail('conflict', '这一轮的额度用完了；先停下，等你决定要不要继续。')
+    if (usageBudgetExceeded(room)) {
+      pauseForBudget({ store, emit, roomId: room.id })
+      return fail('conflict', BUDGET_SPENT)
     }
     const chat = room.chat
     if (chat === undefined || chat.running === true || chat.phase !== CHAT_PHASE.concluded) {
@@ -97,8 +94,9 @@ export const createServiceChat = ({ store, live, emit }) => {
     if (room.live !== true || typeof live.continueChat !== 'function' || live.isAttached?.(room.id) !== true) {
       return fail('conflict', '聊天室还没有连上 Agent')
     }
-    if (chatBudgetExceeded(room)) {
-      return fail('conflict', '这一轮的额度用完了；先停下，等你决定要不要继续。')
+    if (usageBudgetExceeded(room)) {
+      pauseForBudget({ store, emit, roomId: room.id })
+      return fail('conflict', BUDGET_SPENT)
     }
     const chat = room.chat
     if (chat === undefined || chat.running === true) return fail('conflict', '聊天讨论已经在进行')

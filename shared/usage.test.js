@@ -37,4 +37,8 @@ test('a known cost stops dispatch only when it reaches the round budget', () => 
   assert.equal(usageBudgetExceeded({ budgetMicroUsd: 1000, usage: { costMicroUsd: 1000, costStatus: 'reported' } }), true)
   assert.equal(usageBudgetExceeded({ budgetMicroUsd: 1000, usage: { costMicroUsd: 2000, costStatus: 'unknown' } }), false)
   assert.equal(usageBudgetExceeded({ budgetMicroUsd: null, usage: { costMicroUsd: 2000 } }), false)
+  // 今天的引擎只报 token，不报费用：token 保险丝要在钱未知时也能拦。
+  assert.equal(usageBudgetExceeded({ budgetTokens: 1000, usage: { tokens: { input: 600, output: 399 } } }), false)
+  assert.equal(usageBudgetExceeded({ budgetTokens: 1000, usage: { tokens: { input: 600, output: 400 } } }), true)
+  assert.equal(usageBudgetExceeded({ budgetTokens: 1000, usage: { tokens: { input: 10 } }, budgetMicroUsd: null }), false)
 })

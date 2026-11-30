@@ -25,6 +25,10 @@ const setup = (overrides = {}) => {
       const change = mutate(room)
       return change === null ? null : room
     },
+    updateRound: (_id, mutate) => {
+      const change = mutate(room)
+      return change === null ? null : room
+    },
   })
   return { actions, room, calls }
 }
@@ -43,4 +47,20 @@ test('a room that is not running cannot be stopped', async () => {
   const result = await actions.interrupt({ room })
   assert.equal(result.ok, false)
   assert.equal(calls.cancel, 0)
+})
+
+test('saying “继续” after a budget pause gives the round one more share', async () => {
+  const { actions, room } = setup({ state: 'paused', pauseReason: 'budget', budgetTokens: 1_000 })
+  const result = await actions.resume({ room, readBody: async () => ({}) })
+  assert.equal(result.ok, true)
+  assert.equal(room.state, 'active')
+  assert.equal(room.pauseReason, null)
+  assert.equal(room.budgetTokens, 2_000, '不加上限，下一句话会立刻又停')
+})
+
+test('resuming for any other reason leaves the budget alone', async () => {
+  const { actions, room } = setup({ state: 'paused', pauseReason: 'connection', budgetTokens: 1_000 })
+  const result = await actions.resume({ room, readBody: async () => ({}) })
+  assert.equal(result.ok, true)
+  assert.equal(room.budgetTokens, 1_000)
 })

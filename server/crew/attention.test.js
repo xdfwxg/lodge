@@ -108,7 +108,7 @@ test('a budget pause names the round budget', () => {
     kind: 'budget',
     stage: null,
     label: '这一轮的额度用完了',
-    detail: '充值或调高预算后，点“继续”。',
+    detail: '点“继续”就再给同样多的额度。',
   })
 })
 

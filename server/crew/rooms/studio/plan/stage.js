@@ -14,6 +14,7 @@ import { historyBriefOf } from '../delivery/history-brief.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { humanLabelOf } from '../../../human-name.js'
 import { usageBudgetExceeded } from '../../../../../shared/usage.js'
+import { pauseForBudget } from '../../../rounds/budget.js'
 import { PROOF_FILE, packageProofFile } from '../../../../../shared/proof.js'
 import { beginWriteGuard } from '../../../workspace/guard.js'
 
@@ -202,16 +203,8 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     const stage = room.stages[index]
     if (stage?.kind !== 'deliverable') return
     if (usageBudgetExceeded(room)) {
-      store.appendMessage(roomId, { kind: 'system', text: '这一轮的额度用完了；先停下，等你决定要不要继续。' })
-      store.appendEvent(roomId, 'round.budget_exceeded', { stage: index })
       // 暂停是房间的状态，不是轮次的：写进轮次视图读不到，房间会假装还在跑。
-      const paused = store.updateRoom(roomId, current => {
-        current.state = ROOM_STATE.paused
-        current.pauseReason = 'budget'
-        current.idle = false
-        return { events: [{ type: 'room.paused', payload: { reason: 'budget' } }] }
-      })
-      if (paused !== null) emit?.('room', paused)
+      pauseForBudget({ store, emit, roomId, detail: { stage: index } })
       return
     }
     // 开工前给每棵树拍一张底：这一阶段里别人的树不该被当前说话的人改动。

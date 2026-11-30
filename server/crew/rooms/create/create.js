@@ -47,6 +47,8 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     bootstrap,
     policy,
     verifier,
+    budgetMicroUsd,
+    budgetTokens,
   } = request
   const mode = roomModeForType(roomType.id)
   const capabilities = engine.capabilities()
@@ -254,6 +256,8 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       provider,
       workspaceCaps,
       roomType,
+      budgetMicroUsd: budgetMicroUsd ?? null,
+      budgetTokens: budgetTokens ?? null,
       orchestration: roomOrchestration.id,
         autoDeliver,
       builtStages,

@@ -35,6 +35,9 @@ test('a round without an explicit budget gets the default cap', () => {
   assert.equal(round.budgetMicroUsd, DEFAULT_ROUND_BUDGET_MICRO_USD)
   const capped = buildRound({ room: { id: 'r1' }, goal: '做一件事', name: '做一件事', stages: [], budgetMicroUsd: 1234 })
   assert.equal(capped.budgetMicroUsd, 1234)
+  assert.ok(round.budgetTokens > 0, '每轮也有 token 保险丝')
+  const tokens = buildRound({ room: { id: 'r1' }, goal: '做一件事', name: '做一件事', stages: [], budgetTokens: 42 })
+  assert.equal(tokens.budgetTokens, 42)
 })
 
 test('stopping a round closes it and leaves the room idle', async () => {

@@ -58,3 +58,53 @@ test('a plain reply on the normal route opens nothing', async () => {
   assert.equal(ctx.created(), null)
   assert.equal(ctx.appended.length, 0)
 })
+
+test('a room whose budget is spent stops and asks instead of waking another model', async () => {
+  const room = {
+    id: 'r-budget',
+    roomType: 'chat',
+    state: 'active',
+    live: true,
+    members: [],
+    budgetTokens: 1_000,
+    usage: { tokens: { input: 900, output: 200 } },
+  }
+  const messages = []
+  let handlerCalled = false
+  const actions = createRoundActions({
+    store: {
+      readRoom: () => room,
+      readMessages: () => messages,
+      updateRoom: (_id, mutate) => {
+        const next = structuredClone(room)
+        if (mutate(next) === null) return null
+        Object.assign(room, next)
+        return room
+      },
+      appendMessage: (_roomId, message) => { messages.push(message); return message },
+      appendEvent: () => {},
+    },
+    live: { isAttached: () => true, busyReview: () => false, send: async () => { throw new Error('不该再叫模型') } },
+    emit: () => {},
+    readRoom: () => room,
+    updateRound: () => null,
+    appendMessage: (_roomId, message) => { messages.push(message); return message },
+    messageHandlers: {
+      chat: async () => {
+        handlerCalled = true
+        return { ok: true, body: { intent: { action: 'reply', reply: '在。' } } }
+      },
+    },
+  })
+  const result = await actions.messages({
+    roomId: room.id,
+    room,
+    readBody: async () => ({ text: '再聊聊' }),
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.error, /额度用完了/)
+  assert.equal(handlerCalled, false, '额度用完时连主持都不该被叫醒')
+  assert.equal(room.state, 'paused')
+  assert.equal(room.pauseReason, 'budget')
+  assert.equal(messages.at(-1).kind, 'system')
+})

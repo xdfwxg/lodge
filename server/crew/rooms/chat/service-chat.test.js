@@ -91,12 +91,18 @@ test('a concluded chat starts another round without asking for confirmation', as
   assert.deepEqual(ctx.calls, [{ roomId: 'room-chat', note: '还缺反方观点' }])
 })
 
-test('a chat round is refused when the room budget is used up', () => {
+test('a chat round is refused when the room budget is used up, and the room stops to ask', () => {
   const ctx = setup()
-  ctx.room().usage = { costMicroUsd: 500, budgetMicroUsd: 500, costStatus: 'reported' }
+  ctx.room().usage = { costMicroUsd: 500, costStatus: 'reported' }
+  ctx.room().budgetMicroUsd = 500
   const result = ctx.chat.continue(ctx.room(), { note: '再来一轮' })
   assert.equal(result.ok, false)
   assert.match(result.error, /额度用完了/)
+  // 停是房间的状态：灵动岛、侧栏和输入框说的是同一件事，不是只回一句错误。
+  assert.equal(ctx.room().state, 'paused')
+  assert.equal(ctx.room().pauseReason, 'budget')
+  assert.equal(ctx.messages.at(-1).kind, 'system')
+  assert.match(ctx.messages.at(-1).text, /额度用完了/)
   assert.deepEqual(ctx.calls, [])
 })
 

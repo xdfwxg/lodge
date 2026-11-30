@@ -1,7 +1,8 @@
 import * as log from '../../log.js'
 import { memberOf } from '../../room-members.js'
 import { accepted, BusinessError, fail, ok } from '../../result.js'
-import { ROOM_STATE } from '../../../../shared/states.js'
+import { PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
+import { nextBudgetTokens } from '../../rounds/budget.js'
 
 // 运行中的动作：确认、恢复、停下当前回合、复核、排队和叫停成员。
 export const createRunActions = deps => {
@@ -58,9 +59,15 @@ export const createRunActions = deps => {
           return fail('conflict', '房间现在没有连上，稍后再试')
         }
       }
-      const resumed = deps.updateRoom(room.id, current => {
+      // 额度上限是轮次字段：走 updateRound，房间字段和轮次字段各回各的表。
+      const resumed = deps.updateRound(room.id, current => {
         const events = []
         if (current.state === ROOM_STATE.paused) {
+          // 额度是保险丝，不是闸门：人点“继续”就是决定再花一轮，上限加一份同样多。
+          if (current.pauseReason === PAUSE_REASON.budget) {
+            const raised = nextBudgetTokens(current.budgetTokens)
+            if (raised !== null) current.budgetTokens = raised
+          }
           current.state = ROOM_STATE.active
           current.idle = false
           current.pauseReason = null

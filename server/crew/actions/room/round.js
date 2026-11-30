@@ -3,6 +3,8 @@ import { accepted, created, fail, ok } from '../../result.js'
 import { withAttachments } from '../../../../shared/attachments.js'
 import { normalizeAttachments } from '../../attachments.js'
 import { ROOM_STATE, ROUND_STATUS, STAGE_STATE } from '../../../../shared/states.js'
+import { usageBudgetExceeded } from '../../../../shared/usage.js'
+import { BUDGET_SPENT, pauseForBudget } from '../../rounds/budget.js'
 import { answerDecision } from '../../../../shared/decision.js'
 import { leadMemberOf } from '../../room-members.js'
 import { systemNotice } from '../../notices.js'
@@ -36,6 +38,8 @@ export const createRoundActions = deps => {
           goal: withAttachments(text, attachments),
           ...(typeof body.projectId === 'string' ? { projectId: body.projectId } : {}),
           ...(body.plan !== null && typeof body.plan === 'object' ? { plan: body.plan } : {}),
+          ...(Number.isFinite(Number(body.budgetMicroUsd)) ? { budgetMicroUsd: Number(body.budgetMicroUsd) } : {}),
+          ...(Number.isFinite(Number(body.budgetTokens)) ? { budgetTokens: Number(body.budgetTokens) } : {}),
         },
         roomFiles,
         startMessage: {
@@ -80,6 +84,11 @@ export const createRoundActions = deps => {
       // 停止、成员出错等其它暂停不接受输入：那不是“说句话就能继续”的暂停。
       if (room.state === ROOM_STATE.stopped) return fail('conflict', '房间已停止')
       if (room.state === ROOM_STATE.paused) return fail('conflict', '房间已暂停')
+      // 额度用完的房间不再接话：再说一句就是再叫一次模型，钱从这里漏出去。
+      if (usageBudgetExceeded(room)) {
+        pauseForBudget({ store, emit, roomId: room.id })
+        return fail('conflict', BUDGET_SPENT)
+      }
       const mentions = Array.isArray(body.mentions)
         ? body.mentions.filter(id => typeof id === 'string' && id !== '').slice(0, 8)
         : []

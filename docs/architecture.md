@@ -281,7 +281,7 @@ pi 以 `--no-session` 运行，基座的线程仍是唯一历史；驱动每轮�
 - **读自己的文件不问人**：`docs/approval-levels.md`——bot 读自己的说明书、技能、记忆和对话目录永不弹卡；别的都要显式授权，Full access 下请求方可以替人回答。我们的审批卡还没做到“按自身目录自动放行”，先记下。
 - **沙箱只给这一回合该看见的**：`docs/bot-box.md`——只有工作目录和 bot 自己的目录、私有 `/tmp`、别的 bot 的数据不存在；依赖 CPU 计数的程序会因 `/sys` 缺失自杀（exit 134）。我们的 macOS 沙箱按这条收边界；第二平台是 Windows（Linux 不做），Windows 后端还没做，`box` 字段如实报 off。
 - **暂停是一个开关，拒绝要说怎么恢复**：`docs/pausing-bots.md`——暂停立即停掉所有在做的事，新工作被拒绝时写明“已暂停、如何恢复”，不静默丢。我们的“无进展暂停”目前只写一句“可以接着聊”，还没做到逐条交代。
-- **钱按回合结算一次，封顶从内存判断**：`docs/verification/spend-cap.md`——回合一旦 settle 就计费，不能因为落库延迟重复记账；到顶后所有入口一律 409。我们的用量只有基座一份账本；**每轮默认 5 美元上限**（`DEFAULT_ROUND_BUDGET_MICRO_USD`），到了就在下一步开始前停下并写一句，开轮时显式给 `budgetMicroUsd` 可改。成本未知的引擎不参与这条（基座不编数），仍受时间和工具预算约束。
+- **钱按回合结算一次，封顶从内存判断**：`docs/verification/spend-cap.md`——回合一旦 settle 就计费，不能因为落库延迟重复记账；到顶后所有入口一律 409。我们的用量只有基座一份账本；**每轮默认 500 万 token**（`DEFAULT_ROUND_TOKEN_BUDGET`），开轮时显式给 `budgetTokens` 可改。费用上限（`DEFAULT_ROUND_BUDGET_MICRO_USD`，5 美元）只在引擎上报成本时生效——今天的引擎只报 token，所以真正兜底的是 token 那一条。**额度用完只有一种收场**（`server/crew/rounds/budget.js`）：把房间停成 `pauseReason: budget`、落一句系统消息、发一条事件；工作室开阶段、聊天室再开一轮、用户直接发消息都调这一个入口，谁也不再各写一份。**暂停不是死锁**：人点「继续」是决定再花一轮，上限加倍（`nextBudgetTokens`），否则点完下一句话会立刻又停。
 - **界面和文案的硬规则**：`DESIGN.md`——安静、说人话、每个状态都要设计、不新增设置、不新增打断、借感觉不借形式。和 `docs/design.md` 同一条思路。
 - **本机只监听回环，变更要有一次性能力**：`SECURITY.md`——服务只绑 127.0.0.1，公开变更需要桌面每次启动的能力令牌或配对会话。我们目前同样是回环 + action token。
 - **不做**：把房间规则塞进基座；为了性能重写模型协议；为了对齐上游去补基座用不到的功能。
@@ -503,7 +503,7 @@ Google Antigravity 2.0（2026-05）是同一类机制的另一份实现：桌面
 - 聊天室只有两种模式：`open` 和 `round`，由 `chat.phase` 派生 `chatModeOf`，不另存一份 mode。轮次运行中的直接点名被拒绝，轮次结束自然回到开放。
 - 班底是 `shared/chat-defaults.js` 里的固定六人（名字、性格、说话习惯、固定问题），建房时全量开通；第一轮由主持从六人里请 2–6 位并给每人一句今晚的焦点（`rooms/chat/cast.js`），阵容写进 `chat.castIds` / `chat.castFocus`，之后固定。开场卡由平台从班底和焦点渲染，不额外让主持说话。
 - 发言顺序由 `rooms/chat/scheduler.js` 逐位选择：一轮默认 **今晚人数 + 2** 次发言——先每人一次，多出的两次按 `proposer → critic → synthesizer` 互补补问，同一人最多两次；房间存了更低的上限就按更低的来。“先别说”在轮中即时生效。主持先给结论，必要时用不超过 3 个短点（总长不超过 100 字）；用户明确要分点/分条/清单/列表/待办/表格时才用六段结构，六段仍映射到 `consensus`、`disagreements`、`unknowns`、`constraints`、`todos`。
-- 聊天室开轮前检查房间预算；用量到顶时拒绝继续并提示等决定，不在长聊里无声烧钱。用户消息的认领在 `rooms/chat/service.js` 的 `handleMessage`：叫所有人、点名、交给主持和等待文案都归聊天室；`actions/room/round.js` 只按房型 id 分派，不认识聊天策略。
+- 聊天室开轮前检查房间预算；用量到顶时拒绝继续并提示等决定，不在长聊里无声烧钱。**普通发消息也过同一道门**（`actions/room/round.js` 在交给房型之前先看额度）：额度用完的房间连主持都不叫，钱不会从最常用的入口漏出去。用户消息的认领在 `rooms/chat/service.js` 的 `handleMessage`：叫所有人、点名、交给主持和等待文案都归聊天室；`actions/room/round.js` 只按房型 id 分派，不认识聊天策略。
 - 发言提示和总结提示在 `rooms/chat/prompts.js`，调度器只编排和落状态；初始 `chat` 状态由 `room-types/chat.js` 的 `initialChatState` 一处生成，Lodge 复用。界面读 `chatStatusOf` / `chatStartedOf`，不直接拼 `room.chat`。
 - 成员之间不靠 `@` 接力；两种房间建房都写 `followMentions: false`。隐藏的让位/举手信号已经删除，成员回复里的 `@` 不唤醒人。
 - 续跑靠 `chat.pending`、`chat.round` 工作项和本轮已发消息恢复计数；结论后房间不关，继续讨论走新的轮次。

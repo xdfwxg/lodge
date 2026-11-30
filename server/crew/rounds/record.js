@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ROUND_FIELDS } from '../../../shared/work-round.js'
 import { ROOM_STATE, ROUND_STATUS } from '../../../shared/states.js'
-import { DEFAULT_ROUND_BUDGET_MICRO_USD } from '../../../shared/usage.js'
+import { DEFAULT_ROUND_BUDGET_MICRO_USD, DEFAULT_ROUND_TOKEN_BUDGET } from '../../../shared/usage.js'
 
 export const newRoundId = () => `round-${randomUUID().slice(0, 8)}`
 
@@ -66,6 +66,9 @@ export const buildRoundFromRoom = ({
   budgetMicroUsd: Number.isFinite(Number(room.budgetMicroUsd)) && Number(room.budgetMicroUsd) > 0
     ? Number(room.budgetMicroUsd)
     : DEFAULT_ROUND_BUDGET_MICRO_USD,
+  budgetTokens: Number.isFinite(Number(room.budgetTokens)) && Number(room.budgetTokens) > 0
+    ? Number(room.budgetTokens)
+    : DEFAULT_ROUND_TOKEN_BUDGET,
   mergeResolved: null,
   previews: [],
   reviewRetriedAt: null,
@@ -94,6 +97,7 @@ export const buildRound = ({
   constraints = [],
   decisions = [],
   budgetMicroUsd = null,
+  budgetTokens = null,
   origin = null,
 }) => ({
   id: newRoundId(),
@@ -112,6 +116,7 @@ export const buildRound = ({
   decisions,
   usage: undefined,
   budgetMicroUsd: Number.isFinite(budgetMicroUsd) && budgetMicroUsd > 0 ? budgetMicroUsd : DEFAULT_ROUND_BUDGET_MICRO_USD,
+  budgetTokens: Number.isFinite(budgetTokens) && budgetTokens > 0 ? budgetTokens : DEFAULT_ROUND_TOKEN_BUDGET,
   openQuestion: null,
   lastPlannerDecision: null,
   pendingDecision: null,

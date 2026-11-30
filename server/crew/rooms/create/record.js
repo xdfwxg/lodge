@@ -29,6 +29,8 @@ export const buildRoomRecord = ({
   gate = null,
   policy = null,
   verifierPreference = null,
+  budgetMicroUsd = null,
+  budgetTokens = null,
 }) => {
   const mode = roomModeForType(roomType.id)
   const shape = mode.record({
@@ -44,6 +46,8 @@ export const buildRoomRecord = ({
   kind: 'room',
   name: title,
   goal,
+  ...(Number.isFinite(budgetMicroUsd) && budgetMicroUsd > 0 ? { budgetMicroUsd } : {}),
+  ...(Number.isFinite(budgetTokens) && budgetTokens > 0 ? { budgetTokens } : {}),
   ...(handoffBrief === null || handoffBrief === undefined ? {} : { handoffBrief }),
   ...(receipt === null || receipt === undefined ? {} : { receipt }),
   ...(transfer === null || transfer === undefined ? {} : { transfer }),

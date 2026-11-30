@@ -7,6 +7,7 @@ export const ROUND_FIELDS = Object.freeze([
   'constraints',
   'usage',
   'budgetMicroUsd',
+  'budgetTokens',
   'openQuestion',
   'lastPlannerDecision',
   'pendingDecision',

@@ -59,6 +59,8 @@ export const normalizeRequest = body => {
   const sourceRoomId = typeof body.sourceRoomId === 'string' ? body.sourceRoomId.trim().slice(0, 120) : ''
   const sourceName = typeof body.sourceName === 'string' ? body.sourceName.trim().slice(0, 120) : ''
   const project = isStudio ? normalizeProject(body.project) ?? { northStar: goal } : null
+  const budgetMicroUsd = Number(body.budgetMicroUsd)
+  const budgetTokens = Number(body.budgetTokens)
   const { policy, error: policyError } = normalizeRoomPolicy(body.policy)
   if (policyError !== undefined) return { error: policyError }
   return {
@@ -76,6 +78,8 @@ export const normalizeRequest = body => {
     bootstrap,
     policy,
     verifier: normalizeVerifier(body.verifier),
+    ...(Number.isFinite(budgetMicroUsd) && budgetMicroUsd > 0 ? { budgetMicroUsd } : {}),
+    ...(Number.isFinite(budgetTokens) && budgetTokens > 0 ? { budgetTokens } : {}),
   }
 }
 
