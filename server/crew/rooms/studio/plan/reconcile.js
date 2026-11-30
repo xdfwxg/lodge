@@ -1,9 +1,9 @@
 import * as log from '../../../log.js'
-import { existsSync } from 'node:fs'
 import { ROOM_STATE } from '../../../../../shared/states.js'
 import { lostAssignmentOf } from '../../../in-flight.js'
 import { stuckDeliverableStage } from '../runtime/state-guard.js'
 import { workspaceOf } from '../runtime/workspace.js'
+import { copyHealth, restoreCopy } from '../../../workspace/copies.js'
 
 // 对账器：平台的账（assignments、worktrees、阶段状态）只是平台自己的声明，世界另有一份事实。
 // 每 60 秒把两边对一遍——不是拿账本对账本：
@@ -13,24 +13,15 @@ import { workspaceOf } from '../runtime/workspace.js'
 // 只写事实和一句人话；不替人做决定，也不自动返工。
 // 真房三次失败都是这一条缺席：账本说在做，世界没有，没人核对，房间一直显示进行中。
 
-// 工作副本还在不在、还能不能用。只有 provider 知道怎么判（git 的事都在 provider 里）；
-// provider 不提供，就退到“目录在不在”这一条世界事实。
-const probeWorktree = (room, path) => {
-  if (typeof path !== 'string' || path === '') return 'skip'
-  const workspace = workspaceOf(room)
-  if (typeof workspace.probeWorktree === 'function') return workspace.probeWorktree({ path })
-  return existsSync(path) ? 'ok' : 'missing'
-}
+// 工作副本还在不在、还能不能用：判断和修复都归副本生命周期（workspace/copies.js），
+// 对账器只问一句“现在是什么状态”，不自己实现探活和重建。
+const probeWorktree = (room, path) => copyHealth({ workspace: workspaceOf(room), path })
 
 // 能重建的只有派生副本（验收员）：执行官的工作副本里可能还有没交回的活，坏了只报不删。
 const repairableBy = member => member?.roleKind === 'verifier' || member?.role === 'verifier'
 
-const repairVerifierCopy = (room, path) => {
-  const workspace = workspaceOf(room)
-  if (typeof workspace.repairReviewCopy !== 'function') return false
-  const source = typeof room.sourceRepo === 'string' && room.sourceRepo !== '' ? room.sourceRepo : ''
-  return workspace.repairReviewCopy({ path, source }) === true
-}
+const repairVerifierCopy = (room, path) =>
+  restoreCopy({ workspace: workspaceOf(room), room, path }) === 'ok'
 
 const memberLabel = (room, memberId) => {
   const member = (room.members ?? []).find(item => item.id === memberId)

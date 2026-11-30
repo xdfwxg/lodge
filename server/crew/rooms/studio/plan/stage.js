@@ -198,7 +198,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     for (const timer of timeoutTimers.values()) clearTimeout(timer)
     timeoutTimers.clear()
   }
-  const startStage = async (room, index, { note = '', rework = false, only = null, nonce = '' } = {}) => {
+  const startStage = async (room, index, { note = '', rework = false, only = null, beat = null } = {}) => {
     const stage = room.stages[index]
     if (stage?.kind !== 'deliverable') return
     if (usageBudgetExceeded(room)) {
@@ -271,9 +271,13 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     }
     if (assignees.length === 0) throw new Error('这次分配没有可执行的成员')
     const parentAssignment = rework ? latestDispatchAssignment(store, roomId, index) : null
-    // 重做的“这一拍”＝最近一条重做消息；平台自己的重派没有那条消息，就用调用方给的 nonce。
-    // 空 nonce 会和最初那次派活撞成同一个键，重派被去重吞掉（真房：回合被停后重派没发出去）。
-    const reworkBeat = rework ? (reworkBeatOf(store, roomId, index) || nonce) : nonce
+    // 重做的“这一拍”＝最近一条重做消息；平台自己的重派没有那条消息，
+    // 就由调用方指认是哪一次重试（beat）。两边都没有时按“同一件事”去重，
+    // 而上一拍的交接已经失败，handoff 会给新的一拍生成新的 id，不会被吞掉。
+    const reworkMessageId = rework ? reworkBeatOf(store, roomId, index) : ''
+    const handoffBeat = reworkMessageId !== '' ? { message: reworkMessageId } : beat
+    // 投影只 @ 一次：同一拍（同一条重做消息 / 同一次重试）重放时不再刷屏。
+    const beatKey = reworkMessageId !== '' ? reworkMessageId : (beat === null ? '' : JSON.stringify(beat))
     const workspaceCaps = workspaceOf(room).capabilities()
     if (assignees.length > 1 && workspaceCaps.merge !== true) {
       store.appendMessage(roomId, {
@@ -361,7 +365,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         prompt: promptFor(worker),
         rework,
         parentAssignmentId: parentAssignment?.id ?? null,
-        nonce: reworkBeat,
+        beat: handoffBeat,
         context: { clauseIds: clausesFor(worker) },
       })
       appendHandoffProjection({
@@ -374,7 +378,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         meta: {
           stage: index,
           reason: rework ? 'rework' : 'dispatch',
-          dedupeKey: `dispatch:${room.activeRoundId ?? room.workRound?.id ?? ''}:${index}:${worker}:${reworkBeat || 'dispatch'}`,
+          dedupeKey: `dispatch:${room.activeRoundId ?? room.workRound?.id ?? ''}:${index}:${worker}:${beatKey || 'dispatch'}`,
         },
       })
       watchStageTimeout(index)
@@ -422,7 +426,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       prompt: promptFor(worker),
       rework,
       parentAssignmentId: parentAssignment?.id ?? null,
-      nonce: reworkBeat,
+      beat: handoffBeat,
       context: { base: stageBase, parallel: true, clauseIds: clausesFor(worker) },
       privateRoom: true,
     })))
@@ -444,7 +448,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         meta: {
           stage: index,
           reason: rework ? 'rework' : 'dispatch',
-          dedupeKey: `dispatch:${room.activeRoundId ?? room.workRound?.id ?? ''}:${index}:${delivered.join(',')}:${reworkBeat || 'dispatch'}`,
+          dedupeKey: `dispatch:${room.activeRoundId ?? room.workRound?.id ?? ''}:${index}:${delivered.join(',')}:${beatKey || 'dispatch'}`,
         },
       })
     }

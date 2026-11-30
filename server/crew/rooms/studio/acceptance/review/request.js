@@ -1,6 +1,5 @@
 import { evidenceView } from '../../../../evidence.js'
 import * as log from '../../../../log.js'
-import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { appendHandoffProjection } from '../../runtime/projection.js'
@@ -19,6 +18,7 @@ import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
 import { existingTestChangesOf, protectedFilesOf } from '../../../../protected-files.js'
 import { roomStatusOf } from '../../../../../../shared/room-status.js'
 import { workspaceOf } from '../../runtime/workspace.js'
+import { ensureCopyAt } from '../../../../workspace/copies.js'
 import { ensurePreviews } from '../../delivery/previews.js'
 import { reviewState, verifierIds } from '../verifiers.js'
 import { coverageClausesOf } from '../coverage.js'
@@ -340,9 +340,12 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     if (room.worktrees?.[verifier] !== undefined && typeof reviewBranch === 'string' && reviewBranch !== '') {
       try {
         // 复核副本必须和刚才验收的那份一致：优先用证据里的候选提交，分支可能还没跟上。
-        const copy = workspaceOf(room).refreshReviewCopy({ path: room.worktrees[verifier], branch: reviewRef, source: room.sourceRepo, from: room.repoPath })
+        // 刷新、探活、重建都由副本生命周期决定；返回的是刷新之后世界上的状态。
+        const copy = ensureCopyAt({ workspace: workspaceOf(room), room, path: room.worktrees[verifier], ref: reviewRef })
         // 副本的元数据丢了、平台把它重建回来了：留一条事实，别让下一次只看到“复核没开始”。
-        if (copy?.repaired === true) store.appendEvent(roomId, 'review.copy_repaired', { stage: stageIndex, verifier })
+        if (copy.repaired || copy.recreated) {
+          store.appendEvent(roomId, 'review.copy_repaired', { stage: stageIndex, verifier, recreated: copy.recreated })
+        }
       } catch (error) {
         failures.push(`${verifierName}: 复核副本不可用（${error?.message ?? error}）`)
         systemNotice({ store, roomId, text: `${verifierName} 的复核没法开始；待处理。`, error })
@@ -510,7 +513,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         verdict: outcome.verdicts?.at(-1) ?? null,
         parentAssignmentId: parent?.id ?? null,
         // 重启后重新发起复核时，提示词可能已经变了；固定 sendId 会被基座当成另一条消息拒绝。
-        nonce: randomUUID(),
+        // 这一拍就是“再叫一次复核”，由交接层自己生成新身份，调用方不拼键。
+        beat: { fresh: true },
       })
     } catch (error) {
       session.clearTimers(request)

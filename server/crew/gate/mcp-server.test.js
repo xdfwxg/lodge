@@ -38,6 +38,44 @@ test('a check command may be long enough for a real comparison', () => {
   assert.equal(response.result.structuredContent.ok, true)
 })
 
+test('a check command the shell cannot parse is refused in the same turn', () => {
+  const response = handleMessage({
+    jsonrpc: '2.0', id: 19, method: 'tools/call',
+    params: {
+      name: 'submit_work',
+      arguments: { summary: '交回', files: ['a.txt'], checks: [{ outcomeId: 'c1', command: 'grep -c "hello a.txt' }] },
+    },
+  })
+  assert.equal(response.result.isError, true)
+  assert.match(response.result.content[0].text, /检查命令写错了/)
+  assert.match(response.result.content[0].text, /syntax error|unexpected|unterminated/i)
+})
+
+test('a contract example the shell cannot parse is refused in the same turn', () => {
+  const response = handleMessage({
+    jsonrpc: '2.0', id: 18, method: 'tools/call',
+    params: { name: 'submit_plan', arguments: {
+      contract: {
+        outcomes: [{ id: 'run', statement: '能跑', observable: '命令退出码为 0', acceptance: { kind: 'evidence', examples: [{ input: 'echo $(foo', expect: 'x' }] } }],
+        boundaries: ['只改 src/run.js'],
+        nonGoals: ['不做界面'],
+      },
+      plan: {
+        stages: [{
+          title: '实现',
+          deliverable: 'src/run.js 能跑',
+          clauseIds: ['run'],
+          packages: [{ title: '实现', files: ['src/run.js'], clauseIds: ['run'] }],
+        }],
+      },
+      crew: { executors: [{ engine: 'claude-cli', model: 'x' }] },
+    } },
+  })
+  assert.equal(response.result.isError, true)
+  assert.match(response.result.content[0].text, /例子写错了/)
+  assert.match(response.result.content[0].text, /syntax error|unexpected|unterminated/i)
+})
+
 test('a work submission is accepted with a summary and files, refused without them', () => {
   const ok = handleMessage({
     jsonrpc: '2.0',

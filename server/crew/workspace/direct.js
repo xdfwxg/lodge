@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { copyWorkspace } from './fs.js'
 import { isWithin } from './paths.js'
@@ -119,12 +119,25 @@ export const rangeChanges = ({ path }) => manifestChanges({ path })
 
 export const integrate = () => ({ ok: false, files: [], error: '原地目录不支持并行合并' })
 
+export const probeWorktree = ({ path }) => {
+  if (typeof path !== 'string' || path === '') return 'skip'
+  return existsSync(path) ? 'ok' : 'missing'
+}
+
 export const refreshReviewCopy = ({ path, from }) => {
   if (typeof from !== 'string' || from === '') return
   if (typeof path !== 'string' || path === '' || path === from || !isWithin(copyRoot(), path)) return
   rmSync(path, { recursive: true, force: true })
   mkdirSync(path, { recursive: true })
   copyWorkspace(from, path)
+}
+
+// 原地目录没有 git 台账可修：复核副本坏了就按执行官的副本重拷一份。
+export const repairReviewCopy = ({ path, from }) => {
+  if (typeof path !== 'string' || path === '' || typeof from !== 'string' || from === '') return false
+  if (path === from || !isWithin(copyRoot(), path)) return false
+  refreshReviewCopy({ path, from })
+  return existsSync(path)
 }
 
 export const submit = () => null

@@ -14,12 +14,6 @@ import { amendAcceptancePrompt } from '../amend-prompt.js'
 import { createHash } from 'node:crypto'
 import { CHECK_RED } from '../proofs.js'
 import { exampleMismatchPrompt } from '../example-prompt.js'
-
-// 这几条例子的身份：改过例子就是另一个问题，交接不能被上一问的去重挡住。
-const examplesFingerprint = examples => createHash('sha256')
-  .update(JSON.stringify(examples.map(item => [item.id ?? '', item.input ?? '', item.expect ?? ''])))
-  .digest('hex')
-  .slice(0, 10)
 import { OWNER, ownerOfFacts, rejectionFactsOf } from './owners.js'
 
 // 同一份检查、同样的输出再次跑红，说明再退一次也不会变：这一步该交给人。
@@ -156,7 +150,8 @@ export const settleReview = ({
           INTERNAL_PROMPT_MARKER,
         ].join('\n'),
         parentAssignmentId: reviewAssignment?.id ?? null,
-        nonce: String(pending.evidenceId ?? pending.verifier),
+        // 同一份证据只叫一次收尾；换了一份证据是新的一拍。没有证据 id 时宁可再叫一次，也不静默吞掉。
+        beat: pending.evidenceId ? { evidence: String(pending.evidenceId) } : { fresh: true },
       }).catch(error => {
         systemNotice({ store, roomId, text: '没能叫规划师收尾；这一步仍等你确认。', error })
       })
@@ -255,7 +250,7 @@ export const settleReview = ({
             gaps,
           }),
           parentAssignmentId: reviewAssignment?.id ?? null,
-          nonce: `amend-${pending.evidenceId ?? pending.verifier}`,
+          beat: pending.evidenceId ? { evidence: String(pending.evidenceId) } : { fresh: true },
         }).then(() => {
           appendHandoffProjection({
             store,
@@ -330,7 +325,8 @@ export const settleReview = ({
           // 只按证据 id 去重的话，规划师改完契约后平台会以为“已经问过”，一声不响地把房间晾住（真房 18 分钟）。
           // 每问一次就是一个新问题：例子内容可能一模一样（项目刚改、例子还那样），
           // 但“再问一次”本身是新的。只按内容去重会让第二次问被悄悄吞掉（真房：第二次没发出去，房间晾住）。
-          nonce: `example-${pending.evidenceId ?? pending.verifier}-${examplesFingerprint(examples)}-${asked}`,
+          // 所以这一拍说的是 fresh，而不是拼一个“证据 + 指纹 + 次数”的键。
+          beat: { fresh: true },
         }).then(sent => {
           // 交接如果被去重吞掉（返回的是旧的那份），房间必须知道：否则它停在这里，没人看得见。
           if (sent !== null && sent !== undefined && sent.status !== 'sent') {
@@ -444,7 +440,7 @@ export const settleReview = ({
           ...(parallel ? { privateRoom: true } : {}),
           rework: true,
           parentAssignmentId: parent?.id ?? null,
-          nonce: reworkNote?.id ?? verdictMessage.id,
+          beat: { message: String(reworkNote?.id ?? verdictMessage.id) },
         }).then(() => target).catch(error => {
           systemNotice({ store, roomId, text: `重做没能交给${memberDisplayName(room, target)}；待处理。`, error })
           return null
@@ -494,7 +490,7 @@ export const settleReview = ({
             INTERNAL_PROMPT_MARKER,
           ].join('\n'),
           parentAssignmentId: reviewAssignment?.id ?? null,
-          nonce: String(pending.evidenceId ?? pending.verifier),
+          beat: pending.evidenceId ? { evidence: String(pending.evidenceId) } : { fresh: true },
         }).then(() => {
           // 先叫醒规划师，再在群里投影这一棒。
           appendHandoffProjection({

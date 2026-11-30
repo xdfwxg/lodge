@@ -4,7 +4,9 @@ import { armAssignmentLease } from '../plan/assignment-lease.js'
 import { ASSIGNMENT_STATUS } from '../../../../../shared/states.js'
 
 // 一拍交接的身份：同一拍重投仍幂等，新一拍（新一轮重做、换了父任务）必须生成新 Assignment。
-const assignmentDigest = ({ roomId, index, from, to, reason, evidence, candidate, rework, parentAssignmentId, nonce }) => (
+// 键里只放账本上的事实，不放调用方随手写的字符串——真房里被吞掉的几次交接，
+// 都是两个不相干的动作凑出了同一个键。
+const assignmentDigest = ({ roomId, index, from, to, reason, evidence, candidate, rework, parentAssignmentId, beat }) => (
   createHash('sha256')
     .update(JSON.stringify({
       roomId,
@@ -16,11 +18,27 @@ const assignmentDigest = ({ roomId, index, from, to, reason, evidence, candidate
       candidate: candidate ?? '',
       rework,
       parentAssignmentId: parentAssignmentId ?? '',
-      nonce,
+      beat,
     }))
     .digest('hex')
     .slice(0, 32)
 )
+
+// 一拍由平台从事实派生，调用方只能指认是哪一件事实：
+// - fresh：这一次就是要再发一次（提醒、追问），每次都是新的一拍；
+// - message / evidence / verdict：账本里已存在的 id，同一个事实就是同一拍；
+// - attempt：同一步、同一位成员的第几次重试。
+// 认不出形状就抛错：悄悄退化成“没有拍”，正是交接被去重吞掉的来源。
+const beatOf = beat => {
+  if (beat === null || beat === undefined) return ''
+  if (beat.fresh === true) return `fresh:${randomUUID()}`
+  for (const kind of ['message', 'evidence', 'verdict']) {
+    const value = beat[kind]
+    if (typeof value === 'string' && value.trim() !== '') return `${kind}:${value.trim()}`
+  }
+  if (Number.isInteger(beat.attempt) && beat.attempt > 0) return `attempt:${beat.attempt}`
+  throw new Error('交接的 beat 要指认一件事：fresh、message、evidence、verdict 或 attempt')
+}
 
 const LEASE_MS = 30 * 60_000
 const leaseOf = () => {
@@ -46,11 +64,12 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     context = {},
     parentAssignmentId = null,
     privateRoom = false,
-    nonce = '',
+    beat = null,
   }) => {
     const current = store.readRoom(roomId) ?? room
     const body = String(prompt ?? '').trim()
-    const deliveryKey = `a-${assignmentDigest({ roomId, index, from, to, reason, evidence, candidate, rework, parentAssignmentId, nonce })}`
+    const beatToken = beatOf(beat)
+    const deliveryKey = `a-${assignmentDigest({ roomId, index, from, to, reason, evidence, candidate, rework, parentAssignmentId, beat: beatToken })}`
     const existing = store.readAssignment(deliveryKey, roomId)
     // 已经交回或正在做的交接不再重复唤醒；同一次交接只发一次。
     if (existing !== null && ['sent', 'working', 'reported', 'passed', 'rejected', 'cancelled'].includes(existing.status)) {
@@ -60,7 +79,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         stage: index,
         to,
         reason,
-        nonce,
+        beat: beatToken,
         existing: existing.status,
         assignmentId: existing.id,
       })

@@ -187,7 +187,8 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
           failures,
         }),
         // 同一份例子被改了又改：每次问都是新问题，不能被上一次的去重挡住。
-        nonce: `amend-example-${outcomeId}-${asked}`,
+        // 「再问一次」本身就是新的一拍：交给人门禁的 fresh，而不是拼一个可能撞上的字符串。
+        beat: { fresh: true },
       })).catch(error => {
         systemNotice({ store, roomId, text: '例子和交付对不上，但没能交给规划师；待处理。', error })
       })
@@ -226,7 +227,8 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
       reason: 'rework',
       prompt: conflictRepairPrompt({ room, stage, stageIndex, conflict }),
       rework: true,
-      nonce: `conflict-${stageIndex}-${conflict.attempts}`,
+      // 第几次冲突是房间账本上的事实：同一次冲突重放去重，新的冲突是新的一拍。
+      beat: { attempt: Math.max(1, Number(conflict.attempts) || 1) },
     }),
   })
   const stageStarter = createStageStarter({

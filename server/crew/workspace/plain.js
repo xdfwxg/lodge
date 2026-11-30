@@ -217,6 +217,19 @@ export const integrate = ({ path, source, base = null }) => {
   return { ok: true }
 }
 
+export const probeWorktree = ({ path }) => {
+  if (typeof path !== 'string' || path === '') return 'skip'
+  return existsSync(path) ? 'ok' : 'missing'
+}
+
+// 普通目录没有 git 台账可修：坏了就按执行官的副本重拷一份。
+export const repairReviewCopy = ({ path, from }) => {
+  if (typeof path !== 'string' || path === '' || typeof from !== 'string' || from === '') return false
+  if (path === from || !isWithin(scratchRoot(), path)) return false
+  refreshReviewCopy({ path, from })
+  return existsSync(path)
+}
+
 export const refreshReviewCopy = ({ path, from }) => {
   if (typeof from !== 'string' || from === '' || path === from) return
   if (typeof path !== 'string' || path === '' || !isWithin(scratchRoot(), path)) return

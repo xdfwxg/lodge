@@ -14,6 +14,7 @@ import { activateStage } from './stage-transitions.js'
 import { readVerifierPool } from '../../../verifier-pool.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
 import { instancesAtNeed } from '../../../instances.js'
+import { firstSyntaxErrorOf } from '../../../checks/command-syntax.js'
 
 // 退回是平台在教规划师改：给三次机会再停下来问人。三次都改不对，说明不是措辞问题。
 const rejectionLimit = 3
@@ -84,6 +85,17 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     return
   }
   const proposal = result.proposal
+  // 契约例子是平台以后要交给基座原样跑的命令：shell 解析不了的那条永远跑不出结果。
+  // 门禁工具在提交时已经拦过一次；这里兜住文本回退那条路，不让两条路给出不同的判定。
+  const syntaxBroken = firstSyntaxErrorOf(
+    (proposal.contract?.outcomes ?? []).flatMap(outcome => (
+      (outcome?.acceptance?.examples ?? []).map(example => example?.input ?? '')
+    )),
+  )
+  if (syntaxBroken !== null) {
+    await reject(`契约里这条例子写错了：「${syntaxBroken.command}」—— shell 说：${syntaxBroken.error}。例子是平台要原样重跑的命令，引号、括号要配平；改对再提交。`)
+    return
+  }
   // 方案只能在“对齐这一步正等人交方案”时落地：状态和身份由命令目录判定。
   const refusal = commandRefusal({ command: 'submit_plan', room, by: COMMAND_BY.LEAD, stageIndex: 0 })
   if (refusal !== null) {

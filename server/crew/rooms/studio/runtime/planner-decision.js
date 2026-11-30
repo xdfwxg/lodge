@@ -200,7 +200,7 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
         ...(parallel ? { privateRoom: true } : {}),
         rework: true,
         parentAssignmentId: parents.get(target)?.id ?? null,
-        nonce: reworkNote?.id ?? String(verdictId),
+        beat: reworkNote?.id ? { message: reworkNote.id } : { verdict: String(verdictId) },
       }).catch(error => {
         systemNotice({ store, roomId, text: `重做没能交给${name}；待处理。`, error })
       })

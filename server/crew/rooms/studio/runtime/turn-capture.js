@@ -389,8 +389,8 @@ export const createTurnCapture = ({
           await retryStage(store.readRoom(roomId), stageIndex, {
             only: [memberId],
             rework: assignment.reason === 'rework',
-            // 每次重派都是一个新交接：带上补派次数，避免和上一拍撞键被去重吞掉。
-            nonce: `retry-${stageIndex}-${memberId}-${(store.readRoom(roomId)?.dispatchRetries?.[stageIndex] ?? 0)}`,
+            // 每次重派都是一个新交接：补派次数是房间账本上的事实，同一拍重放仍然去重。
+            beat: { attempt: Math.max(1, Number(store.readRoom(roomId)?.dispatchRetries?.[stageIndex] ?? 0) || 1) },
           })
           // 重派必须真的落地：这一拍之后必须有一份**新的**交接。原来的判据看“有没有活的交接”，
           // 被去重退回旧那份（状态还是 reported）时也算“有”，房间于是干等 20 分钟。

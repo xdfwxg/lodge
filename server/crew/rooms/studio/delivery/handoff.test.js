@@ -209,14 +209,14 @@ test('a second rework beat reaches the executor even after the first one reporte
     reason: 'rework',
     prompt: '按验收意见重做。',
     rework: true,
-    nonce: 'rework-1',
+    beat: { message: 'm-rework-1' },
   }
   const first = await ctx.handoff.trigger(params)
   ctx.store.updateAssignment(first.id, assignment => {
     assignment.status = 'reported'
     return true
   })
-  const second = await ctx.handoff.trigger({ ...params, nonce: 'rework-2' })
+  const second = await ctx.handoff.trigger({ ...params, beat: { message: 'm-rework-2' } })
   assert.equal(ctx.sent.length, 2)
   assert.notEqual(second.id, first.id)
   assert.equal(ctx.store.readAssignments('room-1').length, 2)
@@ -233,10 +233,49 @@ test('replaying the same rework beat stays idempotent', async () => {
     reason: 'rework',
     prompt: '按验收意见重做。',
     rework: true,
-    nonce: 'rework-1',
+    beat: { message: 'm-rework-1' },
   }
   const first = await ctx.handoff.trigger(params)
   const again = await ctx.handoff.trigger(params)
   assert.equal(ctx.sent.length, 1)
   assert.equal(again.id, first.id)
+})
+
+
+test('a fresh beat always reaches the member, even with the same prompt', async () => {
+  // 「再问一次」本身就是新的一拍：内容一模一样也不能被上一次去重吞掉（真房：第二次没发出去）。
+  const ctx = setup()
+  const params = {
+    room: ctx.room(),
+    stage: ctx.room().stages[0],
+    index: 0,
+    from: 'lead',
+    to: 'worker',
+    reason: 'decision',
+    prompt: '这份交付和例子对不上，请判断改实现还是改例子。',
+    beat: { fresh: true },
+  }
+  const first = await ctx.handoff.trigger(params)
+  const second = await ctx.handoff.trigger(params)
+  assert.equal(ctx.sent.length, 2)
+  assert.notEqual(second.id, first.id)
+})
+
+test('a beat that names no fact is refused instead of silently deduping', async () => {
+  // 调用方拼的字符串曾经撞上另一件事的键，交接被悄悄吞掉；认不出的形状当场报错。
+  const ctx = setup()
+  await assert.rejects(
+    ctx.handoff.trigger({
+      room: ctx.room(),
+      stage: ctx.room().stages[0],
+      index: 0,
+      from: 'lead',
+      to: 'worker',
+      reason: 'rework',
+      prompt: '重做。',
+      beat: { nonce: 'rework-1' },
+    }),
+    /beat/,
+  )
+  assert.equal(ctx.sent.length, 0)
 })

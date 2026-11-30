@@ -274,6 +274,7 @@ const on = await runProbes({ label: 'on', sandboxed: true, basePort: 20500 })
     ['server/crew/workspace/ports.js', 'lsof 查端口'],
     ['server/crew/screenshot.js', '本机 Chrome 渲染本地 HTML：页面走 data: 来源（读不到 file://）+ 网络 flags，screenshot.test.js 锁住'],
     ['server/crew/visual-audit.js', 'sips 读图片'],
+    ['server/crew/checks/command-syntax.js', 'sh -n 只解析、不执行：命令来自契约例子或执行官交回的检查，平台只想知道 shell 认不认它；不产生任何副作用，也不出网'],
   ])
   const unknownExec = execUsers.filter(file => !platformExec.has(file))
   const staleExec = [...platformExec.keys()].filter(file => !execUsers.includes(file))

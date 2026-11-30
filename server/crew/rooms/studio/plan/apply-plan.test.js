@@ -107,6 +107,27 @@ test('a package that omits a file named in the goal is refused before anyone is 
   assert.deepEqual(ctx.started, [])
 })
 
+test('a contract example the shell cannot parse is refused before anyone is opened', async () => {
+  const ctx = setup()
+  await ctx.applier('room-1', proposal({
+    contract: {
+      version: 1,
+      outcomes: [{
+        id: 'out',
+        statement: '导出按钮能用',
+        observable: '点导出会下载 CSV',
+        acceptance: { kind: 'evidence', examples: [{ input: 'grep -c "导出 src/export.js', expect: '1' }] },
+      }],
+    },
+  }))
+  // 例子是平台以后要原样重跑的命令：解析不了就现在退回，不等执行官干完再发现。
+  const told = ctx.sent.find(item => /例子写错了/.test(item.text ?? ''))
+  assert.ok(told)
+  assert.match(told.text, /syntax error|unexpected|unterminated/i)
+  assert.deepEqual(ctx.room.members.map(member => member.role), ['lead'])
+  assert.deepEqual(ctx.started, [])
+})
+
 test('a file that already exists is an input, not a missing deliverable', async () => {
   // 真房：切图目标里点名了原图和检查脚本，两者本来就在仓库里，方案因此被连退两次。
   const dir = mkdtempSync(join(tmpdir(), 'lodge-plan-inputs-'))

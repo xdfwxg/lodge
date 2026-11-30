@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { normalizeAskDecision } from '../../../shared/decision.js'
 import { normalizeCrewProposal } from '../../../shared/crew-proposal.js'
+import { commandSyntaxErrorOf } from '../checks/command-syntax.js'
 import { randomUUID } from 'node:crypto'
 
 // 房间内置的判定工具：只接结构化字段，不碰文件、网络或外部服务。
@@ -560,6 +561,15 @@ const callTool = (id, params) => {
     // 模型、厂商和“目标点名的文件有没有落进包”要看房间和引擎，仍由平台异步校验。
     const normalized = normalizeCrewProposal(args)
     if (normalized.error !== undefined) return toolFailure(id, normalized.error)
+    // 例子是平台以后要原样重跑的命令：shell 解析不了，等于写错了。当场退回，同一个回合里就能改。
+    for (const outcome of normalized.proposal?.contract?.outcomes ?? []) {
+      for (const example of outcome?.acceptance?.examples ?? []) {
+        const error = commandSyntaxErrorOf(example?.input)
+        if (error !== '') {
+          return toolFailure(id, `契约里这条例子写错了：「${example.input}」—— shell 说：${error}。例子是平台要原样重跑的命令，引号、括号要配平；改对再提交。`)
+        }
+      }
+    }
     return toolOk(id, '方案和队伍已提交，等平台校验。', { ok: true, kind: 'plan' })
   }
   if (name === 'submit_work') {
@@ -574,6 +584,14 @@ const callTool = (id, params) => {
     }
     const claimed = Array.isArray(args.outcomes) ? args.outcomes.filter(item => typeof item === 'string' && item.trim() !== '') : []
     const checks = Array.isArray(args.checks) ? args.checks : []
+    // 平台会在交付副本里原样跑这些命令；shell 解析不了的那条永远跑不出结果，只会白退一轮。
+    for (const item of checks) {
+      const command = typeof item?.command === 'string' ? item.command.trim() : ''
+      const error = commandSyntaxErrorOf(command)
+      if (error !== '') {
+        return toolFailure(id, `这条检查命令写错了：「${command}」—— shell 说：${error}。平台跑不了它；引号、括号配平，改对再用同一条命令交回。`)
+      }
+    }
     return toolOk(id, `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}${checks.length === 0 ? '' : `（${checks.length} 条检查）`}`, { ok: true, kind: 'work' })
   }
   const reason = String(args.reason ?? args.note ?? '').trim()
