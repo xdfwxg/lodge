@@ -20,7 +20,7 @@ import { newWebhookToken, webhookPathOf } from '../../webhook.js'
 export const createAdminActions = deps => {
   const {
     live, emit, roomFiles, files, memberAdd, memberRemove, stopRound, engine,
-    readRoom, updateRoom, deleteRoom, store,
+    readRoom, updateRoom, deleteRoom, store, readMessages, readWorkRounds, attachments,
   } = deps
 
   const patchPolicy = async (room, policy, members = room.members ?? []) => {
@@ -232,8 +232,32 @@ export const createAdminActions = deps => {
         log.warn(`room bots retire failed: ${room.id} ${error?.message ?? error}`)
         return fail('conflict', '基座没能清理这个房间的成员；房间还在，等连接恢复后再删。')
       }
+      // 附件归属由它被写进的那段文字决定：房间目标和每一轮的目标里带着附件标记。
+      // 先把名字收好（房间一删，目标和轮次就没了），删完再逐个清。
+      const attachmentNames = new Set()
+      const collectAttachments = text => {
+        for (const match of String(text ?? '').matchAll(/<attached-(?:image|file)\s+[^>]*?path="([^"]+)"/g)) {
+          const name = match[1].split(/[\\/]/).at(-1)
+          if (typeof name === 'string' && name !== '') attachmentNames.add(name)
+        }
+      }
+      collectAttachments(room.goal)
+      if (typeof readWorkRounds === 'function') {
+        for (const round of readWorkRounds(room.id) ?? []) collectAttachments(round?.goal)
+      }
+      if (typeof readMessages === 'function') {
+        for (const message of readMessages(room.id) ?? []) collectAttachments(message?.text)
+      }
       const removed = typeof deleteRoom === 'function' ? deleteRoom(room.id) : false
       if (removed !== true) return fail('not_found', '没有这个房间')
+      // 没发出去的附件没有线索可查，这里不猜；发过的那几张跟着房间走。
+      for (const name of attachmentNames) {
+        try {
+          await attachments?.deleteAttachment?.(name)
+        } catch (error) {
+          log.warn(`room attachments remove failed: ${room.id} ${name} ${error?.message ?? error}`)
+        }
+      }
       // 只删房间自己的 .crew/rooms/<id> 过程档案；交付工作区和用户仓库不碰。
       const roomRoot = roomFiles.roomDir?.(room)
       if (typeof roomRoot === 'string' && roomRoot !== '') {

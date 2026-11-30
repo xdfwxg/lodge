@@ -127,10 +127,36 @@ export function createStore() {
     patch({ rooms })
   }
 
+  // 打开一间房时补全它的历史：/api/state 对没打开的房间只给摘要。
+  const refreshRoom = async roomId => {
+    if (typeof roomId !== 'string' || roomId === '') return
+    try {
+      const response = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`)
+      if (!response.ok) return
+      const data = await response.json()
+      if (stopped || data?.room?.id !== roomId) return
+      for (const message of data.room.messages ?? []) seen.add(message.id)
+      const rooms = state.rooms.map(room => (
+        room.id === roomId
+          ? {
+            ...room,
+            ...data.room,
+            brief: data.room.brief ?? room.brief,
+            rounds: data.room.rounds ?? room.rounds,
+          }
+          : room
+      ))
+      patch({ rooms })
+    } catch {
+      // 详情取不到就先用摘要渲染；下一次打开或重连还会再取。
+    }
+  }
+
   // 断线重连只补消息流，房间状态（阶段、交付）不会重放；重连后取一次快照。
   const refreshRooms = async () => {
     try {
-      const response = await fetch('/api/state')
+      const open = state.activeId
+      const response = await fetch(open === null ? '/api/state' : `/api/state?open=${encodeURIComponent(open)}`)
       if (!response.ok) return
       const data = await response.json()
       if (stopped) return
@@ -148,6 +174,7 @@ export function createStore() {
         profile: data.profile ?? state.profile,
         activeId,
       })
+      void refreshRoom(activeId)
     } catch {
       // 下一次重连会再试。
     }
@@ -333,7 +360,13 @@ export function createStore() {
       }
       seen.clear()
     },
-    select: activeId => (rememberRoom(activeId), patch({ activeId })),
+    select: activeId => {
+      rememberRoom(activeId)
+      const result = patch({ activeId })
+      // 摘要里只有最近一段；打开的那间房立刻取全量历史。
+      void refreshRoom(activeId)
+      return result
+    },
     // 一次动作失败要让人看见，不能点了没反应；下一条成功加载会把它清掉。
     notice: text => patch({ error: String(text ?? '') === '' ? null : String(text) }),
     clearError: () => patch({ error: null }),

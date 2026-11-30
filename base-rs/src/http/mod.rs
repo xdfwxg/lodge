@@ -74,7 +74,7 @@ pub fn router(app: Arc<App>) -> Router {
             "/api/attachments",
             post(files::upload_image).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
         )
-        .route("/api/attachments/:name", get(files::read))
+        .route("/api/attachments/:name", get(files::read).delete(files::delete))
         .route(
             "/api/files",
             post(files::upload_file).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),

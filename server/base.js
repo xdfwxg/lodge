@@ -63,6 +63,7 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
     }),
 
     attachment: name => raw(`/api/attachments/${encodeURIComponent(name)}`, { timeout: 15_000 }),
+    deleteAttachment: name => json(`/api/attachments/${encodeURIComponent(name)}`, { method: 'DELETE', timeout: 15_000 }),
 
     config: () => json('/api/config'),
 

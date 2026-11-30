@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ROUND_FIELDS } from '../../../shared/work-round.js'
 import { ROOM_STATE, ROUND_STATUS } from '../../../shared/states.js'
+import { DEFAULT_ROUND_BUDGET_MICRO_USD } from '../../../shared/usage.js'
 
 export const newRoundId = () => `round-${randomUUID().slice(0, 8)}`
 
@@ -61,6 +62,10 @@ export const buildRoundFromRoom = ({
   status,
   name: titleOf(room.goal) ?? room.name,
   ...roundFieldsOf(room),
+  // 新轮沿用房间的显式预算；没有就用默认保险丝，不把“没设”当成“不封顶”。
+  budgetMicroUsd: Number.isFinite(Number(room.budgetMicroUsd)) && Number(room.budgetMicroUsd) > 0
+    ? Number(room.budgetMicroUsd)
+    : DEFAULT_ROUND_BUDGET_MICRO_USD,
   mergeResolved: null,
   previews: [],
   reviewRetriedAt: null,
@@ -106,7 +111,7 @@ export const buildRound = ({
   constraints,
   decisions,
   usage: undefined,
-  budgetMicroUsd: Number.isFinite(budgetMicroUsd) && budgetMicroUsd > 0 ? budgetMicroUsd : null,
+  budgetMicroUsd: Number.isFinite(budgetMicroUsd) && budgetMicroUsd > 0 ? budgetMicroUsd : DEFAULT_ROUND_BUDGET_MICRO_USD,
   openQuestion: null,
   lastPlannerDecision: null,
   pendingDecision: null,

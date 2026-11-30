@@ -22,3 +22,45 @@ test('health says whether the verifier probe can inject a defect', async () => {
     else process.env.LODGE_PROBE_REVIEW_PATCH_DIR = previous
   }
 })
+
+test('the state list reads summaries; an open room gets the full history', async () => {
+  const limits = []
+  const assignmentLimits = []
+  const room = {
+    id: 'room-1',
+    kind: 'room',
+    roomType: 'chat',
+    name: '一间房',
+    state: 'idle',
+    members: [],
+    stages: [],
+    messages: [],
+  }
+  const queries = createServiceQueries({
+    store: {
+      readRooms: () => [room],
+      readRoom: id => (id === room.id ? room : null),
+      readRecentMessages: (_id, limit) => { limits.push(limit); return [] },
+      readAssignments: (_id, options = {}) => { assignmentLimits.push(options.limit); return [] },
+      readWorkRounds: () => [],
+      readWorkRoundsByProject: () => [],
+      readProjects: () => [],
+      readProfile: () => ({ name: '', avatar: null }),
+    },
+    engine: { instances: async () => [], features: async () => ({ skillsLibrary: false }) },
+    roles: null,
+    roomFiles: null,
+    files: null,
+  })
+  const full = await queries.state({ openRoomId: 'room-1' })
+  assert.equal(full.rooms[0].messagesSummary, undefined)
+  const summary = await queries.state()
+  assert.equal(summary.rooms[0].messagesSummary, true)
+  assert.deepEqual(limits, [5000, 150], '打开的那间读全量，其余只读摘要')
+  assert.deepEqual(assignmentLimits, [500, 120])
+
+  const detail = queries.roomState('room-1')
+  assert.equal(detail.ok, true)
+  assert.equal(detail.body.room.id, 'room-1')
+  assert.equal(queries.roomState('room-missing').ok, false)
+})

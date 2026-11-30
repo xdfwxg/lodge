@@ -1,6 +1,11 @@
 // 用量只记事实：能拿到的费用是 reported，拿不到就是 unknown；混合后是 partial（至少这么多）。
 export const USAGE_VERSION = 1
 
+// 每轮的花费保险丝：没有显式预算时用它。定得宽松（真实房间通常几分钱），
+// 只拦跑飞的那一轮；要更多就开轮时传 budgetMicroUsd。
+// 成本未知的引擎不参与这条（基座不编一个数），它们仍受时间和工具预算约束。
+export const DEFAULT_ROUND_BUDGET_MICRO_USD = 5_000_000
+
 const microOf = value => (
   typeof value === 'number' && Number.isFinite(value) && value >= 0
     ? Math.round(value * 1_000_000)

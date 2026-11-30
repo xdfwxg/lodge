@@ -41,7 +41,38 @@ export const createServiceQueries = ({
     probes: { reviewPatch: Boolean(process.env.LODGE_PROBE_REVIEW_PATCH_DIR) },
   })
 
-  const state = async () => {
+  // 列表读摘要、详情读全量：房间多了，第一个塌的就是把每个房间的整段历史都塞进一次快照。
+  // 摘要仍带最近一段消息和交接（停因、注意力要用），只是不把几千条搬来搬去。
+  const SUMMARY_MESSAGES = 150
+  const SUMMARY_ASSIGNMENTS = 120
+  const FULL_MESSAGES = 5000
+  const FULL_ASSIGNMENTS = 500
+
+  const displayMessagesOf = (room, limit) => {
+    const presentation = roomPresentationOfRoom(room)
+    const ordered = readRecentMessages(room.id, limit)
+      .slice()
+      .sort((a, b) => messageOrderOf(a) - messageOrderOf(b))
+    return presentation.filterMessages(ordered)
+      .map(publicMessage)
+      .map(message => (
+        typeof message.text === 'string' ? { ...message, text: toDisplayText(room, message.text) } : message
+      ))
+  }
+
+  const roomViewOf = (room, { full = false } = {}) => {
+    const messages = displayMessagesOf(room, full ? FULL_MESSAGES : SUMMARY_MESSAGES)
+    const assignments = readAssignments(room.id, { limit: full ? FULL_ASSIGNMENTS : SUMMARY_ASSIGNMENTS })
+    return {
+      ...presentRoom(room, messages, assignments),
+      brief: briefOf(room),
+      messages,
+      rounds: readWorkRounds(room.id).map(roundSummaryOf),
+      ...(full ? {} : { messagesSummary: true }),
+    }
+  }
+
+  const state = async ({ openRoomId = null } = {}) => {
     const rooms = readRooms()
     let engines = []
     // 读不到和“没有”是两件事：基座不在线时要说清，界面不能写成“没有找到 Agent”。
@@ -67,24 +98,7 @@ export const createServiceQueries = ({
         : typeof store.readProfile === 'function'
           ? store.readProfile()
           : { name: '', avatar: null, updatedAt: null },
-      rooms: rooms.map(room => {
-        const presentation = roomPresentationOfRoom(room)
-        const ordered = readRecentMessages(room.id)
-          .slice()
-          .sort((a, b) => messageOrderOf(a) - messageOrderOf(b))
-        const messages = presentation.filterMessages(ordered)
-          .map(publicMessage)
-          .map(message => (
-            typeof message.text === 'string' ? { ...message, text: toDisplayText(room, message.text) } : message
-          ))
-        const assignments = readAssignments(room.id, { limit: 500 })
-        return {
-          ...presentRoom(room, messages, assignments),
-          brief: briefOf(room),
-          messages,
-          rounds: readWorkRounds(room.id).map(roundSummaryOf),
-        }
-      }),
+      rooms: rooms.map(room => roomViewOf(room, { full: room.id === openRoomId })),
       projects: readProjects().map(project => ({
         ...project,
         rounds: readWorkRoundsByProject(project.id).map(roundSummaryOf),
@@ -92,6 +106,13 @@ export const createServiceQueries = ({
       engines,
       ...(enginesIssue === '' ? {} : { enginesIssue }),
     }
+  }
+
+  // 房间详情：列表只给摘要，打开的那间房单独取全量消息和交接。
+  const roomState = roomId => {
+    const room = readRoom(roomId)
+    if (room === null) return fail('not_found', '没有这个房间')
+    return ok({ room: roomViewOf(room, { full: true }) })
   }
 
   // 旧轮是历史，只读：按轮取消息，永不混进当前轮。
@@ -162,5 +183,5 @@ export const createServiceQueries = ({
     return { ok: true, bytes: files.read(file) }
   }
 
-  return { health, state, checkEngines, registerEngine, roundDetail, messagesSince, evidence }
+  return { health, state, roomState, checkEngines, registerEngine, roundDetail, messagesSince, evidence }
 }

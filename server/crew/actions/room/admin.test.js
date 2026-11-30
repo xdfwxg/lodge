@@ -7,6 +7,9 @@ const setup = (over, {
   patches = [],
   patchMemberBot = async (ref, input) => { patches.push({ ref, input }) },
   health = async () => ({ ok: true, networkModes: ['proxy', 'model', 'none'] }),
+  readMessages = () => [],
+  readWorkRounds = () => [],
+  attachments = null,
 } = {}) => {
   let room = {
     id: 'room-1',
@@ -27,7 +30,12 @@ const setup = (over, {
       cancelWork: id => { cancelled.push(id) },
       appendMessage: (id, message) => { messages.push(message) },
       readRoom: () => room,
+      readMessages,
+      readWorkRounds,
     },
+    attachments,
+    readMessages,
+    readWorkRounds,
     engine: { patchMemberBot, health },
     live: {
       isAttached: () => false,
@@ -60,6 +68,27 @@ const setup = (over, {
   })
   return { actions, room: () => room, stopped, deleted, cancelled, messages, patches }
 }
+
+test('deleting a room removes the attachments its messages referenced', async () => {
+  const deleted = []
+  const ctx = setup({
+    state: 'idle',
+    live: false,
+    goal: '<attached-image path="/data/attachments/11111111-1111-4111-8111-111111111111.png" name="a.png" />\n看看这个',
+  }, {
+    readWorkRounds: () => [
+      { goal: '<attached-file path="/data/attachments/22222222-2222-4222-8222-222222222222.pdf" name="b.pdf" />' },
+    ],
+    attachments: { deleteAttachment: async name => { deleted.push(name) } },
+  })
+  const result = await ctx.actions.delete({ room: ctx.room() })
+  assert.equal(result.ok, true)
+  assert.deepEqual(deleted.sort(), [
+    '11111111-1111-4111-8111-111111111111.png',
+    '22222222-2222-4222-8222-222222222222.pdf',
+  ])
+  assert.deepEqual(ctx.deleted, ['room-1'])
+})
 
 test('a room policy reaches every member and is saved', async () => {
   const ctx = setup({

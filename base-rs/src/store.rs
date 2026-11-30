@@ -203,6 +203,11 @@ impl Store {
         Ok(())
     }
 
+    pub fn delete_attachment(&self, name: &str) -> StoreResult<bool> {
+        let conn = self.conn();
+        Ok(db(conn.execute("DELETE FROM attachments WHERE name = ?1", params![name]))? > 0)
+    }
+
     pub fn attachment(&self, name: &str) -> StoreResult<Option<(String, String, i64)>> {
         let conn = self.conn();
         db(conn

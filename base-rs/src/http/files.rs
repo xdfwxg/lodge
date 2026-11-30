@@ -143,6 +143,21 @@ pub async fn upload_file(
     })))
 }
 
+/// 删附件：房间删除时由 Lodge 按消息里引用过的名字逐个调用。
+/// 名字照旧只认基座自己生成的 uuid；文件和行一起删，行不存在也算成功（幂等）。
+pub async fn delete(
+    State(app): State<Arc<App>>,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    if !valid_attachment_name(&name) {
+        return Err(fail(StatusCode::NOT_FOUND, "没有这个附件"));
+    }
+    let removed = app.store.delete_attachment(&name).map_err(internal)?;
+    let path = app.store.dir().join("attachments").join(&name);
+    let _ = std::fs::remove_file(path);
+    Ok(Json(json!({ "ok": true, "removed": removed })))
+}
+
 pub async fn read(
     State(app): State<Arc<App>>,
     Path(name): Path<String>,

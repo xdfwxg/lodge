@@ -29,6 +29,7 @@ export const API_ROUTES = Object.freeze([
   { method: 'POST', path: '/api/rooms/sample', kind: 'json', auth: 'none' },
 
   { method: 'GET', path: '/api/rooms/:roomId/assignments', kind: 'json', auth: 'none', pattern: /^\/api\/rooms\/([\w-]+)\/assignments$/ },
+  { method: 'GET', path: '/api/rooms/:roomId', kind: 'json', auth: 'none', pattern: /^\/api\/rooms\/([\w-]+)$/ },
   { method: 'GET', path: '/api/workspace/memory', kind: 'json', auth: 'none' },
   { method: 'POST', path: '/api/workspace/memory/review', kind: 'json', auth: 'token' },
   { method: 'POST', path: '/api/attachments', kind: 'json', auth: 'none' },

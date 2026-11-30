@@ -6,6 +6,7 @@ import test from 'node:test'
 import { createStore } from '../store.js'
 import { failRound, rejectRound, stopRound } from './lifecycle.js'
 import { buildRound, buildRoundFromRoom, shortTitleOf } from './record.js'
+import { DEFAULT_ROUND_BUDGET_MICRO_USD } from '../../../shared/usage.js'
 
 const setup = () => {
   const dir = mkdtempSync(join(tmpdir(), 'lodge-lifecycle-'))
@@ -28,6 +29,13 @@ const teardown = ({ dir, store }) => {
 
 const live = { cancel: async () => {}, detach: () => {} }
 const emit = () => {}
+
+test('a round without an explicit budget gets the default cap', () => {
+  const round = buildRound({ room: { id: 'r1' }, goal: '做一件事', name: '做一件事', stages: [] })
+  assert.equal(round.budgetMicroUsd, DEFAULT_ROUND_BUDGET_MICRO_USD)
+  const capped = buildRound({ room: { id: 'r1' }, goal: '做一件事', name: '做一件事', stages: [], budgetMicroUsd: 1234 })
+  assert.equal(capped.budgetMicroUsd, 1234)
+})
 
 test('stopping a round closes it and leaves the room idle', async () => {
   const ctx = setup()

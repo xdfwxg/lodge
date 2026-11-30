@@ -159,7 +159,13 @@ const HANDLERS = {
     respond(res, await service.webhookReceive(params.roomId, params.token, await readJson(req)))
   ),
 
-  'GET /api/state': async ({ res, service }) => json(res, 200, await service.state()),
+  'GET /api/state': async ({ req, res, service }) => {
+    // 列表默认只给摘要；带上 `?open=` 的那一间给全量（首屏/重连时用）。
+    const openRoomId = new URL(req.url ?? '/', 'http://lodge').searchParams.get('open')
+    return json(res, 200, await service.state({ openRoomId: openRoomId ?? null }))
+  },
+
+  'GET /api/rooms/:roomId': async ({ res, params, service }) => respond(res, await service.roomState(params.roomId)),
 
   'POST /api/engines/check': async ({ req, res, service }) => {
     const body = await readJson(req)
