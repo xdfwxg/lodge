@@ -331,8 +331,12 @@ export const createLiveApprovals = ({
     if (typeof requestId !== 'string' || requestId === '') return { ok: false, reason: '缺少要回答的问题' }
     const text = typeof message === 'string' ? message.trim() : ''
     if (text === '') return { ok: false, reason: '先写下答案' }
-    if (entry.answeredCards.has(requestId)) return { ok: false, reason: '这个问题已经回答过' }
     const room = store.readRoom(roomId)
+    // 内存里的集合重启会丢；库里答过的也要算数，否则同一张卡能答第二次。
+    const persistedAnswers = Array.isArray(room?.cardAnswers) ? room.cardAnswers : []
+    if (entry.answeredCards.has(requestId) || persistedAnswers.includes(requestId)) {
+      return { ok: false, reason: '这个问题已经回答过' }
+    }
     const messages = store.readMessages?.(roomId) ?? []
     const card = messages.find(message => (
       message.kind === 'question' && message.meta?.card?.requestId === requestId

@@ -88,6 +88,13 @@ const SCHEMA_SQL = `
   );
   CREATE INDEX IF NOT EXISTS room_event_room ON room_event(room_id, seq);
   CREATE UNIQUE INDEX IF NOT EXISTS room_event_idempotency ON room_event(room_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+  -- 帧/回合的处理凭证：一条帧只处理一次，靠库里的唯一键，而不是各条路径各记一个内存集合。
+  CREATE TABLE IF NOT EXISTS frame_claim (
+    room_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (room_id, key)
+  ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS work_item (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
@@ -228,6 +235,19 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     )
     return Number(updated.changes) > 0 ? round : null
   }
+
+  // 认领一条帧/回合：第一次返回 true，之后都返回 false。
+  // 重启、重放、两条连接同时送到，都只会有一个赢家。
+  const claimFrame = (roomId, key) => {
+    if (typeof roomId !== 'string' || roomId === '' || typeof key !== 'string' || key === '') return false
+    const result = db.prepare('INSERT OR IGNORE INTO frame_claim (room_id, key, at) VALUES (?, ?, ?)').run(roomId, key, Date.now())
+    return Number(result.changes) > 0
+  }
+
+  // 每个房间留最近 20000 条凭证：够覆盖任何一次重放，又不让它无限长。
+  const pruneFrames = (roomId, { keep = 20_000 } = {}) => Number(db.prepare(
+    'DELETE FROM frame_claim WHERE room_id = ? AND key NOT IN (SELECT key FROM frame_claim WHERE room_id = ? ORDER BY at DESC LIMIT ?)',
+  ).run(roomId, roomId, Math.max(0, Number(keep) || 0)).changes)
 
   const insertEvent = (roomId, event) => {
     const row = {
@@ -407,6 +427,7 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
       db.prepare('DELETE FROM work_round WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM room_event WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM work_item WHERE room_id = ?').run(id)
+      db.prepare('DELETE FROM frame_claim WHERE room_id = ?').run(id)
       const result = db.prepare('DELETE FROM room WHERE id = ?').run(id)
       // 项目是轮次的分组：这一轮都删完了、没有别的轮次还引用它，项目也一起走。
       for (const projectId of projectIds) {
@@ -434,6 +455,8 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     readRooms,
     deleteRoom,
     projectsOfRoom,
+    claimFrame,
+    pruneFrames,
     ...rounds,
     ...roundLifecycle,
     ...projects,

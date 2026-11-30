@@ -10,6 +10,7 @@ import { memoryKeyFor } from '../../server/crew/memory.js'
 import { scratchRoot } from '../../server/crew/workspace/git.js'
 import { isTempDeleteApproval } from './approvals.mjs'
 import { compareRuns } from './compare.mjs'
+import { rowOutcome } from './row-outcome.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const args = process.argv.slice(2)
@@ -334,7 +335,12 @@ for (const testCase of cases) {
         const lastVerdict = verdicts.at(-1) ?? null
         const delivered = roomCompleted(room)
         // 没有验收判定不算通过；房间完成只能说明流程走完了。
-        const accepted = delivered && lastVerdict !== null && verdictPassed(lastVerdict)
+        const outcome = rowOutcome({
+          delivered,
+          verdict: lastVerdict === null ? null : verdictPassed(lastVerdict),
+          checkPasses: check.pass,
+        })
+        const accepted = outcome.accepted
         row = {
           caseId: testCase.id,
           variant: variant.label,
@@ -348,7 +354,7 @@ for (const testCase of cases) {
           timedOut: waited.timedOut,
           delivered,
           accepted,
-          pass: accepted && check.pass,
+          pass: outcome.pass,
           verdict: lastVerdict === null ? null : (verdictPassed(lastVerdict) ? 'pass' : 'reject'),
           verdictReason: lastVerdict === null ? null : (judgmentOf(lastVerdict)?.reason ?? lastVerdict.text ?? null),
           rejectReasons: rejects.map(message => judgmentOf(message)?.reason ?? message.text ?? ''),

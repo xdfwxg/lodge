@@ -30,7 +30,7 @@ const waitFor = async (check, label, tries = 100) => {
   throw new Error(`timeout: ${label}`)
 }
 
-// 原始 SSE 读取：只用来验证 last-event-id 重放，engine 不暴露游标。
+// 原始 SSE 读取：验证 last-event-id 重放，也验证 hello 这条命名的开场帧。
 const readSse = async ({ lastEventId = null, until = null, signal }) => {
   const response = await fetch(`${baseUrl}/api/events`, {
     headers: {
@@ -43,6 +43,7 @@ const readSse = async ({ lastEventId = null, until = null, signal }) => {
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   const frames = []
+  let hello = null
   let buffer = ''
   while (true) {
     const { value, done } = await reader.read()
@@ -52,12 +53,17 @@ const readSse = async ({ lastEventId = null, until = null, signal }) => {
     while ((cut = buffer.indexOf('\n\n')) >= 0) {
       const block = buffer.slice(0, cut)
       buffer = buffer.slice(cut + 2)
+      const name = block.split('\n').find(line => line.startsWith('event:'))?.slice(6).trim() ?? ''
       const id = block.split('\n').find(line => line.startsWith('id:'))?.slice(3).trim() ?? null
       const data = block
         .split('\n')
         .filter(line => line.startsWith('data:'))
         .map(line => line.slice(5).trimStart())
         .join('\n')
+      if (name === 'hello' && data !== '') {
+        hello = { named: true, ...JSON.parse(data) }
+        continue
+      }
       if (data === '' || id === null) continue
       let frame
       try {
@@ -66,10 +72,10 @@ const readSse = async ({ lastEventId = null, until = null, signal }) => {
         continue
       }
       frames.push({ id, frame })
-      if (until !== null && until(frames)) return frames
+      if (until !== null && until(frames)) return { frames, hello }
     }
   }
-  return frames
+  return { frames, hello }
 }
 
 try {
@@ -275,10 +281,13 @@ try {
 
   // 4. SSE 断线重放：只补缺失、顺序不变、id 单调。
   const firstController = new AbortController()
-  const firstFrames = await readSse({
+  const first = await readSse({
     until: list => list.some(item => item.frame.message?.text === 'echo: 你好'),
     signal: firstController.signal,
   })
+  const firstFrames = first.frames
+  assert.equal(first.hello?.named, true, 'hello 必须是 `event: hello`：不带名时客户端认不出续传结论和缺口')
+  assert.equal(first.hello?.resumed, false, '没有游标就是从头开始')
   assert.ok(firstFrames.length > 0)
   const cursorId = firstFrames[firstFrames.length - 1].id
   assert.match(cursorId, /^[^:]+:\d+$/)
@@ -292,12 +301,14 @@ try {
   }, 'replay message in history')
 
   const secondController = new AbortController()
-  const replayed = await readSse({
+  const replayStream = await readSse({
     lastEventId: cursorId,
     until: list => list.some(item => item.frame.message?.text === 'echo: 重放验证'),
     signal: secondController.signal,
   })
+  const replayed = replayStream.frames
   secondController.abort()
+  assert.equal(replayStream.hello?.resumed, true, '带同一个 streamId 的游标要能续上')
   const cursorSeq = Number(cursorId.split(':').pop())
   const seqs = replayed.map(item => Number(item.id.split(':').pop()))
   assert.ok(seqs.every(seq => seq > cursorSeq), 'replay starts after the cursor')

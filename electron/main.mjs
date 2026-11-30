@@ -2,7 +2,7 @@ import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, session, shell
 import { execFile } from 'node:child_process'
 import { installCommandOf, installEntryOf, runInTerminal } from './install.mjs'
 import { execFileSync, spawn } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import {
   findBundledRuntimes, findPort, isBaseUp, probePort, runtimeRoots, waitForBase, waitForHealth,
@@ -76,6 +76,8 @@ let menuRooms = []
 let lastNeedsCount = 0
 // 服务端生成的一次性写操作令牌；只在本进程内存里，不写环境、不写日志。
 let actionToken = null
+let baseRestarts = 0
+const BASE_RESTART_LIMIT = 5
 let tokenWaiters = []
 
 const resetActionToken = () => {
@@ -116,10 +118,27 @@ const writeSettings = next => {
   }
 }
 
+// server.log 是用户被要求发来排查的那份文件：它必须有上界，超了只留尾部。
+const LOG_LIMIT = 8 * 1024 * 1024
+let logBytes = null
+const rotateLogIfNeeded = () => {
+  try {
+    if (logBytes === null) logBytes = existsSync(logFile) ? statSync(logFile).size : 0
+    if (logBytes <= LOG_LIMIT) return
+    const text = readFileSync(logFile, 'utf8')
+    const tail = text.split('\n').slice(-5000).join('\n')
+    writeFileSync(logFile, tail === '' ? '' : `${tail}\n`)
+    logBytes = Buffer.byteLength(tail)
+  } catch {}
+}
+
 const log = text => {
   try {
     mkdirSync(logDir, { recursive: true })
-    appendFileSync(logFile, `[${new Date().toISOString()}] ${text}\n`)
+    rotateLogIfNeeded()
+    const line = `[${new Date().toISOString()}] ${text}\n`
+    appendFileSync(logFile, line)
+    logBytes = (logBytes ?? 0) + Buffer.byteLength(line)
   } catch {}
 }
 
@@ -163,7 +182,20 @@ const startRustBase = async () => {
   child.on('error', error => log(`base spawn failed: ${error?.message ?? error}`))
   child.on('exit', code => {
     log(`base exited: ${code}`)
-    if (!quitting) log('base stopped unexpectedly')
+    if (quitting || baseProcess !== child) return
+    // 基座死了不能只记一笔：房间会静默坏掉直到重启整个应用。按退避重启，次数有上限。
+    baseProcess = null
+    if (baseRestarts >= BASE_RESTART_LIMIT) {
+      log(`base stopped repeatedly; giving up after ${baseRestarts} restarts`)
+      return
+    }
+    baseRestarts += 1
+    const delay = Math.min(30_000, 1_000 * 2 ** (baseRestarts - 1))
+    log(`base restarting in ${delay}ms (attempt ${baseRestarts}/${BASE_RESTART_LIMIT})`)
+    setTimeout(() => {
+      if (quitting) return
+      void startRustBase().catch(error => log(`base restart failed: ${error?.message ?? error}`))
+    }, delay).unref?.()
   })
   baseProcess = child
   baseUrl = `http://127.0.0.1:${port}`
@@ -173,6 +205,10 @@ const startRustBase = async () => {
     baseProcess = null
     throw new Error(`基座没有在端口 ${port} 起来。日志：${logFile}`)
   }
+  // 稳定跑满一分钟才把退避计数清零：否则一崩一好会把上限永远重置成 0。
+  setTimeout(() => {
+    if (baseProcess === child) baseRestarts = 0
+  }, 60_000).unref?.()
   return baseUrl
 }
 

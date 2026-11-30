@@ -7,6 +7,7 @@ import { systemNotice } from '../../notices.js'
 import { CHAT_PHASE, ROOM_STATE } from '../../../../shared/states.js'
 import { chatModeOf } from '../../../../shared/room-status.js'
 import { MENTION_ALL } from '../../../../shared/mentions.js'
+import { explicitRoundRequest } from './host-intent.js'
 
 // 结论复核选人：先避开最后一位发言人，再优先质疑立场，最后优先换一家厂商。
 const conclusionReviewerOf = (room, messages) => {
@@ -158,11 +159,20 @@ export const createServiceChat = ({ store, live, emit }) => {
     }
     // Lodge 判断要开房：把判断交回给房间动作，由它建工作室或聊天室并留记录。
     if (intent.action === 'open') return ok({ room, intent })
-    if (intent.action === 'round') {
+    if (intent.action === 'round' && explicitRoundRequest(text)) {
       const result = continueChat(room, { note: text, speakerIds: intent.speakers }, { recordNote: false })
       if (result.ok !== true) return result
       if (intent.reply !== '') appendMessage(room.id, { kind: 'chat', authorId: 'lodge', text: intent.reply })
       return result
+    }
+    // 主持想开轮、但这句不是明确要求：按回答处理，房间不被一句话重新开动。
+    if (intent.action === 'round') {
+      const message = appendMessage(room.id, {
+        kind: 'chat',
+        authorId: 'lodge',
+        text: intent.reply === '' ? '想叫大家聊一轮的话，直接说“叫大家都说说”。' : intent.reply,
+      })
+      return ok({ room, message })
     }
     const message = appendMessage(room.id, { kind: 'chat', authorId: 'lodge', text: intent.reply })
     return ok({ room, message })
@@ -223,7 +233,15 @@ export const createServiceChat = ({ store, live, emit }) => {
       : [...messages].reverse().find(message => message.kind === 'chat_conclusion')
     if (conclusion === undefined || conclusion === null) return fail('invalid', '没有找到这条结论')
     const reviewer = conclusionReviewerOf(room, messages)
-    if (reviewer === null) return ok({ pass: true, skipped: true, room })
+    if (reviewer === null) {
+      // 没有别人可复核：说清这是“没人复核”，不是“复核通过”。
+      appendMessage(room.id, {
+        kind: 'system',
+        text: '房间里没有其他成员可以复核这条结论；按讨论记录转交。',
+        meta: { kind: 'conclusion_review', pass: null, skipped: true, conclusionId: conclusion.id },
+      })
+      return ok({ pass: true, skipped: true, room })
+    }
     let result
     try {
       result = await live.reviewChatConclusion(room, {

@@ -491,18 +491,21 @@ export const createChatScheduler = ({
         const body = conclusionText.replace(/\n?下一步[：:][\s\S]*$/, '').trim()
         if (body !== '') handoffBrief.consensus = [body.slice(0, 300)]
       }
+      // 主持人没在限定时间内收出结论时，平台只把讨论记录收在这里——那是“没聊完”，
+      // 不是结论：不冒充 chat_conclusion，也不当下一轮的 brief 用（系统不代写结论）。
+      const incomplete = fallback || text === ''
       const conclusion = store.appendMessage(roomId, {
-        kind: 'chat_conclusion',
+        kind: incomplete ? 'chat_incomplete' : 'chat_conclusion',
         authorId: hostAuthor,
-        text: conclusionText,
+        text: incomplete ? `这一轮没能在限定时间内聊出结论。讨论记录：\n${digestText(lines)}` : conclusionText,
         meta: {
           round,
           turnLimit,
           turns: completed,
           host: hostAuthor,
-          fallback: fallback || text === '',
+          ...(incomplete ? {} : { fallback: false }),
           at: Date.now(),
-          ...(handoffBrief === null ? {} : { handoffBrief }),
+          ...(handoffBrief === null || incomplete ? {} : { handoffBrief }),
         },
       })
       const concluded = transitionChat('summarizing', 'conclude')

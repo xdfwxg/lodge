@@ -19,6 +19,8 @@ export const RUNTIME_EVENT = Object.freeze({
   delta: 'delta',
   message: 'message',
   room: 'room',
+  // 一帧没读懂、或者处理这一帧时抛了错：只是诊断信号，不改变房间状态，也不拆流。
+  error: 'error',
 })
 
 export const RUNTIME_METHOD_GROUPS = Object.freeze({

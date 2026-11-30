@@ -25,6 +25,7 @@ import { studioFindings } from './crew/rooms/studio/runtime/state-guard.js'
 import { ensureDesktopMcp } from './desktop-mcp.js'
 import { clearLodgeBaseResources, shouldClearBaseOnFresh } from './base-gc.js'
 import { createEngine } from './engine.js'
+import { readBaseCursor, rememberBaseCursor } from './crew/base-cursor.js'
 import { chooseDirectory } from './system-dialog.js'
 import { recoverMessages } from './crew/recovery.js'
 import { pruneBackups, snapshotDatabase, snapshotMemory } from './crew/data-recovery.js'
@@ -111,6 +112,7 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
       events += store.pruneEvents(room.id, { keep: 5000 })
       // 收尾的作业记录同样有上界：以前只有消息和事件会被裁剪，work_item 一直在长。
       items += store.pruneWorkItems?.(room.id, { keep: 500 }) ?? 0
+      store.pruneFrames?.(room.id, { keep: 20_000 })
     }
     if (activities > 0 || events > 0 || items > 0) console.log(`history compacted: ${activities} steps, ${events} events, ${items} work items`)
   }
@@ -148,8 +150,11 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   snapshotTimer.unref?.()
 
   // 房间事件和 /api/state 用同一份投影；UI 只消费 needsYou/独立性文案。
+  // 投影只需要最近一段历史（判定注意力、行内状态、最终交付都在尾部），不读全部：
+  // 默认 5000 条是页面用量的上限，不是每次事件都该付的成本。
+  const PRESENT_MESSAGES = 400
   const present = room => ({
-    ...presentRoom(room, store.readRecentMessages(room.id), store.readAssignments(room.id, { limit: 500 })),
+    ...presentRoom(room, store.readRecentMessages(room.id, PRESENT_MESSAGES), store.readAssignments(room.id, { limit: 500 })),
     rounds: store.readWorkRounds(room.id).map(roundSummaryOf),
   })
 
@@ -164,7 +169,10 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     broadcast(event, payload, id)
   }
 
-  const engine = assertRuntimePort(createEngine())
+  // 游标落在 Lodge 自己的数据目录：只有这里知道「上次读到哪」该写去哪里。
+  const engine = assertRuntimePort(createEngine({
+    cursor: { read: readBaseCursor, remember: rememberBaseCursor },
+  }))
 
   reconcileRounds({ store, emit })
   store.reclaimWork?.()
@@ -186,12 +194,25 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     // 证明/反例由基座在边界里跑；Lodge 自己不再 spawn agent 命令。
     runSandboxed: payload => baseForAttachments.runSandboxed(payload),
   })
-  progressWriter = room => {
+  // progress.md 是给人看的镜像：每次房间事件都写一遍 + fsync 没必要，合并到 1.5 秒一次。
+  let progressTimer = null
+  let progressPending = null
+  const flushProgress = () => {
+    progressTimer = null
+    const room = progressPending
+    progressPending = null
+    if (room === null) return
     try {
-      ports.roomFiles.writeProgress(room, store.readRecentMessages(room.id))
+      ports.roomFiles.writeProgress(room, store.readRecentMessages(room.id, PRESENT_MESSAGES))
     } catch (error) {
       console.warn(`[lodge] 进度文件没有写入：${error?.message ?? error}`)
     }
+  }
+  progressWriter = room => {
+    progressPending = room
+    if (progressTimer !== null) return
+    progressTimer = setTimeout(flushProgress, 1_500)
+    progressTimer.unref?.()
   }
 
   const live = createLiveRooms({ store, engine, emit, ports })

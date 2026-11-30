@@ -153,7 +153,9 @@ const normalizeMessage = (raw, responderName) => {
   }
 }
 
-export const createEngine = ({ client = createBaseClient() } = {}) => {
+// 游标从外面给：引擎不读工作目录里的文件，默认不留游标。
+// 只有真实的组合根（server/app.js）把 .data/base-cursor 接进来；测试和私有基座都不碰它。
+export const createEngine = ({ client = createBaseClient(), cursor = null } = {}) => {
   const responderNames = new Map()
   const responderNameFor = sessionRef => responderNames.get(sessionRef) ?? ''
 
@@ -575,37 +577,144 @@ export const createEngine = ({ client = createBaseClient() } = {}) => {
 
   // sessionRefs：成员的私有房间线程（盲评、并行派发）。这些线程只该把权限卡和回合结果送进来，
   // 文字仍留在私有线程里，不投进房间时间线。
-  const subscribe = ({ roomId, sessionRef, sessionRefs = [], onEvent = () => {}, onState = () => {} }) => {
-    const privateRefs = new Set(sessionRefs.filter(ref => typeof ref === 'string' && ref !== '' && ref !== sessionRef))
-    const controller = new AbortController()
+  // 到基座只有一条 SSE：整条火线一次解析，按线程扇出给房间和成员。
+  // 以前每间房、每条成员线程各开一条连接、各自从 0 重放并把整条火线解析一遍；
+  // 房间一多，同一帧就被解析 N 次，重连和去重也在 N 条流上各算一次。
+  const hub = { controller: null, subs: new Map(), nextId: 1, sinceAtStart: null }
+  const broadcastState = state => {
+    for (const sub of hub.subs.values()) {
+      try {
+        sub.onState(state)
+      } catch (error) {
+        sub.onFrameError({ kind: 'handler', error: String(error?.message ?? error) })
+      }
+    }
+  }
+  const routeFrame = frame => {
+    const thread = frame.threadId
+      ?? frame.event?.threadId
+      ?? frame.group?.threadId
+      ?? null
+    for (const sub of hub.subs.values()) {
+      // 没有线程的帧（例如 hello 已在传输层处理）只送给订阅了空集合的；有线程的按集合扇出。
+      if (thread !== null && !sub.threads.has(thread)) continue
+      try {
+        sub.onFrame(frame)
+      } catch (error) {
+        sub.onFrameError({ kind: 'handler', error: String(error?.message ?? error), frame })
+      }
+    }
+  }
+  // 订阅了哪些线程，就让基座只送哪些线程的帧：房间一多，整条火线的解析量按房间数放大。
+  const hubThreads = () => {
+    const all = new Set()
+    for (const sub of hub.subs.values()) for (const thread of sub.threads) all.add(thread)
+    return [...all].sort()
+  }
+  let hubThreadsKey = ''
+  let hubTimer = null
+  const ensureHub = () => {
+    const threads = hubThreads()
+    const key = threads.join(',')
+    if (hub.controller !== null && key === hubThreadsKey) return
+    // 线程集合变了（房间挂上/摘下）：带着游标重开一条，基座按新集合过滤。
+    // 合并 150 毫秒内的多次变化：开机时几间房一起挂上来，不该开几条再关几条。
+    if (hub.controller !== null && hubTimer !== null) return
+    if (hub.controller === null && hubTimer !== null) return
+    hubTimer = setTimeout(() => {
+      hubTimer = null
+      const next = hubThreads()
+      const nextKey = next.join(',')
+      if (hub.controller !== null && nextKey === hubThreadsKey) return
+      hub.controller?.abort()
+      hub.controller = null
+      openHub(next, nextKey)
+    }, 150)
+    hubTimer.unref?.()
+  }
+  const openHub = (threads, key) => {
+    hub.controller = new AbortController()
+    hubThreadsKey = key
+    hub.sinceAtStart = cursor?.read?.() ?? null
     void client.watchEvents({
-      signal: controller.signal,
-      onState,
-      onFrame: frame => {
-        if (frame.kind === 'runtime') {
-          const event = frame.event
-          if (event?.threadId !== sessionRef) return
-          if (event.type === 'content.delta' && event.streamKind === 'assistant_text' && typeof event.delta === 'string' && event.delta !== '') {
-            onEvent({ type: RUNTIME_EVENT.delta, sessionRef, turnId: event.turnId ?? '', delta: event.delta, at: Date.now() })
-          }
-          return
-        }
-        if (frame.kind === 'message' || frame.kind === 'message.patch') {
-          const isPrivate = privateRefs.has(frame.threadId)
-          if (!isPrivate && frame.threadId !== sessionRef) return
-          const message = normalizeMessage(frame.message, responderNameFor(frame.threadId))
-          if (message !== null) {
-            // 私有线程要带上它自己的线程号：权限卡必须在收到它的那条线程上回答。
-          onEvent({ type: RUNTIME_EVENT.message, message, ...(isPrivate ? { private: true, sessionRef: frame.threadId } : {}) })
-          }
-          return
-        }
-        if (frame.kind === 'group' && frame.group?.id === roomId) {
-          onEvent({ type: RUNTIME_EVENT.room, room: normalizeRoom(frame.group, responderNameFor(frame.group.threadId)) })
+      signal: hub.controller.signal,
+      since: hub.sinceAtStart,
+      threads: threads.length === 0 ? null : threads,
+      onCursor: id => cursor?.remember?.(id),
+      onHello: hello => {
+        if (hello?.resumed === true) return
+        if (hub.sinceAtStart === null) return
+        // 同一次重连会被每个订阅各报一回；缺口是连接的事，给它一个身份，
+        // 房间记录里就只留一条（hello 的游标每次连接都不同）。认不出来就不去重。
+        const cursor = typeof hello?.cursor === 'string' && hello.cursor !== '' ? hello.cursor : null
+        const gapId = cursor === null ? null : `base.gap:${cursor}`
+        for (const sub of hub.subs.values()) {
+          try {
+            sub.onGap?.({ reason: 'resumed:false', gapId })
+          } catch {}
         }
       },
+      onState: state => broadcastState(state),
+      onFrameError: error => {
+        for (const sub of hub.subs.values()) {
+          try {
+            sub.onFrameError(error)
+          } catch {}
+        }
+      },
+      onFrame: frame => routeFrame(frame),
     })
-    return () => controller.abort()
+  }
+  const stopHubIfIdle = () => {
+    if (hub.subs.size > 0 || hub.controller === null) return
+    hub.controller.abort()
+    hub.controller = null
+    hub.sinceAtStart = null
+    hubThreadsKey = ''
+    if (hubTimer !== null) {
+      clearTimeout(hubTimer)
+      hubTimer = null
+    }
+  }
+
+  const subscribe = ({ roomId, sessionRef, sessionRefs = [], onEvent = () => {}, onState = () => {}, onGap = null }) => {
+    const privateRefs = new Set(sessionRefs.filter(ref => typeof ref === 'string' && ref !== '' && ref !== sessionRef))
+    const threads = new Set([sessionRef, ...privateRefs].filter(ref => typeof ref === 'string' && ref !== ''))
+    const onFrameError = ({ kind, error, data }) => {
+      onEvent({ type: RUNTIME_EVENT.error, kind, error, data: data ?? '', roomId })
+    }
+    // 帧 → 业务事件的那一步仍然只属于这个订阅：它知道自己的线程、房号和成员名。
+    const onFrame = frame => {
+      if (frame.kind === 'runtime') {
+        const event = frame.event
+        if (event?.threadId !== sessionRef) return
+        if (event.type === 'content.delta' && event.streamKind === 'assistant_text' && typeof event.delta === 'string' && event.delta !== '') {
+          onEvent({ type: RUNTIME_EVENT.delta, sessionRef, turnId: event.turnId ?? '', delta: event.delta, at: Date.now() })
+        }
+        return
+      }
+      if (frame.kind === 'message' || frame.kind === 'message.patch') {
+        const isPrivate = privateRefs.has(frame.threadId)
+        if (!isPrivate && frame.threadId !== sessionRef) return
+        const message = normalizeMessage(frame.message, responderNameFor(frame.threadId))
+        if (message !== null) {
+          // 私有线程要带上它自己的线程号：权限卡必须在收到它的那条线程上回答。
+          onEvent({ type: RUNTIME_EVENT.message, message, ...(isPrivate ? { private: true, sessionRef: frame.threadId } : {}) })
+        }
+        return
+      }
+      if (frame.kind === 'group' && frame.group?.id === roomId) {
+        onEvent({ type: RUNTIME_EVENT.room, room: normalizeRoom(frame.group, responderNameFor(frame.group.threadId)) })
+      }
+    }
+    const id = hub.nextId
+    hub.nextId += 1
+    hub.subs.set(id, { threads, onFrame, onState, onGap, onFrameError })
+    ensureHub()
+    return () => {
+      hub.subs.delete(id)
+      stopHubIfIdle()
+    }
   }
 
   // 基座 MCP 注册表：Lodge 自己的 Planner 工具面也按外部 MCP server 注册，

@@ -116,7 +116,7 @@ export const createStudioRuntime = ({
         entry.voiceTurns?.delete(message.id)
         return
       }
-      entry.turns.captureTurn(message.turn, message.authorRef)
+      return entry.turns.captureTurn(message.turn, message.authorRef)
     },
     busyReview: entry => entry.turns.busyReview(),
     acceptsDelta: false,

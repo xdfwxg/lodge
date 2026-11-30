@@ -72,6 +72,22 @@ export const echoHumanMessage = ({ store, roomId, text, messageId, sendId, queue
 // 房间对话走基座原生群聊：成员、@、上下文和沉默都由基座负责。
 // 这里只管创建/重连/收发，不把聊天变成阶段回合。
 export const createRoomChat = ({ store, engine, projector, refresh, emit = () => {}, onPermission, onTurn, onTool = null }) => {
+  // 采集是这个房间的异步工作：失败只记在这个房间上，不能冒成整个进程的未处理异常。
+  const captureQuietly = (entry, room, message) => {
+    let pending
+    try {
+      pending = onTurn?.(entry, room, message)
+    } catch (error) {
+      pending = Promise.reject(error)
+    }
+    void Promise.resolve(pending).catch(error => {
+      log.warn(`[lodge] 回合没能采集：${message.turn?.turnId ?? '?'} ${error?.message ?? error}`)
+      store.appendEvent?.(room.id, 'turn.capture_failed', {
+        turnId: message.turn?.turnId ?? null,
+        error: String(error?.message ?? error).slice(0, 300),
+      })
+    })
+  }
   const streamOf = entry => {
     if (entry.chatStreams === undefined) entry.chatStreams = new Map()
     return entry.chatStreams
@@ -108,25 +124,67 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
     // 流式消息按回合区分：同一成员在一轮里发多次言时不能覆盖上一条。
     const sameTurn = prior !== undefined && prior.turnId === turnId
     const id = sameTurn ? prior.id : `stream:${room.id}:${memberId}:${turnId}`
+    // 增量先攒着：每个 token 都落库 + 写 FTS + 发一次同步，是这条链上最贵的写法。
+    // 120 毫秒合并一次，界面上的打字感不变，库和同步的次数降两个数量级。
+    const buffers = entry.deltaBuffers ?? (entry.deltaBuffers = new Map())
     const existing = store.readMessage(room.id, id)
-    const raw = sameTurn && typeof existing?.text === 'string'
-      ? existing.text + event.delta
-      : event.delta
-    // 流式阶段也映射基座成员名；否则用户先看到内部名，回合结束才变角色名。
-    const text = toDisplayText(current, raw)
+    const buffer = sameTurn ? buffers.get(memberId) : undefined
+    const base = buffer !== undefined ? buffer.text : (sameTurn && typeof existing?.text === 'string' ? existing.text : '')
+    const next = {
+      id,
+      text: base + event.delta,
+      turnId,
+      roomId: room.id,
+      timer: buffer?.timer ?? null,
+    }
+    streams.set(memberId, { id, turnId })
+    // 第一个增量立刻出现（占位气泡不能等）；之后的增量攒到下一拍一起写。
+    if (buffer !== undefined) {
+      buffers.set(memberId, next)
+      return
+    }
     store.upsertMessage({
       id,
       roomId: room.id,
       ts: Date.now(),
       kind: 'chat',
       authorId: memberId,
-      text,
+      text: toDisplayText(current, next.text),
       meta: { streaming: true, turnId },
     })
-    streams.set(memberId, { id, turnId })
+    next.timer = setTimeout(() => flushDelta(entry, memberId, current), 120)
+    next.timer.unref?.()
+    buffers.set(memberId, next)
+  }
+
+  // 把攒着的增量一次性写进时间线。
+  const flushDelta = (entry, memberId, room) => {
+    const buffers = entry.deltaBuffers
+    const buffer = buffers?.get(memberId)
+    if (buffer === undefined) return
+    clearTimeout(buffer.timer)
+    buffers.delete(memberId)
+    const current = store.readRoom(room.id) ?? room
+    const text = toDisplayText(current, buffer.text)
+    store.upsertMessage({
+      id: buffer.id,
+      roomId: room.id,
+      ts: Date.now(),
+      kind: 'chat',
+      authorId: memberId,
+      text,
+      meta: { streaming: true, turnId: buffer.turnId },
+    })
   }
 
   const finishStream = (entry, room, message) => {
+    // 终版会把整段文字覆盖上去：攒着的增量不再需要，定时器也一起收掉。
+    if (entry.deltaBuffers !== undefined && entry.deltaBuffers.size > 0) {
+      for (const [memberKey, buffer] of entry.deltaBuffers) {
+        clearTimeout(buffer.timer)
+        entry.deltaBuffers.delete(memberKey)
+      }
+    }
     // 用户/系统发进来的话不是成员的发言，不能拿来收口成员的流。
     if (message.role === 'user') return false
     if (message.kind !== 'text' && message.kind !== 'turn') return false
@@ -345,8 +403,10 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
       roomId: chat.id,
       sessionRef: chat.sessionRef,
       sessionRefs: privateRefs,
+      // 游标和连接由引擎的单路订阅统一管；这里只需要知道“有没有续上”和“有没有缺口”。
+      onGap: ({ reason, gapId = null }) => store.appendEvent?.(room.id, 'base.gap', { reason }, { idempotencyKey: gapId }),
       onState: state => {
-        if (!state.connected) return
+        if (!state.connected || state.resumed === true) return
         void sync(entry).then(
           () => { entry.chat.syncFailed = false },
           error => {
@@ -358,6 +418,15 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
         )
       },
       onEvent: event => {
+        // 诊断信号：坏帧/处理异常不改变房间状态，但要让现场留得下来。
+        if (event.type === 'error') {
+          log.warn(`[lodge] 基座帧没能处理：${event.kind} ${event.error}`)
+          store.appendEvent?.(room.id, 'base.frame_error', {
+            kind: event.kind ?? 'unknown',
+            error: String(event.error ?? '').slice(0, 300),
+          })
+          return
+        }
         if (event.type === 'room') {
           entry.baseRoom = event.room
           void refresh(entry, { force: true })
@@ -390,7 +459,7 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
           }
           if (message.kind === 'turn') {
             entry.turns?.trackTool?.(message)
-            onTurn?.(entry, current, message)
+            captureQuietly(entry, current, message)
             pauseForMemberFailure(store, entry, message)
             return
           }
@@ -409,7 +478,7 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
         if (message.kind === 'activity') onTool?.(entry, current, message)
         // 复核和规划也可能在群聊里回合；工具活动必须先记进这一轮，判定工具才读得到。
         entry.turns?.trackTool?.(message)
-        if (message.kind === 'turn') onTurn?.(entry, current, message)
+        if (message.kind === 'turn') captureQuietly(entry, current, message)
         const streamed = finishStream(entry, current, message)
         if (!streamed) {
           const stored = projectMessage(current, message)

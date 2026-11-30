@@ -70,9 +70,12 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   const unchecked = uncheckedOutcomesOf({ messages, room, stageIndex })
   // 认领只在这一轮真的用了这一栏时才拿来卡；整轮没写就当还没用上新形状，按工作本身复核。
   const missingClaims = claims.used ? claims.unclaimed : []
-  // 一步只催一次：催过还不补，就按工作本身复核，不再用同一条形状问题拖住房间。
+  // “每条 evidence 要求都要有一条能跑的检查”是交付的一部分：缺检查时复核不开始，交回执行官补。
+  // 认领（claims）还是只催一次——那是形状问题，催过就按工作本身复核。
   const nudges = Number(room.claimNudges?.[stageIndex] ?? 0)
-  if ((missingClaims.length > 0 || unchecked.length > 0) && nudges < 1 && typeof sendToMember === 'function') {
+  const mustAddChecks = unchecked.length > 0
+  const mustClaim = missingClaims.length > 0 && nudges < 1
+  if ((mustAddChecks || mustClaim) && typeof sendToMember === 'function') {
     const assignees = (Array.isArray(stage?.assignees) ? stage.assignees : []).filter(id => workerIds(room).includes(id))
     const targets = assignees.length > 0 ? assignees : workerIds(room)
     if (targets.length > 0) {

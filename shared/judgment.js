@@ -325,6 +325,11 @@ export const verdictDecisionOf = value => {
   return null
 }
 
+// PASS 必须写一条 diff 之外的风险：“没有”也要写「无」。工具入口和文本兜底共用这一条。
+export const passNeedsOutsideDiff = ({ decision, outsideDiff }) => (
+  String(decision ?? '').trim().toLowerCase() === 'pass' && String(outsideDiff ?? '').trim() === ''
+)
+
 export const verdictInputError = input => {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return '判定要是一个对象。'
   const decision = GATE_VERDICT.get(String(input.decision ?? '').trim().toLowerCase())
@@ -332,7 +337,7 @@ export const verdictInputError = input => {
   const reason = clip(input.reason ?? input.message ?? input.note, LIMITS.reason)
   if (reason === '') return '缺少 reason：请用一句话说明判定依据。'
   const outsideDiff = clip(input.outsideDiff, LIMITS.outsideDiff)
-  if (decision === 'pass' && outsideDiff === '') return '通过要写一条 diff 之外的风险；没有就写「无」。'
+  if (passNeedsOutsideDiff({ decision, outsideDiff })) return '通过要写一条 diff 之外的风险；没有就写「无」。'
   if (decision === 'pass') {
     const raw = Array.isArray(input.coverage) ? input.coverage : []
     const valid = raw.filter(item => (

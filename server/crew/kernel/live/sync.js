@@ -77,8 +77,10 @@ export const createMemberSync = ({ store, engine, projector }) => {
     target.unsubscribe = engine.subscribe({
       roomId: target.roomRef,
       sessionRef: target.sessionRef,
+      // 游标和连接由引擎的单路订阅统一管；这里只需要知道“有没有续上”和“有没有缺口”。
+      onGap: ({ reason, gapId = null }) => store.appendEvent?.(room.id, 'base.gap', { reason }, { idempotencyKey: gapId }),
       onState: state => {
-        if (state.connected) {
+        if (state.connected && state.resumed !== true) {
           void syncMember(entry, memberId).catch(error => {
             log.warn(`member resync failed: ${entry.roomId} ${memberId} ${error?.message ?? error}`)
           })
@@ -96,7 +98,14 @@ export const createMemberSync = ({ store, engine, projector }) => {
         }
         entry.turns?.trackTool?.(message)
         if (message.kind === 'turn') {
-          entry.turns?.captureTurn?.(message.turn, message.authorRef)
+          // 同步路径上的回合处理失败只能记下来：它不该把一个房间的错变成整台 Lodge 的错。
+          void Promise.resolve(entry.turns?.captureTurn?.(message.turn, message.authorRef)).catch(error => {
+            log.warn(`[lodge] 回合没能采集：${message.turn?.turnId ?? '?'} ${error?.message ?? error}`)
+            store.appendEvent?.(entry.roomId, 'turn.capture_failed', {
+              turnId: message.turn?.turnId ?? null,
+              error: String(error?.message ?? error),
+            })
+          })
           refresh(entry, { force: true })
         } else if (message.kind !== 'text') {
           const stored = projector.toStored(entry.roomId, message)

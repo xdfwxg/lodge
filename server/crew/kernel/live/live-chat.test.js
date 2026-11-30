@@ -266,7 +266,7 @@ test('a long streamed turn never reads the whole room history', () => {
   assert.equal(ctx.messages.at(-1).text, '39 done')
 })
 
-test('interleaved members keep their own streams', () => {
+test('interleaved members keep their own streams', async () => {
   const ctx = setup()
   const base = ctx.room()
   base.roomType = 'chat'
@@ -281,6 +281,8 @@ test('interleaved members keep their own streams', () => {
   ctx.subscribed[0].onEvent({ type: 'room', room: { ...base, busyRef: 'b-executor' } })
   ctx.subscribed[0].onEvent({ type: 'delta', delta: '继续。', turnId: 't-exec' })
 
+  // 增量按 120 毫秒合并写库：等一拍再断言，两条流各归各的。
+  await new Promise(resolve => setTimeout(resolve, 160))
   const exec = ctx.messages.find(message => message.authorId === 'executor')
   const verify = ctx.messages.find(message => message.authorId === 'verifier')
   assert.equal(exec.text, '执行官的话 继续。')

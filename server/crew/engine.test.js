@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { actionForTool } from '../../shared/tool-action.js'
 import { createEngine } from '../engine.js'
+import { waitFor } from '../test-wait.js'
 
 const fakeClient = () => {
   const captured = { bot: null, group: null, setup: null, task: null }
@@ -135,7 +136,7 @@ test('instances say whether they were checked, and a check happens only on reque
   assert.equal(probed[0].capabilities.scope, 'exact')
 })
 
-test('private member threads deliver messages but carry the private flag', () => {
+test('private member threads deliver messages but carry the private flag', async () => {
   let onFrame = null
   const client = { ...fakeClient(), watchEvents: ({ onFrame: receive }) => { onFrame = receive } }
   const engine = createEngine({ client })
@@ -146,6 +147,8 @@ test('private member threads deliver messages but carry the private flag', () =>
     sessionRefs: ['private-1'],
     onEvent: event => events.push(event),
   })
+  // 整应用只有一条流，连接开在合并窗口之后；等它开出来再喂帧。
+  await waitFor(() => onFrame !== null)
   onFrame({ kind: 'message', threadId: 'private-1', message: { id: 'm1', kind: 'text', text: '盲评内容', from: { botId: 'b1' } } })
   onFrame({ kind: 'message', threadId: 'chat-1', message: { id: 'm2', kind: 'text', text: '公开内容', from: { botId: 'b1' } } })
   onFrame({ kind: 'message', threadId: 'other', message: { id: 'm3', kind: 'text', text: '别人的线程', from: { botId: 'b1' } } })

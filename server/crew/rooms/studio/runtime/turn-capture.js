@@ -57,6 +57,12 @@ export const createTurnCapture = ({
   const captureTurnBody = async (turn, authorRef) => {
     const turnId = turn?.turnId
     if (typeof turnId !== 'string' || state.capturedTurns.has(turnId)) return
+    // 处理凭证落库：重启后重放、两条连接同时送到，都只有一次能通过。
+    // 以前靠“从已落库的消息里猜哪些回合处理过”，猜的依据是一串消息类型，新类型的回合就漏。
+    if (store.claimFrame?.(roomId, `turn:${turnId}`) === false) {
+      state.capturedTurns.add(turnId)
+      return
+    }
     const room = store.readRoom(roomId)
     const roundOpen = OPEN_ROUND_STATUSES.has(room?.workRound?.status ?? 'active')
     // 轮次已经结束：这条回合只可能是基座重放出来的旧回合（重启后同步历史、迟到的终态）。

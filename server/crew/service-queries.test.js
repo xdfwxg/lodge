@@ -56,8 +56,8 @@ test('the state list reads summaries; an open room gets the full history', async
   assert.equal(full.rooms[0].messagesSummary, undefined)
   const summary = await queries.state()
   assert.equal(summary.rooms[0].messagesSummary, true)
-  assert.deepEqual(limits, [5000, 150], '打开的那间读全量，其余只读摘要')
-  assert.deepEqual(assignmentLimits, [500, 120])
+  assert.deepEqual(limits, [400, 3], '打开的那间读详情，其余只读最近几条摘要')
+  assert.deepEqual(assignmentLimits, [200, 40])
 
   const detail = queries.roomState('room-1')
   assert.equal(detail.ok, true)

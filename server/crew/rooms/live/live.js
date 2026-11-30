@@ -168,7 +168,9 @@ export const createLiveRooms = ({
       members: new Map(),
       strategy,
       syncing: new Set(),
-      answeredCards: new Set(),
+      // 答过的卡要能从库里重建：重启后基座里可能还拿着同一张请求，
+      // 只靠内存集合的话同一个问题会被回答两次。
+      answeredCards: new Set(Array.isArray(room.cardAnswers) ? room.cardAnswers : []),
       heldCards: new Map(),
       deciding: new Set(),
       approvalTimers: new Map(),

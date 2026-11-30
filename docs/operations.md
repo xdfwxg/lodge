@@ -57,6 +57,7 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 - `CREW_NODE_MODULES_MODE=copy|link|none`，默认 `copy`；`link` 会让写成员穿过 symlink 改到源目录，只适合调试。
 - `.env` / `.env.local` 只复制给执行官；规划师和验收员的只读副本会删掉仓库里跟踪的 `.env`。
 - 原地目录（direct）没有独立验收副本：验收员和执行官共用办公目录，只读靠工具面约束；敏感项目用 git 或复制工作区，让验收员在自己的副本里跑检查。
+- 桌面壳会看着基座：它意外退出时按 1/2/4/8/16 秒退避重启，连续五次放弃并写日志；稳定跑满一分钟才清零计数。`server.log` 超过 8 MB 只留尾部。
 - 基座的引擎家目录（`<base-data>/engines/<bot_id>`，里面可能有拷进去的登录配置）随 bot 删除一起清掉；启动时还会扫一遍，库里已经没有的 bot 目录直接删。读不到 bot 列表时一个都不删。
 - 本地 API 的信任边界：只接受本机回环 Host，浏览器请求必须同源、写请求必须是 JSON、桌面版写操作还要动作令牌；**其他本机进程按“同一个用户”信任**——这是单用户本机产品的诚实边界，不是多用户隔离。
 - 路径清理只允许在 `CREW_WORKTREE_ROOT` / `CREW_COPY_ROOT` 之下。
@@ -203,7 +204,7 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 
 ## 发布
 
-推送 `v*` 标签时，`.github/workflows/release.yml` 构建 Mac arm64 zip 和 Windows/Linux 安装包，做包内容检查和启动 smoke；Mac zip 校验 ad-hoc 签名并生成 `SHA256SUMS.txt`。没有自动更新，发布后手动下载替换。
+推送 `v*` 标签时，`.github/workflows/release.yml` **只构建 Mac arm64 zip**（基座是按本机目标架构编的 Rust 可执行文件），做包内容检查和启动 smoke；Mac zip 校验 ad-hoc 签名并生成 `SHA256SUMS.txt`。Windows/Linux 打包和 Intel 架构目前**没有**发布流程，文档不再假装有。没有自动更新，发布后手动下载替换。
 
 ## 验证
 - 一次构建结束、尤其是走偏之后，运行 `npm run retro:env`：它按严重度列出这次改动的环境缺口（缺测试、缺文档、空白错误、改动面过大、未提交改动），不进入房间角色。
@@ -220,7 +221,7 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 
 长聊天压测用 `npm run soak -- --minutes 30`：按真实总线灌流式增量，输出回合数、消息数和堆内存，不进入 `check:done`。
 
-提交钩子在仓库的 `.githooks/pre-commit`，`npm install` 后由 `prepare` 自动接上，也可手动 `npm run setup:hooks`；它跑完整的 `npm run check:done`（含界面端到端、Electron 冒烟、**基座单测与契约**、技能包结构、题库自检、长任务与历史检索基准）。门禁清单只有一份（`scripts/gates.mjs`），CI 从同一份派生、只跳过 Electron 冒烟（`npm run check:ci`），桌面壳冒烟在独立的 macOS job；发布流程在 Mac 上跑界面端到端、Electron 冒烟和打包后 GUI 冒烟，Windows/Linux 也跑界面端到端再打包。`check:acceptance` 不只看矩阵里的文件是否存在，会实际执行矩阵链接的 Node 单测；视觉基线在 `e2e/visual.spec.mjs` 和 `e2e/island-visual.spec.mjs`（Mac 录基线，Linux 跳过），首屏、长列表和并发读取预算在 `e2e/budget.spec.mjs`。
+提交钩子在仓库的 `.githooks/pre-commit`，`npm install` 后由 `prepare` 自动接上，也可手动 `npm run setup:hooks`；它跑完整的 `npm run check:done`（含界面端到端、Electron 冒烟、**基座单测与契约**、技能包结构、题库自检、长任务与历史检索基准）。门禁清单只有一份（`scripts/gates.mjs`），CI 从同一份派生、只跳过 Electron 冒烟（`npm run check:ci`），桌面壳冒烟在独立的 macOS job；发布流程在 Mac 上跑界面端到端、Electron 冒烟和打包后 GUI 冒烟；Windows/Linux 只进 CI（端到端），没有发布包。`check:acceptance` 不只看矩阵里的文件是否存在，会实际执行矩阵链接的 Node 单测；视觉基线在 `e2e/visual.spec.mjs` 和 `e2e/island-visual.spec.mjs`（Mac 录基线，Linux 跳过），首屏、长列表和并发读取预算在 `e2e/budget.spec.mjs`。
 
 ## 基座成绩单
 

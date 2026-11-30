@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createEngine } from '../engine.js'
+import { waitFor } from '../test-wait.js'
 import {
   RUNTIME_EVENT,
   RUNTIME_METHODS,
@@ -170,7 +171,8 @@ test('the adapter exposes normalized rooms, history, turns and events', async ()
     onState: state => states.push(state),
   })
   assert.equal(typeof off, 'function')
-  await Promise.resolve()
+  // 连接开在合并窗口之后：等它开出来，再拿真实挂上的那组回调。
+  await waitFor(() => client.watched.length > 0)
   const watcher = client.watched[0]
   watcher.onState({ connected: true, error: null })
   watcher.onFrame({

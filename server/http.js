@@ -202,8 +202,8 @@ const HANDLERS = {
 
   'GET /api/events': async ({ req, res, url, service, clients, send }) => {
     const since = Number(req.headers['last-event-id'] ?? url.searchParams.get('since') ?? 0) || 0
-    // 先把要补的消息取出来再开头：取不到就还能如实回一个 500，而不是开一条立刻断的流。
-    const messages = service.messagesSince(since)
+    // 先把第一段缺口的消息取出来再开头：取不到就还能如实回一个 500，而不是开一条立刻断的流。
+    const first = service.messagesSince(since)
     res.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',
       'cache-control': 'no-cache, no-transform',
@@ -211,7 +211,18 @@ const HANDLERS = {
       'x-accel-buffering': 'no',
     })
     res.write('retry: 2000\n\n')
-    for (const message of messages) send(res, 'msg', message, message.seq)
+    let cursor = since
+    let batch = first
+    // 断线超过一批的量：在同一条流里分块补齐，直到追上再转成交付实时消息。
+    const BATCH = 5000
+    while (batch.length > 0) {
+      for (const message of batch) {
+        send(res, 'msg', message, message.seq)
+        cursor = message.seq
+      }
+      if (batch.length < BATCH) break
+      batch = service.messagesSince(cursor)
+    }
     clients.add(res)
     req.on('close', () => clients.delete(res))
   },

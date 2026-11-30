@@ -40,11 +40,12 @@ export const createServiceQueries = ({
   })
 
   // 列表读摘要、详情读全量：房间多了，第一个塌的就是把每个房间的整段历史都塞进一次快照。
-  // 摘要仍带最近一段消息和交接（停因、注意力要用），只是不把几千条搬来搬去。
-  const SUMMARY_MESSAGES = 150
-  const SUMMARY_ASSIGNMENTS = 120
-  const FULL_MESSAGES = 5000
-  const FULL_ASSIGNMENTS = 500
+  // 摘要只需要“最近这条是什么、什么时候”，3 条就够（行状态、停因、最近活动时间）；
+  // 打开的房间在详情接口里取全量，快照不再替它搬几千条。
+  const SUMMARY_MESSAGES = 3
+  const SUMMARY_ASSIGNMENTS = 40
+  const FULL_MESSAGES = 400
+  const FULL_ASSIGNMENTS = 200
 
   const displayMessagesOf = (room, limit) => {
     const presentation = roomPresentationOfRoom(room)
@@ -70,11 +71,18 @@ export const createServiceQueries = ({
     }
   }
 
-  const state = async ({ openRoomId = null } = {}) => {
-    const rooms = readRooms()
+  // 这台机器上有哪些 Agent、房间能开什么，几十秒内不会变：每次状态请求都打两次基座 HTTP，
+  // 房间一多就把“打开界面”拖在两次网络往返上。短缓存 + 失败不缓存。
+  const UPSTREAM_TTL_MS = 30_000
+  let upstream = { at: 0, engines: null, features: null, enginesIssue: '' }
+
+  const readUpstream = async () => {
+    if (upstream.engines !== null && Date.now() - upstream.at < UPSTREAM_TTL_MS) {
+      return { engines: upstream.engines, features: upstream.features, enginesIssue: upstream.enginesIssue }
+    }
     let engines = []
-    // 读不到和“没有”是两件事：基座不在线时要说清，界面不能写成“没有找到 Agent”。
     let enginesIssue = ''
+    // 读不到和“没有”是两件事：基座不在线时要说清，界面不能写成“没有找到 Agent”。
     try {
       engines = await engine.instances()
     } catch {
@@ -87,6 +95,13 @@ export const createServiceQueries = ({
     } catch {
       features = { skillsLibrary: false }
     }
+    if (enginesIssue === '') upstream = { at: Date.now(), engines, features, enginesIssue }
+    return { engines, features, enginesIssue }
+  }
+
+  const state = async ({ openRoomId = null } = {}) => {
+    const rooms = readRooms()
+    const { engines, features, enginesIssue } = await readUpstream()
     return {
       roles,
       features,

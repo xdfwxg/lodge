@@ -2,6 +2,11 @@ import { INTERNAL_PROMPT_MARKER } from '../../internal-prompts.js'
 import { humanLabelOf, humanNameOf } from '../../human-name.js'
 import { CHAT_PHASE } from '../../../../shared/states.js'
 
+// 平台侧的判据：用户这句话是不是“明确要求开一轮”。@所有人 在消息层就已经单独处理，
+// 这里认的是把同样意思说出来的人话；认不出来就只回答，不开轮——规则不靠提示词自觉。
+const EXPLICIT_ROUND = /@所有人|@all|再(?:聊|讨论|走)一轮|开一轮|都说说|大家都说|请大家都|大家一起说|大家怎么看/i
+export const explicitRoundRequest = text => EXPLICIT_ROUND.test(String(text ?? ''))
+
 // 用户只对主持说话；主持默认只回答。开轮只由 @所有人 或用户明确要求触发。
 // 轮数、成员数和发言次数都属于房间配置，不从这里改。
 // Lodge 自己是一间没有成员的对话：它判断不了就回复，要做事或找人就走 open。

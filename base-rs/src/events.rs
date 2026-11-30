@@ -114,9 +114,12 @@ impl EventBus {
         seq.trim().parse::<u64>().ok()
     }
 
+    /// threads：只送这些线程的帧。房间和成员各有自己的订阅，不写就把整条火线送过来，
+    /// 每个订阅都要自己过滤一遍——房间一多，同一帧会被解析 N 次。
     pub fn sse(
         self: Arc<Self>,
         headers: HeaderMap,
+        threads: Option<Vec<String>>,
     ) -> Sse<impl tokio_stream::Stream<Item = Result<Event, std::convert::Infallible>>> {
         let cursor = self.cursor_of(&headers);
         let from = cursor.unwrap_or(0);
@@ -126,14 +129,23 @@ impl EventBus {
             "resumed": cursor.is_some(),
         });
         let receiver = self.subscribe();
-        let replay = self.replay_after(from);
+        let threads = threads.filter(|list| !list.is_empty()).map(Arc::new);
+        let replay: Vec<(u64, Value)> = self
+            .replay_after(from)
+            .into_iter()
+            .filter(|(_, frame)| frame_matches(frame, threads.as_deref()))
+            .collect();
         let last = Arc::new(AtomicU64::new(from));
         let stream_id = self.stream_id.clone();
-        let hello_frame = Event::default().data(hello.to_string());
+        // hello 必须带事件名：客户端靠 `event: hello` 认出它，读 `resumed` 判断续没续上。
+        // 不带名时它只是一条没有 id 的普通帧，客户端会把它丢掉，缺口信号永远不会发生。
+        let hello_frame = Event::default().event("hello").data(hello.to_string());
         // 客户端跟不上时不能在缺口处继续悄悄推送：结束这条流，让它带游标重连、按回放补齐。
+        let live_filter = threads.clone();
         let live = BroadcastStream::new(receiver)
             .take_while(|item| item.is_ok())
-            .filter_map(|item| item.ok());
+            .filter_map(|item| item.ok())
+            .filter(move |(_, frame)| frame_matches(frame, live_filter.as_deref()));
         let stream = tokio_stream::iter(replay)
             .chain(live)
             .filter_map(move |(seq, frame)| {
@@ -147,6 +159,25 @@ impl EventBus {
             });
         let hello_stream = tokio_stream::iter(vec![Ok::<Event, std::convert::Infallible>(hello_frame)]);
         Sse::new(hello_stream.chain(stream)).keep_alive(KeepAlive::default())
+    }
+}
+
+// 一条帧属于哪个线程：message/runtime 直接带 threadId，group 在 group.threadId 里。
+// 按线程过滤必须用同一份取法，否则“这帧归谁”会有两套答案。
+pub fn frame_thread(frame: &Value) -> Option<&str> {
+    frame
+        .get("threadId")
+        .and_then(Value::as_str)
+        // runtime 帧把自己的线程放在 event 里（delta、卡片、终态都是）。
+        .or_else(|| frame.get("event").and_then(|event| event.get("threadId")).and_then(Value::as_str))
+        .or_else(|| frame.get("group").and_then(|group| group.get("threadId")).and_then(Value::as_str))
+}
+
+/// 这帧要不要送给这个订阅：订阅没写线程就全送；写了就只送本线程的。
+pub fn frame_matches(frame: &Value, threads: Option<&Vec<String>>) -> bool {
+    match threads {
+        None => true,
+        Some(list) => frame_thread(frame).is_some_and(|thread| list.iter().any(|item| item == thread)),
     }
 }
 
@@ -214,5 +245,21 @@ mod tests {
         sorted.sort_unstable();
         assert_eq!(seen, sorted, "广播顺序必须就是 seq 顺序");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_thread_filter_only_lets_its_own_frames_through() {
+        let message = json!({ "kind": "message", "threadId": "t1", "message": { "id": "m1" } });
+        let runtime = json!({ "kind": "runtime", "event": { "threadId": "t2", "type": "turn.completed" } });
+        let group = json!({ "kind": "group", "group": { "id": "g1", "threadId": "t1" } });
+        let hello = json!({ "kind": "hello" });
+        let filter = Some(vec!["t1".to_string()]);
+        assert!(frame_matches(&message, filter.as_ref()));
+        assert!(frame_matches(&group, filter.as_ref()));
+        assert!(!frame_matches(&runtime, filter.as_ref()), "别的线程的帧不该送");
+        assert!(!frame_matches(&hello, filter.as_ref()), "没有线程的帧也不送");
+        assert!(frame_matches(&runtime, None), "不写线程就照旧全送");
+        assert_eq!(frame_thread(&group), Some("t1"));
+        assert_eq!(frame_thread(&runtime), Some("t2"), "runtime 帧的线程在 event 里");
     }
 }

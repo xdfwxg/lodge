@@ -36,11 +36,17 @@ export const matchEcho = (messages, text, at) => {
 export const createMessageProjector = ({ store }) => {
   // 一次工具调用的两帧（开始 / 回执）落到同一条时间线记录上。
   // 只记 id，不每次读全量消息；超过上限先清空，宁可多一行也不让映射无限长。
-  const toolRows = new Map()
+  // 每个房间一个桶：一个房间的映射满了只能清它自己的，不能把别的房间正在配对的开始/回执冲掉。
+  const toolRowsByRoom = new Map()
   const toolRowKey = (roomId, turnId, itemId) => `${roomId}:${turnId}:${itemId}`
-  const rememberToolRow = (key, id) => {
-    if (toolRows.size > 5000) toolRows.clear()
-    toolRows.set(key, id)
+  const rememberToolRow = (roomId, key, id) => {
+    let rows = toolRowsByRoom.get(roomId)
+    if (rows === undefined) {
+      rows = new Map()
+      toolRowsByRoom.set(roomId, rows)
+    }
+    if (rows.size > 2000) rows.clear()
+    rows.set(key, id)
   }
   const toStored = (roomId, message) => {
     const room = store.readRoom(roomId)
@@ -81,9 +87,9 @@ export const createMessageProjector = ({ store }) => {
         : (typeof message.tool?.id === 'string' ? message.tool.id : '')
       const turnId = typeof message.turnId === 'string' ? message.turnId : ''
       const key = itemId === '' || turnId === '' ? '' : toolRowKey(roomId, turnId, itemId)
-      const previous = key === '' ? undefined : toolRows.get(key)
+      const previous = key === '' ? undefined : toolRowsByRoom.get(roomId)?.get(key)
       const id = previous ?? message.id
-      if (key !== '') rememberToolRow(key, id)
+      if (key !== '') rememberToolRow(roomId, key, id)
       return {
         ...common,
         id,

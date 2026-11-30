@@ -236,9 +236,16 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
 
     deleteGroup: groupId => json(`/api/groups/${groupId}`, { method: 'DELETE', timeout: 10_000 }),
 
-    async watchEvents({ onFrame, onState, signal, retryMs = 2_000 }) {
-      const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
-      let lastEventId = null
+    // since：上一次拿到的游标（`streamId:seq`）。基座认同一个 streamId 才续传；
+    // 换了基座进程就从头开始，并在 hello 里如实说 `resumed:false`。
+    // onHello / onCursor 让调用方知道“接着上次了没有”，以及游标走到哪了。
+    async watchEvents({ onFrame, onFrameError = null, onState, onHello = null, onCursor = null, since = null, threads = null, signal, retryMs = 2_000 }) {
+      // 退避计时器不能自己把进程钉住：停机时这条循环已经该结束了，等它的 5 秒没有意义。
+      const wait = ms => new Promise(resolve => {
+        const timer = setTimeout(resolve, ms)
+        timer.unref?.()
+      })
+      let lastEventId = typeof since === 'string' && since !== '' ? since : null
       // 重连退避：连接断了先等 2 秒，连着断就翻倍，封顶 30 秒，连上之后恢复。
       // 每 2 秒一条新连接会在基座忙碌时堆成连接风暴（真实现场：30 分钟 800 多个 socket）。
       let failures = 0
@@ -251,7 +258,10 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
         signal?.addEventListener?.('abort', stop, { once: true })
         let reader = null
         try {
-          const response = await fetch(new URL('/api/events', baseUrl), {
+          const url = new URL('/api/events', baseUrl)
+          // 只要这些线程的帧：不写就收整条火线，由调用方自己过滤。
+          if (Array.isArray(threads) && threads.length > 0) url.searchParams.set('threads', threads.join(','))
+          const response = await fetch(url, {
             signal: connection.signal,
             headers: {
               accept: 'text/event-stream',
@@ -260,13 +270,26 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
           })
           if (!response.ok || response.body === null) throw new Error(`events ${response.status}`)
           failures = 0
-          onState?.({ connected: true, error: null })
+          // “已连接”等第一块到齐再说：基座的第一块是 hello，里面有“接着上次没有”。
+          // 先报 connected 会让调用方在还不知道是否续上的时候就做一次全量同步。
+          let announced = false
+          const announce = resumed => {
+            if (announced) return
+            announced = true
+            onState?.({ connected: true, error: null, resumed })
+          }
           reader = response.body.getReader()
           const decoder = new TextDecoder()
           let buffer = ''
           while (true) {
             const { value, done } = await reader.read()
-            if (done) break
+            if (done) {
+              // 基座重启时先关连接再退：对读端就是一次干净的结束，不是异常。
+              // 这也是断线，必须报出去——否则界面一直显示“已连接”，直到重连失败才发现。
+              if (signal?.aborted) return
+              onState?.({ connected: false, error: 'stream ended' })
+              break
+            }
             buffer += decoder.decode(value, { stream: true })
             let cut
             while ((cut = buffer.indexOf('\n\n')) >= 0) {
@@ -274,22 +297,50 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
               buffer = buffer.slice(cut + 2)
               const lines = block.split('\n')
               const eventId = lines.find(line => line.startsWith('id:'))?.slice(3).trim() ?? null
+              const eventName = lines.find(line => line.startsWith('event:'))?.slice(6).trim() ?? ''
               const data = lines
                 .filter(line => line.startsWith('data:'))
                 .map(line => line.slice(5).trimStart())
                 .join('\n')
-              if (data === '') {
-                if (eventId !== null && eventId !== '') lastEventId = eventId
+              // 基座每条流开头的 hello：带游标与“是不是接着上次”。它没有 id，必须先拦下来，
+              // 否则会被当成一条普通帧喂给业务。
+              if (eventName === 'hello') {
+                let hello = null
+                try {
+                  hello = data === '' ? null : JSON.parse(data)
+                } catch (error) {
+                  onFrameError?.({ kind: 'hello', error: String(error?.message ?? error) })
+                }
+                announce(hello?.resumed === true)
+                onHello?.(hello)
                 continue
+              }
+              announce(null)
+              if (data === '') {
+                if (eventId !== null && eventId !== '') {
+                  lastEventId = eventId
+                  try { onCursor?.(eventId) } catch {}
+                }
+                continue
+              }
+              // 游标先推进再看内容：一帧读不懂也不能让它卡住后续所有帧。
+              if (eventId !== null && eventId !== '') {
+                lastEventId = eventId
+                try { onCursor?.(eventId) } catch {}
               }
               let frame
               try {
                 frame = JSON.parse(data)
-              } catch {
+              } catch (error) {
+                onFrameError?.({ kind: 'parse', error: String(error?.message ?? error) , data: data.slice(0, 200) })
                 continue
               }
-              if (eventId !== null && eventId !== '') lastEventId = eventId
-              onFrame?.(frame)
+              try {
+                onFrame?.(frame)
+              } catch (error) {
+                // 一个房间的处理函数出错，不能拆掉整条流、把所有房间拖进重连。
+                onFrameError?.({ kind: 'handler', error: String(error?.message ?? error), frame })
+              }
             }
           }
         } catch (error) {

@@ -106,8 +106,10 @@ export const createTimelineStore = ({
       meta: message.meta ?? {},
     }))
 
+  // 从缺口最早的一端开始取：断线很久时先补最老的，下一批接在后面，
+  // 不会像“取最新 N 条”那样把中间那段永远丢掉。
   const readMessagesSince = (since, { limit = 5000 } = {}) => db.prepare(
-    'SELECT payload FROM (SELECT seq, payload FROM messages WHERE seq > ? ORDER BY seq DESC LIMIT ?) ORDER BY seq',
+    'SELECT payload FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT ?',
   ).all(since, Math.max(1, Math.min(10000, Number(limit) || 5000))).map(row => JSON.parse(row.payload))
 
   // transcript/证据是恢复日志和可读镜像，不是业务真相；写不进去只记一笔，消息仍在库里。
@@ -214,8 +216,14 @@ export const createTimelineStore = ({
     return stored
   }
 
-  const appendEvent = (roomId, type, payload = {}) => {
-    const row = insertEvent(roomId, { type, payload })
+  // 带 idempotencyKey 的事件只落一次：同一次重连会被房间里每个订阅各报一回，
+  // 记录里应该是一条。返回 null 表示这条已经记过了。
+  const appendEvent = (roomId, type, payload = {}, { idempotencyKey = null } = {}) => {
+    if (idempotencyKey !== null) {
+      const existing = db.prepare('SELECT 1 FROM room_event WHERE room_id = ? AND idempotency_key = ?').get(roomId, idempotencyKey)
+      if (existing !== undefined) return null
+    }
+    const row = insertEvent(roomId, { type, payload, idempotencyKey })
     mirrorEvent(roomId, row)
     return row
   }
@@ -262,13 +270,14 @@ export const createTimelineStore = ({
 
   const pruneActivityMessages = (roomId, { keep = 2000 } = {}) => {
     const size = Math.max(0, Number(keep) || 0)
-    const rows = db.prepare("SELECT id, payload FROM messages WHERE room_id = ? ORDER BY seq DESC").all(roomId)
-    const old = rows
-      .filter(row => JSON.parse(row.payload).kind === 'activity')
-      .slice(size)
-      .map(row => row.id)
-    for (const id of old) db.prepare('DELETE FROM messages WHERE id = ?').run(id)
-    return old.length
+    // 筛选交给 SQLite：以前把所有消息搬进 JS、逐条 JSON.parse 再逐条删，
+    // 5 万条要 3 秒多，还卡在开端口之前的启动路径上。
+    return Number(db.prepare(
+      `DELETE FROM messages WHERE room_id = ? AND id IN (
+         SELECT id FROM messages WHERE room_id = ? AND json_extract(payload, '$.kind') = 'activity'
+         ORDER BY seq DESC LIMIT -1 OFFSET ?
+       )`,
+    ).run(roomId, roomId, size).changes)
   }
 
   const pruneEvents = (roomId, { keep = 5000 } = {}) => {

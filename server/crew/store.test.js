@@ -96,6 +96,31 @@ test('activity steps and audit events keep only the recent window', () => {
   }
 })
 
+test('an event with an identity is recorded once, however many subscriptions report it', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'crew-event-key-'))
+  const store = createStore({ dataDir })
+  try {
+    store.writeRoom({ id: 'r1', kind: 'room', name: 'R', goal: 'g', state: 'active', stages: [], members: [] })
+    const first = store.appendEvent('r1', 'base.gap', { reason: 'resumed:false' }, { idempotencyKey: 'base.gap:s:9' })
+    const again = store.appendEvent('r1', 'base.gap', { reason: 'resumed:false' }, { idempotencyKey: 'base.gap:s:9' })
+    assert.ok(first !== null)
+    assert.equal(again, null, '同一次缺口只记一条')
+    // 别的房间、别的缺口各记各的。
+    store.writeRoom({ id: 'r2', kind: 'room', name: 'R2', goal: 'g', state: 'active', stages: [], members: [] })
+    store.appendEvent('r2', 'base.gap', { reason: 'resumed:false' }, { idempotencyKey: 'base.gap:s:9' })
+    store.appendEvent('r1', 'base.gap', { reason: 'resumed:false' }, { idempotencyKey: 'base.gap:s:10' })
+    assert.equal(store.readEvents('r1').filter(event => event.type === 'base.gap').length, 2)
+    assert.equal(store.readEvents('r2').filter(event => event.type === 'base.gap').length, 1)
+    // 不带身份的事件照旧每次都记。
+    store.appendEvent('r1', 'base.gap', {})
+    store.appendEvent('r1', 'base.gap', {})
+    assert.equal(store.readEvents('r1').filter(event => event.type === 'base.gap').length, 4)
+  } finally {
+    store.db.close()
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
 test('deleting a room removes its messages and events but keeps other rooms', () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'crew-delete-store-'))
   const repo = mkdtempSync(join(tmpdir(), 'crew-delete-repo-'))
@@ -404,7 +429,7 @@ test('deleting a room leaves nothing behind, and every table has an owner', () =
   const store = createStore({ dataDir })
   try {
     // 表清单是门禁：新增一张按房间存的表，必须现在就决定它归删房流程还是明确不归它。
-    const HANDLED = new Set(['messages', 'message_fts', 'assignment', 'work_round', 'room_event', 'work_item', 'room', 'project'])
+    const HANDLED = new Set(['messages', 'message_fts', 'assignment', 'work_round', 'room_event', 'work_item', 'room', 'project', 'frame_claim'])
     const NOT_ROOM_SCOPED = new Set(['profile'])
     const tables = store.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name)
     const unknown = tables.filter(name => !HANDLED.has(name) && !NOT_ROOM_SCOPED.has(name) && !name.startsWith('message_fts_') && name !== 'sqlite_sequence')
@@ -425,6 +450,24 @@ test('deleting a room leaves nothing behind, and every table has an owner', () =
     assert.deepEqual(left, ['project-shared'], '空的房间项目跟着删；还有人用的项目留着')
   } finally {
     store.db.close()
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('a frame claim survives a restart, so a replayed turn cannot run twice', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'lodge-claim-'))
+  try {
+    const first = createStore({ dataDir })
+    assert.equal(first.claimFrame('room-1', 'turn:t1'), true)
+    assert.equal(first.claimFrame('room-1', 'turn:t1'), false)
+    first.db.close()
+    // “重启”：同一份库的新实例。
+    const second = createStore({ dataDir })
+    assert.equal(second.claimFrame('room-1', 'turn:t1'), false, '凭证在库里，重启后仍然算处理过')
+    assert.equal(second.claimFrame('room-1', 'turn:t2'), true)
+    assert.equal(second.claimFrame('room-2', 'turn:t1'), true, '凭证按房间分')
+    second.db.close()
+  } finally {
     rmSync(dataDir, { recursive: true, force: true })
   }
 })

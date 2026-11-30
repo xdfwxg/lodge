@@ -13,13 +13,20 @@ const EMPTY = {
   error: null,
 }
 
-// 重连时用服务端快照补齐房间状态，但保留本地已经收到、可能比快照更新的消息。
+// 重连时用服务端快照补齐房间状态，但保留本地已经收到、比快照更新的消息。
+// 同一条消息谁更新看时间戳：流式占位气泡可能只打了半句，服务端的终版更晚，必须以它为准。
+// 以前是“本地优先”，断线发生在占位和终版之间时，半句话会永久留在界面上。
+const messageTime = message => Number(message?.ts ?? message?.updatedAt ?? 0) || 0
 const mergeMessages = (fresh = [], local = []) => {
   const byId = new Map()
   for (const message of fresh) byId.set(message.id, message)
-  // 本地收到的流式消息可能比快照新；同 id 合并字段，缺的按 seq 补回中间那段。
-  for (const message of local) byId.set(message.id, { ...(byId.get(message.id) ?? {}), ...message })
-  return [...byId.values()].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || (a.ts ?? 0) - (b.ts ?? 0))
+  for (const message of local) {
+    const existing = byId.get(message.id)
+    byId.set(message.id, existing === undefined || messageTime(message) > messageTime(existing)
+      ? message
+      : existing)
+  }
+  return [...byId.values()].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || messageTime(a) - messageTime(b))
 }
 
 // 房间带写入版本（store 的乐观并发版本）。快照和实时事件会乱序到达：
@@ -151,11 +158,14 @@ export function createStore() {
       for (const message of data.room.messages ?? []) seen.add(message.id)
       const rooms = state.rooms.map(room => {
         if (room.id !== roomId) return room
+        // 详情只补消息，不丢已经收到的：服务端只给窗口内的一段，本地可能还握着更早或实时的。
+        const messages = mergeMessages(data.room.messages ?? [], room.messages ?? [])
         // 详情请求比手里的实时事件旧：只补历史消息，字段保持更新过的那份。
-        if (roomIsStale(data.room, room)) return { ...room, messages: data.room.messages ?? room.messages }
+        if (roomIsStale(data.room, room)) return { ...room, messages }
         return {
           ...room,
           ...data.room,
+          messages,
           brief: data.room.brief ?? room.brief,
           rounds: data.room.rounds ?? room.rounds,
         }
@@ -296,6 +306,8 @@ export function createStore() {
       })
       connect()
       watchRuntime()
+      // 快照只带每间房的最近几条：打开的那间要按需补详情，否则首屏会是半空的。
+      if (activeId !== null) void refreshRoom(activeId)
     } catch (error) {
       if (!stopped) patch({ phase: 'error', error: String(error?.message ?? error) })
     }

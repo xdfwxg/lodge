@@ -154,7 +154,7 @@ Lodge 只依赖基座的一小片；这一片足以跑起聊天室和工作室�
 - `/api/bots`：成员身体——创建、改、删、技能、叫停、模型选择。
 - `/api/groups`：房间群、成员、@ 开关、持有、已读。
 - `/api/threads/`：线程历史与订阅前的事件。
-- `/api/events`：SSE 流（`delta` / `message` / `room`）。
+- `/api/events`：SSE 流（`delta` / `message` / `room`）。Lodge 整个进程只开一条：开局是具名事件 `event: hello`（带 `resumed` 与游标），之后按 `?threads=` 只送订阅了的线程，引擎再按线程扇出给房间与成员。
 - `/api/instances`、`/api/config`：运行时、模型目录。
 - `/api/mcp/servers`：MCP 增删改查；按回合的 gate 配置由 Lodge 用工具范围生成。
 - `/api/attachments`、`/api/files`：附件与文件。
@@ -363,6 +363,7 @@ Google Antigravity 2.0（2026-05）是同一类机制的另一份实现：桌面
 - 完成要求所有阶段 passed 且没有未终态交接；失败只结束这一轮，不把房间变成终态。
 - 房间暂停不改变轮次状态；恢复继续同一轮。归档先停止 open round，再设 `archivedAt`；恢复回到 idle，不重新打开终态轮。
 - 运行时按 room+round 生命周期创建和释放；停止、完成、归档、删除都会清掉 stage timeout、自动重做和待确认卡。`rooms/studio/runtime/turns.js` 只做装配，结果收集、规划师决定、回合采集和重启续跑分别在 `rooms/studio/runtime/` 的四个模块里。
+- 回合和帧的采集有账本：`frame_claim(room_id, key)` 记“这一份已经落过”，基座重放、重连、重启后再送来一次也只会落一次；账本随房间一起删。SSE 游标存在 `.data/base-cursor`（`streamId:seq`），只用来让重启后的第一条连接尽量接着上次，不作为业务真相。
 - 状态读模型：`roomStatusOf` 只返回 `idle/active/paused/stopped/archived`；`roundStatusOf` 管轮次；`idleDelivered` 表示当前是否已交付；`stagesCompletedOf` 表示所有阶段是否已经走过；`stageStatusOf` 把阶段状态和阻塞、待回答、待拍板收成一个词；`chatStatusOf` / `chatStartedOf` 把聊天阶段、运行标志和首条发言收成一个词。界面和记忆写入都只读这些函数，不自己拼状态。
 - 状态目录：`shared/states.js` 是唯一清单，收拢房间、轮次、阶段、交接、聊天、work item、审批、复盘记忆、注意力和交接消息等状态与转移表；服务端和共享层的状态读写都从这里取常量，`shared/states.test.js` 还会扫源码，防止裸状态字符串回潮。
 - 事件覆盖：轮次开始/终态、阶段派发/通过/重做/退回、交接的每次状态变化、聊天的每次阶段变化都写 `room_event`；`round.started` 带阶段快照。事件只做审计和重放，不回写业务状态。

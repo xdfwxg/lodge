@@ -50,3 +50,20 @@ test('an older snapshot never rolls a room back', async () => {
   assert.equal(roomIsStale({ id: 'r1', version: 9 }, local[0]), false)
   assert.equal(mergeRoomSnapshot(local, [{ id: 'r1', version: 10, state: 'idle' }])[0].state, 'idle')
 })
+
+test('a reconnect prefers the finished message over a half-streamed placeholder', async () => {
+  const { mergeRoomSnapshot } = await import('./store.js')
+  const local = [{
+    id: 'm1', seq: 7, ts: 100, kind: 'chat', text: '我认',
+    messages: undefined,
+  }]
+  const fresh = [{ id: 'm1', seq: 7, ts: 140, kind: 'chat', text: '我认为这一步该先做检查。' }]
+  const merged = mergeRoomSnapshot([{ id: 'r1', version: 1, messages: local }], [{ id: 'r1', version: 2, messages: fresh }])
+  assert.equal(merged[0].messages[0].text, '我认为这一步该先做检查。', '终版比占位新，必须以终版为准')
+  // 本地确实更新（例如刚收到的实时补丁）时保留本地的。
+  const newerLocal = mergeRoomSnapshot(
+    [{ id: 'r1', version: 1, messages: [{ id: 'm1', seq: 7, ts: 200, text: '最新' }] }],
+    [{ id: 'r1', version: 2, messages: [{ id: 'm1', seq: 7, ts: 140, text: '旧' }] }],
+  )
+  assert.equal(newerLocal[0].messages[0].text, '最新')
+})
