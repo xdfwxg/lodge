@@ -171,7 +171,19 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     const instance = byId.get(member.engine)
     return instance !== undefined && ready.includes(instance)
   }
+  // 规划师常把引擎写成 CLI 的名字（claude-code、pi-cli）：按这台机器上的实例清单归一化，
+  // 前缀对得上且只有一台算认出来；对不上或对出两台就退回，仍然不猜。
+  const canonicalEngine = name => {
+    const text = String(name ?? '').trim()
+    if (text === '' || byId.has(text)) return text
+    const hits = instances.filter(item => {
+      const id = String(item?.id ?? '')
+      return id !== '' && (text.startsWith(`${id}-`) || text.startsWith(`${id}_`) || id.startsWith(`${text}-`))
+    })
+    return hits.length === 1 ? hits[0].id : text
+  }
   for (const member of proposal.crew.executors) {
+    member.engine = canonicalEngine(member.engine)
     if (!workable(member)) {
       await reject(`${byId.get(member.engine) === undefined ? `找不到引擎 ${member.engine}` : `${byId.get(member.engine).name ?? member.engine} 这一版还不能在工作室干活`}；这台机器上能用的是 ${offered()}。engine 只填引擎名`)
       return

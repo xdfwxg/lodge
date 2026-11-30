@@ -493,3 +493,17 @@ test('a second plan in the same round is refused out loud, not dropped', async (
   assert.equal(ctx.messages.filter(message => String(message.text ?? '').includes('这一轮的方案已经定过')).length, 1)
   assert.equal(ctx.sent.length, 1)
 })
+
+test('an engine written as its CLI name is recognised from the machine, not guessed', async () => {
+  // 规划师常写 claude-code / pi-cli：按这台机器的实例清单前缀归一化；对不上仍然是退回。
+  const ctx = setup([
+    { id: 'claude', engine: 'claude', name: 'Claude', available: true, authenticated: true, models: { source: 'cli', default: '' }, capabilities: { tools: true, contracts: true } },
+  ])
+  await ctx.applier('room-1', proposal({
+    crew: {
+      executors: [{ engine: 'claude-code', name: '执行官甲' }],
+      verifiers: [{ engine: 'claude', name: '验收员' }],
+    },
+  }))
+  assert.equal(ctx.room.members.some(member => member.body?.engine === 'claude'), true)
+})
