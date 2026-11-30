@@ -1,6 +1,7 @@
 import { leadMemberOf, workerIds } from '../../../room-members.js'
 import { ASSIGNMENT_STATUS, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 import { activeDispatchAssignments, latestDispatchAssignment, transitionAssignment } from '../../../assignments.js'
+import { writeGateContext } from '../acceptance/gate-context.js'
 import { dispatchOf } from '../../../assignment-projections.js'
 import { activeStageReadOnly, ASSIGNMENT_LEASE, PARALLEL_TIMEOUT } from '../runtime/turn-utils.js'
 import { renewAssignmentLease } from './assignment-lease.js'
@@ -335,6 +336,16 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       } catch (error) {
         systemNotice({ store, roomId, text: '规划师没有开口，这一步还没开始。', error })
         return
+      }
+    }
+
+    // 执行官的工作副本里也放一份门禁上下文：交回时 gate 会按契约例子先自查，
+    // 在还拿着代码的时候就能把输出改对，而不是等复核判红、再把活推回规划师。
+    for (const worker of assignees) {
+      const memberPath = room.worktrees?.[worker]
+      if (typeof memberPath !== 'string' || memberPath === '') continue
+      if (!writeGateContext({ path: memberPath, room, stageIndex: index })) {
+        store.appendEvent(roomId, 'dispatch.context_unwritten', { stage: index, memberId: worker })
       }
     }
 

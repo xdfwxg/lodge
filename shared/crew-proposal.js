@@ -1,6 +1,6 @@
 // 规划师提交的“方案 + 队伍”只在这里归一化形状；模型是否存在、厂商是否独立、
 // 工作区能不能并行，都由服务端再校验，不把 structuredContent 当授权。
-import { clauseIdOf, normalizeContract, proseExpectOf } from './contract.js'
+import { MAX_EXAMPLE_FIELD, clauseIdOf, contractExampleTooLongOf, normalizeContract, proseExpectOf } from './contract.js'
 import { isTestPath } from './test-paths.js'
 
 const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
@@ -58,6 +58,11 @@ const memberOf = raw => {
 
 export const normalizeCrewProposal = input => {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return { error: '方案格式不对' }
+  // 超长的例子在归一化时会被截断，截断后的命令平台照样会拿去跑——先拒，并说清怎么改。
+  const tooLong = contractExampleTooLongOf(input.contract)
+  if (tooLong !== null) {
+    return { error: `契约要求「${tooLong.id}」的例子太长（${tooLong.field} ${tooLong.length} 字，上限 ${MAX_EXAMPLE_FIELD}）：把长命令写进仓库里的脚本，例子只调用它。` }
+  }
   const contract = normalizeContract(input.contract)
   if (contract === null) return { error: '方案里没有目标契约：写清可观察结果、边界、非目标和假设' }
   if (contract.boundaries.length === 0) return { error: '契约没有边界：写清这一步不能碰什么' }

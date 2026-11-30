@@ -5,3 +5,10 @@ export const rowOutcome = ({ delivered = false, verdict = null, checkPasses = fa
   const accepted = delivered === true && verdict === true
   return { accepted, pass: accepted && checkPasses === true }
 }
+
+// 无人值守的等待里，“停住”要连续两拍同一个信号才算真的停下。
+// 平台自己的交接（退回、例子路由、返工派发）会在一两拍里露出“待你处理”，
+// 下一拍就自己走了；一看到就收摊，会把一间正在跑的房判成没交付。
+export const stopKeyOf = signal => (
+  signal === null || signal === undefined ? null : `${String(signal.kind ?? '')}:${String(signal.stage ?? '')}`
+)

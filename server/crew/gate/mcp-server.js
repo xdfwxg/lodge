@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { normalizeAskDecision } from '../../../shared/decision.js'
 import { verdictDecisionOf, verdictInputError } from '../../../shared/judgment.js'
-import { clauseIdOf, coverageTextMatches } from '../../../shared/contract.js'
+import { MAX_EXAMPLE_FIELD, clauseIdOf, coverageTextMatches } from '../../../shared/contract.js'
 import { normalizeCrewProposal } from '../../../shared/crew-proposal.js'
+import { MAX_CHECK_COMMAND } from '../../../shared/gate.js'
 import { commandSyntaxErrorOf } from '../checks/command-syntax.js'
 import { randomUUID } from 'node:crypto'
 
@@ -217,7 +218,7 @@ export const GATE_TOOLS = Object.freeze([
               outcomeId: { type: 'string', minLength: 1, maxLength: 40 },
               // 一条检查命令要能写完一次像素级比对；300 字会逼执行官把检查拆成脚本，
               // 或者干脆不认领（真房：c3 就因为命令太长交不回来）。
-              command: { type: 'string', minLength: 1, maxLength: 1000 },
+              command: { type: 'string', minLength: 1, maxLength: MAX_CHECK_COMMAND },
             },
             required: ['outcomeId', 'command'],
             additionalProperties: false,
@@ -230,7 +231,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'submit_plan',
-    description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（含 engine/model）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界，平台在交付副本里逐条跑、把输出和 expect 比；执行官照它写检查（检查命令仍由执行官交回时给）；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
+    description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（含 engine/model）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界，平台在交付副本里逐条跑、把输出和 expect 比（expect 是命令打出来的整段 stdout；命令会打印绝对路径、时间、临时目录这种每次都变的内容时，把 input 改成只打印稳定部分，例如 `cmd >/dev/null; echo exit=$?`，不要写“包含”或一句描述）；执行官照它写检查（检查命令仍由执行官交回时给）；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -262,8 +263,8 @@ export const GATE_TOOLS = Object.freeze([
                         items: {
                           type: 'object',
                           properties: {
-                            input: { type: 'string', maxLength: 200 },
-                            expect: { type: 'string', maxLength: 200 },
+                            input: { type: 'string', maxLength: MAX_EXAMPLE_FIELD },
+                            expect: { type: 'string', maxLength: MAX_EXAMPLE_FIELD },
                           },
                           required: ['input', 'expect'],
                           additionalProperties: false,
@@ -373,7 +374,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'amend_acceptance',
-    description: '验收员指出某条要求既没被检查盯住、也不该交给人时，用它改这条要求的验收方式：能亲眼看到就写 evidence 并给一组 examples（每项 input 和 expect，平台逐条跑；一条正常路径、几条边界），只能人判就写 judgment 并写清理由。平台会按新要求重新复核；不要改实现。',
+    description: '验收员指出某条要求既没被检查盯住、也不该交给人时，用它改这条要求的验收方式：能亲眼看到就写 evidence 并给一组 examples（每项 input 和 expect，平台逐条跑；一条正常路径、几条边界），只能人判就写 judgment 并写清理由。expect 是命令在这份交付的干净副本里打出来的整段 stdout：命令打印绝对路径、时间、临时目录这种每次都变的内容时，把 input 改成只打印稳定部分（例如 `cmd >/dev/null; echo exit=$?`），不要写“包含”或一句描述。平台会按新要求重新复核；不要改实现。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -388,8 +389,8 @@ export const GATE_TOOLS = Object.freeze([
           items: {
             type: 'object',
             properties: {
-              input: { type: 'string', maxLength: 200 },
-              expect: { type: 'string', maxLength: 200 },
+              input: { type: 'string', maxLength: MAX_EXAMPLE_FIELD },
+              expect: { type: 'string', maxLength: MAX_EXAMPLE_FIELD },
             },
             required: ['input', 'expect'],
             additionalProperties: false,
@@ -497,6 +498,49 @@ const checkOnDelivery = command => {
   return { exit: result.status, output: output.slice(-CHECK_OUTPUT_LIMIT) }
 }
 
+// 交回时按契约例子自查：复核会在干净副本里原样跑同一组例子。
+// 只回显、不拒收——例子本身写错时由规划师改，执行官不该为了对上例子去改契约或绕开实现。
+const EXAMPLE_TIMEOUT_MS = 20_000
+const EXAMPLE_LIMIT = 200
+const EXAMPLE_RUN_LIMIT = 8
+const normalizedExampleOutput = value => String(value ?? '').replace(/\r\n/g, '\n').trim()
+
+const contractExampleCheck = claimedIds => {
+  const context = gateContextOf()
+  if (context === null) return { ran: 0, mismatches: [] }
+  const wanted = new Set(claimedIds)
+  const mismatches = []
+  let ran = 0
+  for (const requirement of context.requirements) {
+    const examples = Array.isArray(requirement?.examples) ? requirement.examples : []
+    if (examples.length === 0) continue
+    if (wanted.size > 0 && !wanted.has(requirement.id)) continue
+    for (const example of examples) {
+      if (ran >= EXAMPLE_RUN_LIMIT) return { ran, mismatches }
+      const input = String(example?.input ?? '').trim()
+      const expect = normalizedExampleOutput(example?.expect)
+      if (input === '') continue
+      ran += 1
+      const result = spawnSync('sh', ['-c', input], {
+        cwd: process.cwd(),
+        timeout: EXAMPLE_TIMEOUT_MS,
+        encoding: 'utf8',
+        maxBuffer: 4 * 1024 * 1024,
+      })
+      if (result.error !== undefined || result.status === null) continue
+      const actual = normalizedExampleOutput(result.stdout)
+      if (actual === expect) continue
+      mismatches.push({
+        id: requirement.id,
+        input,
+        expect: expect.slice(0, EXAMPLE_LIMIT),
+        actual: actual.slice(0, EXAMPLE_LIMIT),
+      })
+    }
+  }
+  return { ran, mismatches }
+}
+
 const toolFailure = (id, text) => reply(id, { content: [{ type: 'text', text }], isError: true })
 const toolOk = (id, text, structuredContent) => reply(id, {
   content: [{ type: 'text', text }],
@@ -535,6 +579,15 @@ const callTool = (id, params) => {
       const raw = Array.isArray(args.examples)
         ? args.examples
         : (args.input === undefined && args.expect === undefined ? [] : [{ input: args.input, expect: args.expect }])
+      // 存的必须是那条要原样跑的命令：截断后平台跑的是另一条命令，会判出假的“没做到”。
+      for (const item of raw) {
+        for (const field of ['input', 'expect']) {
+          const value = typeof item?.[field] === 'string' ? item[field].trim() : ''
+          if (value.length > MAX_EXAMPLE_FIELD) {
+            return toolFailure(id, `例子的 ${field} 太长（${value.length} 字，上限 ${MAX_EXAMPLE_FIELD}）：把长命令写进仓库里的脚本，例子只调用它。`)
+          }
+        }
+      }
       const examples = raw
         .map(item => ({ input: String(item?.input ?? '').trim().slice(0, 200), expect: String(item?.expect ?? '').trim().slice(0, 200) }))
         .filter(item => item.input !== '' && item.expect !== '')
@@ -588,6 +641,10 @@ const callTool = (id, params) => {
     // 平台会在交付副本里原样跑这些命令；shell 解析不了的那条永远跑不出结果，只会白退一轮。
     for (const item of checks) {
       const command = typeof item?.command === 'string' ? item.command.trim() : ''
+      // 平台存下的是这条命令本身；截断后再跑等于换了一条命令。超长就当场拒，并告诉它怎么变短。
+      if (command.length > MAX_CHECK_COMMAND) {
+        return toolFailure(id, `这条检查太长（${command.length} 字，上限 ${MAX_CHECK_COMMAND}）：把逻辑写进仓库里的脚本（例如 tools/check.sh），检查只调用它。`)
+      }
       const error = commandSyntaxErrorOf(command)
       if (error !== '') {
         return toolFailure(id, `这条检查命令写错了：「${command}」—— shell 说：${error}。平台跑不了它；引号、括号配平，改对再用同一条命令交回。`)
@@ -607,7 +664,19 @@ const callTool = (id, params) => {
         ].join('\n'))
       }
     }
-    return toolOk(id, `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}${checks.length === 0 ? '' : `（${checks.length} 条检查）`}`, { ok: true, kind: 'work' })
+    // 契约例子在这一份交付上先跑一遍：对不上通常说明输出和契约不一致，现在还能改。
+    const exampleCheck = contractExampleCheck([...claimed.map(item => clauseIdOf(item)), ...checks.map(item => clauseIdOf(item?.outcomeId))])
+    const exampleNote = exampleCheck.mismatches.length === 0
+      ? (exampleCheck.ran === 0 ? '' : `；契约例子 ${exampleCheck.ran}/${exampleCheck.ran} 对上`)
+      : [
+        `；契约例子 ${exampleCheck.mismatches.length} 条对不上：`,
+        ...exampleCheck.mismatches.slice(0, 3).map(item => (
+          `- [${item.id}] ${item.input}\n  期望：${item.expect || '（空）'}\n  实际：${item.actual || '（没有输出）'}`
+        )),
+        '能改实现的话，现在就把输出改对（交回以最后一次为准）；命令每次打印绝对路径、时间、临时目录这类内容时，把它改成只打印稳定部分。',
+        '如果例子本身写错了，不要为此改契约：照常交回，平台会把它交给规划师。',
+      ].join('\n')
+    return toolOk(id, `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}${checks.length === 0 ? '' : `（${checks.length} 条检查）`}${exampleNote}`, { ok: true, kind: 'work' })
   }
   const reason = String(args.reason ?? args.note ?? '').trim()
   if (reason === '') return toolFailure(id, '缺少 reason：请用一句话说明判定依据。')

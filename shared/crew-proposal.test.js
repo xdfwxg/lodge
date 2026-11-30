@@ -23,6 +23,21 @@ const proposal = over => ({
   ...over,
 })
 
+test('a plan with an over-long example is refused with the fix', () => {
+  const long = `node -e "${'x'.repeat(600)}"`
+  const result = normalizeCrewProposal(proposal({
+    contract: {
+      ...contract,
+      outcomes: [{
+        ...contract.outcomes[0],
+        acceptance: { kind: 'evidence', examples: [{ input: long, expect: 'ok' }] },
+      }],
+    },
+  }))
+  assert.match(result.error, /太长/)
+  assert.match(result.error, /脚本/)
+})
+
 test('a plan and crew normalize into bounded fields', () => {
   const result = normalizeCrewProposal({
     why: ' 先做最小版 ',

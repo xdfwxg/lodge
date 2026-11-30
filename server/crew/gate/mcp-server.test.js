@@ -23,6 +23,21 @@ test('the gate server lists the judgment tools and the planner rewind tool', () 
   assert.equal(GATE_TOOLS[0].inputSchema.required.includes('reason'), true)
 })
 
+test('a check command beyond the limit is refused with a way to shorten it', () => {
+  const tooLong = `node -e "${'x'.repeat(1200)}"`
+  const response = handleMessage({
+    jsonrpc: '2.0', id: 21, method: 'tools/call',
+    params: {
+      name: 'submit_work',
+      arguments: { summary: '交回', files: ['a.png'], checks: [{ outcomeId: 'c3', command: tooLong }] },
+    },
+  })
+  assert.equal(response.result.isError, true)
+  const text = response.result.content.map(item => item.text).join('\n')
+  assert.match(text, /太长/)
+  assert.match(text, /脚本/)
+})
+
 test('a check command may be long enough for a real comparison', () => {
   // 300 字会把像素级比对逼成“交不回来”；一条检查命令给到 1000 字。
   const long = `node -e "${'console.log(1);'.repeat(40)}"`
@@ -535,6 +550,63 @@ test('a PASS that misses a contract requirement is refused in the same turn', ()
     assert.notEqual(accepted.result.isError, true)
   } finally {
     process.chdir(previous)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('submit_work echoes contract examples that do not match the delivery', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-examples-'))
+  const cwd = process.cwd()
+  try {
+    mkdirSync(join(dir, '.crew'), { recursive: true })
+    writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
+      stage: 1,
+      requirements: [
+        { id: 'c1', statement: '打印 ok', examples: [{ input: 'printf "ok\\n"', expect: 'ok' }] },
+        { id: 'c2', statement: '打印 no', examples: [{ input: 'printf "no\\n"', expect: 'ok' }] },
+      ],
+    }))
+    process.chdir(dir)
+    const response = handleMessage({
+      jsonrpc: '2.0', id: 30, method: 'tools/call',
+      params: {
+        name: 'submit_work',
+        arguments: { summary: '交回', files: ['a.txt'], outcomes: ['c1', 'c2'] },
+      },
+    })
+    // 例子对不上不拦交回：例子可能本来就写错了，改它的是规划师。
+    assert.equal(response.result.isError, undefined)
+    const text = response.result.content.map(item => item.text).join('\n')
+    assert.match(text, /1 条对不上/)
+    assert.match(text, /\[c2\]/)
+    assert.match(text, /期望：ok/)
+    assert.match(text, /实际：no/)
+    assert.match(text, /交给规划师/)
+  } finally {
+    process.chdir(cwd)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('submit_work says so when the contract examples all match', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-examples-'))
+  const cwd = process.cwd()
+  try {
+    mkdirSync(join(dir, '.crew'), { recursive: true })
+    writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
+      stage: 1,
+      requirements: [{ id: 'c1', statement: '打印 ok', examples: [{ input: 'printf "ok\\n"', expect: 'ok' }] }],
+    }))
+    process.chdir(dir)
+    const response = handleMessage({
+      jsonrpc: '2.0', id: 31, method: 'tools/call',
+      params: { name: 'submit_work', arguments: { summary: '交回', files: ['a.txt'], outcomes: ['c1'] } },
+    })
+    assert.equal(response.result.isError, undefined)
+    const text = response.result.content.map(item => item.text).join('\n')
+    assert.match(text, /契约例子 1\/1 对上/)
+  } finally {
+    process.chdir(cwd)
     rmSync(dir, { recursive: true, force: true })
   }
 })

@@ -35,19 +35,45 @@ const idOf = (value, index) => {
 // - judgment：机器判不了，交给验收员按理由看。
 // 例子由规划师给（他离目标最近），命令仍由执行官给（他离代码最近）。
 export const MAX_EXAMPLES = 4
+// 例子的 input 也是一条要原样跑的命令：200 字装不下一次像素比对或一条管道，
+// 而截断后的命令平台照样会拿去跑，只会判出一个假的“没做到”。上限只留这一份。
+export const MAX_EXAMPLE_FIELD = 500
 
 const exampleOf = item => {
-  const input = text(item?.input, 200)
-  const expect = text(item?.expect, 200)
+  const input = text(item?.input, MAX_EXAMPLE_FIELD)
+  const expect = text(item?.expect, MAX_EXAMPLE_FIELD)
   return input === '' || expect === '' ? null : { input, expect }
 }
 
+// 超出上限的字段要由调用方当场拒收，而不是让归一化悄悄截断。
+export const exampleTooLongOf = value => {
+  const raw = Array.isArray(value?.examples)
+    ? value.examples
+    : (value?.example === undefined ? [] : [value.example])
+  for (const item of raw) {
+    for (const field of ['input', 'expect']) {
+      const textValue = typeof item?.[field] === 'string' ? item[field].trim() : ''
+      if (textValue.length > MAX_EXAMPLE_FIELD) return { field, length: textValue.length }
+    }
+  }
+  return null
+}
+
+export const contractExampleTooLongOf = contract => {
+  for (const outcome of Array.isArray(contract?.outcomes) ? contract.outcomes : []) {
+    const tooLong = exampleTooLongOf(outcome?.acceptance)
+    if (tooLong !== null) return { id: String(outcome?.id ?? ''), ...tooLong }
+  }
+  return null
+}
+
+// 真房：规划师写成 `contains "hello lodge"\nexit=0`——把“包含”当成平台语法，永远对不上。
 // expect 必须是一条命令原样打出来的字，不是一句描述。
 // 真房：规划师写了「…均存在」「退出码 0」，平台拿命令的输出去比，永远对不上，
 // 于是把一份对的交付判成错的。这不是语义判断，是形状：描述句和状态说明一眼就能认出来。
 // 只认明确写着“状态”的说法；不以句号收尾判——命令真的会打印中文句子（真房：检查输出就是
 // “三张切片都在，尺寸正确。”），拿标点当证据会把一条对的例子判死。
-const PROSE_EXPECT = /退出码|均存在|应该是|应该为|^期望[:：]?/
+const PROSE_EXPECT = /退出码|均存在|应该是|应该为|^期望[:：]?|^contains\s/i
 export const proseExpectOf = expect => {
   const value = text(expect, 200)
   return value !== '' && PROSE_EXPECT.test(value) ? value : ''

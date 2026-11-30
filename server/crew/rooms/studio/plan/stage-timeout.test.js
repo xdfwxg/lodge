@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -322,5 +322,58 @@ test('running out of budget pauses the room, not just the round', async () => {
     store.db.close()
     rmSync(dataDir, { recursive: true, force: true })
     rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('a dispatch leaves the contract examples in the executor work copy', async () => {
+  // 交回时 gate 要按契约例子自查：例子得先放进执行官自己的副本里，
+  // 不然模型只能等复核判红，再把活推回规划师。
+  const ctx = setup()
+  const copy = mkdtempSync(join(tmpdir(), 'lodge-dispatch-copy-'))
+  registerWorkspaceProvider('test-dispatch-context', {
+    capabilities: () => ({}),
+    head: () => 'test-head',
+    manifest: () => [],
+  })
+  ctx.store.updateRoom('room-1', current => {
+    current.workspace = { provider: 'test-dispatch-context' }
+    current.worktrees = { worker: copy, 'worker-2': copy }
+    return { events: [] }
+  })
+  ctx.store.updateRound('room-1', current => {
+    current.plan = {
+      contract: {
+        outcomes: [{
+          id: 'c1',
+          statement: '打印 ok',
+          acceptance: { kind: 'evidence', examples: [{ input: 'printf "ok\\n"', expect: 'ok' }] },
+        }],
+      },
+    }
+    current.stages = [{ title: '实现', kind: 'deliverable', state: 'active', clauseIds: ['c1'] }]
+    return { events: [] }
+  })
+  try {
+    const starter = createStageStarter({
+      store: ctx.store,
+      roomId: 'room-1',
+      emit: () => {},
+      handoff: { trigger: async () => ({ id: 'a-context' }) },
+      integrate: async () => {},
+      enqueue: task => task(),
+    })
+    await starter.startStage(ctx.store.readRoom('room-1'), 0, { only: ['worker'], beat: { attempt: 1 } })
+    const context = JSON.parse(readFileSync(join(copy, '.crew', 'gate-context.json'), 'utf8'))
+    assert.equal(context.stage, 0)
+    assert.deepEqual(context.requirements, [{
+      id: 'c1',
+      statement: '打印 ok',
+      examples: [{ input: 'printf "ok\\n"', expect: 'ok' }],
+    }])
+  } finally {
+    ctx.store.db.close()
+    rmSync(ctx.dataDir, { recursive: true, force: true })
+    rmSync(ctx.repo, { recursive: true, force: true })
+    rmSync(copy, { recursive: true, force: true })
   }
 })

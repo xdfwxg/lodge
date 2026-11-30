@@ -37,6 +37,26 @@ test('a work submission is the last valid submit_work call, and only that', () =
   assert.equal(workSubmissionOf([]), null)
 })
 
+test('a long check command is stored exactly as submitted, not cut', () => {
+  // 真房：交回时命令 370 字，这里按 300 截断，平台拿半条命令去跑、报语法错，
+  // 再把一份对的交付判成没做到。存下来的必须就是执行官交的那一条。
+  const command = `node -e "${'console.log(1);'.repeat(30)}" && node tools/check.mjs`
+  assert.ok(command.length > 300 && command.length < 1000)
+  const submission = workSubmissionOf([{
+    name: 'mcp__lodge_gate__submit_work',
+    input: JSON.stringify({ summary: '交了', files: ['a.txt'], checks: [{ outcomeId: 'c1', command }] }),
+  }])
+  assert.deepEqual(submission.checks, [{ outcomeId: 'c1', command }])
+})
+
+test('an example longer than the limit is refused instead of cut', () => {
+  const call = input => ({ name: 'mcp__lodge_gate__amend_acceptance', input: JSON.stringify(input) })
+  const long = `node -e "${'x'.repeat(600)}"`
+  const result = amendAcceptanceOf([call({ outcomeId: 'c1', kind: 'evidence', examples: [{ input: long, expect: 'ok' }] })])
+  assert.match(result.error, /太长/)
+  assert.match(result.error, /脚本/)
+})
+
 test('amending an example to a sentence is refused with the reason', () => {
   const call = input => ({ name: 'mcp__lodge_gate__amend_acceptance', input: JSON.stringify(input) })
   const prose = amendAcceptanceOf([call({

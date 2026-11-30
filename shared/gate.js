@@ -1,7 +1,7 @@
 import { judgmentFromGate } from './judgment.js'
 import { normalizeAskDecision } from './decision.js'
 import { normalizeCrewProposal } from './crew-proposal.js'
-import { clauseIdOf, evidenceExamplesOf, proseExpectOf } from './contract.js'
+import { MAX_EXAMPLE_FIELD, clauseIdOf, evidenceExamplesOf, exampleTooLongOf, proseExpectOf } from './contract.js'
 
 // 房间内置工具只用这一个 MCP 服务；规划和验收拿它提交判定，不拿外部工具。
 export const GATE_SERVER_NAME = 'lodge_gate'
@@ -15,6 +15,10 @@ export const GATE_TOOL_NAMES = Object.freeze({
   ask_decision: 'ask',
   ask_question: 'question',
 })
+
+// 检查命令的长度上限只有这一份：工具 schema、交回时的校验、落库的归一化都用它。
+// 以前 schema 写 1000、这里切 300：工具收下的命令被截断后存进证据，平台拿去跑的是半条命令。
+export const MAX_CHECK_COMMAND = 1000
 
 const REWIND_TOOL = 'rewind_stage'
 const STOP_TOOL = 'stop_round'
@@ -151,7 +155,7 @@ export const workSubmissionOf = calls => {
     const checks = []
     for (const item of Array.isArray(input.checks) ? input.checks : []) {
       const outcomeId = typeof item?.outcomeId === 'string' ? clauseIdOf(item.outcomeId) : ''
-      const command = typeof item?.command === 'string' ? item.command.trim().slice(0, 300) : ''
+      const command = typeof item?.command === 'string' ? item.command.trim().slice(0, MAX_CHECK_COMMAND) : ''
       if (outcomeId === '' || command === '') continue
       const key = `${outcomeId}\n${command}`
       if (seen.has(key)) continue
@@ -202,6 +206,14 @@ export const amendAcceptanceOf = calls => {
     const outcomeId = String(input.outcomeId ?? '').trim().slice(0, 40)
     if (outcomeId === '') return { error: '缺少 outcomeId：要改契约里的哪条要求' }
     if (input.kind === 'evidence') {
+      const tooLong = exampleTooLongOf({
+        examples: Array.isArray(input.examples)
+          ? input.examples
+          : (input.input === undefined && input.expect === undefined ? [] : [{ input: input.input, expect: input.expect }]),
+      })
+      if (tooLong !== null) {
+        return { error: `例子的 ${tooLong.field} 太长（${tooLong.length} 字，上限 ${MAX_EXAMPLE_FIELD}）：把长命令写进仓库里的脚本，例子只调用它` }
+      }
       const examples = evidenceExamplesOf({
         examples: Array.isArray(input.examples)
           ? input.examples

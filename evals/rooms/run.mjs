@@ -10,7 +10,7 @@ import { memoryKeyFor } from '../../server/crew/memory.js'
 import { scratchRoot } from '../../server/crew/workspace/git.js'
 import { isTempDeleteApproval } from './approvals.mjs'
 import { compareRuns } from './compare.mjs'
-import { rowOutcome } from './row-outcome.mjs'
+import { rowOutcome, stopKeyOf } from './row-outcome.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const args = process.argv.slice(2)
@@ -48,12 +48,29 @@ if (memories.some(mode => !['off', 'seeded'].includes(mode))) {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
+// 开发服务器只接受带动作令牌的写请求；知道令牌就带上，不知道会在建房时 403。
+const actionToken = typeof process.env.LODGE_ACTION_TOKEN === 'string' && process.env.LODGE_ACTION_TOKEN.trim() !== ''
+  ? process.env.LODGE_ACTION_TOKEN.trim()
+  : null
+
 const json = async (url, options = {}) => {
-  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(30_000) })
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      ...(options.headers ?? {}),
+      ...(actionToken === null ? {} : { 'x-lodge-action': actionToken }),
+    },
+    signal: AbortSignal.timeout(30_000),
+  })
   const body = await response.text()
   let parsed = null
   try { parsed = body === '' ? null : JSON.parse(body) } catch {}
-  if (!response.ok) throw new Error(`${response.status} ${url}: ${body.slice(0, 300)}`)
+  if (!response.ok) {
+    if (body.includes('只能从 Lodge 窗口发起')) {
+      throw new Error(`${response.status} ${url}: 开发服务器要动作令牌；把 dev 日志里的 LODGE_ACTION_TOKEN 传给 npm run eval:rooms`)
+    }
+    throw new Error(`${response.status} ${url}: ${body.slice(0, 300)}`)
+  }
   return parsed
 }
 
@@ -204,19 +221,23 @@ const roomDone = room => (
 )
 // 只有 completed 才算交付；rejected/failed/stopped 只是等待结束，不是成功。
 const roomCompleted = room => room.state === 'idle' && room.workRound?.status === 'completed'
-const roomStopped = room => (
-  ['paused', 'stopped', 'archived'].includes(room.state) ||
+// 房间此刻亮出的“要人管”的信号；可撤销的那几种（复核中、签收）不算停。
+const roomStop = room => {
+  if (room === null) return null
+  if (['paused', 'stopped', 'archived'].includes(room.state)) return { kind: 'state', stage: room.state }
   // 房间亮出一张要人点的卡（并行卡住、交接失败、复核没结果）：无人看着时这就是停下。
-  room.needsYou !== null && room.needsYou !== undefined && room.needsYou.actionable !== false ||
-  room.blocked !== null && room.blocked !== undefined ||
-  room.mergeConflict !== null && room.mergeConflict !== undefined ||
-  (typeof room.openQuestion === 'string' && room.openQuestion.trim() !== '') ||
-  room.pendingDecision?.status === 'open'
-)
+  if (room.needsYou !== null && room.needsYou !== undefined && room.needsYou.actionable !== false) return room.needsYou
+  if (room.blocked !== null && room.blocked !== undefined) return { kind: 'blocked', stage: room.blocked.stage ?? null }
+  if (room.mergeConflict !== null && room.mergeConflict !== undefined) return { kind: 'merge', stage: room.mergeConflict.stage ?? null }
+  if (typeof room.openQuestion === 'string' && room.openQuestion.trim() !== '') return { kind: 'question', stage: null }
+  if (room.pendingDecision?.status === 'open') return { kind: 'decision', stage: room.pendingDecision.stage ?? null }
+  return null
+}
 
 const waitForRoom = async roomId => {
   const deadline = Date.now() + timeoutMs
   let room = null
+  let lastStopKey = null
   while (Date.now() < deadline) {
     await sleep(3_000)
     let state = null
@@ -237,7 +258,11 @@ const waitForRoom = async roomId => {
       } catch {}
     }
     if (approvedTemp) continue
-    if (room !== null && (roomDone(room) || roomStopped(room))) return { room, timedOut: false }
+    if (room !== null && roomDone(room)) return { room, timedOut: false }
+    // 停因要连续两拍一致才算停下：平台内部的交接会短暂露出“待你处理”，下一拍自己就走了。
+    const key = stopKeyOf(roomStop(room))
+    if (key !== null && key === lastStopKey) return { room, timedOut: false }
+    lastStopKey = key
   }
   return { room, timedOut: true }
 }

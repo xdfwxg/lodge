@@ -16,6 +16,12 @@ npm run test:e2e   # 单房间端到端
 
 开发模式需要本机运行基座，默认 `http://127.0.0.1:8799`，可用 `CREW_BASE_URL` 覆盖。发布包会把基座打进去，用户不需要仓库或系统 Node。
 
+`npm run dev` 会给服务端生成一个动作令牌并打印一行 `LODGE_ACTION_TOKEN <uuid>`：写请求不带它会被 403 拒绝（模拟桌面版“只能从窗口点”的边界）。本机脚本驱动开发服务器时把它传回去，例如真实评测：
+
+```bash
+LODGE_ACTION_TOKEN=<dev 日志里的 uuid> npm run eval:rooms
+```
+
 ## 桌面版
 
 Electron 壳只做三件事：启动 Lodge 服务、把同源 UI 装进窗口、寻找或启动基座。

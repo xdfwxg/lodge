@@ -1,7 +1,5 @@
 import { evidenceView } from '../../../../evidence.js'
 import * as log from '../../../../log.js'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { appendHandoffProjection } from '../../runtime/projection.js'
 import { reject } from '../../../../result.js'
 import { REVIEW_REMINDER, REVIEW_TIMEOUT } from '../../runtime/turn-utils.js'
@@ -13,7 +11,7 @@ import { evidenceChecksOf, runAcceptance, uncheckedOutcomesOf } from '../accepta
 import { runCheck } from '../../checks/runner.js'
 import { acceptanceCheck } from './checks/acceptance.js'
 import { settleReview } from './settle.js'
-import { CHECK_RED, CHECK_UNRUN, EXAMPLE_RED, needsVerifierOf } from '../proofs.js'
+import { CHECK_RED, CHECK_UNRUN, EXAMPLE_RED } from '../proofs.js'
 import { deliversProofOf, deliveryFactsOf, requiresProofOf } from '../acceptance.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
 import { existingTestChangesOf, protectedFilesOf } from '../../../../protected-files.js'
@@ -22,7 +20,7 @@ import { workspaceOf } from '../../runtime/workspace.js'
 import { ensureCopyAt } from '../../../../workspace/copies.js'
 import { ensurePreviews } from '../../delivery/previews.js'
 import { reviewState, verifierIds } from '../verifiers.js'
-import { coverageClausesOf } from '../coverage.js'
+import { writeGateContext } from '../gate-context.js'
 import { reviewGuidanceFor } from '../../../../orchestration/index.js'
 import { leadMemberOf, workerIds } from '../../../../room-members.js'
 import { activeDispatchAssignments } from '../../../../assignments.js'
@@ -404,16 +402,9 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     // 写错 clauseId 当场退回让模型补，不用等回合结束、房间再起一回合。
     try {
       const copyRoot = room.worktrees?.[verifier] ?? room.repoPath
-      if (typeof copyRoot === 'string' && copyRoot !== '') {
-        const dir = join(copyRoot, '.crew')
-        mkdirSync(dir, { recursive: true })
-        // 每条要求都带上“平台判得了吗”：判得了的不用验收员逐条复述，判不了的才要他写。
-        const acceptanceById = new Map((Array.isArray(acceptance) ? acceptance : []).map(item => [item.id, item]))
-        writeFileSync(join(dir, 'gate-context.json'), JSON.stringify({
-          stage: stageIndex,
-          requirements: coverageClausesOf({ room, stageIndex })
-            .map(item => ({ id: item.id, statement: item.statement, needsYou: needsVerifierOf(acceptanceById.get(item.id)) })),
-        }))
+      // 每条要求都带上“平台判得了吗”：判得了的不用验收员逐条复述，判不了的才要他写。
+      if (!writeGateContext({ path: copyRoot, room, stageIndex, acceptance })) {
+        throw new Error('gate-context 写不进去')
       }
     } catch (error) {
       // 门禁靠这份文件在回合内核对覆盖表；写不进去时不拦复核（平台仍会按当前契约验覆盖），
