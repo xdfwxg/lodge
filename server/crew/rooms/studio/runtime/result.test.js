@@ -8,14 +8,15 @@ import { registerWorkspaceProvider } from '../../../workspace/index.js'
 import { createResultMarker } from './result.js'
 
 let providerCount = 0
-const providerFor = (source, { vcs = 'git', manifest = null, headThrows = false, changes = null, revertPaths = null } = {}) => {
+const providerFor = (source, { vcs = 'git', manifest = null, headThrows = false, changes = null, revertPaths = null, candidate = false, submit = null } = {}) => {
   const id = `test-result-${(providerCount += 1)}`
   registerWorkspaceProvider(id, {
-    capabilities: () => ({ candidate: false, vcs }),
+    capabilities: () => ({ candidate, vcs }),
     changes: changes ?? (async () => ({ files: ['src/export.js'], diff: 'diff', status: '' })),
     head: headThrows ? () => { throw new Error('fatal: not a git repository') } : () => 'head',
     ...(typeof manifest === 'function' ? { manifest } : {}),
     ...(typeof revertPaths === 'function' ? { revertPaths } : {}),
+    ...(typeof submit === 'function' ? { submit } : {}),
     isolatedCopy: () => {
       const root = mkdtempSync(join(tmpdir(), 'lodge-result-copy-'))
       const path = join(root, 'repo')
@@ -56,6 +57,10 @@ const setup = (proof, options = {}) => {
     readAssignments: () => [],
     appendMessage: (_roomId, message) => { messages.push({ ...message, seq: messages.length + 1 }); return messages.at(-1) },
     appendEvent: () => {},
+    updateRound: (_roomId, mutate) => {
+      const change = mutate(room)
+      return change === null ? null : room
+    },
   }
   const marker = createResultMarker({
     store,
@@ -291,4 +296,16 @@ test('a resubmission after a rejection is re-reviewed as a recheck, even on the 
   } finally {
     rmSync(ctx.source, { recursive: true, force: true })
   }
+})
+
+test('a delivery whose candidate cannot be committed stops before review', async () => {
+  // 真房：工作副本的 git 写不进去（index.lock 被拒），候选没提交成；
+  // 平台仍记录了“结果已经好了”，验收员在复核副本里只看到改动前的内容，白退一轮。
+  const ctx = setup({ entry: 'node ok.mjs', steps: [] }, {
+    candidate: true,
+    submit: () => { throw new Error("fatal: Unable to create '.git/worktrees/worker/index.lock': Operation not permitted") },
+  })
+  await ctx.marker.markResultReady(ctx.room, 0, 't-unfixed', { files: ['src/export.js'] }, 'done', 'executor')
+  assert.equal(ctx.messages.some(message => message.kind === 'evidence'), false)
+  assert.equal(ctx.room.blocked?.reason, 'unfixed')
 })

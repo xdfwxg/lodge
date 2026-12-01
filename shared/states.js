@@ -206,6 +206,8 @@ export const BLOCKED_REASON = Object.freeze({
   'check-stuck': 'check-stuck',
   // 这一步已经退回三次：重做预算用完，停下来问人。
   'rework-budget': 'rework-budget',
+  // 交付没能提交成候选（工作副本的 git 写不进去）：没有可复核的那一份。
+  unfixed: 'unfixed',
 })
 
 export const PLANNER_DECISION_KIND = Object.freeze({

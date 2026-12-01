@@ -180,6 +180,14 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
       }
     } catch (error) {
       systemNotice({ store, roomId, text: '这一步的结果没能固定下来；待处理。', error })
+      // 结果没固定住就没有可复核的那一份：送审只会让验收员看到空副本，再白退一轮。
+      // 停在可读的原因上，等重试或退回；这一步不记录结果、也不发起复核。
+      store.updateRound?.(roomId, current => {
+        if (!Array.isArray(current.stages) || current.stages[stageIndex] === undefined) return null
+        current.blocked = { stage: stageIndex, reason: BLOCKED_REASON.unfixed, memberId, at: Date.now() }
+        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON.unfixed } }] }
+      })
+      return
     }
     let head = null
     if (repoPath !== null && typeof provider.head === 'function') {
