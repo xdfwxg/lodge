@@ -17,6 +17,11 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
   // 合并、集成验收都串行执行，避免多个回合同时动集成 worktree。
   const enqueue = task => {
     chain = chain.then(task).catch(error => {
+      // 基座旧了不会自己变好：说清是哪件事、下一步做什么，不再当成临时故障反复重试。
+      if (error?.code === 'base-outdated') {
+        systemNotice({ store, roomId, text: '这一步合不进去：后台服务比应用旧，缺一项它要用的能力。更新并重启后台服务后，再让它继续。', error })
+        return
+      }
       systemNotice({ store, roomId, text: '合改动时出了点问题；待处理。', error })
     })
     return chain

@@ -254,9 +254,11 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
       const config = await client.config()
       return {
         skillsLibrary: config?.features?.skillsLibrary === true,
+        // 执行房要用受控 git：旧的后台服务没有这个端点，建房时就应当失败快一点。
+        sandboxGit: typeof client.sandboxGitAvailable === 'function' ? await client.sandboxGitAvailable() : true,
       }
     } catch {
-      return { skillsLibrary: false }
+      return { skillsLibrary: false, sandboxGit: true }
     }
   }
 

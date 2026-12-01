@@ -105,6 +105,13 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       return fail('conflict', 'Lodge 服务的技能库还没打开；先打开技能库，或去掉成员技能')
     }
   }
+  // 执行房要用受控 git 和后台的边界：后台服务旧了就在建房这一步说清，不让房间跑起来再空等。
+  if (roomType === 'studio' && typeof engine.features === 'function') {
+    const features = await engine.features()
+    if (features?.sandboxGit === false) {
+      return fail('conflict', '后台服务比应用旧，缺执行要用的能力；更新并重启后台服务后再建房间')
+    }
+  }
 
   // 进入执行时沿用聊天室的真实文件夹；聊天室自己的临时目录不搬过去，执行换一份干净的工作区。
   const chatFolder = intoRoom !== null && intoRoom.workspace?.provider !== 'plain' && typeof intoRoom.sourceRepo === 'string'

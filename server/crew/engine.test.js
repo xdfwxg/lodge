@@ -209,11 +209,11 @@ test('member skills cross the engine port as base skill names', async () => {
 
 test('feature switches come from the base config and fail closed', async () => {
   const on = createEngine({ client: { config: async () => ({ features: { skillsLibrary: true } }) } })
-  assert.deepEqual(await on.features(), { skillsLibrary: true })
+  assert.deepEqual(await on.features(), { skillsLibrary: true, sandboxGit: true })
   const off = createEngine({ client: { config: async () => ({ features: {} }) } })
-  assert.deepEqual(await off.features(), { skillsLibrary: false })
+  assert.deepEqual(await off.features(), { skillsLibrary: false, sandboxGit: true })
   const broken = createEngine({ client: { config: async () => { throw new Error('offline') } } })
-  assert.deepEqual(await broken.features(), { skillsLibrary: false })
+  assert.deepEqual(await broken.features(), { skillsLibrary: false, sandboxGit: true })
 })
 
 test('cancelling a queued room message reports whether it was still there', async () => {

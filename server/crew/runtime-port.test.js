@@ -220,7 +220,7 @@ test('failure results are explicit and createRoom cleans up a half-created group
   await assert.rejects(() => engine.answerCard({ sessionRef: 't1', requestId: 'r1', behavior: 'maybe' }), /allow/)
   await assert.rejects(() => engine.answerCard({ sessionRef: 't1', requestId: 'r1', behavior: 'answer', message: ' ' }), /答案/)
   assert.deepEqual(await engine.answerCard({ sessionRef: 't1', requestId: 'r1', behavior: 'allow' }), { ok: true })
-  assert.deepEqual(await engine.features(), { skillsLibrary: false })
+  assert.deepEqual(await engine.features(), { skillsLibrary: false, sandboxGit: true })
   await assert.rejects(() => engine.createRoom({ name: 'x', goal: 'g', members: ['b1'], cwd: '/tmp', leadId: 'b1' }), /setup down/)
   assert.deepEqual(calls.filter(item => item.deleteGroup === 'g2'), [{ deleteGroup: 'g2' }])
 })

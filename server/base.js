@@ -260,10 +260,32 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
       if (answer.status === 0) {
         throw new Error(`base 同步请求失败：${String(answer.error ?? '连不上')}`)
       }
+      if (answer.status === 404) {
+        // 基座比产品旧：这个端点不存在是部署事实，不是临时故障——重试一万次也不会变。
+        throw Object.assign(
+          new Error('基座版本比产品旧：没有 /api/sandbox/git；重建并重启基座后再继续'),
+          { code: 'base-outdated', status: 404 },
+        )
+      }
       if (answer.status < 200 || answer.status >= 300) {
         throw failure({ status: answer.status }, '/api/sandbox/git', String(answer.body ?? answer.error ?? ''))
       }
       return JSON.parse(answer.body === '' ? 'null' : answer.body)
+    },
+
+    // 受控 git 在不在：404 说明后台服务比应用旧，这是部署事实，建执行房之前就要拦。
+    sandboxGitAvailable: async () => {
+      try {
+        const response = await fetch(new URL('/api/sandbox/git', baseUrl), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+          signal: AbortSignal.timeout(3_000),
+        })
+        return response.status !== 404
+      } catch {
+        return false
+      }
     },
 
     // 截图渲染：基座登记过的平台执行者；本机没有浏览器时回 {out: null}。
