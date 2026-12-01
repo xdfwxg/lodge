@@ -8,8 +8,8 @@
 use mxc_sdk::v1::configs::SeatbeltConfig;
 use mxc_sdk::v1::{
     spawn_with_extended_options, ContainerRequest, Containment, FilesystemPolicy, NetworkAction,
-    NetworkEgressPolicy, NetworkPeerPolicy, NetworkPolicy, NetworkPortPolicy, NetworkProtocol,
-    NetworkRuntimeConfig, NetworkRulePolicy, SpawnExtendedOptions, SpawnStdio, UiPolicy,
+    NetworkEgressPolicy, NetworkPolicy, NetworkRuntimeConfig, SpawnExtendedOptions, SpawnStdio,
+    UiPolicy,
 };
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
@@ -52,7 +52,7 @@ pub fn available() -> bool {
 }
 
 /// 把 `Command` 换成 `current_exe --mxc-exec <request.json>`。
-pub fn apply(sandbox: &TurnSandbox, mut command: Command) -> Result<Command, String> {
+pub fn apply(sandbox: &TurnSandbox, command: Command) -> Result<Command, String> {
     let inner = command.as_std();
     let program = inner.get_program().to_string_lossy().to_string();
     let args: Vec<String> = inner
@@ -75,7 +75,7 @@ pub fn apply(sandbox: &TurnSandbox, mut command: Command) -> Result<Command, Str
         })
         .collect();
 
-    let mut request = MxcExecRequest {
+    let request = MxcExecRequest {
         command_line: command_line(&program, &args),
         cwd,
         env,
@@ -128,23 +128,23 @@ fn use_mxc_policy() -> bool {
 
 #[cfg(target_os = "macos")]
 fn profile_override(sandbox: &TurnSandbox) -> Option<String> {
-    Some(super::seatbelt::render(
-        sandbox.writable(),
-        sandbox.read_deny(),
-        sandbox.read_allow(),
-        sandbox.read_ancestors(),
-        sandbox.scratch_deny(),
-        sandbox.scratch_allow(),
-        sandbox.git_deny(),
-        sandbox.late_allow(),
-        sandbox.network(),
-        sandbox.local_ports(),
-        sandbox.unix_bind(),
-        sandbox.mach_register(),
-        sandbox.late_allow_ancestors(),
-        sandbox.broad_mach(),
-        sandbox.denial_tag(),
-    ))
+    Some(super::seatbelt::render(super::seatbelt::RenderInputs {
+        writable: sandbox.writable(),
+        read_deny: sandbox.read_deny(),
+        read_allow: sandbox.read_allow(),
+        read_ancestors: sandbox.read_ancestors(),
+        scratch_deny: sandbox.scratch_deny(),
+        scratch_allow: sandbox.scratch_allow(),
+        git_deny: sandbox.git_deny(),
+        late_allow: sandbox.late_allow(),
+        network: sandbox.network(),
+        local_ports: sandbox.local_ports(),
+        unix_bind: sandbox.unix_bind(),
+        mach_register: sandbox.mach_register(),
+        late_allow_ancestors: sandbox.late_allow_ancestors(),
+        broad_mach: sandbox.broad_mach(),
+        denial_tag: sandbox.denial_tag(),
+    }))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -357,8 +357,9 @@ fn run_mxc(mxc: ContainerRequest) -> i32 {
             STOP.store(true, Ordering::SeqCst);
         }
         unsafe {
-            libc::signal(libc::SIGTERM, stop as libc::sighandler_t);
-            libc::signal(libc::SIGINT, stop as libc::sighandler_t);
+            let handler = stop as extern "C" fn(libc::c_int) as libc::sighandler_t;
+            libc::signal(libc::SIGTERM, handler);
+            libc::signal(libc::SIGINT, handler);
         }
         let parent = unsafe { libc::getppid() };
         loop {

@@ -182,6 +182,20 @@ test('the result card repeats what the boundary actually blocked', async () => {
   assert.equal(copyIssueOf(text(tree)), null)
 })
 
+test('the details offer the repro bundle only when the caller can download it', async () => {
+  const { DeliveryCard } = await load()
+  const base = {
+    name: '设置页保存',
+    stages: [],
+    changedFiles: [],
+  }
+  const without = render(DeliveryCard({ delivery: base }))
+  assert.doesNotMatch(text(without), /下载复现包/)
+  const withRepro = render(DeliveryCard({ delivery: base, onDownloadRepro: () => {} }))
+  assert.match(text(withRepro), /下载复现包/)
+  assert.equal(copyIssueOf(text(withRepro)), null)
+})
+
 test('a delivered result offers a rewind entry only when the caller can rewind', async () => {
   const { DeliveryCard } = await load()
   const delivery = {
@@ -229,7 +243,18 @@ test('cost reads as a number, a lower bound, or unknown', async () => {
   const unknown = render(DeliveryCard({
     delivery: { ...base, usage: { costMicroUsd: 0, costStatus: 'unknown' } },
   }))
-  assert.match(text(unknown), /费用未知/)
+  // 标签已经写“费用”，值只说未知，不重复。
+  // 标签已经写“费用”，值只说未知，不重复。
+  const costRowOf = node => {
+    if (node === null || typeof node !== 'object') return null
+    if (node.props?.className === 'crew-kv' && text(node).startsWith('费用')) return node
+    for (const child of node.children ?? []) {
+      const hit = costRowOf(child)
+      if (hit !== null) return hit
+    }
+    return null
+  }
+  assert.equal(text(costRowOf(unknown).children[1]), '未知')
   assert.doesNotMatch(text(unknown), /\$0\.0000/)
 })
 

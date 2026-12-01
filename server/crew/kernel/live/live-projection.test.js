@@ -27,6 +27,8 @@ test('a denial stays a system line and keeps what was blocked and the turn', () 
     meta: { kind: 'denial', operation: 'file-read-data', target: '/Users/x/.ssh/id_ed25519' },
   })
   assert.equal(stored.kind, 'system')
+  // 基座交的是事实；房间里的措辞来自 shared/denial-copy.js，一处定义。
+  assert.equal(stored.text, '被运行限制挡住：试过读 /Users/x/.ssh/id_ed25519')
   assert.equal(stored.turnId, 'turn-9')
   assert.equal(stored.meta.kind, 'denial')
   assert.equal(stored.meta.operation, 'file-read-data')

@@ -28,6 +28,9 @@ extraResources:
     to: runtimes
   - from: build/base-rs
     to: base-rs
+  # 首次启动跑一次能力基准要用的脚本、能力表和假引擎（和研究室同一套探针）。
+  - from: build/capability
+    to: app/base-rs
   - from: build/icon.png
     to: icon.png
 

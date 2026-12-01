@@ -958,6 +958,7 @@ mod tests {
         assert_eq!(submission_of("not json"), None);
     }
 
+    #[test]
     fn activity_says_what_the_tool_is_touching() {
         // 房间和界面靠这一步说“在跑什么”；只有工具名等于看不见。
         let bash = step_of("bash", r#"{"command":"cd /tmp && rm -rf vnl\nnpm test"}"#);

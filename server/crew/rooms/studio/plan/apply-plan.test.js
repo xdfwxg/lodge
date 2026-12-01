@@ -63,7 +63,12 @@ const setup = (instances = [
       return { ok: true }
     },
   }
-  const engine = { instances: async () => instances, ...engineOver }
+  // 真实基座总会交一份能力报告；测试默认给一份全绿的，个别用例再覆盖成“没检查过”。
+  const engine = {
+    instances: async () => instances,
+    readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: healthyReport(), sandboxBackend: 'seatbelt' }),
+    ...engineOver,
+  }
   const live = { startStage: async (_room, index) => { started.push(index) } }
   const applier = createPlanApplier({
     store,
@@ -225,8 +230,14 @@ test('a valid plan opens the crew and starts the first work stage', async () => 
   assert.deepEqual(ctx.room.workRound.boundary.steps, [{ index: 0, title: '实现', files: ['src/export.js'] }])
   assert.equal(ctx.room.workRound.boundary.reads, 'repo')
   assert.equal(ctx.room.workRound.boundary.network, 'proxy')
-  assert.equal(ctx.room.workRound.boundary.checked, false)
+  assert.equal(ctx.room.workRound.boundary.checked, true)
   assert.deepEqual(ctx.room.workRound.boundary.gaps, [])
+})
+
+const healthyReport = () => ({
+  backend: 'seatbelt',
+  version: 1,
+  profiles: { standard: { gaps: [] }, strict: { gaps: [] } },
 })
 
 const machineReport = backend => ({
@@ -261,13 +272,28 @@ test('a machine that cannot keep a hard guarantee stops before anyone is opened'
   assert.equal(ctx.room.workRound.boundary, undefined, '被拦下的方案不写边界')
 })
 
-test('a report from another backend is not used to block or to vouch', async () => {
+test('a machine that was never checked stops the plan instead of running blind', async () => {
   const ctx = setup(undefined, {
-    readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: machineReport('mxc'), sandboxBackend: 'seatbelt' }),
+    readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: null, sandboxBackend: 'seatbelt' }),
   })
   await ctx.applier('room-1', proposal())
-  assert.equal(ctx.room.members.filter(member => member.role === 'worker').length, 1)
-  assert.equal(ctx.room.workRound.boundary.checked, false)
+  assert.deepEqual(ctx.room.members.map(member => member.role), ['lead'])
+  assert.deepEqual(ctx.started, [])
+  assert.deepEqual(ctx.sent, [])
+  const notice = ctx.messages.find(message => message.kind === 'system' && /还没检查过/.test(message.text ?? ''))
+  assert.ok(notice, '时间线上要说清是没检查过')
+  assert.equal(ctx.room.workRound.openQuestion, '这台机器的保护还没检查过：检查完成后在这里回复继续。')
+  assert.equal(ctx.room.workRound.boundary, undefined)
+})
+
+test('freshness is the base health contract; the plan trusts the report it is handed', async () => {
+  // 后端是否相符由基座 health 判（不符时它交 null）。产品不再各判一遍，只消费这份事实。
+  const report = { backend: 'mxc', version: 1, profiles: { standard: { gaps: [] }, strict: { gaps: [] } } }
+  const ctx = setup(undefined, {
+    readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: report, sandboxBackend: 'seatbelt' }),
+  })
+  await ctx.applier('room-1', proposal())
+  assert.equal(ctx.room.workRound.boundary.checked, true)
   assert.deepEqual(ctx.room.workRound.boundary.gaps, [])
 })
 

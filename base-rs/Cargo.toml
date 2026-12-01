@@ -9,9 +9,15 @@ tokio = { version = "1", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 rusqlite = { version = "0.31", features = ["bundled"] }
-mxc-sdk = "1.1.0"
+# MXC 是实验后端（Windows 候选）：默认构建不带它；显式实验时用 --features mxc-sandbox。
+mxc-sdk = { version = "1.1.0", optional = true }
+
+[features]
+default = []
+mxc-sandbox = ["dep:mxc-sdk"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

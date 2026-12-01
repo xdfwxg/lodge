@@ -20,6 +20,9 @@
     "e2e/**/*.mjs",
     "electron/**/*.{js,mjs,cjs}"
   ],
+  "ignore": [
+    "build/**"
+  ],
   "ignoreExportsUsedInFile": true,
   "ignoreBinaries": [
     "pi"

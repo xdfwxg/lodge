@@ -109,8 +109,8 @@ try {
   assert.equal(denial.turnId, digest.digest.turnId, '拒绝归属这一回合')
   assert.equal(denial.meta.operation, 'file-read-data')
   assert.equal(denial.meta.target, secret)
-  assert.match(denial.text, /被运行限制挡住/)
-  assert.ok(denial.text.includes(secret), `事实要说清试过哪个路径：${denial.text}`)
+  // 基座只报事实（操作 + 路径）；房间里怎么说由产品层决定。
+  assert.equal(denial.text, `file-read-data ${secret}`)
   // 时间线只留数据层面的越界：引擎启动的系统探测不进来。
   for (const fact of denials) {
     assert.match(fact.meta.operation, /^(file|network|process)-/, `不是越界的事实进了时间线：${fact.text}`)

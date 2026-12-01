@@ -79,7 +79,7 @@ function ArtifactThumb({ roomId, artifact, onRead, onOpen }) {
 }
 
 // 交付是房间的最后一次发言：外壳与聊天结论卡一致，完整明细收在卡内。
-export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onKeepPromise = null, onDownload = null, onRead = null,
+export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onKeepPromise = null, onDownload = null, onDownloadRepro = null, onRead = null,
   onRewind = null,
 }) {
   const delivery = goalDelivery
@@ -150,7 +150,8 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
   const cost = usage === null
     ? ''
     : usage.costStatus === 'unknown'
-      ? '费用未知'
+      // 这一行左边已经写了“费用”，值不再重复这个词。
+      ? '未知'
       : usage.costStatus === 'partial' ? `至少 ${money}` : money
   const metrics = fileCount > 0 ? `${fileCount} 个文件` : ''
   const signoff = delivery.independenceLabel ?? ''
@@ -346,6 +347,11 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                 ? null
                 : h('div', { className: 'crew-kv' }, h('span', null, '复核方式'), h('span', null, signoff)))
             : null,
+          // 复现包是给排查和复核的 JSON：藏在详情里，不抢结果的位置。
+          onDownloadRepro === null
+            ? null
+            : h('div', { key: 'repro', className: 'studio-delivery-row' },
+              h('button', { type: 'button', className: 'crew-link', onClick: onDownloadRepro }, '下载复现包')),
           delivery.artifacts?.length > 0
             ? h('div', { className: 'crew-delivery-artifacts' },
               h('div', { className: 'studio-delivery-file-head' },

@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use sha2::Digest;
+
 /// 单文件上限：默认 512 MiB；声明可以收窄，但不能放开到无上限。
 pub const DEFAULT_FILE_BYTES: u64 = 512 * 1024 * 1024;
 pub const MIN_FILE_BYTES: u64 = 1024 * 1024;
@@ -457,6 +459,16 @@ impl TurnSandbox {
             Network::None => "none",
             Network::Open => "open",
         };
+        // 复现包：策略哈希按语义字段算，不哈希渲染出来的厂商规则；
+        // 探针事实只有一份（版本、内容哈希、结果），系统版本来自这台机器。
+        let mut capabilities = match crate::sandbox::capability::facts() {
+            serde_json::Value::Object(map) => map,
+            _ => serde_json::Map::new(),
+        };
+        capabilities.insert(
+            "gaps".to_string(),
+            crate::sandbox::capability::gaps(if self.strict { "strict" } else { "standard" }),
+        );
         serde_json::json!({
             "work": if self.work_writable { "read-write" } else { "read-only" },
             "scratch": "read-write",
@@ -464,11 +476,49 @@ impl TurnSandbox {
             "read": if self.strict { "allowlist" } else { "deny-list" },
             "limits": { "fileBytes": self.file_bytes, "processes": self.processes },
             "backend": crate::sandbox::backend(),
-            "capabilities": {
-                "gaps": crate::sandbox::capability::gaps(if self.strict { "strict" } else { "standard" }),
-            },
+            "osBuild": crate::platform::os_build(),
+            "policyHash": self.policy_hash(),
+            "capabilities": serde_json::Value::Object(capabilities),
             "sandbox": if crate::sandbox::enabled() { "on" } else { "off" },
         })
+    }
+
+    /// 语义策略：只描述这一回合能碰什么，不包含渲染后的 SBPL。
+    fn policy_facts(&self) -> serde_json::Value {
+        fn paths(list: &[std::path::PathBuf]) -> Vec<String> {
+            let mut values: Vec<String> = list.iter().map(|path| path.display().to_string()).collect();
+            values.sort();
+            values
+        }
+        let mut local_ports = self.local_ports.clone();
+        local_ports.sort();
+        local_ports.dedup();
+        let network = match &self.network {
+            Network::Proxy { .. } => "proxy",
+            Network::None => "none",
+            Network::Open => "open",
+        };
+        serde_json::json!({
+            "work": self.work.display().to_string(),
+            "workWritable": self.work_writable,
+            "writable": paths(&self.writable),
+            "readDeny": paths(&self.read_deny),
+            "readAllow": paths(&self.read_allow),
+            "scratchDeny": paths(&self.scratch_deny),
+            "scratchAllow": paths(&self.scratch_allow),
+            "gitDeny": paths(&self.git_deny),
+            "unixBind": paths(&self.unix_bind),
+            "network": network,
+            "localPorts": local_ports,
+            "strict": self.strict,
+            "limits": { "fileBytes": self.file_bytes, "processes": self.processes },
+        })
+    }
+
+    /// 本轮边界的稳定指纹：相同的语义输入得到同一个哈希，换网络或换工作副本就变。
+    pub fn policy_hash(&self) -> String {
+        let bytes = serde_json::to_vec(&self.policy_facts()).unwrap_or_default();
+        format!("{:x}", sha2::Sha256::digest(bytes))
     }
 
     #[cfg_attr(windows, allow(dead_code))]
@@ -968,6 +1018,48 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    // 复现包的指纹：同样的语义输入同一个哈希，换出网或换写权限就变；
+    // 它哈希的是我们的策略，不是渲染后的厂商规则。
+    #[test]
+    fn the_policy_hash_tracks_the_semantic_boundary() {
+        let root = temp_root("policy-hash");
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let inputs = |network: Network, writable: bool| TurnInputs {
+            turn_id: format!("policy-hash-{}", std::process::id()),
+            work: work.display().to_string(),
+            other_worktrees: Vec::new(),
+            base_dir: String::new(),
+            home: None,
+            network,
+            file_bytes: None,
+            processes: None,
+            strict: true,
+            allow_work_write: writable,
+            engine_binary: None,
+            mcp_reads: Vec::new(),
+            local_ports: Vec::new(),
+            session_home: None,
+        };
+        let proxied = TurnSandbox::plan(inputs(Network::Proxy { port: 8899 }, true)).unwrap();
+        let same = TurnSandbox::plan(inputs(Network::Proxy { port: 8899 }, true)).unwrap();
+        assert_eq!(proxied.policy_hash(), same.policy_hash(), "同样的输入同一个指纹");
+        assert_eq!(proxied.policy_hash().len(), 64, "sha256 十六进制");
+        let open = TurnSandbox::plan(inputs(Network::Open, true)).unwrap();
+        assert_ne!(proxied.policy_hash(), open.policy_hash(), "换出网就换指纹");
+        let read_only = TurnSandbox::plan(inputs(Network::Proxy { port: 8899 }, false)).unwrap();
+        assert_ne!(proxied.policy_hash(), read_only.policy_hash(), "换写权限就换指纹");
+        let grant = proxied.grant();
+        assert_eq!(grant["policyHash"], proxied.policy_hash());
+        assert!(grant["osBuild"].is_string() || grant["osBuild"].is_null());
+        assert_eq!(grant["capabilities"]["checked"], false, "测试环境没有能力报告");
+        drop(proxied);
+        drop(same);
+        drop(open);
+        drop(read_only);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     // 网关要回问基座：代理档里基座端口和被声明过的本地服务一样放行；
     // 严格档（读白名单）也走同一条网络规则，不然审批请求发不出去。
     #[test]
@@ -993,25 +1085,25 @@ mod tests {
         })
         .unwrap();
         assert!(plan.local_ports().contains(&8799));
-        let profile = seatbelt::render(
-            plan.writable(),
-            plan.read_deny(),
-            plan.read_allow(),
-            plan.read_ancestors(),
-            plan.scratch_deny(),
-            plan.scratch_allow(),
-            plan.git_deny(),
-            plan.late_allow(),
-            plan.network(),
-            plan.local_ports(),
-            plan.unix_bind(),
-            plan.mach_register(),
-            plan.late_allow_ancestors(),
-            plan.broad_mach(),
-            plan.denial_tag(),
-        );
-        assert!(profile.contains("(remote ip \"localhost:8899\")"), "代理档照旧只开代理");
-        assert!(profile.contains("(remote ip \"localhost:8799\")"), "基座端口也要能连回");
+        let profile = seatbelt::render(seatbelt::RenderInputs {
+            writable: plan.writable(),
+            read_deny: plan.read_deny(),
+            read_allow: plan.read_allow(),
+            read_ancestors: plan.read_ancestors(),
+            scratch_deny: plan.scratch_deny(),
+            scratch_allow: plan.scratch_allow(),
+            git_deny: plan.git_deny(),
+            late_allow: plan.late_allow(),
+            network: plan.network(),
+            local_ports: plan.local_ports(),
+            unix_bind: plan.unix_bind(),
+            mach_register: plan.mach_register(),
+            late_allow_ancestors: plan.late_allow_ancestors(),
+            broad_mach: plan.broad_mach(),
+            denial_tag: plan.denial_tag(),
+        });
+        assert!(profile.contains("(remote tcp \"localhost:8899\")"), "代理档照旧只开代理");
+        assert!(profile.contains("(remote tcp \"localhost:8799\")"), "基座端口也要能连回");
         drop(plan);
         std::fs::remove_dir_all(&root).ok();
     }
@@ -1090,23 +1182,23 @@ mod tests {
         let profile = plan.scratch().join("sandbox.sb");
         std::fs::write(
             &profile,
-            super::super::seatbelt::render(
-                plan.writable(),
-                plan.read_deny(),
-                plan.read_allow(),
-                plan.read_ancestors(),
-                plan.scratch_deny(),
-                plan.scratch_allow(),
-                plan.git_deny(),
-                plan.late_allow(),
-                plan.network(),
-                plan.local_ports(),
-                plan.unix_bind(),
-                plan.mach_register(),
-                plan.late_allow_ancestors(),
-                plan.broad_mach(),
-                plan.denial_tag(),
-            ),
+            super::super::seatbelt::render(seatbelt::RenderInputs {
+            writable: plan.writable(),
+            read_deny: plan.read_deny(),
+            read_allow: plan.read_allow(),
+            read_ancestors: plan.read_ancestors(),
+            scratch_deny: plan.scratch_deny(),
+            scratch_allow: plan.scratch_allow(),
+            git_deny: plan.git_deny(),
+            late_allow: plan.late_allow(),
+            network: plan.network(),
+            local_ports: plan.local_ports(),
+            unix_bind: plan.unix_bind(),
+            mach_register: plan.mach_register(),
+            late_allow_ancestors: plan.late_allow_ancestors(),
+            broad_mach: plan.broad_mach(),
+            denial_tag: plan.denial_tag(),
+        }),
         )
         .unwrap();
         let home = plan.scratch().join("home");
@@ -1202,23 +1294,23 @@ mod tests {
         let profile = plan.scratch().join("sandbox.sb");
         std::fs::write(
             &profile,
-            super::super::seatbelt::render(
-                plan.writable(),
-                plan.read_deny(),
-                plan.read_allow(),
-                plan.read_ancestors(),
-                plan.scratch_deny(),
-                plan.scratch_allow(),
-                plan.git_deny(),
-                plan.late_allow(),
-                plan.network(),
-                plan.local_ports(),
-                plan.unix_bind(),
-                plan.mach_register(),
-                plan.late_allow_ancestors(),
-                plan.broad_mach(),
-                plan.denial_tag(),
-            ),
+            super::super::seatbelt::render(seatbelt::RenderInputs {
+            writable: plan.writable(),
+            read_deny: plan.read_deny(),
+            read_allow: plan.read_allow(),
+            read_ancestors: plan.read_ancestors(),
+            scratch_deny: plan.scratch_deny(),
+            scratch_allow: plan.scratch_allow(),
+            git_deny: plan.git_deny(),
+            late_allow: plan.late_allow(),
+            network: plan.network(),
+            local_ports: plan.local_ports(),
+            unix_bind: plan.unix_bind(),
+            mach_register: plan.mach_register(),
+            late_allow_ancestors: plan.late_allow_ancestors(),
+            broad_mach: plan.broad_mach(),
+            denial_tag: plan.denial_tag(),
+        }),
         )
         .unwrap();
         let home = plan.scratch().join("home");
@@ -1320,23 +1412,23 @@ mod tests {
         let profile = plan.scratch().join("sandbox.sb");
         std::fs::write(
             &profile,
-            super::super::seatbelt::render(
-                plan.writable(),
-                plan.read_deny(),
-                plan.read_allow(),
-                plan.read_ancestors(),
-                plan.scratch_deny(),
-                plan.scratch_allow(),
-                plan.git_deny(),
-                plan.late_allow(),
-                plan.network(),
-                plan.local_ports(),
-                plan.unix_bind(),
-                plan.mach_register(),
-                plan.late_allow_ancestors(),
-                plan.broad_mach(),
-                plan.denial_tag(),
-            ),
+            super::super::seatbelt::render(seatbelt::RenderInputs {
+            writable: plan.writable(),
+            read_deny: plan.read_deny(),
+            read_allow: plan.read_allow(),
+            read_ancestors: plan.read_ancestors(),
+            scratch_deny: plan.scratch_deny(),
+            scratch_allow: plan.scratch_allow(),
+            git_deny: plan.git_deny(),
+            late_allow: plan.late_allow(),
+            network: plan.network(),
+            local_ports: plan.local_ports(),
+            unix_bind: plan.unix_bind(),
+            mach_register: plan.mach_register(),
+            late_allow_ancestors: plan.late_allow_ancestors(),
+            broad_mach: plan.broad_mach(),
+            denial_tag: plan.denial_tag(),
+        }),
         )
         .unwrap();
         // 和 apply 一样：严格档的 HOME 是回合里的一次性目录。

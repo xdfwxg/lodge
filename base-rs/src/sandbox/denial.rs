@@ -1,5 +1,5 @@
 //! 拒绝捕获：给 Seatbelt 的 deny 规则打上这一回合的标签，读本机的沙箱日志，
-//! 把“被运行限制挡住”变成房间里的一条事实。
+//! 把“被边界挡住”变成一条带回合身份的事实；房间里的措辞归产品层。
 //!
 //! 借的是 MXC `captureDenials` 的思路（规则打标 + `log stream` + 就绪/收尾 marker），
 //! 实现是自己的：它和 `profileOverride` 互斥，而我们 macOS 的规则正是走 override。
@@ -83,7 +83,12 @@ impl DenialWatch {
                         if !meaningful(&operation, &target, &home_task) {
                             continue;
                         }
-                        let text = describe(&operation, &target);
+                        // 基座只报事实：什么操作、碰了哪里。房间里的措辞归产品。
+                        let text = if target.is_empty() {
+                            operation.clone()
+                        } else {
+                            format!("{operation} {target}")
+                        };
                         if !seen.insert(text.clone()) || seen.len() > MAX_NOTICES {
                             continue;
                         }
@@ -221,33 +226,48 @@ fn meaningful(operation: &str, target: &str, home: &str) -> bool {
         if target.starts_with("/dev/") {
             return false;
         }
-        if !home.is_empty() && target == format!("{home}/.CFUserTextEncoding") {
+        // 卷根目录的条目（/.fseventsd、/mnt 这类）：引擎扫盘时的系统探测，不是用户数据。
+        if is_volume_entry(target) {
+            return false;
+        }
+        // 读 OS 偏好与缓存是引擎启动的固定动作（CFPreferences、语言环境）；
+        // 写这里仍然是真实的越界，照报。
+        if operation.starts_with("file-read") && under_os_state(target, home) {
             return false;
         }
         return true;
     }
-    operation.starts_with("network-") || operation.starts_with("process-exec")
+    if operation.starts_with("network-") {
+        // 目标是文件路径的是 unix socket（mDNS、元数据服务这类系统 IPC），不是出网。
+        return !target.starts_with('/');
+    }
+    operation.starts_with("process-exec")
 }
 
-fn describe(operation: &str, target: &str) -> String {
-    let verb = if operation.starts_with("file-read") {
-        "读"
-    } else if operation.starts_with("file-write") || operation.starts_with("file-create") {
-        "写"
-    } else if operation == "network-outbound" {
-        "连网"
-    } else if operation == "network-bind" {
-        "监听"
-    } else if operation.starts_with("process-exec") {
-        "启动"
-    } else {
-        operation
+/// 只剩一级的路径（`/mnt`、`/.fseventsd`）：卷根的扫描，不是文件数据。
+fn is_volume_entry(target: &str) -> bool {
+    let trimmed = target.trim_start_matches('/');
+    !trimmed.is_empty() && !trimmed.contains('/')
+}
+
+fn under_os_state(target: &str, home: &str) -> bool {
+    (!home.is_empty()
+        && (target == format!("{home}/.CFUserTextEncoding")
+            || target.starts_with(&format!("{home}/Library/Preferences/"))
+            || target.starts_with(&format!("{home}/Library/Caches/"))))
+        || under_temp_cache(target)
+}
+
+/// `$TMPDIR` 是 `.../T`；同级的 `.../C` 是系统服务的缓存（Spotlight 的 `mds` 等）。
+/// 引擎启动会读它，不是用户的活数据；写这里仍然是真实越界。
+fn under_temp_cache(target: &str) -> bool {
+    let Some(cache) = std::env::temp_dir().parent().map(|dir| dir.join("C")) else {
+        return false;
     };
-    if target.is_empty() {
-        format!("被运行限制挡住：试过{verb}")
-    } else {
-        format!("被运行限制挡住：试过{verb} {target}")
-    }
+    let cache = cache.to_string_lossy();
+    let normalized = target.strip_prefix("/private").unwrap_or(target);
+    let cache = cache.strip_prefix("/private").unwrap_or(&cache);
+    normalized == cache || normalized.starts_with(&format!("{cache}/"))
 }
 
 #[cfg(test)]
@@ -280,6 +300,28 @@ mod tests {
         assert!(!meaningful("mach-lookup", "com.apple.diagnosticd", "/Users/x"));
         assert!(!meaningful("file-write-data", "/dev/dtracehelper", "/Users/x"));
         assert!(!meaningful("file-read-data", "/Users/x/.CFUserTextEncoding", "/Users/x"));
+        assert!(!meaningful("file-read-data", "/Users/x/Library/Preferences/node.plist", "/Users/x"));
+        assert!(!meaningful("file-read-data", "/Users/x/Library/Caches/foo", "/Users/x"));
+        // 写 OS 偏好仍然是真实越界，不能跟着读一起被吞掉。
+        assert!(meaningful("file-write-data", "/Users/x/Library/Preferences/node.plist", "/Users/x"));
+        assert!(meaningful("file-write-data", "/Users/x/Library/Caches/foo", "/Users/x"));
+        // 卷根条目的扫描是系统探测。
+        assert!(!meaningful("file-read-metadata", "/.fseventsd", "/Users/x"));
+        assert!(!meaningful("file-read-metadata", "/mnt", "/Users/x"));
+        // 用户数据照旧。
+        assert!(meaningful("file-read-data", "/Users/x/notes.txt", "/Users/x"));
+        assert!(meaningful("file-read-data", "/etc/passwd", "/Users/x"));
+        // $TMPDIR 同级的系统缓存（Spotlight 的 mds）：读是系统管道，写仍是真实越界。
+        let cache = std::env::temp_dir().parent().unwrap().join("C/mds");
+        let cache = cache.to_string_lossy().to_string();
+        assert!(!meaningful("file-read-data", &cache, "/Users/x"));
+        assert!(meaningful("file-write-data", &cache, "/Users/x"));
+        // 工作目录在 $TMPDIR/T 下的临时仓库：读它仍然是真实访问。
+        let work = std::env::temp_dir().join("lodge-work/hello.txt");
+        assert!(meaningful("file-read-data", &work.to_string_lossy(), "/Users/x"));
+        // unix socket 是系统 IPC，不是出网。
+        assert!(!meaningful("network-outbound", "/private/var/run/mDNSResponder", "/Users/x"));
+        assert!(meaningful("network-outbound", "remote:1.2.3.4:443", "/Users/x"));
         // 数据被挡才是事实。
         assert!(meaningful("file-read-data", "/Users/x/.ssh/id_ed25519", "/Users/x"));
         assert!(meaningful("file-write-data", "/Users/x/other/repo/main.rs", "/Users/x"));

@@ -135,29 +135,50 @@ const BASE_RULES_TAIL: &str = r#"(allow ipc-posix-shm)
 (allow file-ioctl file-read-data file-write-data (require-all (literal "/dev/null") (vnode-type CHARACTER-DEVICE)))
 "#;
 
-pub fn render(
-    writable: &[PathBuf],
-    read_deny: &[PathBuf],
-    read_allow: &[PathBuf],
-    read_ancestors: &[PathBuf],
-    scratch_deny: &[PathBuf],
-    scratch_allow: &[PathBuf],
-    git_deny: &[PathBuf],
-    late_allow: &[PathBuf],
-    network: &Network,
-    local_ports: &[u16],
-    unix_bind: &[PathBuf],
-    mach_register: &[String],
-    late_allow_ancestors: &[PathBuf],
-    broad_mach: bool,
-    denial_tag: Option<&str>,
-) -> String {
+/// 一次渲染要的全部输入：命名传参，不再十几二十个位置参数各排一遍。
+pub struct RenderInputs<'a> {
+    pub writable: &'a [PathBuf],
+    pub read_deny: &'a [PathBuf],
+    pub read_allow: &'a [PathBuf],
+    pub read_ancestors: &'a [PathBuf],
+    pub scratch_deny: &'a [PathBuf],
+    pub scratch_allow: &'a [PathBuf],
+    pub git_deny: &'a [PathBuf],
+    pub late_allow: &'a [PathBuf],
+    pub network: &'a Network,
+    pub local_ports: &'a [u16],
+    pub unix_bind: &'a [PathBuf],
+    pub mach_register: &'a [String],
+    pub late_allow_ancestors: &'a [PathBuf],
+    pub broad_mach: bool,
+    pub denial_tag: Option<&'a str>,
+}
+
+pub fn render(inputs: RenderInputs<'_>) -> String {
+    let RenderInputs {
+        writable,
+        read_deny,
+        read_allow,
+        read_ancestors,
+        scratch_deny,
+        scratch_allow,
+        git_deny,
+        late_allow,
+        network,
+        local_ports,
+        unix_bind,
+        mach_register,
+        late_allow_ancestors,
+        broad_mach,
+        denial_tag,
+    } = inputs;
     let network_rules = match network {
         Network::Proxy { port } => {
-            let mut rules = format!("(deny network-outbound)\n(allow network-outbound (remote ip \"localhost:{port}\"))");
+            let mut rules = String::from("(deny network-outbound)");
+            rules.push_str(&localhost_rules(*port));
             for local in local_ports {
                 if *local != *port {
-                    rules.push_str(&format!("\n(allow network-outbound (remote ip \"localhost:{local}\"))"));
+                    rules.push_str(&localhost_rules(*local));
                 }
             }
             rules
@@ -272,6 +293,15 @@ fn tag_denies(profile: &str, tag: &str) -> String {
     out
 }
 
+/// 本机回环上放行一个端口。Seatbelt 的 `(remote ip "localhost:PORT")` 只匹配 IPv6，
+/// `(remote ip4 …)` 在真实引擎的连接形态下又不可靠；`(remote tcp "localhost:PORT")`
+/// 对 IPv4/IPv6（含 v4-mapped）都匹配，是真房验证过的那一种。
+/// 少了这条，引擎连本机代理/审批端点会被当成越界（真房：codex 直连 127.0.0.1 的出口代理，
+/// 模型请求全被挡，回合挂住）。
+fn localhost_rules(port: u16) -> String {
+    format!("\n(allow network-outbound (remote tcp \"localhost:{port}\"))")
+}
+
 /// 把已经拼好的命令搬进 sandbox-exec：`sandbox-exec -f <规则> -- <原命令...>`。
 /// 环境、工作目录、管道和进程组原样带过去；少了哪样，回合就会以另一种方式坏掉。
 pub fn wrap(command: Command, profile: &Path) -> Command {
@@ -317,23 +347,23 @@ mod tests {
     use super::*;
 
     fn sample(deny: Vec<PathBuf>, network: Network) -> String {
-        render(
-            &[PathBuf::from("/tmp/work")],
-            &deny,
-            &[],
-            &[],
-            &[PathBuf::from("/tmp/lodge-turns")],
-            &[PathBuf::from("/tmp/lodge-turns/turn-1")],
-            &[PathBuf::from("/tmp/work/.git")],
-            &[],
-            &network,
-            &[],
-            &[],
-            &[],
-            &[],
-            false,
-            None,
-        )
+        render(RenderInputs {
+            writable: &[PathBuf::from("/tmp/work")],
+            read_deny: &deny,
+            read_allow: &[],
+            read_ancestors: &[],
+            scratch_deny: &[PathBuf::from("/tmp/lodge-turns")],
+            scratch_allow: &[PathBuf::from("/tmp/lodge-turns/turn-1")],
+            git_deny: &[PathBuf::from("/tmp/work/.git")],
+            late_allow: &[],
+            network: &network,
+            local_ports: &[],
+            unix_bind: &[],
+            mach_register: &[],
+            late_allow_ancestors: &[],
+            broad_mach: false,
+            denial_tag: None,
+        })
     }
 
     #[test]
@@ -357,27 +387,52 @@ mod tests {
     }
 
     #[test]
+    fn the_proxy_port_is_reachable_over_ipv4_as_well_as_ipv6() {
+        // 真房回归：只写 localhost 时 Seatbelt 只放行 IPv6；codex 直连 127.0.0.1 的出口代理
+        // 被当成越界，模型请求全被挡，回合挂住。IPv4 必须单独放行。
+        let text = render(RenderInputs {
+            writable: &[PathBuf::from("/tmp/work")],
+            read_deny: &[],
+            read_allow: &[],
+            read_ancestors: &[],
+            scratch_deny: &[],
+            scratch_allow: &[],
+            git_deny: &[],
+            late_allow: &[],
+            network: &Network::Proxy { port: 8899 },
+            local_ports: &[8799],
+            unix_bind: &[],
+            mach_register: &[],
+            late_allow_ancestors: &[],
+            broad_mach: false,
+            denial_tag: None,
+        });
+        assert!(text.contains("(allow network-outbound (remote tcp \"localhost:8899\"))"));
+        assert!(text.contains("(allow network-outbound (remote tcp \"localhost:8799\"))"));
+    }
+
+    #[test]
     fn the_member_session_dir_is_allowed_after_the_base_dir_deny() {
         // 引擎的会话目录在基座数据目录里：先整片拒绝，再单独放开这一份。
         let base = PathBuf::from("/tmp/base");
         let session = PathBuf::from("/tmp/base/engines/bot-1");
-        let text = render(
-            &[PathBuf::from("/tmp/work")],
-            &[base.clone()],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[session.clone()],
-            &Network::Open,
-            &[],
-            &[],
-            &[],
-            &[],
-            false,
-            None,
-        );
+        let text = render(RenderInputs {
+            writable: &[PathBuf::from("/tmp/work")],
+            read_deny: &[base.clone()],
+            read_allow: &[],
+            read_ancestors: &[],
+            scratch_deny: &[],
+            scratch_allow: &[],
+            git_deny: &[],
+            late_allow: &[session.clone()],
+            network: &Network::Open,
+            local_ports: &[],
+            unix_bind: &[],
+            mach_register: &[],
+            late_allow_ancestors: &[],
+            broad_mach: false,
+            denial_tag: None,
+        });
         let deny = text
             .find("(deny file-read* file-write* (subpath \"/tmp/base\"))")
             .expect("the data dir is denied");
@@ -391,7 +446,7 @@ mod tests {
     fn the_network_rule_follows_the_plan() {
         let proxied = sample(Vec::new(), Network::Proxy { port: 4567 });
         assert!(proxied.contains("(deny network-outbound)"));
-        assert!(proxied.contains("(remote ip \"localhost:4567\")"));
+        assert!(proxied.contains("(remote tcp \"localhost:4567\")"));
 
         let open = sample(Vec::new(), Network::Open);
         assert!(open.contains("(allow network*)"));
@@ -400,26 +455,26 @@ mod tests {
 
     #[test]
     fn declared_local_services_are_reachable_without_opening_the_network() {
-        let text = render(
-            &[PathBuf::from("/tmp/work")],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &Network::Proxy { port: 8899 },
-            &[8897],
-            &[],
-            &[],
-            &[],
-            false,
-            None,
-        );
+        let text = render(RenderInputs {
+            writable: &[PathBuf::from("/tmp/work")],
+            read_deny: &[],
+            read_allow: &[],
+            read_ancestors: &[],
+            scratch_deny: &[],
+            scratch_allow: &[],
+            git_deny: &[],
+            late_allow: &[],
+            network: &Network::Proxy { port: 8899 },
+            local_ports: &[8897],
+            unix_bind: &[],
+            mach_register: &[],
+            late_allow_ancestors: &[],
+            broad_mach: false,
+            denial_tag: None,
+        });
         assert!(text.contains("(deny network-outbound)"));
-        assert!(text.contains("(remote ip \"localhost:8899\")"));
-        assert!(text.contains("(remote ip \"localhost:8897\")"));
+        assert!(text.contains("(remote tcp \"localhost:8899\")"));
+        assert!(text.contains("(remote tcp \"localhost:8897\")"));
     }
 
     #[test]
@@ -432,23 +487,23 @@ mod tests {
 
     #[test]
     fn only_declared_dirs_may_bind_a_unix_socket() {
-        let text = render(
-            &[PathBuf::from("/tmp/work")],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &Network::None,
-            &[],
-            &[PathBuf::from("/tmp/lodge-render")],
-            &[],
-            &[],
-            false,
-            None,
-        );
+        let text = render(RenderInputs {
+            writable: &[PathBuf::from("/tmp/work")],
+            read_deny: &[],
+            read_allow: &[],
+            read_ancestors: &[],
+            scratch_deny: &[],
+            scratch_allow: &[],
+            git_deny: &[],
+            late_allow: &[],
+            network: &Network::None,
+            local_ports: &[],
+            unix_bind: &[PathBuf::from("/tmp/lodge-render")],
+            mach_register: &[],
+            late_allow_ancestors: &[],
+            broad_mach: false,
+            denial_tag: None,
+        });
         assert!(text.contains("(allow network-bind (local unix-socket (subpath \"/tmp/lodge-render\")))"));
         // 只放开 unix socket：TCP 监听仍然一律不许。
         assert!(!text.contains("(allow network-bind (local ip"));
@@ -457,23 +512,23 @@ mod tests {
 
     #[test]
     fn only_declared_mach_prefixes_may_register() {
-        let text = render(
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &Network::None,
-            &[],
-            &[],
-            &["com.google.Chrome.".to_string()],
-            &[],
-            false,
-            None,
-        );
+        let text = render(RenderInputs {
+            writable: &[],
+            read_deny: &[],
+            read_allow: &[],
+            read_ancestors: &[],
+            scratch_deny: &[],
+            scratch_allow: &[],
+            git_deny: &[],
+            late_allow: &[],
+            network: &Network::None,
+            local_ports: &[],
+            unix_bind: &[],
+            mach_register: &["com.google.Chrome.".to_string()],
+            late_allow_ancestors: &[],
+            broad_mach: false,
+            denial_tag: None,
+        });
         assert!(text.contains("(allow mach-register (global-name-prefix \"com.google.Chrome.\"))"));
         assert!(!text.contains("(allow mach-register)"));
     }
@@ -481,7 +536,23 @@ mod tests {
     #[test]
     fn quotes_and_backslashes_cannot_break_out_of_a_rule() {
         let odd = PathBuf::from("/tmp/we\"ird\\name");
-        let text = render(&[odd], &[], &[], &[], &[], &[], &[], &[], &Network::Open, &[], &[], &[], &[], false, None);
+        let text = render(RenderInputs {
+            writable: &[odd],
+            read_deny: &[],
+            read_allow: &[],
+            read_ancestors: &[],
+            scratch_deny: &[],
+            scratch_allow: &[],
+            git_deny: &[],
+            late_allow: &[],
+            network: &Network::Open,
+            local_ports: &[],
+            unix_bind: &[],
+            mach_register: &[],
+            late_allow_ancestors: &[],
+            broad_mach: false,
+            denial_tag: None,
+        });
         assert!(text.contains("we\\\"ird\\\\name"));
     }
 }

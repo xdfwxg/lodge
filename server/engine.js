@@ -245,6 +245,17 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     }
   }
 
+  // 基座交回的三件事只有这一份解析：沙箱开关、能力报告（没有就是 null）、实际后端。
+  const baseFactsOf = base => ({
+    // 沙箱是显式事实：on / off（`LODGE_SANDBOX=off` 或平台不支持时是 off）。
+    sandbox: typeof base?.box === 'string' ? base.box : 'unknown',
+    // 报告的新鲜度由基座判（后端不符时基座自己交 null）；这里只做形状归一。
+    capabilities: base?.sandbox_capabilities !== null && typeof base?.sandbox_capabilities === 'object'
+      ? base.sandbox_capabilities
+      : null,
+    sandboxBackend: typeof base?.sandbox_backend === 'string' ? base.sandbox_backend : null,
+  })
+
   // 就绪事实只有这一份：和后台握手一次（配置 + 受控 git 端点），缓存成三态。
   // ok 以外的两种都是部署/连接事实，调用方据此在建房、开回合之前就停下并说清原因。
   //   ok         后台在线，且能力齐全
@@ -272,28 +283,21 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     }
     // 沙箱开没开、这台机器的保护检查过没有，都是基座的显式事实：
     // 工作室建房和交方案前就要读到同一份，不从声明的策略反推。
-    let sandbox = 'unknown'
-    let capabilities = null
-    let sandboxBackend = null
+    let facts = { sandbox: 'unknown', capabilities: null, sandboxBackend: null }
     if (typeof client.health === 'function') {
       try {
-        const base = await client.health()
-        sandbox = typeof base?.box === 'string' ? base.box : 'unknown'
-        capabilities = base?.sandbox_capabilities !== null && typeof base?.sandbox_capabilities === 'object'
-          ? base.sandbox_capabilities
-          : null
-        sandboxBackend = typeof base?.sandbox_backend === 'string' ? base.sandbox_backend : null
+        facts = baseFactsOf(await client.health())
       } catch {
-        sandbox = 'unknown'
+        facts = { sandbox: 'unknown', capabilities: null, sandboxBackend: null }
       }
     }
     readinessCache = {
       state: 'ok',
       at,
       skillsLibrary: config?.features?.skillsLibrary === true,
-      sandbox,
-      capabilities,
-      sandboxBackend,
+      sandbox: facts.sandbox,
+      capabilities: facts.capabilities,
+      sandboxBackend: facts.sandboxBackend,
     }
     return readinessCache
   }
@@ -333,13 +337,7 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
         ok: true,
         rooms: (bootstrap.groups ?? []).length,
         networkModes: Array.isArray(base?.network_modes) ? base.network_modes : [],
-        // 沙箱是显式事实：on / off（`LODGE_SANDBOX=off` 或平台不支持时是 off）。
-        sandbox: typeof base?.box === 'string' ? base.box : 'unknown',
-        // 保护检查过的三态报告和后端：没有（或报告来自别的后端）就是 null。
-        capabilities: base?.sandbox_capabilities !== null && typeof base?.sandbox_capabilities === 'object'
-          ? base.sandbox_capabilities
-          : null,
-        sandboxBackend: typeof base?.sandbox_backend === 'string' ? base.sandbox_backend : null,
+        ...baseFactsOf(base),
       }
     } catch (error) {
       return { ok: false, error: String(error?.message ?? error) }

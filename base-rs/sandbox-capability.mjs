@@ -1,6 +1,7 @@
 // 沙箱能力 = 探针结果。能力表只定义“哪组探针组成一条能力”，期望值仍在基准里：
 // 两份表各写一遍就会漂移，这里只做分组和三态判定。
 import { readFileSync } from 'node:fs'
+import { capabilityLabelOf, isHardCapability } from '../shared/capability-guarantees.js'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -34,11 +35,12 @@ export const profileCapabilities = ({ probes, expected }) => {
   const capabilities = {}
   for (const capability of SPEC.capabilities) {
     const result = capabilityState({ capability, probes, expected })
-    if (result) capabilities[capability.id] = { label: capability.label, hard: capability.hard, ...result }
+    // 措辞与“硬保证”是产品判断，来自 shared；基座表只描述探针和状态。
+    if (result) capabilities[capability.id] = { label: capabilityLabelOf(capability.id), hard: isHardCapability(capability.id), ...result }
   }
   const gaps = Object.entries(capabilities)
     .filter(([, value]) => value.state !== 'granted')
-    .map(([id, value]) => ({ id, label: value.label, state: value.state, reasons: value.reasons }))
+    .map(([id, value]) => ({ id, label: value.label, hard: value.hard, state: value.state, reasons: value.reasons }))
   return { capabilities, gaps }
 }
 

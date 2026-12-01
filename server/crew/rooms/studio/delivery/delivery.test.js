@@ -36,6 +36,27 @@ test('a delivered result carries the boundary it actually ran in', () => {
   assert.deepEqual(delivery.stages[1].results[0].grant, grant)
 })
 
+test('a result carries its turn and output hashes for the repro bundle', () => {
+  const facts = messages.map(message => (
+    message.id === 'e1'
+      ? {
+        ...message,
+        meta: {
+          ...message.meta,
+          turnId: 'turn-1',
+          outputs: [{ path: 'src/a.js', bytes: 10, sha256: 'a'.repeat(64) }],
+        },
+      }
+      : message
+  ))
+  const delivery = buildDelivery(room(), facts)
+  assert.equal(delivery.stages[1].results[0].turnId, 'turn-1')
+  assert.deepEqual(delivery.stages[1].results[0].outputs, [{ path: 'src/a.js', bytes: 10, sha256: 'a'.repeat(64) }])
+  assert.deepEqual(delivery.stages[1].results[0].outputsSkipped, [])
+  assert.equal(delivery.stages[1].results[0].outputsOmitted, 0)
+  assert.deepEqual(delivery.stages[0].results, [])
+})
+
 test('denials reported in the room are carried as boundary facts', () => {
   const withFacts = messages.concat([
     { id: 'd1', kind: 'system', turnId: 'turn-1', text: '被运行限制挡住：试过读 /Users/x/.ssh/id_ed25519', meta: { kind: 'denial', operation: 'file-read-data', target: '/Users/x/.ssh/id_ed25519' } },

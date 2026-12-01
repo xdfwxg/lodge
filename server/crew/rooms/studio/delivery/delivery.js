@@ -75,11 +75,17 @@ export const buildDelivery = (room, messages = []) => {
       .map(message => ({
         id: message.id,
         evidenceId: message.id,
+        // 复现包用回合身份把边界指纹和这一回合对上。
+        turnId: typeof message.meta?.turnId === 'string' ? message.meta.turnId : null,
         changedFiles: Array.isArray(message.meta?.changedFiles) ? message.meta.changedFiles : [],
         resultText: typeof message.meta?.resultText === 'string' ? message.meta.resultText : '',
         proof: message.meta?.proof !== null && typeof message.meta?.proof === 'object' ? message.meta.proof : null,
         // 这一回合实际跑在什么边界里：平台事实，随结果交给结果卡。
         grant: message.meta?.grant !== null && typeof message.meta?.grant === 'object' ? message.meta.grant : null,
+        // 交付内容的内容指纹：复现包用，界面不展示；跳过和超限也要原样带过去。
+        outputs: Array.isArray(message.meta?.outputs) ? message.meta.outputs : [],
+        outputsSkipped: Array.isArray(message.meta?.outputsSkipped) ? message.meta.outputsSkipped : [],
+        outputsOmitted: Number.isFinite(message.meta?.outputsOmitted) ? message.meta.outputsOmitted : 0,
         simulated: message.meta?.simulated === true,
       }))
     // 交付卡只认这一段最后一次交付的判定：重做前的退回和更早的 PASS 不进结论。

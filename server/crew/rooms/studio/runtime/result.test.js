@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -85,6 +86,46 @@ test('a result the review entry sent back is requested again after the executor 
     await ctx.marker.markResultReady(ctx.room, 0, 't1', true, 'done', 'executor')
     await ctx.marker.markResultReady(ctx.room, 0, 't2', true, 'done', 'executor')
     assert.equal(calls.length, 2)
+  } finally {
+    rmSync(ctx.source, { recursive: true, force: true })
+  }
+})
+
+test('the delivered evidence records a content hash for each output file', async () => {
+  const ctx = setup({ entry: 'node ok.mjs', steps: [] })
+  try {
+    mkdirSync(join(ctx.source, 'src'), { recursive: true })
+    const body = 'export const x = 1\n'
+    writeFileSync(join(ctx.source, 'src/export.js'), body)
+    await ctx.marker.markResultReady(ctx.room, 0, 't-hash', true, 'done', 'executor')
+    const evidence = ctx.messages.find(message => message.kind === 'evidence' && message.meta?.kind === 'result')
+    assert.deepEqual(evidence.meta.outputs, [{
+      path: 'src/export.js',
+      bytes: Buffer.byteLength(body),
+      sha256: createHash('sha256').update(body).digest('hex'),
+    }])
+    // 改内容再交一次：哈希跟着内容变，复现包才对得上“交的是哪一份”。
+    writeFileSync(join(ctx.source, 'src/export.js'), 'export const x = 2\n')
+    await ctx.marker.markResultReady(ctx.room, 0, 't-hash-2', true, 'done', 'executor')
+    const again = ctx.messages.filter(message => message.kind === 'evidence' && message.meta?.kind === 'result').at(-1)
+    assert.notEqual(again.meta.outputs[0].sha256, evidence.meta.outputs[0].sha256)
+  } finally {
+    rmSync(ctx.source, { recursive: true, force: true })
+  }
+})
+
+test('an output file too large to hash is reported as skipped, not dropped', async () => {
+  const ctx = setup({ entry: 'node ok.mjs', steps: [] }, {
+    changes: async () => ({ files: ['src/big.bin'], diff: 'diff', status: '' }),
+  })
+  try {
+    mkdirSync(join(ctx.source, 'src'), { recursive: true })
+    writeFileSync(join(ctx.source, 'src/big.bin'), Buffer.alloc(8 * 1024 * 1024 + 1))
+    await ctx.marker.markResultReady(ctx.room, 0, 't-big', true, 'done', 'executor')
+    const evidence = ctx.messages.find(message => message.kind === 'evidence' && message.meta?.kind === 'result')
+    assert.deepEqual(evidence.meta.outputsSkipped, [{ path: 'src/big.bin', reason: 'too-large' }])
+    assert.equal(evidence.meta.outputs, undefined)
+    assert.equal(evidence.meta.outputsOmitted, undefined)
   } finally {
     rmSync(ctx.source, { recursive: true, force: true })
   }

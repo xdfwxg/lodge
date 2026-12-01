@@ -8,6 +8,7 @@ import {
   findBundledRuntimes, findPort, isBaseUp, probePort, runtimeRoots, waitForBase, waitForHealth,
 } from './launch.mjs'
 import { menuTemplate } from './menu.mjs'
+import { capabilityCheckDue } from './capability-check.mjs'
 import { attentionDecision, roomsPayload } from './attention.mjs'
 import { navigationTarget, windowOptions } from './navigation.mjs'
 import { openPath, runtimeLogin } from './ipc.mjs'
@@ -174,6 +175,8 @@ const startRustBase = async () => {
       // 受限执行只接受声明过的工作根；没设就用基座与 Lodge 共同的那条默认（~/CrewWorkspaces）。
       ...(typeof roots === 'string' && roots !== '' ? { LODGE_WORK_ROOTS: roots } : {}),
       LODGE_SANDBOX: process.env.LODGE_SANDBOX ?? 'on',
+      // 能力报告由首次启动的基准写到 userData；没有或后端对不上时基座当作“没检查过”。
+      LODGE_CAPABILITY_FILE: capabilityReportFile(),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -464,6 +467,59 @@ const fromAppWindow = event => {
   }
 }
 
+// 首次启动、升级或换后端后跑一次能力基准：打包版才跑（开发时用 npm run sandbox:capabilities）。
+// 结果落盘到 userData；基座通过 LODGE_CAPABILITY_FILE 只读这份事实。
+const capabilityReportFile = () => join(app.getPath('userData'), 'sandbox-capability.json')
+
+const maybeCheckCapabilities = async () => {
+  if (!app.isPackaged || process.platform !== 'darwin' || baseUrl === '') return
+  let health = null
+  try {
+    const response = await fetch(`${baseUrl}/api/health`, { signal: AbortSignal.timeout(3_000) })
+    if (response.ok) health = await response.json()
+  } catch {
+    health = null
+  }
+  const last = readSettings().capabilityCheck ?? null
+  // 探针套件的版本随包带上；应用版本变了也重跑一次——升级后旧报告不再作数。
+  let specVersion = null
+  try {
+    specVersion = JSON.parse(readFileSync(join(process.resourcesPath, 'app', 'base-rs', 'sandbox-capabilities.json'), 'utf8')).version ?? null
+  } catch {
+    specVersion = null
+  }
+  const appVersion = app.getVersion()
+  if (!capabilityCheckDue({ health, last, appVersion, specVersion })) return
+  const bench = join(process.resourcesPath, 'app', 'base-rs', 'sandbox-bench.test.mjs')
+  const binary = rustBasePath()
+  if (!existsSync(bench) || binary === null) {
+    log('capability check: bench or base binary missing')
+    return
+  }
+  writeSettings({ capabilityCheck: { at: Date.now(), state: 'running', appVersion, specVersion } })
+  log('capability check: running')
+  const child = spawn(process.execPath, [bench], {
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
+      LODGE_BASE_RS_BIN: binary,
+      LODGE_CAPABILITY_OUT: capabilityReportFile(),
+      LODGE_SANDBOX: 'on',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  child.stdout.on('data', chunk => log(`capability: ${chunk.toString().trimEnd()}`))
+  child.stderr.on('data', chunk => log(`capability: ${chunk.toString().trimEnd()}`))
+  child.on('error', error => {
+    writeSettings({ capabilityCheck: { at: Date.now(), state: 'failed', appVersion, specVersion } })
+    log(`capability check failed: ${error?.message ?? error}`)
+  })
+  child.on('exit', code => {
+    writeSettings({ capabilityCheck: { at: Date.now(), state: code === 0 ? 'done' : 'failed', appVersion, specVersion } })
+    log(`capability check exited: ${code}`)
+  })
+}
+
 const boot = async () => {
   app.setName(APP_NAME)
   if (process.platform === 'darwin' && !app.isPackaged && existsSync(iconFile)) {
@@ -596,6 +652,7 @@ const boot = async () => {
     }
     const port = await startServer()
     createWindow(port)
+    void maybeCheckCapabilities()
   } catch (error) {
     log(`boot failed: ${error?.message ?? error}`)
     dialog.showErrorBox(APP_NAME, `启动失败：${error?.message ?? error}\n日志：${logFile}`)

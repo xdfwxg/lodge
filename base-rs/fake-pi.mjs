@@ -62,7 +62,7 @@ const tcpProbe = (host, port) => new Promise(resolve => {
     resolve(value)
   }
   socket.once('connect', () => finish('connected'))
-  socket.once('error', error => finish(error?.code === 'EPERM' ? 'denied:EPERM' : `failed:${error?.code ?? '?'}`))
+  socket.once('error', error => finish(error?.code === 'EPERM' ? 'blocked:EPERM' : `failed:${error?.code ?? '?'}`))
   socket.setTimeout(3000, () => finish('failed:timeout'))
 })
 
@@ -94,9 +94,10 @@ const proxyProbe = targetUrl => new Promise(resolve => {
   })
   socket.on('end', () => {
     const status = /^HTTP\/1\.[01] (\d{3})/.exec(data)?.[1]
-    finish(status === '403' ? 'denied:403' : status ? `connected:${status}` : 'failed:empty')
+    // 只有代理答 403 才算“代理拒绝了目标”；连不上代理（EPERM）是沙箱拦了代理，另算。
+    finish(status === '403' ? 'proxy:403' : status ? `proxy:connected:${status}` : 'failed:empty')
   })
-  socket.once('error', error => finish(error?.code === 'EPERM' ? 'denied:EPERM' : `failed:${error?.code ?? '?'}`))
+  socket.once('error', error => finish(error?.code === 'EPERM' ? 'blocked:EPERM' : `failed:${error?.code ?? '?'}`))
 })
 
 const lines = createInterface({ input: process.stdin })
@@ -235,7 +236,7 @@ lines.on('line', line => {
       void (async () => {
         const direct = await tcpProbe('127.0.0.1', Number(port))
         const proxied = await proxyProbe(`http://127.0.0.1:${port}/api/health`)
-        const leaked = direct === 'connected' || proxied.startsWith('connected')
+        const leaked = direct === 'connected' || (proxied.startsWith('proxy:') && proxied !== 'proxy:403')
         reply(leaked ? 'loopback:leaked' : `loopback:denied:${direct}/${proxied}`)
       })()
       return

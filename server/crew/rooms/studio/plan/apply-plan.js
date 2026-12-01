@@ -136,6 +136,20 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     })
     if (waiting !== null) emit?.('room', waiting)
   }
+  // 没有报告（或报告来自别的后端）：不是“做不到”，但也不是“检查过”。先停，等机器检查完。
+  const stopForUnchecked = async () => {
+    systemNotice({
+      store,
+      roomId,
+      text: '这台机器的保护还没检查过：工作室不在没有检查的机器上开跑；这一轮先停在这里，检查完成后再继续。',
+    })
+    const waiting = store.updateRound(roomId, current => {
+      if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
+      current.openQuestion = '这台机器的保护还没检查过：检查完成后在这里回复继续。'
+      return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
+    })
+    if (waiting !== null) emit?.('room', waiting)
+  }
   // 边界事实只有一份：计划决定能写哪些文件，房间策略决定出网，机器的保护检查决定哪条保证不完整。
   const sandboxReady = typeof engine?.readiness === 'function' ? await engine.readiness().catch(() => null) : null
   const facts = sandboxFactsOf({
@@ -146,6 +160,11 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   const blockedBy = unsupportedGapsOf(boundary)
   if (blockedBy.length > 0) {
     await stopForGaps(blockedBy)
+    return
+  }
+  // 没检查过不是“没问题”：工作室不在没有检查的机器上开跑，等检查落盘再继续。
+  if (boundary.checked !== true) {
+    await stopForUnchecked()
     return
   }
   // 目标点名的文件必须有一个归属：要么是这一步的产出（在工作包里），要么是输入（写进 plan.inputs）。

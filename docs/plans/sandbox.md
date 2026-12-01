@@ -18,19 +18,23 @@
 2. **后端是编译器**：macOS 用我们自己的 Seatbelt 规则；Windows/Linux 各自实现（MXC 的 ProcessContainer 是 Windows 候选）。换后端不改契约、驱动、执行器。
 3. **能力由探针定义**：`base-rs/sandbox-capabilities.json` 只定义“哪组探针组成哪条能力”，期望值仍在基准里；三态由基准结果算出，落成 `sandbox-capability.json`。
 4. **三态与失败关闭**：`granted`（探针全过）、`degraded`（能做但弱，写明弱在哪条）、`unsupported`（做不到）。房间依赖的硬保证 `unsupported` → 不开回合，不静默降级。
-5. **事实可缓存，不每回合跑**：安装、升级或切换后端时跑一次基准并落盘；运行时经 `LODGE_CAPABILITY_FILE` 只读。回合 `grant` 带 `backend` 与 `capabilities.gaps`。
-6. **复现包**：canonical policy hash（哈希我们的策略，不哈希厂商 JSON）、后端与 schema 版本、探针套件版本与结果、`os_build`、输出哈希、rerun 命令。
+5. **事实可缓存，不每回合跑**：安装/首次启动、升级或切换后端时跑一次基准并落盘；运行时经 `LODGE_CAPABILITY_FILE` 只读。打包版的首次启动自己跑（把同一套探针和假引擎随包带上），开发态用 `npm run sandbox:capabilities`。回合 `grant` 带 `backend`、`capabilities.gaps` 与探针报告的指纹。
+6. **复现包**：canonical policy hash（哈希我们的策略，不哈希厂商 JSON）、后端与 schema 版本、探针套件版本与结果、`os_build`、输出哈希、rerun 命令。边界事实随 `grant` 落进交付证据，产品把它压成一份可下载的 JSON。
 
 ## 三、实现现状（2026-12-01）
 
+- **回环必须同时放行 IPv4 和 IPv6**：Seatbelt 的 `(remote ip "localhost:PORT")` 只匹配 IPv6；真房第一次 hello-proof 里 codex 执行官直连 `127.0.0.1` 的出口代理被判越界，模型请求全被挡，回合挂到租约到期。现在每个本机端口渲染 `(remote tcp "localhost:PORT")`（对 IPv4、IPv6 和 v4-mapped 都匹配，真房验证过），单测锁住。基准也补了盲区：以前“代理答 403”和“沙箱拦了代理”都算 denied，现在直连必须是 EPERM、经代理必须是代理自己答 403，这样“出网只走代理”才真的被量到。
 - **macOS 后端**：我们自己的 Seatbelt（规则见 `base-rs/src/sandbox/seatbelt.rs`）。`sandbox-exec` CLI 被 Apple 标弃用多年，但 Seatbelt 内核机制仍在，App Sandbox 底层就是它；对“本机跑任意 CLI 引擎”没有公开的轻量替代。Claude Code、Codex、MXC 的 macOS 后端都在用。弃用风险按“换后端”处理，不按“重写产品”处理。
-- **MXC**：只作为 Windows 后端候选（ProcessContainer），macOS 上不再当默认执行路径。`LODGE_SANDBOX_BACKEND=mxc` 保留用于实验。Windows 上线前必须在构建期移除 MXC 的强制遥测。
+- **MXC**：只作为 Windows 后端候选（ProcessContainer），macOS 上不再当默认执行路径。`LODGE_SANDBOX_BACKEND=mxc` 只在一个带 `mxc-sandbox` feature 的实验构建里可用（默认构建与打包都不带它，Linux 也不再默认落到它；没有后端就是 `none`，不假装有）；实验构建由 `check:base` 的 `cargo check --features mxc-sandbox --tests` 守住，不再静默腐烂。Windows 上线前必须在构建期移除 MXC 的强制遥测。
 - **policy-only 已实测并否决**：MXC 自己的 policy 在 macOS 上 standard 34/38、strict 27/35；读隔离、`.git` 只读、回环端口、unix bind、配额都表达不了。
 - **边界回执**：结果卡与下载的交付记录都带“运行限制：只写这个包 · 不出网 · N 项保护不完整”，缺项可展开；中途被边界挡过的动作也进回执（结果卡“中途被运行限制挡住 N 次”，交付记录“越界”一节），原话照抄，不重算。
-- **边界卡与计划时核对**：已实现（`shared/round-boundary.js`、`server/crew/rooms/studio/plan/apply-plan.js`、`ui/src/room/studio/boundary-card.js`）。方案落地时从计划推出每一步能写哪些文件，并把房间的读/出网与这台机器的保护检查（能力报告）一起存进轮次；界面在时间线最上方画一张边界卡（只写方案里的工作包 · 能读仓库 · 出网方式 · 本机保护状态），和回执读同一份事实。报告明确说硬保证做不到时，方案不落地，房间停在一条可读的原因上等人修机器；退回给规划师只会再撞一次，所以不走退回。报告必须是这台机器的这个后端跑出来的：后端对不上就当作“还没检查过”，不拿旧事实冒充。
-- **装机时的基准还没接上**：开发基座经 `base-rs/serve.mjs` 指向 `.data/sandbox-capability.json`，由 `npm run sandbox:capabilities` 在这台机器上跑一次；桌面版还没有安装/首次启动时自动生成报告的步骤，在它上线之前，边界卡会如实显示“这台机器的保护还没检查过”，不冒充已检查。
+- **边界卡与计划时核对**：已实现（`shared/round-boundary.js`、`server/crew/rooms/studio/plan/apply-plan.js`、`ui/src/room/studio/boundary-card.js`）。方案落地时从计划推出每一步能写哪些文件，并把房间的读/出网与这台机器的保护检查（能力报告）一起存进轮次；界面在时间线最上方画一张边界卡（只写方案里的工作包 · 能读仓库 · 出网方式 · 本机保护状态），和回执读同一份事实。**报告明确说硬保证做不到时，方案不落地**，房间停在一条可读的原因上等人修机器；退回给规划师只会再撞一次，所以不走退回。**没检查过也不开跑**：`checked !== true` 同样停下并说清，不把“未知”当“没问题”。报告必须是这台机器的这个后端跑出来的：基座 health 只交出这一后端的报告或 null，产品不再各判一遍。
+- **首次启动的基准**：已实现。打包版首启时由主进程跑随包带上的同一套探针（`build/capability` → `resources/app/base-rs`，假引擎有可执行位），结果写到 `userData/sandbox-capability.json`，基座经 `LODGE_CAPABILITY_FILE` 只读；没有报告（或后端不符时基座交 null）、**探针套件版本变了、应用升级过**才跑；刚跑过没成功会等 12 小时再试，不在每次启动刷屏。开发态仍用 `npm run sandbox:capabilities`（`base-rs/serve.mjs` 指向 `.data/sandbox-capability.json`）。打包布局用同一份脚本实测过：从 `app/base-rs` 起探针、`app/server` 取客户端，36/36 + 负对照 34/34 + 严格档 35/35 全绿并写出报告。
+- **复现包**：已实现。回合 `grant` 带 `policyHash`（对语义边界做 SHA-256，不哈希渲染后的规则）、`osBuild`、探针报告的 `schema/version/hash/checked`；交付证据额外记每个交付文件的 `sha256`。**指纹齐不齐写在包里**：读不到、超过 8 MB、超过 200 个上限的文件分别进 `outputsSkipped` / `outputsOmitted`，`outputsComplete` 直接回答“这份包是不是全的”。结果卡详情里的「下载复现包」给出一份 JSON：房间/轮次、机器事实、每一回合的边界指纹、输出哈希、在交付副本里重跑的命令。
 - **权限等级**：已实现（`shared/trust-level.js`、`ui/src/room/studio/create.js`、`ui/src/room/permission-dialog.js`）。开房时只问一个“权限”：最稳 / 标准 / 放手，每个等级就是一组既有策略（默认标准 = 原来的默认）；权限对话框收成同一个等级选择，改过任意一项的房间以“自定义”打开，仍可逐项调整。等级不引入新语义，租约仍从同一组键推导——`server/crew/turn-lease.test.js` 断言等级与逐项设置得到同一份租约。
-- **本机证明**：已实现（`ui/src/room/sandbox-check-dialog.js`）。房间菜单「检查这台机器的沙箱」打开一张清单：严格档的每条保护逐条显示“有 / 有折扣 / 做不到”，并写清检查时间；数据就是基座 health 带出的同一份能力报告，和 `npm run sandbox:capabilities` 的产物同源。没有报告（或报告来自别的后端）就如实说“还没检查过”，不假装全绿。能力标签也改成了用户能读的话（“只能写工作副本”“仓库外读不到”），不再用内部叫法。
+- **本机证明**：已实现（`ui/src/room/sandbox-check-dialog.js`）。房间菜单「检查这台机器的沙箱」打开一张清单：严格档的每条保护逐条显示“有 / 有折扣 / 做不到”，并写清检查时间；数据就是基座 health 带出的同一份能力报告，和 `npm run sandbox:capabilities` 的产物同源。没有报告（或报告来自别的后端）就如实说“还没检查过”，不假装全绿。
+- **越界事件的噪音边界**：真实引擎启动时会摸 `~/Library/Preferences`、`~/Library/Caches`、`$TMPDIR` 同级的系统缓存 `C`（Spotlight 的 `mds`）、卷根条目（`/.fseventsd`、`/mnt`）和 mDNS、元数据服务的 unix socket；这些是系统管道，不是用户的活数据，不进时间线。**写**这些位置仍然是真实越界，照报；用户数据、真实出网、进程执行照旧。网络目标的原始形态（`remote:*:64504`）也不直接上界面，措辞在 `shared/denial-copy.js` 里说成“连到端口 64504”。
+- **文案归属**：基座只交事实（操作、路径、能力状态）；房间里的越界措辞在 `shared/denial-copy.js`，能力标签与“哪条是硬保证”在 `shared/capability-guarantees.js`，都由文案门禁覆盖。
 - **越界事件**：已实现（`base-rs/src/sandbox/denial.rs`）。给这一回合的每条 deny 规则打标签，`/usr/bin/log stream` 读沙箱报告，就绪/收尾 marker 证明日志流在听、并保证收尾前读完；拒绝变成房间里一条带回合身份的事实。只留数据层面的越界（文件、网络、执行），引擎启动时的系统探测（mach、设备、locale 文件）不进时间线；去重、限 20 条，回合照常收尾。验证见 `base-rs/denial-capture.test.mjs`。
 
 ## 四、为什么这是更好的设计
@@ -63,9 +67,11 @@
 | --- | --- | --- |
 | 1. 边界回执 | **已做**：结果卡与交付记录显示运行限制与不完整项 | 单测覆盖 `grant` 透传与文案门禁 |
 | 2. 越界事件 | **已做**：规则打标 + `log stream` + marker，拒绝进时间线；系统探测不进 | `base-rs/denial-capture.test.mjs`：真实拒绝出现一条归属本回合的事实，回合照常 completed |
-| 3. 边界卡 + 计划时核对 | **已做**：从计划推边界；硬保证做不到时在计划阶段停下并说清；开工前的卡与回执同一份事实 | `shared/round-boundary.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js`、`ui/src/room/studio/boundary-card.test.js` |
+| 3. 边界卡 + 计划时核对 | **已做**：从计划推边界；硬保证做不到、或这台机器没检查过时，都在计划阶段停下并说清；开工前的卡与回执同一份事实 | `shared/round-boundary.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js`、`ui/src/room/studio/boundary-card.test.js` |
 | 4. 信任等级 | **已做**：开房与权限对话框都收成 最稳 / 标准 / 放手；改过的房间以“自定义”打开 | `shared/trust-level.test.js`、`server/crew/turn-lease.test.js`、`ui/src/room/permission-dialog.test.js`、`ui/src/room/studio/create.test.js` |
 | 5. 本机证明 | **已做**：房间菜单里的清单，逐条三态 + 检查时间；无报告时如实说没检查过 | `ui/src/room/sandbox-check-dialog.test.js`、`e2e/sandbox-check.spec.mjs` |
+| 6. 复现包 | **已做**：边界指纹/系统版本/探针报告指纹/输出哈希（含跳过与超限）/重跑命令压成一份 JSON | `base-rs/src/sandbox/plan.rs` 单测、`shared/repro-bundle.test.js`、`server/crew/rooms/studio/runtime/result.test.js` |
+| 7. 首次启动基准 | **已做**：打包版首启、升级、换套件版本时跑同一套探针并落盘 | `electron/capability-check.test.js`、`scripts/prepare-capability.mjs`、打包布局实测 |
 
 每步用现有门禁验收：`npm run check:sandbox`、`check:base`、`npm test`、`check:acceptance`。阶段内不新增沙箱机制，只把已有事实放到用户面前。
 

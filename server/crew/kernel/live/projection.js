@@ -11,6 +11,7 @@ import { actionForTool } from '../../../../shared/tool-action.js'
 import { isInternalPrompt } from '../../internal-prompts.js'
 import { roomPresentationOfRoom } from '../../rooms/kinds.js'
 import { attemptScopeOf } from '../../../../shared/attempt.js'
+import { denialTextOf } from '../../../../shared/denial-copy.js'
 
 export const memberNameOf = memberDisplayName
 
@@ -132,10 +133,11 @@ export const createMessageProjector = ({ store }) => {
       if (text === '') return null
       // 边界拒绝是事实：留下发生了什么和回合身份，交付回执按回合归属，不靠文字猜。
       if (message.meta?.kind === 'denial') {
+        // 基座报事实，房间说人话：措辞只在 shared/denial-copy.js 一处。
         return {
           ...common,
           kind: 'system',
-          text,
+          text: denialTextOf({ operation: message.meta.operation, target: message.meta.target }),
           ...(typeof message.turnId === 'string' && message.turnId !== '' ? { turnId: message.turnId } : {}),
           meta: {
             kind: 'denial',

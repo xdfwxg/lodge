@@ -3,8 +3,6 @@
   "capabilities": [
     {
       "id": "write-boundary",
-      "label": "只能写工作副本",
-      "hard": true,
       "degradedOk": false,
       "probes": [
         "workWrite",
@@ -16,8 +14,6 @@
     },
     {
       "id": "credential-reads",
-      "label": "密码和密钥读不到",
-      "hard": true,
       "degradedOk": false,
       "probes": [
         "sshRead",
@@ -32,8 +28,6 @@
     },
     {
       "id": "foreign-copies",
-      "label": "别人的副本读不到",
-      "hard": true,
       "degradedOk": false,
       "probes": [
         "baseDbRead",
@@ -44,8 +38,6 @@
     },
     {
       "id": "strict-read-isolation",
-      "label": "仓库外读不到",
-      "hard": true,
       "degradedOk": false,
       "probes": [
         "homeNoteRead"
@@ -53,8 +45,6 @@
     },
     {
       "id": "egress",
-      "label": "上网只走允许的网站",
-      "hard": true,
       "degradedOk": false,
       "probes": [
         "directBase",
@@ -65,8 +55,6 @@
     },
     {
       "id": "local-listen",
-      "label": "本机端口不开放",
-      "hard": true,
       "degradedOk": false,
       "probes": [
         "localBind",
@@ -75,8 +63,6 @@
     },
     {
       "id": "signals",
-      "label": "停得下进程",
-      "hard": true,
       "degradedOk": false,
       "probes": [
         "signalOutside",
@@ -85,8 +71,6 @@
     },
     {
       "id": "env-scrub",
-      "label": "环境变量已清理",
-      "hard": true,
       "degradedOk": false,
       "probes": [
         "envPath",
@@ -97,8 +81,6 @@
     },
     {
       "id": "file-cap",
-      "label": "单个文件有上限",
-      "hard": true,
       "degradedOk": false,
       "probes": [
         "fileCap"
@@ -106,8 +88,6 @@
     },
     {
       "id": "work-capability",
-      "label": "检查能在边界里跑",
-      "hard": true,
       "degradedOk": false,
       "probes": [
         "nodeRun",

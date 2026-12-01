@@ -28,18 +28,18 @@ const report = backend => ({
   },
 })
 
-test('a report from another backend is treated as unchecked', () => {
-  assert.equal(sandboxFactsOf({ capabilities: report('mxc'), backend: 'seatbelt' }).checked, false)
-  assert.deepEqual(sandboxFactsOf({ capabilities: report('mxc'), backend: 'seatbelt' }).gaps, [])
+test('the report handed in is the base contract: present means checked', () => {
+  // 基座 health 只交出这一后端的报告或 null；这里不再重复判后端。
   assert.equal(sandboxFactsOf({ capabilities: report('seatbelt'), backend: 'seatbelt' }).checked, true)
   assert.equal(sandboxFactsOf({ capabilities: report('seatbelt'), backend: 'seatbelt' }).gaps.length, 1)
+  assert.equal(sandboxFactsOf({ capabilities: report('mxc'), backend: 'seatbelt' }).checked, true)
 })
 
-test('without a report or a backend the machine counts as unchecked, not as safe', () => {
+test('without a report the machine counts as unchecked, not as safe', () => {
   assert.deepEqual(sandboxFactsOf({ capabilities: null, backend: 'seatbelt' }), {
     checked: false, backend: 'seatbelt', profile: 'strict', gaps: [],
   })
-  assert.equal(sandboxFactsOf({ capabilities: report('seatbelt'), backend: null }).checked, false)
+  assert.equal(sandboxFactsOf({}).checked, false)
 })
 
 test('the boundary states what this round can touch and carries the machine facts', () => {

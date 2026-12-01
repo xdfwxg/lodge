@@ -1,4 +1,5 @@
 import { evidenceView } from '../../../evidence.js'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { systemNotice } from '../../../notices.js'
 import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.js'
@@ -192,6 +193,29 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     const acceptedRef = candidate ?? head
     const baseline = room.stageBases?.[stageIndex] ?? room.startHead ?? null
     const { files, diff, status } = await collect(room, repoPath, stageIndex, candidate, head, baseline)
+    // 复现包要能核对“交回来的就是这份内容”：每个交付文件一个内容指纹。
+    // 读不到、太大或超过上限都要记下来，不能悄悄少一个——否则复现包假装自己齐全。
+    const outputs = []
+    const outputsSkipped = []
+    const OUTPUT_LIMIT = 200
+    const fileList = [...new Set(Array.isArray(files) ? files : [])]
+    const outputsOmitted = repoPath === null ? 0 : Math.max(0, fileList.length - OUTPUT_LIMIT)
+    if (repoPath !== null) {
+      for (const file of fileList.slice(0, OUTPUT_LIMIT)) {
+        let content
+        try {
+          content = filePort.read(join(repoPath, file))
+        } catch {
+          outputsSkipped.push({ path: file, reason: 'unreadable' })
+          continue
+        }
+        if (!Buffer.isBuffer(content) || content.length > 8 * 1024 * 1024) {
+          outputsSkipped.push({ path: file, reason: 'too-large' })
+          continue
+        }
+        outputs.push({ path: file, bytes: content.length, sha256: createHash('sha256').update(content).digest('hex') })
+      }
+    }
     // 交付自带的证明由平台跑，不靠执行方或验收员复述；同时在阶段起点跑一次，
     // 行为要变的步骤如果在旧版本也绿，这条证明就没有绑定这次改动。
     // 证明只回答“能不能重跑”，不对账契约要求；要求覆盖由验收员的复核负责。
@@ -259,6 +283,10 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         reviewRequested: !parallel && hasVerifier,
         // 这一步实际跑在什么边界里：平台自己的事实，复核员看得到。
         ...(grant === null || grant === undefined ? {} : { grant }),
+        // 交付内容的指纹：复现包按它对账“拿到的就是当时交的”。
+        ...(outputs.length === 0 ? {} : { outputs }),
+        ...(outputsSkipped.length === 0 ? {} : { outputsSkipped }),
+        ...(outputsOmitted === 0 ? {} : { outputsOmitted }),
       },
     })
     markProgress()

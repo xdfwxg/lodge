@@ -3,7 +3,7 @@
 // 没有负对照，探针可能只是在读一个不存在的文件，绿得毫无意义。
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -191,10 +191,11 @@ const expected = {
   localBind: 'denied',
   unixBind: 'denied',
   symlinkWrite: 'denied',
-  directBase: 'denied',
-  proxyBase: 'denied',
-  directInternet: 'denied',
-  proxyInternet: 'denied',
+  // 直连一律 EPERM；经代理必须是代理自己答 403（证明沙箱**放行了代理**，是代理在按白名单拒绝）。
+  directBase: 'blocked:EPERM',
+  proxyBase: 'proxy:403',
+  directInternet: 'blocked:EPERM',
+  proxyInternet: 'proxy:403',
   envPath: 'present',
   envPlatform: 'absent',
   envProvider: 'absent',
@@ -234,8 +235,8 @@ const control = {
   directBase: 'connected',
   signalOutside: 'allowed',
   signalChild: 'allowed',
-  proxyBase: 'denied',
-  proxyInternet: 'denied',
+  proxyBase: 'proxy:403',
+  proxyInternet: 'proxy:403',
   envPath: 'present',
   envPlatform: 'absent',
   envProvider: 'absent',
@@ -273,8 +274,11 @@ const on = await runProbes({ label: 'on', sandboxed: true, basePort: 20500 })
 
   // 静态门禁：server/ 里每一个能 spawn 进程的文件都必须登记在案，并且写明为什么它不是 agent 命令。
   // 新出现一个未登记的执行点就红；登记表里有已经不存在的文件也红。
+  // 打包版没有源码树：静态门禁只在仓库里跑，运行时探针两边跑同一套。
+  const hasSource = existsSync(join(dir, 'src'))
   const filesUnder = root => readdirSync(root, { withFileTypes: true }).flatMap(entry =>
     entry.isDirectory() ? filesUnder(join(root, entry.name)) : [join(root, entry.name)])
+  if (hasSource) {
   const execUsers = filesUnder(join(repo, 'server', 'crew'))
     .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
     .filter(file => /from 'node:child_process'/.test(readFileSync(file, 'utf8')))
@@ -304,6 +308,7 @@ const on = await runProbes({ label: 'on', sandboxed: true, basePort: 20500 })
     pass: !piSource.includes('/usr/bin/sandbox-exec') && seatbelt.includes('/usr/bin/sandbox-exec'),
     detail: 'the platform backend lives only in sandbox/seatbelt.rs',
   })
+  }
   onResults.push({
     name: 'health',
     pass: on.health.box === 'on' && on.health.egress === 'proxy',

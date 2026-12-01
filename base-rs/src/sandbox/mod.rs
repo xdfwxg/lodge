@@ -14,6 +14,7 @@ mod plan;
 pub(crate) mod win_plan;
 #[cfg(target_os = "macos")]
 mod seatbelt;
+#[cfg(feature = "mxc-sandbox")]
 pub(crate) mod mxc;
 pub mod capability;
 pub(crate) mod denial;
@@ -85,7 +86,14 @@ pub fn state() -> &'static str {
         if std::env::var("LODGE_SANDBOX").map(|value| value == "off").unwrap_or(false) {
             return "off";
         }
-        return if mxc::available() { "on" } else { "off" };
+        #[cfg(feature = "mxc-sandbox")]
+        {
+            return if mxc::available() { "on" } else { "off" };
+        }
+        #[cfg(not(feature = "mxc-sandbox"))]
+        {
+            return "off";
+        }
     }
     #[cfg(target_os = "macos")]
     {
@@ -104,16 +112,16 @@ pub fn state() -> &'static str {
     }
 }
 
-/// 后端选择：`LODGE_SANDBOX_BACKEND` 显式指定；没指定时按平台走老后端，
-/// 其它平台暂由 MXC 承接（探针阶段）。
+/// 后端选择：`LODGE_SANDBOX_BACKEND` 显式指定；没指定时按平台走。
+/// MXC 只在带 `mxc-sandbox` feature 构建的实验基座里可用；没有后端就是 "none"，不假装有。
 pub fn backend() -> &'static str {
     match std::env::var("LODGE_SANDBOX_BACKEND").ok().as_deref() {
-        Some("mxc") => "mxc",
+        Some("mxc") if cfg!(feature = "mxc-sandbox") => "mxc",
         Some("seatbelt") if cfg!(target_os = "macos") => "seatbelt",
         Some("windows") if cfg!(windows) => "windows",
         _ if cfg!(target_os = "macos") => "seatbelt",
         _ if cfg!(windows) => "windows",
-        _ => "mxc",
+        _ => "none",
     }
 }
 
@@ -152,30 +160,37 @@ impl TurnSandbox {
         }
         self.prepare_environment(&mut command)?;
         if backend() == "mxc" {
-            return mxc::apply(self, command);
+            #[cfg(feature = "mxc-sandbox")]
+            {
+                return mxc::apply(self, command);
+            }
+            #[cfg(not(feature = "mxc-sandbox"))]
+            {
+                return Err("这个基座没有编进 MXC 后端；用 --features mxc-sandbox 构建，或改用平台后端。".to_string());
+            }
         }
         #[cfg(target_os = "macos")]
         {
             let profile = self.scratch().join("sandbox.sb");
             std::fs::write(
                 &profile,
-                seatbelt::render(
-                    self.writable(),
-                    self.read_deny(),
-                    self.read_allow(),
-                    self.read_ancestors(),
-                    self.scratch_deny(),
-                    self.scratch_allow(),
-                    self.git_deny(),
-                    self.late_allow(),
-                    self.network(),
-                    self.local_ports(),
-                    self.unix_bind(),
-                    self.mach_register(),
-                    self.late_allow_ancestors(),
-                    self.broad_mach(),
-                    self.denial_tag(),
-                ),
+                seatbelt::render(seatbelt::RenderInputs {
+                    writable: self.writable(),
+                    read_deny: self.read_deny(),
+                    read_allow: self.read_allow(),
+                    read_ancestors: self.read_ancestors(),
+                    scratch_deny: self.scratch_deny(),
+                    scratch_allow: self.scratch_allow(),
+                    git_deny: self.git_deny(),
+                    late_allow: self.late_allow(),
+                    network: self.network(),
+                    local_ports: self.local_ports(),
+                    unix_bind: self.unix_bind(),
+                    mach_register: self.mach_register(),
+                    late_allow_ancestors: self.late_allow_ancestors(),
+                    broad_mach: self.broad_mach(),
+                    denial_tag: self.denial_tag(),
+                }),
             )
             .map_err(|error| format!("沙箱配置写不出来：{error}"))?;
             let mut wrapped = seatbelt::wrap(command, &profile);

@@ -2,6 +2,7 @@ import { Fragment, createElement as h, useMemo } from 'react'
 import { buildTimeline, dedupeChatStreams } from '../timeline-model.js'
 import { humanNoteKeys, isDuplicateHumanRework } from '../human-note.js'
 import { downloadDeliveryRecord } from './delivery-record.js'
+import { downloadReproBundle } from './repro-bundle.js'
 import { renderStudioMessage } from './message-view.js'
 import { isChainMessage } from '../message-view.js'
 import { HumanGateCard } from './human-gate.js'
@@ -208,6 +209,7 @@ export function StudioTranscript({
                 return at < 0 ? null : note => onRewind(at, note)
               })(),
               onRead: onReadArtifact,
+              onDownloadRepro: () => { downloadReproBundle(room, delivery) },
             }))))
   }
   return h(Fragment, null,
