@@ -274,10 +274,10 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     };
     match profile.dialect {
         Dialect::CodexExecJson => {
-            read_codex_stream(app, ctx, profile, stdout, stderr_tail, watch.processes.clone(), watch.memory.clone(), watch.disk.clone()).await;
+            read_codex_stream(app, ctx, profile, stdout, stderr_tail, watch.processes.clone(), watch.memory.clone(), watch.disk.clone(), watch.memory_detail.clone()).await;
         }
         Dialect::ClaudeStreamJson => {
-            read_claude_stream(app, ctx, profile, stdout, stderr_tail, watermark, session.is_some(), watch.processes.clone(), watch.memory.clone(), watch.disk.clone()).await;
+            read_claude_stream(app, ctx, profile, stdout, stderr_tail, watermark, session.is_some(), watch.processes.clone(), watch.memory.clone(), watch.disk.clone(), watch.memory_detail.clone()).await;
         }
         Dialect::PlainText => {
             read_plain_text(app, ctx, profile, stdout).await;
@@ -624,15 +624,16 @@ fn watch_reason(
     over: &Arc<std::sync::atomic::AtomicBool>,
     over_mem: &Arc<std::sync::atomic::AtomicBool>,
     over_disk: &Arc<std::sync::atomic::AtomicBool>,
+    memory_detail: &Arc<std::sync::Mutex<Option<String>>>,
 ) -> Option<String> {
     use std::sync::atomic::Ordering;
     if over.load(Ordering::Relaxed) {
         return Some("进程数到上限；这一回合停在半路。".to_string());
     }
     if over_mem.load(Ordering::Relaxed) {
-        return Some(format!(
-            "这一回合的进程树超过内存上限（{} MB）；已整组停掉。",
-            crate::sandbox::turn_memory_limit() / (1024 * 1024)
+        return Some(super::memory_fuse_reason(
+            crate::sandbox::turn_memory_limit() / (1024 * 1024),
+            memory_detail,
         ));
     }
     if over_disk.load(Ordering::Relaxed) {
@@ -658,6 +659,7 @@ async fn read_codex_stream(
     over: Arc<std::sync::atomic::AtomicBool>,
     over_mem: Arc<std::sync::atomic::AtomicBool>,
     over_disk: Arc<std::sync::atomic::AtomicBool>,
+    memory_detail: Arc<std::sync::Mutex<Option<String>>>,
 ) {
     let mut lines = BufReader::new(stdout).lines();
     let mut text = String::new();
@@ -807,7 +809,7 @@ async fn read_codex_stream(
     if ctx.cancel.is_cancelled() {
         return;
     }
-    if let Some(limit_reason) = watch_reason(&over, &over_mem, &over_disk) {
+    if let Some(limit_reason) = watch_reason(&over, &over_mem, &over_disk, &memory_detail) {
         settle_turn(app, ctx, profile, TurnOutcome::Stopped, &limit_reason, &TurnUsage::default());
         return;
     }
@@ -832,6 +834,7 @@ async fn read_claude_stream(
     over: Arc<std::sync::atomic::AtomicBool>,
     over_mem: Arc<std::sync::atomic::AtomicBool>,
     over_disk: Arc<std::sync::atomic::AtomicBool>,
+    memory_detail: Arc<std::sync::Mutex<Option<String>>>,
 ) {
     let mut lines = BufReader::new(stdout).lines();
     let mut text = String::new();
@@ -977,7 +980,7 @@ async fn read_claude_stream(
     if ctx.cancel.is_cancelled() {
         return;
     }
-    if let Some(limit_reason) = watch_reason(&over, &over_mem, &over_disk) {
+    if let Some(limit_reason) = watch_reason(&over, &over_mem, &over_disk, &memory_detail) {
         settle_turn(app, ctx, profile, TurnOutcome::Stopped, &limit_reason, &TurnUsage::default());
         return;
     }

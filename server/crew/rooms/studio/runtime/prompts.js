@@ -97,14 +97,18 @@ export const studioWorkerPrompt = ({
       : []),
     // 实现和测试一起犯错时测试会跟着绿：期望值只能来自目标原话，不能从自己的实现倒推。
     '先把目标或契约的每句话翻成具体的「输入 → 期望输出」，再把它们写成测试；测试写目标，不写实现。目标说“去掉/删除 X”，就是结果里不出现 X，也不要拿别的字符顶替；验收会按这句话亲手跑。',
+    // note 不只是“上轮做错了”：平台重派时的补充（比如上一回合被写边界停下、改了哪些文件）
+    // 也要原样交到这一回合，否则它只会照着同样的做法再撞一次。
     rework
       ? `${humanLabelOf()}说上一轮结果不对：${note === '' ? '没有补充说明，请重新对照目标。' : sanitizeUntrusted(note, 2000)}。先重读目标、done 和约束；如果目标理解有误，先在回复里指出并停止；否则按新要求重做。`
-      : '',
+      : note === ''
+        ? ''
+        : `平台补充：${sanitizeUntrusted(note, 2000)}`,
     workPackage === null
       ? ''
       : Array.isArray(workPackage)
-        ? `你的工作包：${workPackage.map(item => `${item.title}（${(item.files ?? []).join('、') || '未指定文件'}；clauseIds：${(item.clauseIds ?? []).join('、') || '未指定'}）`).join('；')}。按顺序做完，只改这些文件。`
-        : `你的工作包：${workPackage.title}；只改 ${(workPackage.files ?? []).join('、') || '这一步需要的文件'}；负责的 clauseIds：${(workPackage.clauseIds ?? []).join('、') || '未指定'}。`,
+        ? `你的工作包：${workPackage.map(item => `${item.title}（${(item.files ?? []).join('、') || '未指定文件'}；clauseIds：${(item.clauseIds ?? []).join('、') || '未指定'}）`).join('；')}。按顺序做完，只改这些文件；包外还要动的，先调用 lodge_gate_request_scope 申请，不要直接改。`
+        : `你的工作包：${workPackage.title}；只改 ${(workPackage.files ?? []).join('、') || '这一步需要的文件'}；负责的 clauseIds：${(workPackage.clauseIds ?? []).join('、') || '未指定'}。包外还要动的，先调用 lodge_gate_request_scope 申请，不要直接改。`,
     ...stageGuidance({ readOnly }),
     buildMemberHandoff({ room, messages, memberId }),
     workspace.parallel === true

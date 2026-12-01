@@ -406,7 +406,9 @@ test('a verifier that shows no activity for 90 seconds is interrupted, not waite
     mock.timers.reset()
   }
 })
-test('a verifier that goes quiet after some work is interrupted too', async () => {
+test('a verifier that goes quiet after some work is left to the turn budget, not the review', async () => {
+  // 真房：验收员想了两分钟才回到工具，复核的 90 秒“没动静”把它停下，白跑两轮。
+  // 回合自己的时限（基座的空闲 / 工具 / 整回合）会收口；“思考的间隔”不算没进展。
   mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   try {
     const room = makeRoom({ verifiers: ['verifier'] })
@@ -421,9 +423,9 @@ test('a verifier that goes quiet after some work is interrupted too', async () =
     await review.request(0)
     store.appendMessage('room-1', { kind: 'activity', authorId: 'verifier', text: 'bash', ts: Date.now() + 60_000 })
     mock.timers.tick(90_000)
-    assert.deepEqual(interrupted, [], '最后动静还在窗口内就不打断')
+    assert.deepEqual(interrupted, [], '有动静就不打断')
     mock.timers.tick(90_000)
-    assert.deepEqual(interrupted, ['verifier'], '安静超过窗口后打断')
+    assert.deepEqual(interrupted, [], '安静更久也不打断：收口交给回合自己的时限')
   } finally {
     mock.timers.reset()
   }

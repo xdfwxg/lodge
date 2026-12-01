@@ -154,14 +154,21 @@ export const handlePlannerTurn = async (deps) => {
         void Promise.resolve(applyPlan(roomId, proposal)).catch(error => {
           systemNotice({ store, roomId, text: '组队没能开始；待处理。', error })
           // 方案没落地就没有人会动：如实停成“等人再试”，别让房间挂着“进行中”。
-          const stuck = store.updateRound(roomId, current => {
-            const index = Array.isArray(current.stages)
-              ? current.stages.findIndex(stage => stage.state === STAGE_STATE.active)
-              : -1
-            if (index < 0 || current.blocked?.reason === 'setup') return null
-            current.blocked = { stage: index, reason: 'setup', at: Date.now() }
-            return { events: [{ type: 'stage.blocked', payload: { stage: index, reason: 'setup' } }] }
-          })
+          // 但方案落地期间轮次可能已经结束（人停了、房归档了）：这时没有要停的步骤，
+          // 写轮次会被守卫拒绝。这是竞态，不是编程错误；收尾写失败不能让整个服务退出。
+          let stuck = null
+          try {
+            stuck = store.updateRound(roomId, current => {
+              const index = Array.isArray(current.stages)
+                ? current.stages.findIndex(stage => stage.state === STAGE_STATE.active)
+                : -1
+              if (index < 0 || current.blocked?.reason === 'setup') return null
+              current.blocked = { stage: index, reason: 'setup', at: Date.now() }
+              return { events: [{ type: 'stage.blocked', payload: { stage: index, reason: 'setup' } }] }
+            })
+          } catch {
+            stuck = null
+          }
           if (stuck !== null) emit?.('room', stuck)
         })
         return

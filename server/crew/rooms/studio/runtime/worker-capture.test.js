@@ -47,6 +47,59 @@ test('a plan that never lands leaves the room waiting visibly, not "running"', a
   assert.equal(store.readRoom('room-1').blocked?.reason, 'setup')
 })
 
+test('a plan that fails after the round ended does not take the service down', async () => {
+  // 真实现场：组队还没落地，人把房间归档了（轮次结束）；失败收尾再写轮次被守卫拒绝，
+  // 异常从异步回调里抛出，整个 Lodge 退出。竞态不能让服务崩。
+  const room = makeRoom({
+    stages: [{ title: '目标对齐', kind: 'decision', spine: true, state: 'active' }],
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-planner', name: 'Planner' } },
+    ],
+    workers: [],
+  })
+  const store = fakeStore(room)
+  // 组队落地的那一刻轮次已经结束：之后任何写轮次的收尾都必须失败（真实 store 会抛）。
+  let roundEnded = false
+  const writeRound = store.updateRound
+  store.updateRound = (roomId, mutate) => {
+    if (roundEnded) throw new Error('已结束的轮次不能再改')
+    return writeRound(roomId, mutate)
+  }
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+    applyPlan: async () => {
+      roundEnded = true
+      throw new Error('The operation was aborted due to timeout')
+    },
+  })
+  turns.trackTool({
+    kind: 'activity',
+    turnId: 't-plan',
+    tool: {
+      id: 'call-plan',
+      name: 'mcp__lodge_gate__submit_plan',
+      input: JSON.stringify({
+        contract: {
+          outcomes: [{ id: 'run', statement: '能跑', observable: '测试退出码为 0' }],
+          boundaries: [], nonGoals: [],
+        },
+        plan: { stages: [{ title: '实现', deliverable: 'tests pass', clauseIds: ['run'], packages: [{ title: '实现', files: ['src/index.js'], clauseIds: ['run'] }] }] },
+        crew: { executors: [{ engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
+      }),
+    },
+  })
+  await turns.captureTurn({ reply: '方案已提交', turnId: 't-plan', toolCalls: 1 }, 'bot-planner')
+  await new Promise(resolve => setImmediate(resolve))
+  await new Promise(resolve => setImmediate(resolve))
+  // 收尾写不进去，但“组队没能开始”的事实要留下；进程不能因为这一笔退出。
+  assert.ok(store.messages.some(message => String(message.text ?? '').includes('组队没能开始')))
+})
+
 test('a changed config file must be acknowledged; test changes are covered by mutation', async () => {
   const room = makeRoom({ verifiers: ['verifier'] })
   const store = fakeStore(room)

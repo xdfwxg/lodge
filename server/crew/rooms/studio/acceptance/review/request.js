@@ -532,20 +532,14 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     }
     // 复核不按时间收口：判定只来自它自己启动的回合，外层唯一保险丝是阶段截止。
     // 只做一件计时的事——90 秒里验收员一次动静都没有，就停下这个回合让复核重试。
-    const armNoProgress = () => {
-      request.noProgress = setTimeout(() => {
-        if (!session.isCurrent(nextRound) || session.requestOf(verifier) !== request) return
-        const latest = lastSignOfLife()
-        // 有动静但可能只是开头动了一下：只要最后动静还在窗口内，就继续等，不打断。
-        if (latest > 0 && Date.now() - latest < TIME_WINDOWS.review.noProgressMs) {
-          armNoProgress()
-          return
-        }
-        if (typeof interrupt === 'function') void Promise.resolve(interrupt(verifier)).catch(() => {})
-      }, TIME_WINDOWS.review.noProgressMs)
-      request.noProgress.unref?.()
-    }
-    armNoProgress()
+    // 只要这一轮有过动静，就不再按“安静”打断：模型思考的间隔不是没进展，
+    // 回合自己的预算（基座的空闲 / 工具 / 整回合时限）会收口（真房：验收员想了两分钟被判没进展）。
+    request.noProgress = setTimeout(() => {
+      if (!session.isCurrent(nextRound) || session.requestOf(verifier) !== request) return
+      if (lastSignOfLife() > 0) return
+      if (typeof interrupt === 'function') void Promise.resolve(interrupt(verifier)).catch(() => {})
+    }, TIME_WINDOWS.review.noProgressMs)
+    request.noProgress.unref?.()
     const source = evidenceView(messages).forStage(stageIndex, { kind: 'turn' })?.authorId
     const parent = activeDispatchAssignments(store, roomId, stageIndex)
       .filter(item => item.toMemberId === (source ?? evidence.authorId))

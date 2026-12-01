@@ -700,9 +700,9 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
             ctx,
             &mut settled,
             TurnOutcome::Stopped,
-            &format!(
-                "这一回合的进程树超过内存上限（{} MB）；已整组停掉。",
-                memory_limit / (1024 * 1024)
+            &super::memory_fuse_reason(
+                memory_limit / (1024 * 1024),
+                &watch.memory_detail,
             ),
             &usage,
         );

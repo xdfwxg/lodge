@@ -732,6 +732,8 @@ pub(crate) struct WatchFlags {
     pub processes: Arc<AtomicBool>,
     pub memory: Arc<AtomicBool>,
     pub disk: Arc<AtomicBool>,
+    /// 内存越界那一刻占得最多的几个进程（名字和大小）；只写一次，供回执说清是谁。
+    pub memory_detail: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl WatchFlags {
@@ -741,8 +743,24 @@ impl WatchFlags {
             processes: Arc::new(AtomicBool::new(false)),
             memory: Arc::new(AtomicBool::new(false)),
             disk: Arc::new(AtomicBool::new(false)),
+            memory_detail: Arc::new(std::sync::Mutex::new(None)),
         }
     }
+}
+
+/// 内存保险丝断了的理由：上限之外再带上“占得最多的是谁”，回执里能直接看出是引擎、浏览器还是校验脚本。
+pub(crate) fn memory_fuse_reason(limit_mb: u64, detail: &Arc<std::sync::Mutex<Option<String>>>) -> String {
+    let hogs = detail
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone())
+        .unwrap_or_default();
+    let tail = if hogs.is_empty() {
+        String::new()
+    } else {
+        format!("{hogs}。")
+    };
+    format!("这一回合的进程树超过内存上限（{limit_mb} MB）；已整组停掉。{tail}")
 }
 
 /// 回合进程树的看门狗：每 2 秒数进程、采内存、查磁盘余量，每 10 秒量一次回合目录的增长。
@@ -763,10 +781,12 @@ pub(crate) fn watch_tree(
         processes: Arc::new(AtomicBool::new(false)),
         memory: Arc::new(AtomicBool::new(false)),
         disk: Arc::new(AtomicBool::new(false)),
+        memory_detail: Arc::new(std::sync::Mutex::new(None)),
     };
     let over = flags.processes.clone();
     let over_mem = flags.memory.clone();
     let over_disk = flags.disk.clone();
+    let memory_detail = flags.memory_detail.clone();
     tokio::spawn(async move {
         // 连续几拍数不出来才停：进程表最满的时候连 `ps` 都 fork 不出来；
         // 偶发一次读不到不该杀掉正常回合，一直读不到就是已经满了。
@@ -828,6 +848,44 @@ pub(crate) fn watch_tree(
                 }
                 if too_much_memory {
                     over_mem.store(true, Ordering::Relaxed);
+                    // 断的那一拍读一次带名字的进程表：回执里说清是引擎、浏览器还是校验脚本吃满了。
+                    // 只读一次；读不到就不写，不拿空清单冒充“没有大户”。
+                    let needs_detail = memory_detail
+                        .lock()
+                        .map(|slot| slot.is_none())
+                        .unwrap_or(false);
+                    if needs_detail {
+                        let measured = memory.map(crate::sandbox::memory_size_text);
+                        let process_count = processes;
+                        let groups = tokio::task::spawn_blocking(move || {
+                            crate::sandbox::descendant_memory_groups(pid, 3)
+                        })
+                        .await
+                        .ok()
+                        .flatten();
+                        let groups_text = groups
+                            .map(|groups| crate::sandbox::memory_groups_text(&groups))
+                            .unwrap_or_default();
+                        // 量到的总量、进程数、占得最多的几组：各自读到才写，读不到不猜。
+                        let mut parts = Vec::new();
+                        if let Some(measured) = measured {
+                            parts.push(format!("量到 {measured}"));
+                        }
+                        if let Some(count) = process_count {
+                            parts.push(format!("共 {count} 个进程"));
+                        }
+                        if !groups_text.is_empty() {
+                            parts.push(format!("占得最多：{groups_text}"));
+                        }
+                        let text = parts.join("；");
+                        if !text.is_empty() {
+                            if let Ok(mut slot) = memory_detail.lock() {
+                                if slot.is_none() {
+                                    *slot = Some(text);
+                                }
+                            }
+                        }
+                    }
                 }
                 if too_much_disk {
                     over_disk.store(true, Ordering::Relaxed);
