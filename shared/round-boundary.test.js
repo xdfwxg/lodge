@@ -12,8 +12,8 @@ const plan = {
 
 test('the boundary lists exactly the files the plan lets each step write', () => {
   assert.deepEqual(boundaryStepsOf(plan), [
-    { index: 0, title: '实现', files: ['src/a.js', 'src/b.js'] },
-    { index: 1, title: '写说明', files: ['README.md'] },
+    { index: 0, title: '实现', files: ['src/a.js', 'src/b.js', 'lodge-proof.json', 'lodge-proof'] },
+    { index: 1, title: '写说明', files: ['README.md', 'lodge-proof.json', 'lodge-proof'] },
     { index: 2, title: '只看', files: [] },
   ])
   assert.deepEqual(boundaryStepsOf(null), [])
@@ -45,7 +45,12 @@ test('without a report the machine counts as unchecked, not as safe', () => {
 test('the boundary states what this round can touch and carries the machine facts', () => {
   const facts = sandboxFactsOf({ capabilities: report('seatbelt'), backend: 'seatbelt' })
   const boundary = boundaryOf({ plan, room: { policy: { network: 'model' } }, facts })
-  assert.deepEqual(boundary.steps.map(step => step.files), [['src/a.js', 'src/b.js'], ['README.md'], []])
+  // 有工作包的步骤都随交付写证明清单；没有包的决策步骤不写文件。
+  assert.deepEqual(boundary.steps.map(step => step.files), [
+    ['src/a.js', 'src/b.js', 'lodge-proof.json', 'lodge-proof'],
+    ['README.md', 'lodge-proof.json', 'lodge-proof'],
+    [],
+  ])
   assert.equal(boundary.reads, 'repo')
   assert.equal(boundary.network, 'model')
   // 只连模型的房间没有额外网站。

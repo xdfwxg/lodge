@@ -8,7 +8,6 @@ export const proofFactsCheck = ({ pending, judgment, proofRejectionOf }) => {
   const blocker = deliveryBlockersOf({
     facts: pending.facts,
     requireProof: pending.requireProof === true,
-    proofIsDeliverable: pending.proofIsDeliverable === true,
   }).find(item => item.code.startsWith('proof'))
   if (blocker === undefined) return null
   // 只有“证明跑不起来”这种硬问题在复核时直接改判；弱证明留给签收那一道门，

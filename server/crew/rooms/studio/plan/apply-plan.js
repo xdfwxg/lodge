@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { engineReady } from '../../../../../shared/engine-readiness.js'
 import { executorsNeeded, pathsOf, writesPath } from '../../../../../shared/crew-proposal.js'
+import { isProofPath } from '../../../../../shared/proof.js'
 import { buildStages } from '../../../room-types/studio.js'
 import { workspaceOf } from '../runtime/workspace.js'
 import { systemNotice } from '../../../notices.js'
@@ -12,8 +13,10 @@ import { planVerifierCrew } from './verifier-crew.js'
 import { activateStage } from './stage-transitions.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
 import { instancesAtNeed } from '../../../instances.js'
-import { firstSyntaxErrorOf } from '../../../checks/command-syntax.js'
 import { boundaryOf, sandboxFactsOf, unsupportedGapsOf } from '../../../../../shared/round-boundary.js'
+import { roomPolicyOf } from '../../../../../shared/room-policy.js'
+import { controlHostsOf, engineFitReason, engineFitsRoom } from '../../../../../shared/engine-fit.js'
+import { normalizeSites } from '../../../../../shared/egress-scope.js'
 
 // 退回是平台在教规划师改：给三次机会再停下来问人。三次都改不对，说明不是措辞问题。
 const rejectionLimit = 3
@@ -104,17 +107,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     return
   }
   const proposal = result.proposal
-  // 契约例子是平台以后要交给基座原样跑的命令：shell 解析不了的那条永远跑不出结果。
-  // 门禁工具在提交时已经拦过一次；这里兜住文本回退那条路，不让两条路给出不同的判定。
-  const syntaxBroken = firstSyntaxErrorOf(
-    (proposal.contract?.outcomes ?? []).flatMap(outcome => (
-      (outcome?.acceptance?.examples ?? []).map(example => example?.input ?? '')
-    )),
-  )
-  if (syntaxBroken !== null) {
-    await reject(`契约里这条例子写错了：「${syntaxBroken.command}」—— shell 说：${syntaxBroken.error}。例子是平台要原样重跑的命令，引号、括号要配平；改对再提交。`)
-    return
-  }
   // 方案只能在“对齐这一步正等人交方案”时落地：状态和身份由命令目录判定。
   const refusal = commandRefusal({ command: 'submit_plan', room, by: COMMAND_BY.LEAD, stageIndex: 0 })
   if (refusal !== null) {
@@ -180,8 +172,9 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     await reject(`plan.inputs 里这些文件在仓库里找不到：${missingInputs.join('、')}；输入必须已经存在，路径按仓库根写。`)
     return
   }
+  // 证明清单不是产出也不是输入：执行官随交付写，规划师不用把它放进包或 inputs。
   const named = goalPathsOf(room.goal).filter(path => (
-    !declaredInputs.some(input => path === input || path.startsWith(`${input}/`))
+    !isProofPath(path) && !declaredInputs.some(input => path === input || path.startsWith(`${input}/`))
   ))
   const planned = new Set(proposal.plan.stages.flatMap(stage => (
     Array.isArray(stage.packages) ? stage.packages : []
@@ -210,12 +203,27 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     })
     return hits.length === 1 ? hits[0].id : text
   }
+  // 引擎归平台：规划师点名的是“我想用谁”，能不能用由房间等级和这台机器的事实决定。
+  // 点得对就照用；点得不对（比如只连模型的房间里点了一台要连自家控制面的引擎）由平台换一台能开工的，
+  // 并在时间线里说清换了谁、为什么——不悄悄换，也不为一件平台能决定的事退回规划师。
+  const policy = roomPolicyOf(room)
+  const swaps = []
+  const fits = instance => engineFitsRoom(instance, policy, { role: 'worker' })
   for (const member of proposal.crew.executors) {
     member.engine = canonicalEngine(member.engine)
     if (!workable(member)) {
       await reject(`${byId.get(member.engine) === undefined ? `找不到引擎 ${member.engine}` : `${byId.get(member.engine).name ?? member.engine} 这一版还不能在工作室干活`}；这台机器上能用的是 ${offered()}。engine 只填引擎名`)
       return
     }
+    const chosen = byId.get(member.engine)
+    if (fits(chosen)) continue
+    const replacement = ready.find(fits)
+    if (replacement === undefined) {
+      await reject(`${engineFitReason(chosen, policy, { role: 'worker' })}；这台机器上没有能在这一档开工的引擎。把房间等级改成标准，或换一台不需要自己控制面的引擎。`)
+      return
+    }
+    swaps.push({ from: chosen.name ?? chosen.id, to: replacement.name ?? replacement.id, reason: engineFitReason(chosen, policy, { role: 'worker' }) })
+    member.engine = replacement.id
   }
   // 装好了但这一版还不能动手的引擎也是事实：说“只装了一家”会骗人。
   const idleNames = instances
@@ -250,6 +258,11 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     return
   }
   const verifierCrew = verifierPlan.verifiers
+  // 边界卡上“引擎自己的控制面”这一行：只列这一轮真会用到的引擎，去重后交给同一份边界事实。
+  const engineSites = normalizeSites([
+    ...proposal.crew.executors.flatMap(member => controlHostsOf(byId.get(member.engine))),
+    ...verifierCrew.flatMap(item => controlHostsOf(byId.get(item.engine))),
+  ])
   // 点名要用的验收员用不上时说出来，不悄悄换一个（评测会以为量的是那个模型）。
   const wantedVerifier = room.verifierPreference ?? null
   if (wantedVerifier !== null && !verifierCrew.some(item => item.engine === wantedVerifier.engine)) {
@@ -271,12 +284,15 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     })
   }
 
+  // 组队发生在规划师自己的回合里：它自己在跑不算“房间在忙”。
+  const ignoreBusy = [leadMemberOf(room)?.id].filter(id => typeof id === 'string' && id !== '')
+
   const added = []
   const rollback = async () => {
     for (const memberId of added.reverse()) {
       try {
         const current = store.readRoom(roomId)
-        if (current !== null) await memberRemove.remove(current, { memberId })
+        if (current !== null) await memberRemove.remove(current, { memberId }, { ignore: ignoreBusy })
       } catch {}
     }
   }
@@ -294,12 +310,13 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     return name
   }
   const crew = []
+  // 组队发生在规划师自己的回合里：它自己在跑不算“房间在忙”。
   for (const executor of proposal.crew.executors) {
     const addedResult = await memberAdd.add(store.readRoom(roomId), {
       role: 'worker',
       name: nameFor(executor),
       engine: executor.engine,
-    })
+    }, { ignore: ignoreBusy })
     if (addedResult?.ok !== true) {
       await rollback()
       await reject(addedResult?.error ?? '执行官没能开出来')
@@ -313,7 +330,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       role: 'verifier',
       name: verifier.name ?? '',
       engine: verifier.engine,
-    })
+    }, { ignore: ignoreBusy })
     if (verifierResult?.ok !== true) {
       await rollback()
       await reject(verifierResult?.error ?? '验收员没能开出来')
@@ -378,7 +395,8 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     round.plan = planForStages
     round.stages = stages
     // 开工前的边界卡：计划能写什么、这台机器的保护检查过没有，随轮次保存，界面和回执读同一份。
-    round.boundary = boundary
+    // 引擎自己的控制面和开发网站分开写：它是引擎启动要连的，不是这轮干活要去的。
+    round.boundary = { ...boundary, engineSites }
     if (workIndex >= 0) activateStage(round, workIndex)
     return { events: [{ type: 'plan.applied', payload: { members: crew.map(item => item.memberId), stages: stages.length } }] }
   })
@@ -389,6 +407,12 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   })
   const crewText = crew.map(item => `${item.role} ${memberDisplayName(store.readRoom(roomId), item.memberId)}（${item.engine}）`).join('、')
   store.appendMessage(roomId, { kind: 'system', text: `队伍已经开好：${crewText}。` })
+  for (const swap of swaps) {
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: `规划师点的 ${swap.from} 在这间房里起不来：${swap.reason}；执行官改用 ${swap.to}。`,
+    })
+  }
   emit?.('room', store.readRoom(roomId))
   if (workIndex >= 0) {
     try {

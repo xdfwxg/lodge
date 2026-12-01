@@ -5,6 +5,8 @@
 export const engineBlockReason = (engine, { requireActing = false } = {}) => {
   if (engine === undefined || engine === null) return '没有这个 Agent'
   if (engine.available !== true) return engine.reason === '' || engine.reason === undefined ? 'Agent 不可用' : engine.reason
+  // 在真实沙箱里跑一个最小回合都起不来：这不是能力判断，是在这台机器的边界里不可用。
+  if (engine.sandboxCheck?.status === 'failed') return `在这台机器的边界里起不来：${engine.sandboxCheck.reason ?? ''}`.trim()
   if (engine.authenticated === false) return '登录失效'
   if (requireActing !== true) return ''
   // 没有工具面的驱动根本做不了要动手的活。
@@ -25,6 +27,9 @@ export const engineBlockCopy = (reason, { subject = '这个 Agent', available = 
     '还不能改文件、跑命令': '这一版还不能改文件、跑命令。',
     '还没接交回结果的工具': '还交不回结果，工作室用不了。',
   }[reason]
+  if (detail === undefined && reason.startsWith('在这台机器的边界里起不来')) {
+    return `${subject}${join}${reason.startsWith('在这台机器的边界里起不来：') ? reason : '在这台机器的边界里起不来。'}`
+  }
   return detail === undefined ? `${subject}${join}现在不可用：${reason}` : `${subject}${join}${detail}`
 }
 

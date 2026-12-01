@@ -10,6 +10,7 @@ export function BoundaryCard({ boundary }) {
   if (boundary === null || boundary === undefined || typeof boundary !== 'object') return null
   const steps = Array.isArray(boundary.steps) ? boundary.steps : []
   const sites = Array.isArray(boundary.sites) ? boundary.sites : []
+  const engineSites = Array.isArray(boundary.engineSites) ? boundary.engineSites : []
   const gaps = Array.isArray(boundary.gaps) ? boundary.gaps : []
   const amendments = Array.isArray(boundary.amendments) ? boundary.amendments : []
   const machine = boundary.checked !== true
@@ -26,6 +27,13 @@ export function BoundaryCard({ boundary }) {
         h('summary', null, '能去哪些网站'),
         h('ul', { className: 'studio-boundary-sites' },
           sites.map(site => h('li', { key: site }, site)))),
+    // 引擎启动要连的自家服务：和干活要去的网站分开写，别让人以为这一步要访问它。
+    engineSites.length === 0
+      ? null
+      : h('details', { className: 'crew-fold' },
+        h('summary', null, '程序自己的网络'),
+        h('ul', { className: 'studio-boundary-sites' },
+          engineSites.map(site => h('li', { key: site }, site)))),
     steps.length === 0
       ? null
       : h('details', { className: 'crew-fold' },

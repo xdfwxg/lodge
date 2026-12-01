@@ -644,6 +644,11 @@ fn watch_reason(
     None
 }
 
+/// 连续三次“等待网络”且一次工具都没用，才算起不来；偶发一次重连不打断。
+fn network_wait_is_fatal(count: u32, tool_calls: u64, elapsed: std::time::Duration) -> bool {
+    count >= 3 && tool_calls == 0 && elapsed <= std::time::Duration::from_secs(60)
+}
+
 async fn read_codex_stream(
     app: &App,
     ctx: &DriverContext,
@@ -662,6 +667,9 @@ async fn read_codex_stream(
     let mut tool_items: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut usage = TurnUsage::default();
     let mut clock = TurnClock::start(&ctx.budget);
+    // 引擎连不上网络时会一直重连；等空闲窗口会白等两分钟。连续几次、一次工具都没动，
+    // 就按“这一回合起不来”收口，并如实说原因（真房：出口代理被拒/TLS 不可用）。
+    let mut network_waits: Option<(u32, std::time::Instant)> = None;
 
     loop {
         if ctx.cancel.is_cancelled() {
@@ -772,6 +780,23 @@ async fn read_codex_stream(
                 if let Some(message) = frame.get("message").and_then(Value::as_str) {
                     if !message.trim().is_empty() {
                         last_error = message.chars().take(300).collect();
+                    }
+                    if message.contains("waiting for network") || message.contains("Reconnecting") {
+                        let now = std::time::Instant::now();
+                        let (count, since) = network_waits.unwrap_or((0, now));
+                        let count = count + 1;
+                        network_waits = Some((count, since));
+                        if network_wait_is_fatal(count, tool_calls, now.duration_since(since)) {
+                            settle_turn(
+                                app,
+                                ctx,
+                                profile,
+                                TurnOutcome::Failed,
+                                "引擎连不上网络：它一直在重连（出口代理或 TLS 没有就绪）；这一回合先停下，检查这台机器的边界后再试。",
+                                &TurnUsage::default(),
+                            );
+                            return;
+                        }
                     }
                 }
             }
@@ -1184,6 +1209,15 @@ fn failure_reason(profile: &Profile, detail: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_network_waits_without_a_single_tool_call_are_fatal() {
+        use std::time::Duration;
+        assert!(!network_wait_is_fatal(1, 0, Duration::from_secs(1)));
+        assert!(!network_wait_is_fatal(3, 1, Duration::from_secs(1)), "已经在动就不算起不来");
+        assert!(network_wait_is_fatal(3, 0, Duration::from_secs(10)));
+        assert!(!network_wait_is_fatal(3, 0, Duration::from_secs(120)), "慢慢重连不算");
+    }
 
     #[test]
     fn a_tool_item_is_recognised_by_its_type() {

@@ -1,5 +1,6 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../../../internal-prompts.js'
 import { sanitizeUntrusted } from '../../../../../../../shared/untrusted-text.js'
+import { vcsStateCommandOf } from '../../../../../../../shared/proof-manifest.js'
 import { memberDisplayName } from '../../../../../members/labels.js'
 import { workspaceOf } from '../../../runtime/workspace.js'
 
@@ -44,6 +45,45 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
       expire: `${name} 的判定没有反例尝试，这一轮仍未通过。`,
     }
   }
+  // 超长的命令被截断后不是同一条命令：平台不跑半条，交回时请验收员写短或调交付里的脚本。
+  const tooLong = attempts.filter(attempt => attempt.tooLong === true)
+  // 反例命令也只看内容和行为：交付的改动已经提交，git status/diff/log 在复核副本上读不到它，
+  // 跑绿跑红都只是命令的姿势，不是反例。清单门口拒同一类命令，这里也不跑。
+  const stateful = attempts.filter(attempt => vcsStateCommandOf(attempt.command) !== '')
+  const runnable = attempts.filter(attempt => attempt.tooLong !== true && vcsStateCommandOf(attempt.command) === '')
+  if (runnable.length === 0 && tooLong.length > 0) {
+    if (pending.falsifyTooLongNudged !== true) {
+      return {
+        flag: 'falsifyTooLongNudged',
+        nudge: [
+          '你的反例命令超过了 500 字：截断后就不是同一条命令，平台没有跑它。',
+          '把它压缩到 500 字以内，或者调用交付里的脚本（例如 `node tools/check.mjs`）。',
+          INTERNAL_PROMPT_MARKER,
+        ].join('\n'),
+        expire: `${name} 的反例命令太长，平台跑不了，这一轮仍未通过。`,
+      }
+    }
+    return { replace: { ...judgment, falsifyRuns: [], falsifyUnverified: true } }
+  }
+  if (runnable.length === 0) {
+    if (pending.falsifyVcsNudged !== true) {
+      return {
+        flag: 'falsifyVcsNudged',
+        nudge: [
+          '你的反例命令在看工作区状态（git status/diff/log）：交付的改动已经提交，它们在复核副本上读不到这次改动。',
+          '换成看内容和行为的命令（读文件、比字节、跑一次就能结束的检查）。',
+          INTERNAL_PROMPT_MARKER,
+        ].join('\n'),
+        expire: `${name} 的反例命令一直在看工作区状态，这一轮仍未通过。`,
+      }
+    }
+    return { replace: { ...effective, falsifyRuns: [], falsifyUnverified: true } }
+  }
+  const effective = {
+    ...judgment,
+    ...(tooLong.length === 0 ? {} : { falsifyTooLong: tooLong.length }),
+    ...(stateful.length === 0 ? {} : { falsifyIgnored: stateful.map(attempt => attempt.command) }),
+  }
   const copy = room.worktrees?.[pending.verifier]
   const baseRef = current.stageBases?.[pending.stage] ?? current.startHead ?? null
   let baseCopy = null
@@ -55,7 +95,7 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
     baseCopy = null
   }
   try {
-    const runs = await Promise.all(attempts.map(async attempt => ({
+    const runs = await Promise.all(runnable.map(async attempt => ({
       ...attempt,
       run: await runCommand({ cwd: copy, command: attempt.command }),
       base: baseCopy === null ? null : await runCommand({ cwd: baseCopy.path, command: attempt.command }),
@@ -69,7 +109,7 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
     if (blocked.length > 0) {
       return {
         replace: {
-          ...judgment,
+          ...effective,
           falsifyRuns: runs,
           falsifyUnverified: true,
           falsifyPlatformError: sanitizeUntrusted(String(blocked[0].run.output ?? '').slice(0, 300), 300),
@@ -93,7 +133,7 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
     if (failed.length > 0) {
       return {
         replace: {
-          ...judgment,
+          ...effective,
           decision: 'reject',
           platformRejected: 'falsify',
           reason: `验收员的反例在交付上跑红：${failed.slice(0, 3).map(item => `${sanitizeUntrusted(item.command, 200)}（${runLabelOf(item.run)}）${runFactOf(item.run)}`).join('；')}`,
@@ -116,11 +156,11 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
           expire: `${name} 的反例命令一直没跑成，这一轮仍未通过。`,
         }
       }
-      return { replace: { ...judgment, falsifyRuns: runs, falsifyUnverified: true } }
+      return { replace: { ...effective, falsifyRuns: runs, falsifyUnverified: true } }
     }
     // 改动前的结果照记不误，但不据此否决：命令可以自己构造两边状态，
     // 改动前就红也可能只是命令写错了。平台只认“在交付上跑红”。
-    return { replace: { ...judgment, falsifyRuns: runs } }
+    return { replace: { ...effective, falsifyRuns: runs } }
   } finally {
     if (baseCopy !== null) {
       try { workspaceOf(current).removeIsolatedCopy({ source: current.repoPath, copy: baseCopy }) } catch {}

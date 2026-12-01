@@ -85,6 +85,25 @@ test('the boundary card states what this round can touch', async () => {
   assert.equal(copyIssueOf(text(tree)), null)
 })
 
+test('the card keeps the engine own network apart from the work sites', async () => {
+  const { BoundaryCard } = await load()
+  const tree = render(BoundaryCard({
+    boundary: {
+      steps: [],
+      reads: 'repo',
+      network: 'proxy',
+      sites: ['github.com'],
+      engineSites: ['chatgpt.com', 'ab.chatgpt.com'],
+      checked: true,
+      gaps: [],
+    },
+  }))
+  assert.match(text(tree), /能去哪些网站/)
+  assert.match(text(tree), /程序自己的网络/)
+  assert.match(text(tree), /chatgpt\.com/)
+  assert.equal(copyIssueOf(text(tree)), null)
+})
+
 test('an unchecked machine says so instead of promising protection', async () => {
   const { BoundaryCard } = await load()
   const tree = render(BoundaryCard({

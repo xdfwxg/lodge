@@ -42,6 +42,10 @@ export const RUNTIME_METHODS = Object.freeze(
   Object.values(RUNTIME_METHOD_GROUPS).flat(),
 )
 
+// 可选能力：不是每个 runtime 都能在真实边界里跑一个最小回合。
+// 有就先用它判断“在这台机器的边界里起不起得来”；没有就不冒充结果。
+export const RUNTIME_OPTIONAL_METHODS = Object.freeze(['selfCheck'])
+
 // 房型引擎会调这些 live 方法（聊天室开一轮、工作室派活/复核、把话送给成员）。
 // 它们以前只活在实现里：换个组合（样例房、测试替身）就在运行时炸成一条“服务错误”。
 // 现在声明出来，组合根启动时一次问清。

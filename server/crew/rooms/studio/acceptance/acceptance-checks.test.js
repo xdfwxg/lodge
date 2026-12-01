@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { exec } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -71,20 +71,22 @@ test('a room with no contract checks has nothing to run', () => {
   assert.deepEqual(evidenceChecksOf({ messages: [], room: {}, stageIndex: 0 }), [])
 })
 
-test('the contract example is run on the delivery, not just handed to the verifier', async () => {
-  // 真房（真实评测 verify-catch）：检查全绿、契约例子却没成立，只有验收员亲手跑才发现。
-  // 现在平台在交付副本里原样跑例子，把标准输出和 expect 比。
-  const dir = mkdtempSync(join(tmpdir(), 'lodge-probe-'))
-  writeFileSync(join(dir, 'slug.mjs'), 'console.log("a-b")\n')
-  registerWorkspaceProvider('probe-test', {
+
+test('contract expectations are not executed; only the executor command runs', async () => {
+  // 期望归规划师，命令归执行官：规划师写的 input/expect 只作为验收员对照的期望，平台不执行。
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-expect-'))
+  writeFileSync(join(dir, 'ok.mjs'), 'console.log("ok")\n')
+  registerWorkspaceProvider('expect-test', {
     capabilities: () => ({}),
     isolatedCopy: () => ({ path: dir }),
     removeIsolatedCopy: () => {},
   })
   const run = promisify(exec)
+  const commands = []
   setCommandRunner(async ({ cwd, command }) => {
+    commands.push(command)
     try {
-      const { stdout, stderr } = await run(command, { cwd, timeout: 30_000 })
+      const { stdout, stderr } = await run(command, { cwd, timeout: 10_000 })
       return { code: 0, timedOut: false, stdout, stderr, durationMs: 0 }
     } catch (error) {
       return { code: Number.isInteger(error?.code) ? error.code : null, timedOut: error?.killed === true, stdout: String(error?.stdout ?? ''), stderr: String(error?.stderr ?? ''), durationMs: 0 }
@@ -92,30 +94,14 @@ test('the contract example is run on the delivery, not just handed to the verifi
   })
   try {
     const results = await runAcceptance({
-      room: { repoPath: dir, workspace: { provider: 'probe-test' } },
+      room: { repoPath: dir, workspace: { provider: 'expect-test' } },
       behavior: 'preserve',
-      checks: [
-        { id: 'matches', statement: 'A', command: 'node slug.mjs', examples: [{ input: 'node slug.mjs', expect: 'a-b' }, { input: 'node slug.mjs', expect: 'a-b ' }] },
-        { id: 'contradicts', statement: 'B', command: 'node slug.mjs', examples: [{ input: 'node slug.mjs', expect: 'a-b' }, { input: 'node slug.mjs', expect: 'ab' }] },
-        { id: 'broken', statement: 'C', command: 'node slug.mjs', examples: [{ input: 'node missing.mjs', expect: 'x' }] },
-        { id: 'no-example', statement: 'D', command: 'node slug.mjs' },
-      ],
+      checks: [{ id: 'one', statement: 'A', command: 'node ok.mjs', examples: [{ input: 'touch sentinel', expect: 'never' }] }],
     })
-    const probe = id => results.find(item => item.id === id)?.exampleProbe
-    const probes = id => results.find(item => item.id === id)?.exampleProbes
-    // 一组例子逐条跑：两条都对才算对上。
-    assert.equal(probe('matches')?.status, 'matched')
-    assert.equal(probe('matches')?.total, 2)
-    assert.equal(probes('matches')?.length, 2)
-    // 有一条没对上就是没做到，并写清是哪条。
-    assert.equal(probe('contradicts')?.status, 'mismatched')
-    assert.equal(probe('contradicts')?.total, 2)
-    assert.equal(probe('contradicts')?.failures?.[0]?.expect, 'ab')
-    assert.equal(probe('contradicts')?.failures?.[0]?.actual, 'a-b')
-    // 跑不起来的例子只记事实，不算红：多半是例子自己写错了。
-    assert.equal(probe('broken')?.status, 'unrunnable')
-    assert.equal(probes('broken')?.[0]?.exit, 1)
-    assert.equal(probe('no-example'), undefined)
+    assert.deepEqual(commands, ['node ok.mjs'])
+    assert.equal(results[0].status, 'passed')
+    assert.equal(results[0].exampleProbe, undefined)
+    assert.equal(existsSync(join(dir, 'sentinel')), false)
   } finally {
     setCommandRunner(null)
     rmSync(dir, { recursive: true, force: true })

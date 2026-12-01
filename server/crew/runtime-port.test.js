@@ -8,6 +8,7 @@ import { waitFor } from '../test-wait.js'
 import {
   RUNTIME_EVENT,
   RUNTIME_METHODS,
+  RUNTIME_OPTIONAL_METHODS,
   RUNTIME_NAMESPACES,
   LIVE_METHODS,
   assertLivePort,
@@ -64,7 +65,7 @@ test('the runtime port validates methods, namespaces and capabilities', () => {
 })
 
 test('every runtime method used by crew is declared in the port', () => {
-  const declared = new Set([...RUNTIME_METHODS, ...Object.keys(RUNTIME_NAMESPACES)])
+  const declared = new Set([...RUNTIME_METHODS, ...RUNTIME_OPTIONAL_METHODS, ...Object.keys(RUNTIME_NAMESPACES)])
   const used = new Map()
   for (const file of walk('.')) {
     if (!file.endsWith('.js') || file.endsWith('.test.js')) continue
@@ -87,6 +88,7 @@ const fakeClient = () => {
       groups: [{
         id: 'g1',
         threadId: 't1',
+        memberIds: ['b1'],
         defaultResponder: { botId: 'b1' },
         tasks: [{ title: '目标' }],
         working: true,
@@ -115,6 +117,28 @@ const fakeClient = () => {
     },
   }
 }
+
+test('a member turn on its own thread still counts as busy', async () => {
+  // 群上的 working 只覆盖群线程；成员回合跑在自己的 bot 线程上。回合事件才是忙碌的事实。
+  const client = fakeClient()
+  client.bootstrap = async () => ({
+    bots: [{ id: 'b1', name: '甲', engine: 'i1' }],
+    groups: [{
+      id: 'g1', threadId: 't1', memberIds: ['b1'], defaultResponder: { botId: 'b1' },
+      working: false, busyBotId: null, tasks: [], holds: {}, unread: false, queue: [],
+    }],
+  })
+  const engine = createEngine({ client })
+  engine.subscribe({ roomId: 'g1', sessionRef: 't1', sessionRefs: ['t2'], onEvent: () => {} })
+  await waitFor(() => client.watched.length > 0)
+  client.watched[0].onFrame({ kind: 'runtime', event: { type: 'turn.started', botId: 'b1', threadId: 't2' } })
+  const busy = await engine.rooms()
+  assert.equal(busy[0].working, true)
+  assert.equal(busy[0].busyRef, 'b1')
+  client.watched[0].onFrame({ kind: 'runtime', event: { type: 'turn.completed', botId: 'b1', threadId: 't2' } })
+  const idle = await engine.rooms()
+  assert.equal(idle[0].working, false)
+})
 
 test('the adapter exposes normalized rooms, history, turns and events', async () => {
   const client = fakeClient()

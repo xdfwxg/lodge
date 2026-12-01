@@ -7,7 +7,6 @@ import { verdictPassed } from '../../../../../shared/judgment.js'
 import { proofBoundOf } from './proofs.js'
 import { resultEvidenceFor, reviewState } from './verifiers.js'
 import { verifierIds } from '../../../room-members.js'
-import { PROOF_DIR, PROOF_FILE } from '../../../../../shared/proof.js'
 import { REVIEW_STATE } from '../../../../../shared/states.js'
 
 const listOf = value => (Array.isArray(value) ? value : [])
@@ -46,33 +45,16 @@ export const deliveryFactsOf = ({ evidence }) => {
   }
 }
 
-// 这一步要不要可重跑的证明：声明了契约要求（clauseIds / 工作包）就要，
-// 除非计划把证明放到后面某一步（那一步的工作包里就有证明文件）——那一步才要。
+// 这一步要不要可重跑的证明：声明了契约要求（clauseIds / 工作包）就要。
+// 每一步的交付都带自己的证明——证明清单不属于工作包，所以没有“以后某一步再交”的例外。
 // 没有声明的房间（示例房、非交付型证据）不拿证明来拦。
-const isProofPath = file => file === PROOF_FILE || file === PROOF_DIR || String(file).startsWith(`${PROOF_DIR}/`)
-
-// 这一步自己就在交证明文件（“交付 lodge-proof.json”这种阶段）：
-// 它的证明不可能“改动前也失败”——文件本来就是这一步才有的。
-// 对这一步谈“证明偏弱”只会逼执行官把同一份证明再交一遍，永远过不去。
-export const deliversProofOf = stage => (Array.isArray(stage?.packages) ? stage.packages : [])
-  .flatMap(pkg => (Array.isArray(pkg?.files) ? pkg.files : []))
-  .some(isProofPath)
-
-export const requiresProofOf = ({ room, stage, stageIndex }) => {
-  const declared = (Array.isArray(stage?.clauseIds) && stage.clauseIds.length > 0) ||
-    (Array.isArray(stage?.packages) && stage.packages.length > 0)
-  if (!declared) return false
-  const ours = (Array.isArray(stage?.packages) ? stage.packages : [])
-    .flatMap(pkg => (Array.isArray(pkg?.files) ? pkg.files : []))
-  if (ours.some(isProofPath)) return true
-  const stages = Array.isArray(room?.stages) ? room.stages : []
-  return !stages.some((later, index) => index > stageIndex && (Array.isArray(later?.packages) ? later.packages : [])
-    .flatMap(pkg => (Array.isArray(pkg?.files) ? pkg.files : []))
-    .some(isProofPath))
-}
+export const requiresProofOf = ({ stage }) => (
+  (Array.isArray(stage?.clauseIds) && stage.clauseIds.length > 0) ||
+  (Array.isArray(stage?.packages) && stage.packages.length > 0)
+)
 
 // 交付自身的 blocker：这些问题出在交付上，和谁来验收无关。
-export const deliveryBlockersOf = ({ facts, requireProof = false, proofIsDeliverable = false, acceptanceBound = false }) => {
+export const deliveryBlockersOf = ({ facts, requireProof = false, acceptanceBound = false }) => {
   const blockers = []
   const { files, reverted } = facts.outOfBounds
   if (files.length > 0 && reverted.length < files.length) {
@@ -97,10 +79,9 @@ export const deliveryBlockersOf = ({ facts, requireProof = false, proofIsDeliver
     })
   }
   // 证明在改动前也绿 = 没有绑定这次改动；只有 verified 的证明才谈得上“证明这一步”。
-  // 这一步本身就是交证明文件的，不谈这一条。
   // 但平台自己跑的契约检查已经在改动前红、交付上绿，那它就是这次改动的绑定证据：
   // 弱 proof 不再单独挡签收，规则的真相只留一份（contract check）。
-  if (proof.status === 'verified' && proof.weak === true && !proofIsDeliverable && acceptanceBound !== true) {
+  if (proof.status === 'verified' && proof.weak === true && acceptanceBound !== true) {
     blockers.push({
       code: 'proof-weak',
       reason: 'conflict',
@@ -177,8 +158,7 @@ export const acceptanceOf = ({ room, stageIndex, messages, evidence, floor = 0, 
   const blockers = [
     ...deliveryBlockersOf({
       facts,
-      requireProof: requiresProofOf({ room, stage, stageIndex }),
-      proofIsDeliverable: deliversProofOf(stage),
+      requireProof: requiresProofOf({ stage }),
       acceptanceBound,
     }),
     ...(allowHumanRelease === true ? verdictBlockersOf({ ...verdictArgs, allowHumanRelease }) : strict),

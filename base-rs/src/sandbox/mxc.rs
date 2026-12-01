@@ -138,6 +138,7 @@ fn profile_override(sandbox: &TurnSandbox) -> Option<String> {
         git_deny: sandbox.git_deny(),
         late_allow: sandbox.late_allow(),
         network: sandbox.network(),
+        services: sandbox.services(),
         local_ports: sandbox.local_ports(),
         unix_bind: sandbox.unix_bind(),
         mach_register: sandbox.mach_register(),

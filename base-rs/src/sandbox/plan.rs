@@ -88,6 +88,18 @@ pub struct TurnInputs {
     pub session_home: Option<PathBuf>,
 }
 
+/// 这一回合需要的系统服务类别：规则按类别生成，不按引擎名字枚举。
+/// 引擎升级换来的新服务应该落进某个类，而不是再给某一台引擎补一条。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ServiceNeeds {
+    /// 走 TLS 连模型（任何联网回合）。
+    pub tls: bool,
+    /// 走本机出口代理：系统代理配置要读得到。
+    pub proxy: bool,
+    /// 原生 CLI 在自己的进程里执行：文件事件之类的系统服务。
+    pub native: bool,
+}
+
 /// 一次回合的边界。值一旦建好就不再变，反序列化不了也不需要。
 pub struct TurnSandbox {
     work: PathBuf,
@@ -137,6 +149,9 @@ pub struct TurnSandbox {
     /// 允许注册的 mach 服务名前缀（渲染器的进程间通信要用）；回合本身是空的。
     #[cfg_attr(windows, allow(dead_code))]
     mach_register: Vec<String>,
+    /// 这一回合需要的系统服务类别；渲染时按类生成 mach 规则。
+    #[cfg_attr(windows, allow(dead_code))]
+    services: ServiceNeeds,
     // 渲染器这类平台执行者需要整套 Mach 服务（Chrome 起不来）；普通回合只给最小集合。
     broad_mach: bool,
     /// 拒绝捕获的日志标签；空表示这一回合不捕获。
@@ -316,6 +331,13 @@ impl TurnSandbox {
         };
         local_ports.sort();
         local_ports.dedup();
+        // 能力类只从租约推出来：要连模型就有 TLS，走代理就要系统代理配置，
+        // 原生 CLI 在自己的进程里跑就要文件事件。换引擎不改这张表。
+        let services = ServiceNeeds {
+            tls: !matches!(inputs.network, Network::None),
+            proxy: matches!(inputs.network, Network::Proxy { .. }),
+            native: true,
+        };
         Ok(TurnSandbox {
             work,
             scratch,
@@ -339,6 +361,7 @@ impl TurnSandbox {
             late_allow_ancestors,
             unix_bind: Vec::new(),
             mach_register: Vec::new(),
+            services,
             broad_mach: false,
             denial_tag: None,
         })
@@ -432,6 +455,10 @@ impl TurnSandbox {
         &self.mach_register
     }
 
+    pub fn services(&self) -> ServiceNeeds {
+        self.services
+    }
+
     pub fn network(&self) -> &Network {
         &self.network
     }
@@ -509,6 +536,11 @@ impl TurnSandbox {
             "gitDeny": paths(&self.git_deny),
             "unixBind": paths(&self.unix_bind),
             "network": network,
+            "services": {
+                "tls": self.services.tls,
+                "proxy": self.services.proxy,
+                "native": self.services.native,
+            },
             "localPorts": local_ports,
             "strict": self.strict,
             "limits": { "fileBytes": self.file_bytes, "processes": self.processes },
@@ -1095,6 +1127,7 @@ mod tests {
             git_deny: plan.git_deny(),
             late_allow: plan.late_allow(),
             network: plan.network(),
+            services: plan.services(),
             local_ports: plan.local_ports(),
             unix_bind: plan.unix_bind(),
             mach_register: plan.mach_register(),
@@ -1102,8 +1135,8 @@ mod tests {
             broad_mach: plan.broad_mach(),
             denial_tag: plan.denial_tag(),
         });
-        assert!(profile.contains("(remote tcp \"localhost:8899\")"), "代理档照旧只开代理");
-        assert!(profile.contains("(remote tcp \"localhost:8799\")"), "基座端口也要能连回");
+        assert!(profile.contains("(remote ip \"localhost:8899\")"), "代理档照旧只开代理");
+        assert!(profile.contains("(remote ip \"localhost:8799\")"), "基座端口也要能连回");
         drop(plan);
         std::fs::remove_dir_all(&root).ok();
     }
@@ -1192,6 +1225,7 @@ mod tests {
             git_deny: plan.git_deny(),
             late_allow: plan.late_allow(),
             network: plan.network(),
+            services: plan.services(),
             local_ports: plan.local_ports(),
             unix_bind: plan.unix_bind(),
             mach_register: plan.mach_register(),
@@ -1304,6 +1338,7 @@ mod tests {
             git_deny: plan.git_deny(),
             late_allow: plan.late_allow(),
             network: plan.network(),
+            services: plan.services(),
             local_ports: plan.local_ports(),
             unix_bind: plan.unix_bind(),
             mach_register: plan.mach_register(),
@@ -1422,6 +1457,7 @@ mod tests {
             git_deny: plan.git_deny(),
             late_allow: plan.late_allow(),
             network: plan.network(),
+            services: plan.services(),
             local_ports: plan.local_ports(),
             unix_bind: plan.unix_bind(),
             mach_register: plan.mach_register(),

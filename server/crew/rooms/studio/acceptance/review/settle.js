@@ -10,6 +10,7 @@ import { relayAfterVerdict } from '../../delivery/relay.js'
 import { reviewStateOf } from '../verifiers.js'
 import { ASSIGNMENT_STATUS, ROOM_STATE } from '../../../../../../shared/states.js'
 import { hasLaterWorkStage } from '../review-policy.js'
+import { stopForReworkBudget } from './rework-budget.js'
 import { rememberAcceptanceChecks } from '../suite.js'
 import { systemNotice } from '../../../../notices.js'
 import { amendAcceptancePrompt } from '../amend-prompt.js'
@@ -223,6 +224,10 @@ export const settleReview = ({
       mergeConflict: room.mergeConflict?.stage === pending.stage,
       targets: workers,
     })
+    // 重做预算用完：这一步当场停下问人，不再多绕一圈规划师。
+    if (relay.kind === 'human' && relay.reason === 'rework-budget') {
+      return stopForReworkBudget({ store, roomId, stage: pending.stage, emit })
+    }
     // 一次复核失败的“事实 → 主人”只在 owners.js 写在表里；这里只按主人分路。
     const facts = rejectionFactsOf({
       platformRejected,

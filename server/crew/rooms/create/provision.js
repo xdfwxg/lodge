@@ -66,6 +66,8 @@ export const createProvisioner = ({ engine }) => {
           engine: requestedEngine,
           // 基座声明的工具面粒度，跟着这一回合的租约走。
           scope: instances.find(item => item.id === requestedEngine)?.capabilities?.scope,
+          // 引擎自己的控制面：随租约放行，也写进边界卡。
+          controlHosts: instances.find(item => item.id === requestedEngine)?.capabilities?.controlHosts ?? [],
           soul: mode.memberSoul?.(member) ?? member.prompt,
           ...(policy === null ? {} : { policy }),
           spec: {

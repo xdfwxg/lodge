@@ -184,6 +184,7 @@ impl TurnSandbox {
                     git_deny: self.git_deny(),
                     late_allow: self.late_allow(),
                     network: self.network(),
+                    services: self.services(),
                     local_ports: self.local_ports(),
                     unix_bind: self.unix_bind(),
                     mach_register: self.mach_register(),

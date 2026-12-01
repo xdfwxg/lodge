@@ -69,6 +69,22 @@ test('one vendor only: the verifier is the same vendor and is labelled self-revi
   assert.equal(crew.selfReview, true)
 })
 
+test('an engine that needs its own control plane cannot verify', () => {
+  // 验收员只连模型；启动要连自家服务的引擎在这里开不了，哪怕它别的能力都齐。
+  const crew = planVerifierCrew({
+    stages: stages(['src/a.js']),
+    executors: [{ engine: 'pi' }],
+    instances: [
+      instance('pi', 'pi', 'y'),
+      {
+        ...instance('codex', 'codex', 'z'),
+        capabilities: { tools: true, contracts: true, controlHosts: ['chatgpt.com'] },
+      },
+    ],
+  })
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['pi'])
+})
+
 test('no usable engine means no verifier', () => {
   const crew = planVerifierCrew({ stages: stages(['src/a.js']), executors, instances: [] })
   assert.match(crew.error, /没有可用的验收员/)

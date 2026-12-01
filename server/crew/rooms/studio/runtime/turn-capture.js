@@ -26,10 +26,7 @@ import { cancelAssignmentLease } from '../plan/assignment-lease.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
 import { beginWriteGuard, guardTurn, unreturnedReadOnlyViolations } from '../../../workspace/guard.js'
 import { foreignReadsOf } from '../acceptance/read-boundary.js'
-import { parkPackageProof } from '../delivery/proof-assembly.js'
 import { enforceWriteBoundary } from './result.js'
-import { ownsProofFileFor } from '../delivery/write-boundary.js'
-import { packageProofFile } from '../../../../../shared/proof.js'
 
 export const createTurnCapture = ({
   store,

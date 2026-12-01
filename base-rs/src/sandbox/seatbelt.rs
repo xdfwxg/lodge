@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::process::Command;
 
-use super::plan::Network;
+use super::plan::{Network, ServiceNeeds};
 
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
@@ -49,6 +49,26 @@ const MACH_RULES_NARROW: &str = r#"(allow mach-lookup
   (global-name "com.apple.SecurityServer")
 )
 "#;
+
+/// 这一回合能力类要额外带的系统服务。加一台新引擎不该改这里；
+/// 加一类新能力才改这里（例如以后有 GUI 执行）。
+fn service_rules(services: ServiceNeeds) -> String {
+    let mut rules = String::new();
+    if services.tls {
+        // 引擎的 TLS 验证走 Security.framework；缺了 trustd，连接建立后每个请求都失败，
+        // 引擎会一直重连（真房：codex 连上代理但模型请求全部 Connection failed）。
+        rules.push_str("\n(allow mach-lookup (global-name \"com.apple.trustd.agent\"))");
+    }
+    if services.proxy {
+        // 引擎读系统代理配置；只给 env 代理时，这条缺了会让部分引擎判断“没有网络”。
+        rules.push_str("\n(allow mach-lookup (global-name \"com.apple.SystemConfiguration.configd\"))");
+    }
+    if services.native {
+        // 原生 CLI 可能观察文件变化；读仍然受文件规则约束。
+        rules.push_str("\n(allow mach-lookup (global-name \"com.apple.FSEvents\"))");
+    }
+    rules
+}
 
 /// 平台执行者（截图渲染器）的 Mach 服务：整套放行，剪贴板仍然挡住。
 const MACH_RULES_BROAD: &str = r#"(allow mach-lookup)
@@ -146,6 +166,7 @@ pub struct RenderInputs<'a> {
     pub git_deny: &'a [PathBuf],
     pub late_allow: &'a [PathBuf],
     pub network: &'a Network,
+    pub services: ServiceNeeds,
     pub local_ports: &'a [u16],
     pub unix_bind: &'a [PathBuf],
     pub mach_register: &'a [String],
@@ -165,6 +186,7 @@ pub fn render(inputs: RenderInputs<'_>) -> String {
         git_deny,
         late_allow,
         network,
+        services,
         local_ports,
         unix_bind,
         mach_register,
@@ -252,7 +274,11 @@ pub fn render(inputs: RenderInputs<'_>) -> String {
         .iter()
         .map(|path| format!("(allow file-read* (literal \"{}\"))\n", escape(path)))
         .collect::<String>();
-    let mach_rules = if broad_mach { MACH_RULES_BROAD } else { MACH_RULES_NARROW };
+    let mach_rules = if broad_mach {
+        MACH_RULES_BROAD.to_string()
+    } else {
+        format!("{MACH_RULES_NARROW}{}", service_rules(services))
+    };
     let profile = format!(
         "(version 1)\n\
          (deny default)\n\
@@ -293,13 +319,14 @@ fn tag_denies(profile: &str, tag: &str) -> String {
     out
 }
 
-/// 本机回环上放行一个端口。Seatbelt 的 `(remote ip "localhost:PORT")` 只匹配 IPv6，
-/// `(remote ip4 …)` 在真实引擎的连接形态下又不可靠；`(remote tcp "localhost:PORT")`
-/// 对 IPv4/IPv6（含 v4-mapped）都匹配，是真房验证过的那一种。
-/// 少了这条，引擎连本机代理/审批端点会被当成越界（真房：codex 直连 127.0.0.1 的出口代理，
-/// 模型请求全被挡，回合挂住）。
+/// 本机回环上放行一个端口。Seatbelt 只认 `*` 或 `localhost` 当主机名；
+/// `remote tcp` 只匹配用 `localhost` 这个名字发起的连接，引擎按 `127.0.0.1` 连代理时会被拒
+/// （实测：`(remote tcp "localhost:PORT")` 连 127.0.0.1 失败，`remote ip` 两种写法都放行）。
+/// 用 `remote ip`：IPv4 / IPv6 回环都匹配。
+/// 少了这条，引擎连本机代理/审批端点会被当成越界（真房：codex 连 127.0.0.1 的出口代理被拒，
+/// 一直重连，回合挂住）。
 fn localhost_rules(port: u16) -> String {
-    format!("\n(allow network-outbound (remote tcp \"localhost:{port}\"))")
+    format!("\n(allow network-outbound (remote ip \"localhost:{port}\"))")
 }
 
 /// 把已经拼好的命令搬进 sandbox-exec：`sandbox-exec -f <规则> -- <原命令...>`。
@@ -357,6 +384,11 @@ mod tests {
             git_deny: &[PathBuf::from("/tmp/work/.git")],
             late_allow: &[],
             network: &network,
+            services: ServiceNeeds {
+                tls: !matches!(network, Network::None),
+                proxy: matches!(network, Network::Proxy { .. }),
+                native: true,
+            },
             local_ports: &[],
             unix_bind: &[],
             mach_register: &[],
@@ -376,6 +408,8 @@ mod tests {
         // Mach 服务按“列出最小集合”给：没有通配授权，剪贴板自然不在名单里。
         assert!(!text.contains("(allow mach-lookup)\n"), "no blanket mach-lookup");
         assert!(text.contains("(global-name \"com.apple.system.logger\")"));
+        // 引擎的 TLS 验证靠 trustd；没有它，连接成功但每个请求都失败。
+        assert!(text.contains("(global-name \"com.apple.trustd.agent\")"));
         assert!(!text.contains("com.apple.pasteboard"));
         assert!(text.contains("(allow sysctl-read\n"));
         assert!(!text.contains("(allow sysctl-read)"), "sysctls are an explicit list");
@@ -400,6 +434,7 @@ mod tests {
             git_deny: &[],
             late_allow: &[],
             network: &Network::Proxy { port: 8899 },
+            services: ServiceNeeds { tls: true, proxy: true, native: true },
             local_ports: &[8799],
             unix_bind: &[],
             mach_register: &[],
@@ -407,8 +442,87 @@ mod tests {
             broad_mach: false,
             denial_tag: None,
         });
-        assert!(text.contains("(allow network-outbound (remote tcp \"localhost:8899\"))"));
-        assert!(text.contains("(allow network-outbound (remote tcp \"localhost:8799\"))"));
+        assert!(text.contains("(allow network-outbound (remote ip \"localhost:8899\"))"));
+        assert!(text.contains("(allow network-outbound (remote ip \"localhost:8799\"))"));
+    }
+
+    #[test]
+    fn the_service_classes_follow_the_lease() {
+        // 能力类只从租约推：联网就有 TLS，走代理就有系统代理配置，原生执行就有文件事件。
+        let proxied = sample(Vec::new(), Network::Proxy { port: 4567 });
+        assert!(proxied.contains("com.apple.trustd.agent"));
+        assert!(proxied.contains("com.apple.SystemConfiguration.configd"));
+        assert!(proxied.contains("com.apple.FSEvents"));
+        let offline = sample(Vec::new(), Network::None);
+        assert!(!offline.contains("com.apple.trustd.agent"));
+        assert!(!offline.contains("com.apple.SystemConfiguration.configd"));
+        assert!(offline.contains("com.apple.FSEvents"), "原生 CLI 仍然在自己的进程里跑");
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn the_loopback_rule_actually_admits_ipv4_and_localhost() {
+        // 规则文本对不算数：真的起一个只在 IPv4 回环上的监听，让 sandbox-exec 里的 curl 连两次。
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        if !available() || !Path::new("/usr/bin/curl").exists() {
+            return;
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+        let port = listener.local_addr().expect("addr").port();
+        std::thread::spawn(move || {
+            for _ in 0..8 {
+                let Ok((mut stream, _)) = listener.accept() else { break };
+                let mut buffer = [0u8; 1024];
+                let _ = stream.read(&mut buffer);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                );
+            }
+        });
+        let profile = std::env::temp_dir().join(format!("lodge-loopback-{port}.sb"));
+        std::fs::write(
+            &profile,
+            format!(
+                "(version 1)(allow default)(deny network-outbound){}\n",
+                localhost_rules(port)
+            ),
+        )
+        .expect("profile");
+        for host in ["127.0.0.1", "localhost"] {
+            // 规则里的 localhost 名字要解析；冷缓存时第一次连接会被拒一次，第二次起就稳定。
+            // 真房同样看到回合开头一条代理拒绝、随后引擎重连成功。这里以“连得上”为准，
+            // 不对冷启动那一次做断言（引擎会重试，基座的快速收口也只在连续失败时触发）。
+            let mut last = String::new();
+            let mut ok = false;
+            for _ in 0..3 {
+                let output = std::process::Command::new(SANDBOX_EXEC)
+                    .arg("-f")
+                    .arg(&profile)
+                    .arg("--")
+                    .arg("/usr/bin/curl")
+                    .arg("-sS")
+                    .arg("--noproxy")
+                    .arg("*")
+                    .arg("-m")
+                    .arg("5")
+                    .arg("-o")
+                    .arg("/dev/null")
+                    .arg("-w")
+                    .arg("%{http_code}")
+                    .arg(format!("http://{host}:{port}/"))
+                    .output()
+                    .expect("curl");
+                let code = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if code == "200" {
+                    ok = true;
+                    break;
+                }
+                last = format!("{} {}", code, String::from_utf8_lossy(&output.stderr));
+            }
+            assert!(ok, "{host}: {last}");
+        }
+        let _ = std::fs::remove_file(&profile);
     }
 
     #[test]
@@ -426,6 +540,7 @@ mod tests {
             git_deny: &[],
             late_allow: &[session.clone()],
             network: &Network::Open,
+            services: ServiceNeeds { tls: true, proxy: true, native: true },
             local_ports: &[],
             unix_bind: &[],
             mach_register: &[],
@@ -446,7 +561,7 @@ mod tests {
     fn the_network_rule_follows_the_plan() {
         let proxied = sample(Vec::new(), Network::Proxy { port: 4567 });
         assert!(proxied.contains("(deny network-outbound)"));
-        assert!(proxied.contains("(remote tcp \"localhost:4567\")"));
+        assert!(proxied.contains("(remote ip \"localhost:4567\")"));
 
         let open = sample(Vec::new(), Network::Open);
         assert!(open.contains("(allow network*)"));
@@ -465,6 +580,7 @@ mod tests {
             git_deny: &[],
             late_allow: &[],
             network: &Network::Proxy { port: 8899 },
+            services: ServiceNeeds { tls: true, proxy: true, native: true },
             local_ports: &[8897],
             unix_bind: &[],
             mach_register: &[],
@@ -473,8 +589,8 @@ mod tests {
             denial_tag: None,
         });
         assert!(text.contains("(deny network-outbound)"));
-        assert!(text.contains("(remote tcp \"localhost:8899\")"));
-        assert!(text.contains("(remote tcp \"localhost:8897\")"));
+        assert!(text.contains("(remote ip \"localhost:8899\")"));
+        assert!(text.contains("(remote ip \"localhost:8897\")"));
     }
 
     #[test]
@@ -497,6 +613,7 @@ mod tests {
             git_deny: &[],
             late_allow: &[],
             network: &Network::None,
+            services: ServiceNeeds { tls: true, proxy: true, native: true },
             local_ports: &[],
             unix_bind: &[PathBuf::from("/tmp/lodge-render")],
             mach_register: &[],
@@ -522,6 +639,7 @@ mod tests {
             git_deny: &[],
             late_allow: &[],
             network: &Network::None,
+            services: ServiceNeeds { tls: true, proxy: true, native: true },
             local_ports: &[],
             unix_bind: &[],
             mach_register: &["com.google.Chrome.".to_string()],
@@ -546,6 +664,7 @@ mod tests {
             git_deny: &[],
             late_allow: &[],
             network: &Network::Open,
+            services: ServiceNeeds { tls: true, proxy: true, native: true },
             local_ports: &[],
             unix_bind: &[],
             mach_register: &[],

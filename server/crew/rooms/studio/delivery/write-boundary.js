@@ -12,7 +12,6 @@ const normalize = (file, root = '') => {
 }
 
 const filesOf = pkg => (Array.isArray(pkg?.files) ? pkg.files : []).map(file => normalize(file)).filter(Boolean)
-const isProofPath = file => file === PROOF_FILE || file === PROOF_DIR || file.startsWith(`${PROOF_DIR}/`)
 
 // 派发时谁拿到哪一块：每个包一个人，按包顺序对应；只有一位执行官时他拿走全部包。
 const assigneesOf = ({ room, stage, packages }) => {
@@ -70,19 +69,6 @@ export const allowedFilesFor = ({ room, stage, memberId, root = '', scope = [] }
     PROOF_FILE,
     ...(assignees.length > 1 ? [packageProofFile(mine)] : [PROOF_DIR]),
   ])]
-}
-
-// 这个包自己认领了证明文件吗？认领了它就留在根目录（交付里那个名字的真正写者）；
-// 没认领的包如果写了根证明，才需要挪成它这一包的分片，避免两个包撞同一路径。
-export const ownsProofFileFor = ({ room, stage, memberId }) => {
-  const packages = Array.isArray(stage?.packages) ? stage.packages.filter(Boolean) : []
-  if (packages.length === 0) return false
-  const assignees = assigneesOf({ room, stage, packages })
-  if (!assignees.includes(memberId)) return false
-  const selected = assignees.length > 1
-    ? [packages[assignees.indexOf(memberId)]].filter(Boolean)
-    : packages
-  return selected.some(pkg => filesOf(pkg).some(isProofPath))
 }
 
 // 别的包已经认领的文件：辅助目录放行不能覆盖它们。

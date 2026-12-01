@@ -54,7 +54,7 @@ const ACCEPTANCE_LABELS = {
 }
 const acceptanceLabel = status => ACCEPTANCE_LABELS[status] ?? '状态不明'
 
-// 契约自己那份证明：平台已经把例子原样跑过、和它应得的输出比过。
+// 契约自己那份证明：平台只跑执行官交回的检查；规划师的期望由你对照实际输出判断。
 // 没对上和检查跑红同档；跑不起来只是事实，判断留给验收员。
 const probeLabel = item => {
   const probe = item?.exampleProbe
@@ -68,10 +68,10 @@ const probeLabel = item => {
       : `（期望 ${sanitizeUntrusted(failure.expect ?? '', 120)}，实际 ${sanitizeUntrusted(failure.actual ?? '', 120)}）`
     return ` · 契约例子没对上 ${probe.failures?.length ?? 1}/${total} 条${first}`
   }
-  return ' · 契约例子跑不起来（命令写错或环境不认），你自己判断'
+  return ' · 契约给的期望没法核对（写得不是看到的结果），你自己判断'
 }
 
-// 例子是一组：正常路径一条、边界几条。复核提示把它们一次列出，别只给第一条。
+// 期望是一组：正常路径一条、边界几条。复核提示把它们一次列出，别只给第一条。
 const examplesText = acceptance => {
   const examples = Array.isArray(acceptance?.examples) ? acceptance.examples : []
   return examples
@@ -201,7 +201,7 @@ export const verifierPromptOf = ({
         ...acceptance.map(item => (
           `- [${sanitizeUntrusted(item.id ?? '', 40)}] ${sanitizeUntrusted(item.command ?? '', 300)} · ${acceptanceLabel(item.status)}${Number.isInteger(item.exit) ? ` · 退出码 ${item.exit}` : ''}${item.vacuous === true ? ' · 改动前也绿，不算检查，需要你亲手核对' : ''}${item.mutation === 'survived' && item.status === 'passed' ? ' · 把实现退回后仍绿，抓不住缺陷，不算检查' : ''}${item.mutation === 'killed' ? ' · 把实现退回后会红，能抓住缺陷' : ''}${probeLabel(item)}`
         )),
-        '这些检查是这一轮的硬标准：任何一条没跑绿、或契约例子没对上，判通过会被平台直接改判退回。平台只验过它们绑不绑定这次改动（改动前会红、把实现退回也会红），没验过它们是否盯住了目标的那句话；输出和覆盖面要用你自己的判断核对。',
+        '这些检查是这一轮的硬标准：任何一条没跑绿，判通过会被平台直接改判退回。平台只验过它们绑不绑定这次改动（改动前会红、把实现退回也会红），没验过它们是否盯住了目标的那句话；输出和覆盖面要用你自己的判断核对。',
         ...acceptance
           .filter(item => item.status !== 'passed' && typeof item.output === 'string' && item.output.trim() !== '')
           .slice(0, 3)
@@ -218,9 +218,9 @@ export const verifierPromptOf = ({
         ...needsItems.map(item => (
           typeof item === 'string'
             ? `- ${sanitizeUntrusted(item, 300)}`
-            : `- [${sanitizeUntrusted(item.id, 40)}] ${sanitizeUntrusted(item.statement, 300)}（看到什么算做到：${sanitizeUntrusted(item.observable, 300)}${item.acceptance?.examples === undefined ? '' : `；契约给的例子：${examplesText(item.acceptance)}`}）`
+            : `- [${sanitizeUntrusted(item.id, 40)}] ${sanitizeUntrusted(item.statement, 300)}（看到什么算做到：${sanitizeUntrusted(item.observable, 300)}${item.acceptance?.examples === undefined ? '' : `；契约给的期望：${examplesText(item.acceptance)}`}）`
         )),
-        '先核对契约自己：例子能不能从要求原话推出来；对不上是契约问题，写进 coverageGaps，不要拿例子去验收。',
+        '先核对契约自己：期望能不能从要求原话推出来；说不清是契约问题，写进 coverageGaps。',
       ]),
     '执行官交回的检查只验过绑定，没验过它盯没盯住那句要求；它另外写的测试是被审对象，全绿不能当通过理由——测试和实现犯同一个错时两边都绿。目标说“去掉 X”，就要看到既不出现 X、也没拿别的字符顶替。',
     '通过之前必须亲手验过：至少读一个改动文件，或跑一条检查。检查覆盖不到的要求写进 coverageGaps：有缺口不能判通过。',

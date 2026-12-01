@@ -226,6 +226,8 @@ const roomStop = room => {
 
 // 评测代点的签收：哪个房间、为什么。结果行必须写清，别把“人看过”混进“平台自己完成”。
 const signoffs = new Map()
+// 一个停因要连续这么多拍（每拍 3 秒）都成立才当真：平台自己的交接会短暂露出“待你处理”。
+const STOP_POLLS = 4
 
 const waitForRoom = async roomId => {
   const deadline = Date.now() + timeoutMs
@@ -235,6 +237,7 @@ const waitForRoom = async roomId => {
   // 安静超过这个时长就判“停住”，把原因写出来；有人在跑（busy/派活中）时不算。
   let quietSince = Date.now()
   let lastFingerprint = null
+  let stopPolls = 0
   while (Date.now() < deadline) {
     await sleep(3_000)
     let state = null
@@ -307,9 +310,11 @@ const waitForRoom = async roomId => {
       }
     }
     if (room !== null && roomDone(room)) return { room, timedOut: false }
-    // 停因要连续两拍一致才算停下：平台内部的交接会短暂露出“待你处理”，下一拍自己就走了。
+    // 停因要连续多拍一致、且没人在跑，才算停下：平台内部的交接会短暂露出“待你处理”，
+    // 下一拍自己就走了。真跑教训：返工中的一次短暂停因被两拍就收摊，房间几分钟后自己交付了。
     const key = stopKeyOf(roomStop(room))
-    if (key !== null && key === lastStopKey) return { room, timedOut: false }
+    stopPolls = key !== null && key === lastStopKey && !busy ? stopPolls + 1 : 0
+    if (key !== null && stopPolls >= STOP_POLLS) return { room, timedOut: false }
     lastStopKey = key
   }
   return { room, timedOut: true }

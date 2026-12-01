@@ -1,4 +1,5 @@
 import { createBaseClient } from './base.js'
+import { runSandboxSelfCheck } from './engine-selfcheck.js'
 import { traceRetire } from './crew/retire-trace.js'
 import { RUNTIME_EVENT } from './crew/runtime-port.js'
 import { actionForTool } from '../shared/tool-action.js'
@@ -8,13 +9,18 @@ import { frameThread } from '../shared/base-contract.js'
 // 这是 Lodge 与基座之间唯一的 HTTP/词汇边界。基座冻结：不改基座本体；
 // 新能力先加到 crew/runtime-port.js，再由这里适配。以后换自己的 runtime，
 // 实现同一份端口并跑同一组契约测试即可。
-const normalizeRoom = (group, responderName) => ({
+const normalizeRoom = (group, responderName, runningBots = null) => {
+  // 回合跑在成员自己的 bot 线程上，群上的 working 标记未必跟着动。
+  // 以回合事件为准把“这位成员的回合还在跑”补进忙碌态，别让长命令被当成没接上。
+  const runningMembers = (Array.isArray(group.memberIds) ? group.memberIds : [])
+    .filter(id => runningBots?.has(id))
+  return {
   id: group.id,
   name: group.name,
   sessionRef: group.threadId,
   goal: group.tasks?.[0]?.title ?? group.bulletin ?? group.name ?? '',
-  working: group.working === true,
-  busyRef: typeof group.busyBotId === 'string' ? group.busyBotId : null,
+  working: group.working === true || runningMembers.length > 0,
+  busyRef: typeof group.busyBotId === 'string' ? group.busyBotId : (runningMembers[0] ?? null),
   queue: Array.isArray(group.queue)
     ? group.queue.map(item => ({
       memberRef: item.botId,
@@ -46,7 +52,8 @@ const normalizeRoom = (group, responderName) => ({
         }
       : {}),
   },
-})
+  }
+}
 
 const normalizeActivity = (label, responderName) => (
   responderName === '' ? label : label.split(`${responderName}'s `).join('').split(responderName).join('执行')
@@ -167,7 +174,7 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
       const responderId = group.defaultResponder?.botId ?? group.memberIds?.[0] ?? ''
       const responderName = responders.find(item => item.id === responderId)?.name ?? ''
       if (typeof group.threadId === 'string') responderNames.set(group.threadId, responderName)
-      return normalizeRoom(group, responderName)
+      return normalizeRoom(group, responderName, runningBots)
     })
     return list
   }
@@ -397,6 +404,8 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     ...(typeof item.version === 'string' && item.version !== '' ? { version: item.version } : {}),
     ...(typeof item.binary === 'string' && item.binary !== '' ? { binary: item.binary } : {}),
     ...(item.snapshot?.checkedAt === undefined ? {} : { checkedAt: item.snapshot.checkedAt }),
+    // 最近一次跑通的回合是这台引擎在边界里能起来的证据；自检和席位选择读同一份事实。
+    ...(item.snapshot?.lastTurn === undefined ? {} : { lastTurn: item.snapshot.lastTurn }),
   })
 
   const instances = async () => {
@@ -591,6 +600,8 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
   // 以前每间房、每条成员线程各开一条连接、各自从 0 重放并把整条火线解析一遍；
   // 房间一多，同一帧就被解析 N 次，重连和去重也在 N 条流上各算一次。
   const hub = { controller: null, subs: new Map(), nextId: 1, sinceAtStart: null }
+  // 正在跑的回合：回合事件是基座的事实；群上的 working 标记只覆盖群线程，不覆盖成员的 bot 线程。
+  const runningBots = new Set()
   const broadcastState = state => {
     for (const sub of hub.subs.values()) {
       try {
@@ -601,6 +612,10 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     }
   }
   const routeFrame = frame => {
+    if (frame.kind === 'runtime' && typeof frame.event?.botId === 'string') {
+      if (frame.event.type === 'turn.started') runningBots.add(frame.event.botId)
+      if (frame.event.type === 'turn.completed') runningBots.delete(frame.event.botId)
+    }
     // “这帧属于哪个线程”只有一份规则（shared/base-contract.js），基座按同一份过滤。
     const thread = frameThread(frame)
     for (const sub of hub.subs.values()) {
@@ -652,6 +667,8 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
       onHello: hello => {
         if (hello?.resumed === true) return
         if (hub.sinceAtStart === null) return
+        // 流断过：这一段的 turn.started/completed 可能没看到，不能让旧的“在跑”一直挂着。
+        runningBots.clear()
         // 同一次重连会被每个订阅各报一回；缺口是连接的事，给它一个身份，
         // 房间记录里就只留一条（hello 的游标每次连接都不同）。认不出来就不去重。
         const cursor = typeof hello?.cursor === 'string' && hello.cursor !== '' ? hello.cursor : null
@@ -712,7 +729,7 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
         return
       }
       if (frame.kind === 'group' && frame.group?.id === roomId) {
-        onEvent({ type: RUNTIME_EVENT.room, room: normalizeRoom(frame.group, responderNameFor(frame.group.threadId)) })
+        onEvent({ type: RUNTIME_EVENT.room, room: normalizeRoom(frame.group, responderNameFor(frame.group.threadId), runningBots) })
       }
     }
     const id = hub.nextId
@@ -740,6 +757,12 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     history,
     instances,
     probe,
+    // 在真实边界里跑一个最小回合：起不来就不该占席位。由适配层提供，
+    // 业务只问结果；测试里的假引擎没有这一项，自然不会触发。
+    selfCheck: instance => runSandboxSelfCheck({
+      engine: { createMemberBot, createRoom, sendTurn, history, deleteRoom, deleteMemberBot },
+      instance,
+    }),
     register,
     sendTurn,
     steerRoomQueue,

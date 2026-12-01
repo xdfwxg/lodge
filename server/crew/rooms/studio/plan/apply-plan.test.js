@@ -113,26 +113,6 @@ test('a package that omits a file named in the goal is refused before anyone is 
   assert.deepEqual(ctx.started, [])
 })
 
-test('a contract example the shell cannot parse is refused before anyone is opened', async () => {
-  const ctx = setup()
-  await ctx.applier('room-1', proposal({
-    contract: {
-      version: 1,
-      outcomes: [{
-        id: 'out',
-        statement: '导出按钮能用',
-        observable: '点导出会下载 CSV',
-        acceptance: { kind: 'evidence', examples: [{ input: 'grep -c "导出 src/export.js', expect: '1' }] },
-      }],
-    },
-  }))
-  // 例子是平台以后要原样重跑的命令：解析不了就现在退回，不等执行官干完再发现。
-  const told = ctx.sent.find(item => /例子写错了/.test(item.text ?? ''))
-  assert.ok(told)
-  assert.match(told.text, /syntax error|unexpected|unterminated/i)
-  assert.deepEqual(ctx.room.members.map(member => member.role), ['lead'])
-  assert.deepEqual(ctx.started, [])
-})
 
 test('a file that already exists is an input, not a missing deliverable', async () => {
   // 真房：切图目标里点名了原图和检查脚本，两者本来就在仓库里，方案因此被连退两次。
@@ -199,13 +179,14 @@ test('a file that already exists is an input, not a missing deliverable', async 
 test('a plan that covers every file named in the goal opens the crew', async () => {
   const ctx = setup()
   ctx.room.goal = '新建 hello.txt；写 tools/check.mjs；交付 lodge-proof.json。'
-  const files = ['hello.txt', 'tools/check.mjs', 'lodge-proof.json']
+  // 证明清单是交付的一部分，不用写进工作包：目标提到它，也不会把方案退回。
+  const files = ['hello.txt', 'tools/check.mjs']
   await ctx.applier('room-1', proposal({
     plan: {
       done: ['能跑'],
       stages: [{
         title: '实现',
-        deliverable: '三个文件齐备',
+        deliverable: '两个文件齐备，交付带证明',
         clauseIds: ['out'],
         packages: [{ title: '全部', files, clauseIds: ['out'] }],
       }],
@@ -227,11 +208,65 @@ test('a valid plan opens the crew and starts the first work stage', async () => 
   assert.match(ctx.messages.at(-1).text, /队伍已经开好/)
   assert.deepEqual(ctx.sent, [])
   // 开工前的边界卡读的是同一份事实：计划写哪些文件、能读仓库、怎么出网、本机检查过没有。
-  assert.deepEqual(ctx.room.workRound.boundary.steps, [{ index: 0, title: '实现', files: ['src/export.js'] }])
+  assert.deepEqual(ctx.room.workRound.boundary.steps, [{
+    index: 0,
+    title: '实现',
+    files: ['src/export.js', 'lodge-proof.json', 'lodge-proof'],
+  }])
   assert.equal(ctx.room.workRound.boundary.reads, 'repo')
   assert.equal(ctx.room.workRound.boundary.network, 'proxy')
   assert.equal(ctx.room.workRound.boundary.checked, true)
   assert.deepEqual(ctx.room.workRound.boundary.gaps, [])
+})
+
+test('an engine that needs its own control plane is swapped by the platform in a model-only room', async () => {
+  // 真房教训：规划师点了 Codex CLI，房间是最稳（只连模型），codex 启动要连 chatgpt.com，
+  // 回合根本起不来，房间白停两分钟。引擎归平台：换一台能开工的，并说清换了谁。
+  const ctx = setup([
+    { id: 'pi', engine: 'pi', name: 'Pi', available: true, models: { default: 'y', options: ['y'] }, capabilities: { tools: true, contracts: true } },
+    {
+      id: 'codex',
+      engine: 'codex',
+      name: 'Codex CLI',
+      available: true,
+      models: { default: 'z', options: ['z'] },
+      capabilities: { tools: true, contracts: true, controlHosts: ['chatgpt.com', 'ab.chatgpt.com'] },
+    },
+    { id: 'claude', engine: 'claude', name: 'Claude', available: true, models: { default: 'x', options: ['x'] }, capabilities: { tools: true, contracts: true } },
+  ])
+  ctx.room.policy = { files: 'confirm', network: 'model', external: 'ask' }
+  await ctx.applier('room-1', proposal({
+    crew: { executors: [{ engine: 'codex', model: 'z', name: '执行官甲' }] },
+  }))
+  const executor = ctx.room.members.find(member => member.role === 'worker')
+  assert.equal(executor.body.engine, 'pi', '只连模型的房间里换一台不需要自己控制面的引擎')
+  assert.deepEqual(ctx.started, [1])
+  assert.deepEqual(ctx.room.workRound.boundary.engineSites, [])
+  assert.ok(ctx.messages.some(message => /规划师点的 Codex CLI.*只连模型.*改用 Pi/.test(message.text ?? '')))
+})
+
+test('an engine control plane is written on the boundary, apart from the work sites', async () => {
+  // codex 在标准房里能用；它启动要连的自家服务要写在边界卡上，别让人以为这一步要访问它。
+  const ctx = setup([
+    { id: 'pi', engine: 'pi', name: 'Pi', available: true, models: { default: 'y', options: ['y'] }, capabilities: { tools: true, contracts: true } },
+    {
+      id: 'codex',
+      engine: 'codex',
+      name: 'Codex CLI',
+      available: true,
+      models: { default: 'z', options: ['z'] },
+      capabilities: { tools: true, contracts: true, controlHosts: ['chatgpt.com', 'ab.chatgpt.com'] },
+    },
+    { id: 'claude', engine: 'claude', name: 'Claude', available: true, models: { default: 'x', options: ['x'] }, capabilities: { tools: true, contracts: true } },
+  ])
+  await ctx.applier('room-1', proposal({
+    crew: { executors: [{ engine: 'codex', model: 'z', name: '执行官甲' }] },
+  }))
+  const executor = ctx.room.members.find(member => member.role === 'worker')
+  assert.equal(executor.body.engine, 'codex')
+  assert.deepEqual(ctx.room.workRound.boundary.engineSites, ['chatgpt.com', 'ab.chatgpt.com'])
+  assert.ok(ctx.room.workRound.boundary.sites.includes('github.com'))
+  assert.ok(!ctx.room.workRound.boundary.sites.includes('chatgpt.com'), '控制面不算干活要去的网站')
 })
 
 const healthyReport = () => ({
@@ -254,6 +289,19 @@ const machineReport = backend => ({
       }],
     },
   },
+})
+
+test('a descriptive expectation is not mistaken for a shell command', async () => {
+  // 期望归规划师：它可以是人话，平台不执行；可执行命令由执行官交回。
+  const ctx = setup()
+  const plan = proposal()
+  plan.proposal.contract.outcomes[0].acceptance = {
+    kind: 'evidence',
+    examples: [{ input: '字号从 14px 变成 28px', expect: '看到 28px 的标题' }],
+  }
+  await ctx.applier('room-1', plan)
+  assert.deepEqual(ctx.started, [1])
+  assert.deepEqual(ctx.sent, [])
 })
 
 test('a machine that cannot keep a hard guarantee stops before anyone is opened', async () => {

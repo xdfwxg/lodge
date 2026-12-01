@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { PROOF_DIR, PROOF_FILE, normalizeProof } from '../../../../../shared/proof.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
 import { CHECK_ORIGINS, runCheck } from '../checks/runner.js'
+import { proofManifestProblem } from '../../../../../shared/proof-manifest.js'
 import { workspaceOf } from '../runtime/workspace.js'
 
 const TIMEOUT_MS = 120_000
@@ -35,7 +36,7 @@ const proofFilesIn = root => {
 // 证明只能用交付里有的东西。成员私有目录（.lodge/）不随交付走，干净副本里没有；
 // 辅助脚本要放进仓库（例如 tools/）或写成内联命令。
 const PRIVATE_SUPPORT = /(^|[\s"'=])(?:\.lodge[\\/]|\/\.lodge\/)/i
-const proofUsesPrivateSupport = proof => [proof.entry, ...proof.steps]
+const proofUsesPrivateSupport = proof => [proof.entry, ...proof.steps.map(step => step?.run)]
   .some(command => typeof command === 'string' && PRIVATE_SUPPORT.test(command))
 
 const readProofAt = (root, file) => {
@@ -85,6 +86,10 @@ export const runProof = async ({ room, ref = null, baseRef = null, behavior = 'c
     if (proofs.some(item => item.proof === null)) {
       return { status: 'invalid', at, entry: '', files, error: '证明文件格式不对' }
     }
+    const manifestProblem = proofs.map(item => proofManifestProblem(item.proof)).find(problem => problem !== '')
+    if (manifestProblem !== undefined) {
+      return { status: 'invalid', at, entry: '', files, error: manifestProblem }
+    }
     if (proofs.some(item => proofUsesPrivateSupport(item.proof))) {
       return {
         status: 'invalid',
@@ -118,11 +123,13 @@ export const runProof = async ({ room, ref = null, baseRef = null, behavior = 'c
         durationMs: result.durationMs,
         baseline: baselineStatusOf(baseline),
       })
-      for (const run of proof.steps) {
+      for (const entry of proof.steps) {
+        const run = entry.run
         const step = await execute(run, copy.path)
         steps.push({
           file,
           run,
+          outcomes: entry.outcomes ?? [],
           status: step.exit === 0 && !step.timedOut ? 'verified' : 'failed',
           exit: step.exit,
           timedOut: step.timedOut,
@@ -131,6 +138,12 @@ export const runProof = async ({ room, ref = null, baseRef = null, behavior = 'c
         })
       }
     }
+    // 平台只把声明了 outcome 的 step 映射成验收检查；没声明的仍跑，只算证明。
+    const outcomeChecks = steps.flatMap(item => (item.outcomes ?? []).map(outcomeId => ({
+      outcomeId,
+      command: item.run,
+      file: item.file,
+    })))
     const entriesVerified = entries.every(item => item.status === 'verified')
     const failedSteps = steps.filter(item => item.status !== 'verified')
     const verified = entriesVerified && failedSteps.length === 0
@@ -143,6 +156,7 @@ export const runProof = async ({ room, ref = null, baseRef = null, behavior = 'c
       files,
       entries,
       steps,
+      outcomeChecks,
       ...(failedSteps.length === 0
         ? {}
         : { error: `证明的 step 没跑绿：${failedSteps.slice(0, 3).map(item => item.run).join('；')}` }),

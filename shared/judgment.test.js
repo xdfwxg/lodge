@@ -325,3 +325,13 @@ test('a note-only verdict is built by the business too, not just accepted by the
   })
   assert.equal(judgment?.reason, '看过一遍')
 })
+
+test('an over-long counterexample is never cut into another command', () => {
+  // 截断后的命令不是验收员写的那条；平台不跑半条，交回时说清“超过上限、没有跑”。
+  const long = `node -e '${'x'.repeat(600)}'`
+  const cut = verdict(`通过。\n\`\`\`json\n${JSON.stringify({ falsify: [{ command: long }] })}\n\`\`\``)
+  assert.deepEqual(cut.falsify, [{ tooLong: true }])
+  const short = 'node tools/check.mjs'
+  const whole = verdict(`通过。\n\`\`\`json\n${JSON.stringify({ falsify: [{ command: short }] })}\n\`\`\``)
+  assert.deepEqual(whole.falsify, [{ command: short }])
+})

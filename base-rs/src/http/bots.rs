@@ -146,6 +146,7 @@ fn delete_locked(app: &App, id: &str) -> Result<(), ApiError> {
         settle_forced(
             &app.store,
             &app.events,
+            &app.turns,
             &handle.thread_id,
             &handle.bot_id,
             &handle.turn_id,
@@ -196,6 +197,7 @@ pub async fn interrupt(State(app): State<Arc<App>>, Path(id): Path<String>) -> J
         settle_forced(
             &app.store,
             &app.events,
+            &app.turns,
             &handle.thread_id,
             &handle.bot_id,
             &handle.turn_id,

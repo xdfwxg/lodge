@@ -33,7 +33,10 @@ export const lostAssignmentOf = (room, messages = [], now = Date.now()) => {
   const open = assignmentsOf(room).filter(item => (
     ['created', 'sent', 'working'].includes(item.status)
   ))
+  const isVerifier = id => (room?.members ?? []).some(member => member.id === id && (member.roleKind === 'verifier' || member.role === 'verifier'))
   for (const item of open) {
+    // 验收员的复核由复核会话自己收口：这里结构上不参与，避免“还在复核”被判成派单丢了。
+    if (isVerifier(item.toMemberId)) continue
     const at = Number(item.sentAt ?? item.createdAt) || 0
     if (at <= 0 || now - at < LOST_DISPATCH_MS) continue
     // 成员在忙、或者这一位确实有一个回合在跑：都是“接上了”。

@@ -549,6 +549,7 @@ pub fn settle(
 pub fn settle_forced(
     store: &Store,
     events: &EventBus,
+    registry: &TurnRegistry,
     thread_id: &str,
     bot_id: &str,
     turn_id: &str,
@@ -556,7 +557,13 @@ pub fn settle_forced(
     text: &str,
     usage: &TurnUsage,
 ) {
-    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, None, None, None, None);
+    // 被外部停下也要带现场：引擎最后在说什么、这一回合去过哪些主机，
+    // 否则排查只能靠复现（真房：停摆的回合只留下一条 0 用量的 digest）。
+    let grant = registry.take_grant(turn_id);
+    let output = registry.take_output(turn_id);
+    let egress = registry.take_egress(turn_id);
+    let receipt = registry.take_receipt(turn_id);
+    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, grant, receipt, output, egress);
 }
 
 fn finish(

@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { stopForReworkBudget } from './rework-budget.js'
+
+test('running out of rework stops the stage and asks the person, without another round', () => {
+  const messages = []
+  let round = { blocked: null, openQuestion: '' }
+  const store = {
+    appendMessage: (_roomId, message) => messages.push(message),
+    updateRound: (_roomId, mutate) => {
+      const next = structuredClone(round)
+      const change = mutate(next)
+      if (change === null) return null
+      round = next
+      return { room: {}, events: change.events ?? [] }
+    },
+  }
+  assert.equal(stopForReworkBudget({ store, roomId: 'room-1', stage: 2 }), true)
+  assert.equal(round.blocked.reason, 'rework-budget')
+  assert.equal(round.blocked.stage, 2)
+  assert.match(round.openQuestion, /退回 3 次/)
+  assert.equal(messages.at(-1).meta.kind, 'rework_budget')
+})
+
+test('a question already waiting is not overwritten by the budget notice', () => {
+  const store = {
+    appendMessage: () => {},
+    updateRound: () => null,
+  }
+  assert.equal(stopForReworkBudget({ store, roomId: 'room-1', stage: 0 }), true)
+})

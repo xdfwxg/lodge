@@ -124,6 +124,25 @@ test('a role closes with its own tools, not any submission', () => {
     room: { policy: policyOfLevel('standard'), egressSites: ['docs.example.com'] },
   })
   assert.deepEqual(amendedVerifier.sites, [])
+  // 引擎自己的控制面只在允许上网的房间里进租约；只连模型时连提都不提。
+  const withPlane = turnLeaseFor({
+    member: executor,
+    policy: policyOfLevel('standard'),
+    engineSites: ['chatgpt.com'],
+  })
+  assert.ok(withPlane.sites.includes('chatgpt.com'))
+  const modelOnly = turnLeaseFor({
+    member: executor,
+    policy: policyOfLevel('careful'),
+    engineSites: ['chatgpt.com'],
+  })
+  assert.ok(!modelOnly.sites.includes('chatgpt.com'))
+  const verifierPlane = turnLeaseFor({
+    member: { roleKind: 'verifier', permissions: { read: true, exec: true } },
+    policy: policyOfLevel('standard'),
+    engineSites: ['chatgpt.com'],
+  })
+  assert.deepEqual(verifierPlane.sites, [])
 })
 
 test('a misspelled lease is refused at construction, not silently weakened', () => {

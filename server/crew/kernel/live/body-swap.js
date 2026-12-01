@@ -111,6 +111,8 @@ export const createBodySwap = ({ store, engine, emit }) => {
           grants: spec.mcp,
           roomTools: roomToolsFor(member),
           room,
+          // 换到哪具身体，就带上哪具身体自己的控制面。
+          engineSites: Array.isArray(instance.capabilities?.controlHosts) ? instance.capabilities.controlHosts : [],
         }),
         // 只点名引擎：模型由基座交给引擎自己决定。
         engine: instance.id,
@@ -126,6 +128,10 @@ export const createBodySwap = ({ store, engine, emit }) => {
           ...nextBody,
           // 换身体也换基座声明的工具面粒度。
           capabilities: { ...(oldBody.capabilities ?? {}), scope: instance.capabilities?.scope },
+          // 控制面跟着身体走；没有就删掉旧的一行。
+          ...(Array.isArray(instance.capabilities?.controlHosts) && instance.capabilities.controlHosts.length > 0
+            ? { controlHosts: [...instance.capabilities.controlHosts] }
+            : { controlHosts: undefined }),
           spec,
           ...(roomToolsFor(member).length === 0 ? {} : { roomTools: [...roomToolsFor(member)] }),
         }

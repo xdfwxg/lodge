@@ -102,6 +102,7 @@ impl Discovered {
                     "tools": capabilities.tools,
                     "contracts": capabilities.contracts,
                     "scope": capabilities.scope,
+                    "controlHosts": capabilities.control_hosts,
                 }),
                 _ => json!({}),
             },
@@ -247,6 +248,8 @@ fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
                 "coarse" => "coarse",
                 _ => "off",
             },
+            // 控制面来自画像，不是探针发现的；缓存里没有也沿用当前画像。
+            control_hosts: spec.capabilities.control_hosts,
         })
     });
     Discovered {
@@ -342,8 +345,23 @@ async fn probe_one(spec: &DriverSpec, binary: &Path, fingerprint: &str, store: &
         "tools": spec.capabilities.tools,
         "contracts": spec.capabilities.contracts,
         "scope": spec.capabilities.scope,
+        "controlHosts": spec.capabilities.control_hosts,
     });
     fact
+}
+
+/// 引擎是基座自己的事实，记在 modelSelection.instanceId；settings.engine 是旧入口。
+/// 读错这一处，lastTurn 永远记不下来，自检缓存也就永远不热（真房：每次开会都重跑自检）。
+fn engine_kind_of(bot: &Value) -> &str {
+    bot.get("modelSelection")
+        .and_then(|selection| selection.get("instanceId"))
+        .and_then(Value::as_str)
+        .or_else(|| {
+            bot.get("settings")
+                .and_then(|settings| settings.get("engine"))
+                .and_then(Value::as_str)
+        })
+        .unwrap_or("")
 }
 
 /// 一回合跑通是比任何探针都硬的证据：记下来，列表跟着更新。
@@ -355,11 +373,7 @@ pub fn note_turn(store: &Store, bot_id: &str, outcome: TurnOutcome) {
     let Ok(Some(bot)) = store.bot(bot_id) else {
         return;
     };
-    let kind = bot
-        .get("settings")
-        .and_then(|settings| settings.get("engine"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let kind = engine_kind_of(&bot);
     let profiles = profile_specs();
     let Some(spec) = profiles.iter().find(|spec| spec.kind == kind) else {
         return;
@@ -391,6 +405,7 @@ pub fn note_turn(store: &Store, bot_id: &str, outcome: TurnOutcome) {
             "tools": spec.capabilities.tools,
             "contracts": spec.capabilities.contracts,
             "scope": spec.capabilities.scope,
+            "controlHosts": spec.capabilities.control_hosts,
         });
     }
     let fingerprint = fact
@@ -592,6 +607,16 @@ mod tests {
         assert_eq!(find_in(&[dir.clone()], "my-agent"), Some(file));
         assert_eq!(find_in(&[dir.clone()], "missing"), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bot_declares_its_engine_in_the_base_selection() {
+        // 真房教训：引擎只读 settings.engine 时永远读不到，lastTurn 记不下来，自检缓存不热。
+        let bot = json!({ "modelSelection": { "instanceId": "pi" }, "settings": {} });
+        assert_eq!(engine_kind_of(&bot), "pi");
+        let legacy = json!({ "settings": { "engine": "codex" } });
+        assert_eq!(engine_kind_of(&legacy), "codex");
+        assert_eq!(engine_kind_of(&json!({})), "");
     }
 
     #[test]

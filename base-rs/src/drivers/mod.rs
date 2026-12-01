@@ -158,6 +158,9 @@ pub struct Capabilities {
     pub contracts: bool,
     /// "exact" | "coarse" | "off"：这具身体能多准地表达一个角色面。
     pub scope: &'static str,
+    /// 引擎自己的控制面：它启动或续跑时一定要连的自家服务（codex 的 chatgpt.com）。
+    /// 这不是干活要去的网站；房间等级决定放不放它进来。
+    pub control_hosts: &'static [&'static str],
 }
 
 /// 一台引擎的全部事实，只写一次：怎么找、怎么验、能表达什么。

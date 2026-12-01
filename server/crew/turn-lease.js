@@ -85,12 +85,14 @@ export const assertLease = lease => {
   return lease
 }
 
-const sitesFor = (member, policy, room) => {
+const sitesFor = (member, policy, room, engineSites = []) => {
   const role = member?.roleKind ?? member?.role
   const base = sitesOf(policy, { role })
   if (role === 'verifier') return base
   const extra = room === null || room === undefined ? [] : normalizeSites(room.egressSites)
-  return normalizeSites([...base, ...extra])
+  // 引擎自己的控制面：房间等级允许上网才带上；只连模型时装了它也起不来，选择引擎时就排除了。
+  const own = networkModeOf(policy) === 'model' ? [] : normalizeSites(engineSites)
+  return normalizeSites([...base, ...extra, ...own])
 }
 
 export const turnLeaseFor = ({
@@ -101,6 +103,7 @@ export const turnLeaseFor = ({
   roomTools = [],
   contractTools = [],
   room = null,
+  engineSites = [],
 }) => {
   const closureTools = closureToolsOf(member?.roleKind ?? member?.role)
   return assertLease({
@@ -132,7 +135,7 @@ export const turnLeaseFor = ({
   network: policy === null ? 'proxy' : networkModeOf(policy),
   // 允许的网站：平台按房间等级给出，再加上这间房显式加过的网站；
   // 验收员只连模型，没有额外网站（边界放宽也不改它的只读姿态）。
-  sites: sitesFor(member, policy, room),
+  sites: sitesFor(member, policy, room, engineSites),
   // 越界进时间线：工作室每一步都把被边界挡住的动作报上来，归到这一回合。
   denials: true,
   })

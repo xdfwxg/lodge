@@ -15,6 +15,7 @@ import { gateRecordOf } from '../../gate/index.js'
 import { transferOf } from '../../../../shared/transfer.js'
 import { grantBrowserToAll, needsBrowser, stripBrowser } from '../../room-access.js'
 import { networkModeOf } from '../../../../shared/room-policy.js'
+import { engineFitsRoom } from '../../../../shared/engine-fit.js'
 import { uniqueRoomShort } from './short-id.js'
 import { buildRoundFromRoom, composeRoundView, shortTitleOf, studioFromRoom } from '../../rounds/record.js'
 import { retireRoomResources } from '../live/retire.js'
@@ -371,8 +372,10 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       store.appendMessage(room.id, { kind: 'system', text: '浏览器没准备好，这间房的成员这次不查网页。' })
     }
     await live.attach(room, { resume: false })
-    // 规划师只选引擎：把这台机器上能用的引擎列给它，模型由每台引擎自己决定。
-    const engines = typeof engine.instances === 'function' ? await engine.instances() : []
+    // 规划师只选引擎：把这台机器上、这间房等级里能开工的引擎列给它，模型由每台引擎自己决定。
+    // 只连模型的房间不列需要自己控制面的引擎：列出来它也会选，平台再换一次只是白绕一圈。
+    const engines = (typeof engine.instances === 'function' ? await engine.instances() : [])
+      .filter(item => engineFitsRoom(item, policy, { role: 'worker' }))
     room = await mode.start({
       engines,
       store,

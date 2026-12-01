@@ -8,6 +8,7 @@ import { repoPathOf } from './turn-utils.js'
 import { workspaceOf } from './workspace.js'
 import { runProof } from '../delivery/proof-runner.js'
 import { addedFilesOf, allowedFilesFor, filesOutsidePackage, grantsOf, reservedFilesFor, withGrants } from '../delivery/write-boundary.js'
+import { missingSubmittedFilesOf } from '../delivery/missing-files.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { PROOF_DIR, PROOF_FILE } from '../../../../../shared/proof.js'
 import { BLOCKED_REASON } from '../../../../../shared/states.js'
@@ -193,6 +194,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     const acceptedRef = candidate ?? head
     const baseline = room.stageBases?.[stageIndex] ?? room.startHead ?? null
     const { files, diff, status } = await collect(room, repoPath, stageIndex, candidate, head, baseline)
+    const missingSubmittedFiles = missingSubmittedFilesOf({ submitted: worked?.files, checks: worked?.checks, files })
     // 复现包要能核对“交回来的就是这份内容”：每个交付文件一个内容指纹。
     // 读不到、太大或超过上限都要记下来，不能悄悄少一个——否则复现包假装自己齐全。
     const outputs = []
@@ -274,6 +276,9 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         diff,
         status,
         proof: proofRun,
+        // 检查来自交付里的证明清单（平台读、平台跑），不是执行官的提交；复核与未覆盖判断都读这一份。
+        ...(Array.isArray(proofRun.outcomeChecks) && proofRun.outcomeChecks.length > 0 ? { checks: proofRun.outcomeChecks } : {}),
+        ...(missingSubmittedFiles.length === 0 ? {} : { missingSubmittedFiles }),
         ...(outOfBounds === null ? {} : { outOfBounds }),
         ...(typeof resultText === 'string' && resultText.trim() !== '' ? { resultText: resultText.slice(0, 4000) } : {}),
         repoPath,

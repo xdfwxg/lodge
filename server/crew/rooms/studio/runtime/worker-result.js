@@ -15,7 +15,6 @@ import { transitionAssignment } from '../../../assignments.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
 import { parkPackageProof } from '../delivery/proof-assembly.js'
 import { enforceWriteBoundary } from './result.js'
-import { ownsProofFileFor } from '../delivery/write-boundary.js'
 import { packageProofFile } from '../../../../../shared/proof.js'
 
 export const captureWorkerResult = async (deps) => {
@@ -98,7 +97,7 @@ export const captureWorkerResult = async (deps) => {
         capturedAt: new Date().toISOString(),
         // 结果挂在工作项上：提交、判定和退回都以它为单位，不再靠消息反推。
         ...(assignment === null || assignment === undefined ? {} : { workItemId: assignment.id }),
-        ...(work === null ? {} : { submittedFiles: work.files, claimedOutcomes: work.outcomes, checks: work.checks }),
+        ...(work === null ? {} : { submittedFiles: work.files, claimedOutcomes: work.outcomes }),
         // 这一步实际跑在什么边界里：平台自己的事实，随结果一起进证据。
         ...(turn.grant === undefined ? {} : { grant: turn.grant }),
       },
@@ -126,11 +125,10 @@ export const captureWorkerResult = async (deps) => {
         })
         // 读不到改动：边界已经把人叫停了，这一拍不再提交候选、不进证据。
         if (outOfBounds?.unread === true) return
-        // 并行阶段一个包一份证明：认领了 lodge-proof.json 的那个包留在根目录（交付里就一个写者），
-        // 没认领的包如果写了根证明才挪成它这一包的分片——两个包才不会在同一路径上撞车。
+        // 并行阶段一个包一份证明：执行官写的根证明一律挪成它这一包的分片——
+        // 证明不属于任何一个包，两个包的根证明合并时才会撞同一路径。
         const workerIndex = Math.max(0, (dispatch?.workers ?? []).indexOf(memberId))
-        const owns = ownsProofFileFor({ room: current, stage: current.stages?.[stage], memberId })
-        if (!owns && worktree !== undefined && parkPackageProof({ path: worktree, index: workerIndex })) {
+        if (worktree !== undefined && parkPackageProof({ path: worktree, index: workerIndex })) {
           store.appendEvent(roomId, 'proof.parked', { stage, memberId, file: packageProofFile(workerIndex) })
         }
         let candidate = null

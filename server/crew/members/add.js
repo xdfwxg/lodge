@@ -32,12 +32,12 @@ const uniqueId = (room, role) => {
 // 添加 Bot 不是新增全局实体：往 room.members 追加一条带 body 的成员。
 export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, browserMcp = null, desktopMcp = null }) => {
   const bodies = createBodyFactory({ engine })
-  const add = async (room, body = {}) => {
+  const add = async (room, body = {}, options = {}) => {
     if (roomModeOfRoom(room)?.supportsMemberAdd !== true) return fail('invalid', '这间房不能添加成员')
     if (stagesCompletedOf(room)) {
       return fail('conflict', '房间已经交付，不能再加成员；要改成员，开一间新房')
     }
-    const blocked = bodyChangeBlocker(room, '加成员')
+    const blocked = bodyChangeBlocker(room, '加成员', options)
     if (blocked !== null) return fail('conflict', blocked)
     const role = ROLE_ALIASES[typeof body.role === 'string' ? body.role : '']
     if (role === undefined) return fail('invalid', '只能添加执行官或验收员')
@@ -111,7 +111,15 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
       incarnation = await bodies.incarnate({
         member: spec,
         room,
-        config: { engine: instance.id, scope: instance.capabilities?.scope, soul, spec: bodySpec, ...(policy === null ? {} : { policy }) },
+        config: {
+          engine: instance.id,
+          scope: instance.capabilities?.scope,
+          // 引擎自己的控制面：随租约放行，也写进边界卡。
+          controlHosts: instance.capabilities?.controlHosts ?? [],
+          soul,
+          spec: bodySpec,
+          ...(policy === null ? {} : { policy }),
+        },
         thread: {
           name: `${room.name} · ${name}`,
           goal: room.goal,

@@ -204,6 +204,8 @@ export const BLOCKED_REASON = Object.freeze({
   'review-start': 'review-start',
   // 同一份检查、同样的输出退过一次又跑红：再退一次也不会变，交给人。
   'check-stuck': 'check-stuck',
+  // 这一步已经退回三次：重做预算用完，停下来问人。
+  'rework-budget': 'rework-budget',
 })
 
 export const PLANNER_DECISION_KIND = Object.freeze({
