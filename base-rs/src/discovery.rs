@@ -45,6 +45,15 @@ pub struct Discovered {
 }
 
 impl Discovered {
+    /// 上层只看引擎：id、可用性、能力。模型是基座按引擎画像自己用的，不往上层送。
+    pub fn to_public_instance(&self) -> Value {
+        let mut instance = self.to_instance();
+        if let Some(object) = instance.as_object_mut() {
+            object.remove("models");
+        }
+        instance
+    }
+
     pub fn to_instance(&self) -> Value {
         let models = if self.model_source == "pi-settings" {
             let (default, options) = pi_models();

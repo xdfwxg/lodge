@@ -13,7 +13,7 @@ test('room presentation hides base fields and keeps the display host label', () 
     members: [{
       id: 'worker',
       name: '甲',
-      body: { kind: 'base', ref: 'base-member', roomRef: 'base-room', sessionRef: 'session-1', engine: 'pi', model: 'deepseek' },
+      body: { kind: 'base', ref: 'base-member', roomRef: 'base-room', sessionRef: 'session-1', engine: 'pi' },
     }],
     stages: [],
   }
@@ -22,7 +22,7 @@ test('room presentation hides base fields and keeps the display host label', () 
   assert.equal(presented.chatHost, undefined)
   assert.equal(presented.hiddenBaseMessages, undefined)
   assert.equal(presented.hostLabel, 'Lodge 主持')
-  assert.deepEqual(presented.members[0].body, { kind: 'base', engine: 'pi', model: 'deepseek' })
+  assert.deepEqual(presented.members[0].body, { kind: 'base', engine: 'pi' })
 })
 
 test('a chat room only shows the cast the host invited tonight', () => {

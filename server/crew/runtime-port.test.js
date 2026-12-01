@@ -83,7 +83,7 @@ const fakeClient = () => {
   return {
     watched,
     bootstrap: async () => ({
-      bots: [{ id: 'b1', name: '甲', modelSelection: { instanceId: 'i1', model: 'm1' } }],
+      bots: [{ id: 'b1', name: '甲', engine: 'i1' }],
       groups: [{
         id: 'g1',
         threadId: 't1',
@@ -225,7 +225,7 @@ test('failure results are explicit and createRoom cleans up a half-created group
   assert.deepEqual(calls.filter(item => item.deleteGroup === 'g2'), [{ deleteGroup: 'g2' }])
 })
 
-test('an unavailable model is refused with the models this engine offers', async () => {
+test('a member only names an engine; no model crosses the port', async () => {
   const client = {
     ...fakeClient(),
     instances: async () => ({
@@ -233,15 +233,15 @@ test('an unavailable model is refused with the models this engine offers', async
         instanceId: 'i1',
         driverKind: 'claude',
         snapshot: { state: 'available' },
-        models: { default: 'm1', options: [{ id: 'm1' }] },
         capabilities: { streaming: true },
       }],
     }),
     createBot: async input => { client.created = input; return { bot: { id: 'b2', name: '乙' } } },
   }
   const engine = assertRuntimePort(createEngine({ client }))
-  await assert.rejects(
-    () => engine.createMemberBot({ name: '乙', engine: 'claude-cli', model: 'missing-model' }),
-    /不在 claude-cli 的可选列表/,
-  )
+  const member = await engine.createMemberBot({ name: '乙', engine: 'claude-cli' })
+  assert.equal(member.engine, 'i1')
+  // 端口上只有引擎：模型由基座按这台引擎的画像补，不经过产品。
+  assert.equal(client.created.engine, 'i1')
+  assert.equal(client.created.modelSelection, undefined)
 })

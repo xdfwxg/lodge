@@ -92,6 +92,13 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         .bot(&bot_id)
         .map_err(StartError::Internal)?
         .ok_or_else(|| StartError::NotFound("这个群没有可用的成员身体".to_string()))?;
+    // 回合归属：只有群里的成员能替这个群说话。默认应答者也可能指向被移出的身体，
+    // 不因为它在成员表的第一个之前就先信它。
+    if !member_ids.is_empty() && !member_ids.iter().any(|id| id == &bot_id) {
+        return Err(StartError::BadRequest(
+            "这个成员不在这群成员里；先把他加进群，再派任务".to_string(),
+        ));
+    }
 
     // 叫停是投递边界：被 hold 的成员不能被一条消息重新叫起来。
     let held = group
@@ -104,6 +111,10 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     }
 
     let settings = bot.get("settings").cloned().unwrap_or(Value::Null);
+    // 租约写错就拒绝开局，不按默认值猜：拼错的 network/profile/工具选择器都是另一种边界。
+    if let Some(problem) = crate::model::lease_problem(&settings) {
+        return Err(StartError::BadRequest(problem));
+    }
     let lease = Lease::from_settings(&settings);
     if let Some(parent_id) = lease.parent_id.clone() {
         match app.store.lease(&parent_id).map_err(StartError::Internal)? {
@@ -165,6 +176,8 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    // settings 是产品自己的袋子；基座只读它需要的几项，其余原样保管。
+    // `soul` 是系统提示在这个袋子里的名字：基座只把它交给引擎，不看内容，也不解释角色。
     let system = settings
         .get("soul")
         .and_then(Value::as_str)

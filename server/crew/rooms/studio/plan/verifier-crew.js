@@ -14,15 +14,6 @@ export const highRiskOf = stages => (Array.isArray(stages) ? stages : []).some(s
 export const verifierSlotsOf = stages => (highRiskOf(stages) ? 2 : 1)
 
 const vendorOf = item => item?.engine ?? item?.id ?? ''
-const modelOf = item => (typeof item?.models?.default === 'string' ? item.models.default : '')
-const offersModel = (item, model) => {
-  if (typeof model !== 'string' || model === '') return true
-  if (item?.models?.source === 'cli') return true
-  const offered = [modelOf(item), ...(Array.isArray(item?.models?.options)
-    ? item.models.options.map(option => (typeof option?.id === 'string' ? option.id : ''))
-    : [])]
-  return offered.includes(model)
-}
 
 // 验收能力不做检测：默认每台引擎都按它最强的状态用。这里只按结构挑人——
 // 开几位、优先不同程序、点名的优先；不按过往记录排序，也不因为“没测过”拒人。
@@ -34,19 +25,15 @@ export const planVerifierCrew = ({ stages, executors = [], instances = [], prefe
   const candidates = instances
     .filter(item => item?.available !== false && typeof item?.id === 'string' && item.id !== '')
     .filter(item => engineReady(item, { requireActing: true }))
-    .map(item => ({ engine: item.id, model: modelOf(item), vendor: vendorOf(item) }))
+    .map(item => ({ engine: item.id, vendor: vendorOf(item) }))
     .sort((left, right) => Number(independent(right)) - Number(independent(left)))
   if (candidates.length === 0) {
     return { error: '这台机器上没有可用的验收员模型；先装一个能读文件、跑命令的 Agent。' }
   }
-  const preferredMatch = prefer === null || typeof prefer?.engine !== 'string'
-    ? undefined
-    : candidates.find(item => item.engine === prefer.engine && offersModel(byId.get(item.engine) ?? {}, prefer.model))
-  const preferred = preferredMatch === undefined
+  // 点名只点引擎：模型由那台引擎自己决定。
+  const preferred = prefer === null || typeof prefer?.engine !== 'string'
     ? null
-    : (typeof prefer.model === 'string' && prefer.model.trim() !== ''
-      ? { ...preferredMatch, model: prefer.model.trim() }
-      : preferredMatch)
+    : (candidates.find(item => item.engine === prefer.engine) ?? null)
   const ordered = preferred === null ? candidates : [preferred, ...candidates.filter(item => item !== preferred)]
   const picked = []
   const usedVendors = new Set()
@@ -65,7 +52,6 @@ export const planVerifierCrew = ({ stages, executors = [], instances = [], prefe
     slots,
     verifiers: picked.map((candidate, index) => ({
       engine: candidate.engine,
-      model: candidate.model,
       name: names[index] ?? `验收员${index + 1}`,
     })),
     // 和执行官同程序：这是事实，交付卡照实写。

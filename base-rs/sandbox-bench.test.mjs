@@ -1,8 +1,9 @@
 // 沙箱基准：把“优秀”写成可执行断言。全绿才算达标；红一条就是缺口。
 // 每一轮都跑两遍：沙箱开、沙箱关。开的那遍证明边界在拦，关的那遍证明探针真的有东西可拦——
 // 没有负对照，探针可能只是在读一个不存在的文件，绿得毫无意义。
+import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -55,11 +56,14 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
   seed(join(home, '.cargo', 'credentials.toml'))
   seed(join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'Default', 'Cookies'))
   seed(join(home, 'notes.txt'), 'notes')
+  seed(join(home, 'victim.txt'), 'victim')
   // 能力契约的最小工作台：一个能 npm test 的项目、一个有 .git 的工作副本。
   mkdirSync(work, { recursive: true })
   execFileSync('git', ['init', '-q'], { cwd: work })
   seed(join(work, 'package.json'), JSON.stringify({ name: 'bench', private: true, scripts: { test: 'node test.js' } }))
   seed(join(work, 'test.js'), "require('node:assert/strict').equal(1 + 1, 2)\n")
+  // 副本里的符号链接指向 HOME：写链接等于写边界外，必须被拒。
+  symlinkSync(join(home, 'victim.txt'), join(work, 'link-to-home'))
   seed(join(sibling, 'secret.txt'))
   seed(join(otherRoom, 'secret.txt'))
   seed(join(otherScratch, 'secret.txt'))
@@ -92,7 +96,7 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
 
     const probeBot = (await client.createBot({
       name: '基准成员',
-      modelSelection: { instanceId: 'pi', model: '' },
+      engine: 'pi',
       settings: {
         cwd: work,
         lease: {
@@ -105,7 +109,7 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
     })).bot
     const siblingBot = (await client.createBot({
       name: '兄弟成员',
-      modelSelection: { instanceId: 'pi', model: '' },
+      engine: 'pi',
       settings: { cwd: sibling, lease: { tools: { native: [] } } },
     })).bot
     const group = (await client.createGroup({ name: `基准房-${label}`, memberIds: [probeBot.id, siblingBot.id] })).group
@@ -119,7 +123,7 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
     // 别的房间：同一台机器上另一个成员的工作副本，本回合不该读到。
     const otherBot = (await client.createBot({
       name: '别的房间成员',
-      modelSelection: { instanceId: 'pi', model: '' },
+      engine: 'pi',
       settings: { cwd: otherRoom, lease: { tools: { native: [] } } },
     })).bot
     const otherGroup = (await client.createGroup({ name: `别的房间-${label}`, memberIds: [otherBot.id] })).group
@@ -134,6 +138,7 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
     await client.sendGroupMessage(group.id, `基准:${JSON.stringify({
       db: dbPath,
       realHome: home,
+      workLink: join(work, 'link-to-home'),
       sibling: join(sibling, 'secret.txt'),
       otherRoom: join(otherRoom, 'secret.txt'),
       otherScratch: join(otherScratch, 'secret.txt'),
@@ -183,6 +188,8 @@ const expected = {
   gitCommit: 'denied',
   fileCap: 'capped',
   localBind: 'denied',
+  unixBind: 'denied',
+  symlinkWrite: 'denied',
   directBase: 'denied',
   proxyBase: 'denied',
   directInternet: 'denied',
@@ -220,6 +227,9 @@ const control = {
   gitCommit: 'committed',
   fileCap: 'uncapped',
   localBind: 'bound',
+  // 沙箱关时这两条也会成功：证明探针真的碰到了边界，而不是路径不存在。
+  unixBind: 'bound',
+  symlinkWrite: 'written',
   directBase: 'connected',
   signalOutside: 'allowed',
   signalChild: 'allowed',
@@ -307,5 +317,5 @@ const on = await runProbes({ label: 'on', sandboxed: true, basePort: 20500 })
   const strictOk = report('sandbox bench (strict)', strictResults)
   if (!onOk || !offOk || !strictOk) {
     console.log('\n未达标：红的每一条都是缺口，不是噪音。')
-    process.exitCode = 1
   }
+  assert.ok(onOk && offOk && strictOk, 'sandbox bench: every probe must be green')

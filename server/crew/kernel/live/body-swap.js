@@ -3,7 +3,7 @@ import { fail, ok } from '../../result.js'
 import { APPROVAL_STATE, PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 import { roomModeOfRoom } from '../../rooms/kinds.js'
 import { resolveRoomType } from '../../rooms/kinds.js'
-import { availableEngines, engineBlockCopy, engineBlockReason, modelBlockReason, resolveEngine } from '../../../../shared/engine-readiness.js'
+import { availableEngines, engineBlockCopy, engineBlockReason, resolveEngine } from '../../../../shared/engine-readiness.js'
 import { bodyChangeBlocker } from '../../body-change.js'
 import { normalizeBodySpec } from '../../body-spec.js'
 import { mergeRoleSkills } from '../../../../shared/role-toolbox.js'
@@ -17,9 +17,9 @@ import { turnLeaseFor } from '../../turn-lease.js'
 import { roomPolicyOf } from '../../../../shared/room-policy.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../../shared/desktop-mcp.js'
 
-const labelOf = (instances, engineId, model) => {
+const labelOf = (instances, engineId) => {
   const instance = instances.find(item => item.id === engineId)
-  return `${instance?.name ?? engineId}${model === undefined || model === '' ? '' : ` · ${model}`}`
+  return instance?.name ?? engineId
 }
 
 export const createBodySwap = ({ store, engine, emit }) => {
@@ -35,7 +35,6 @@ export const createBodySwap = ({ store, engine, emit }) => {
       return fail('conflict', '先处理掉待确认的操作，再调整。')
     }
     const engineId = typeof body.engine === 'string' ? body.engine.trim() : ''
-    const modelId = typeof body.model === 'string' ? body.model.trim() : ''
     if (engineId === '') return fail('invalid', '先选一个 Agent')
     let instances = []
     try {
@@ -71,26 +70,24 @@ export const createBodySwap = ({ store, engine, emit }) => {
     if ((member.role === 'lead' || member.role === 'verifier' || writes) && spec.mcp.some(grant => !isBrowserGrant(grant) && !allowedExtra(grant))) {
       return fail('invalid', '有写或执行权的成员只能用只读浏览器，不能挂其他外部工具。')
     }
-    const instance = resolveEngine(instances, engineId, modelId)
+    const instance = resolveEngine(instances, engineId)
     const requiresGate = resolveRoomType(room.roomType)?.readOnly !== true && member.permissions?.exec === true
     const issue = engineBlockReason(instance, { requireActing: requiresGate })
     if (issue !== '') {
       return fail('invalid', engineBlockCopy(issue, { available: availableEngines(instances) }))
     }
-    const modelIssue = modelBlockReason(instance, modelId)
-    if (modelIssue !== '') return fail('invalid', modelIssue)
-    if (engineId === member.body.engine && modelId === (member.body.model ?? '') && JSON.stringify(spec) === JSON.stringify(current)) {
+    if (engineId === member.body.engine && JSON.stringify(spec) === JSON.stringify(current)) {
       return fail('invalid', '还没有改动')
     }
 
     const oldBody = { ...member.body }
     const policy = room.policy === undefined ? null : roomPolicyOf(room)
-    const model = modelId === '' ? (instance.models?.default ?? oldBody.model ?? '') : modelId
-    const selection = { instanceId: instance.id, ...(model === '' ? {} : { model }) }
+    // 换身体只换引擎：模型是引擎自己的身体，产品不知道也不记录。
+    const nextBody = { ...oldBody, engine: instance.id }
     // 换身体是成员自己的事：平台不拿“换完还独不独立”拦住它。
     // 独不独立是复核那一刻要记录的事实，写进交付卡；它不决定能不能换。
     const nextMembers = (room.members ?? []).map(item => item.id === memberId
-      ? { ...item, body: { ...oldBody, engine: instance.id, ...(model === '' ? {} : { model }) } }
+      ? { ...item, body: nextBody }
       : item)
     const nextIndependence = independenceOf({ members: nextMembers, instances })
     // store 更新后同一个房间对象会被就地改写：先记下换之前的事实。
@@ -114,7 +111,8 @@ export const createBodySwap = ({ store, engine, emit }) => {
           grants: spec.mcp,
           roomTools: roomToolsFor(member),
         }),
-        modelSelection: selection,
+        // 只点名引擎：模型由基座交给引擎自己决定。
+        engine: instance.id,
       })
       // 没有技能可改时不去碰基座的技能库；聊天室成员本来就不挂工具。
       if (JSON.stringify(spec.skills) !== JSON.stringify(current.skills)) {
@@ -124,9 +122,7 @@ export const createBodySwap = ({ store, engine, emit }) => {
         const target = (current.members ?? []).find(item => item.id === memberId)
         if (target === undefined) return null
         target.body = {
-          ...oldBody,
-          engine: instance.id,
-          ...(model === '' ? {} : { model }),
+          ...nextBody,
           // 换身体也换基座声明的工具面粒度。
           capabilities: { ...(oldBody.capabilities ?? {}), scope: instance.capabilities?.scope },
           spec,
@@ -144,8 +140,8 @@ export const createBodySwap = ({ store, engine, emit }) => {
             type: 'member.body.swapped',
             payload: {
               memberId,
-              from: { ref: oldBody.ref, engine: oldBody.engine, model: oldBody.model ?? '' },
-              to: { ref: oldBody.ref, engine: instance.id, model },
+              from: { ref: oldBody.ref, engine: oldBody.engine },
+              to: { ref: oldBody.ref, engine: instance.id },
             },
           }],
         }
@@ -153,13 +149,13 @@ export const createBodySwap = ({ store, engine, emit }) => {
       if (updated === null) throw new Error('房间状态已经变化，成员设置没有写入')
       store.appendMessage(room.id, {
         kind: 'system',
-        text: `${member.name}调整好了：${labelOf(instances, oldBody.engine, oldBody.model)} → ${labelOf(instances, instance.id, model)}。历史不变，接着做。`,
+        text: `${member.name}调整好了：${labelOf(instances, oldBody.engine)} → ${labelOf(instances, instance.id)}。历史不变，接着做。`,
       })
       // 换完不再独立就如实说：这是交付卡上的一条事实，不是一次拒绝。
       if (wasIndependent && nextIndependence !== 'vendor') {
         store.appendMessage(room.id, {
           kind: 'system',
-          text: `现在执行和复核都跑在 ${labelOf(instances, instance.id, model)} 上；交付卡会按这个事实标注，不再写独立复核。`,
+          text: `现在执行和复核都跑在 ${labelOf(instances, instance.id)} 上；交付卡会按这个事实标注，不再写独立复核。`,
         })
       }
       emit('room', store.readRoom(room.id) ?? updated)

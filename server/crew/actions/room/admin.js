@@ -30,10 +30,6 @@ export const createAdminActions = deps => {
     for (const member of members) {
       const ref = member.body?.ref
       if (typeof ref !== 'string' || ref === '') continue
-      const selection = {
-        instanceId: member.body?.engine ?? '',
-        ...(typeof member.body?.model === 'string' && member.body.model !== '' ? { model: member.body.model } : {}),
-      }
       let ok = true
       try {
         await engine.patchMemberBot(ref, {
@@ -46,7 +42,6 @@ export const createAdminActions = deps => {
             grants: Array.isArray(member.body?.spec?.mcp) ? member.body.spec.mcp : [],
             roomTools: roomToolsFor(member),
           }),
-          modelSelection: selection,
         })
       } catch (error) {
         ok = false
@@ -296,9 +291,9 @@ export const createAdminActions = deps => {
     'swap-body': async ({ room, readBody }) => {
       if (room.live !== true || typeof live.swapBody !== 'function') return fail('conflict', '当前房间不能调整成员')
       const body = await readBody()
-      // 人是修故障，不是改编制：工作室只允许换 engine/model。
+      // 人是修故障，不是改编制：工作室只允许换引擎；模型由引擎自己决定。
       return live.swapBody(room, room.roomType === 'studio'
-        ? { memberId: body?.memberId, engine: body?.engine, model: body?.model }
+        ? { memberId: body?.memberId, engine: body?.engine }
         : body)
     },
   }

@@ -215,7 +215,7 @@ test('a malformed stage or executor is rejected, never silently dropped', () => 
   assert.match(normalizeCrewProposal(droppedStage).error, /第 2 个阶段/)
   const droppedExecutor = proposal()
   droppedExecutor.crew.executors.push({ engine: '', model: 'x' })
-  assert.match(normalizeCrewProposal(droppedExecutor).error, /执行官缺 engine\/model/)
+  assert.match(normalizeCrewProposal(droppedExecutor).error, /执行官缺 engine/)
 })
 
 test('the planner does not open verifiers; the normalized crew is executors only', () => {

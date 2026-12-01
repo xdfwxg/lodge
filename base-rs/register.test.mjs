@@ -82,7 +82,7 @@ try {
   // 2. 立刻可用：注册完的一回合走通用驱动，正文原样进房间。
   const bot = (await client.createBot({
     name: '陌生成员',
-    modelSelection: { instanceId: 'fake-agent', model: '' },
+    engine: 'fake-agent',
     settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const group = (await client.createGroup({ name: '注册冒烟房', memberIds: [bot.id] })).group
@@ -120,7 +120,7 @@ try {
   // 2c. 注册出来的工作室档画像要真能跑一回合（标准参数，不是冒烟时的临时形状）。
   const mcpBot = (await client.createBot({
     name: '注册工作室成员',
-    modelSelection: { instanceId: 'fake-mcp-agent', model: '' },
+    engine: 'fake-mcp-agent',
     settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const mcpGroup = (await client.createGroup({ name: '注册工作室房', memberIds: [mcpBot.id] })).group
@@ -166,7 +166,7 @@ try {
 
   const acpBot = (await client.createBot({
     name: 'ACP 注册成员',
-    modelSelection: { instanceId: 'fake-acp', model: '' },
+    engine: 'fake-acp',
     settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const acpGroup = (await client.createGroup({ name: 'ACP 注册房', memberIds: [acpBot.id] })).group

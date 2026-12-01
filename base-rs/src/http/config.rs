@@ -33,7 +33,7 @@ pub async fn instances(State(app): State<Arc<App>>) -> Json<Value> {
         list.push(fake_instance());
     }
     for discovered in crate::discovery::list(&app.store) {
-        list.push(discovered.to_instance());
+        list.push(discovered.to_public_instance());
     }
     Json(json!({ "instances": list }))
 }
@@ -52,7 +52,7 @@ pub async fn probe(
         .unwrap_or_default();
     let mut list = Vec::new();
     for discovered in crate::discovery::probe(&app.store, &kinds).await {
-        list.push(discovered.to_instance());
+        list.push(discovered.to_public_instance());
     }
     if app.fake {
         list.insert(0, fake_instance());
@@ -92,10 +92,6 @@ fn fake_instance() -> Value {
         "driverKind": "fake",
         "displayName": "Fake",
         "snapshot": { "state": "available" },
-        "models": {
-            "default": "fake/echo",
-            "options": [{ "id": "fake/echo", "label": "Echo" }]
-        },
         "capabilities": { "approvalReview": true, "streaming": true }
     })
 }

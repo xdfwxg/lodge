@@ -6,7 +6,7 @@ import { verdictPassed } from '../../../../../shared/judgment.js'
 import { closureToolsOf, receiptIssueOf } from '../../../../../shared/turn-receipt.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { ASSIGNMENT_TERMINAL, OPEN_ROUND_STATUSES, PAUSE_REASON, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
-import { askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf, modelAdjustmentOf } from '../../../../../shared/gate.js'
+import { askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
 import {
   activeDispatchAssignments as activeDispatch,
   assignmentForTurn,
@@ -46,7 +46,6 @@ export const createTurnCapture = ({
   adviseStop = null,
   resumeRound = null,
   applyPlan = null,
-  adjustModel = null,
   writeDiagnostic = null,
   setMembers = null,
   sendToMember = null,
@@ -82,32 +81,6 @@ export const createTurnCapture = ({
       })
     }
     const memberId = memberForRef(room, authorRef)
-    // 写的模型和实际跑的模型对不上：房间点名的是一个，引擎自己报的是另一个。
-    // 以前这条事实平台没有，房间写着 Claude、实际跑在 pi 上也没人知道（真房发生过）。
-    // 引擎不报模型（pi、部分 CLI）就没有这条可比，不猜。
-    if (room !== null && memberId !== null && typeof turn?.model === 'string' && turn.model !== '') {
-      const declared = memberOf(room, memberId)?.body?.model
-      if (typeof declared === 'string' && declared !== '' && declared !== turn.model) {
-        const reported = (store.readMessages(roomId) ?? []).some(message => (
-          message.meta?.kind === 'model_drift' &&
-          message.meta?.memberId === memberId &&
-          message.meta?.actual === turn.model
-        ))
-        if (!reported) {
-          store.appendEvent?.(roomId, 'member.model_drift', {
-            memberId,
-            declared,
-            actual: turn.model,
-            turnId,
-          })
-          store.appendMessage(roomId, {
-            kind: 'system',
-            text: `${memberDisplayName(room, memberId)}这一回合实际用的是 ${turn.model}，不是房间里写的 ${declared}。`,
-            meta: { kind: 'model_drift', memberId, declared, actual: turn.model },
-          })
-        }
-      }
-    }
     // 回执与角色对账：基座说它实际拿到了什么，业务对照自己要求了什么；对不上记一条事实。
     if (room !== null && memberId !== null && turn?.receipt !== undefined && !state.receiptChecked.has(turnId)) {
       state.receiptChecked.add(turnId)
@@ -187,7 +160,7 @@ export const createTurnCapture = ({
       const handled = await handlePlannerTurn({
         store, roomId, emit, state, room, memberId, turn, turnId, calls, role, leadTurn,
         leadId: leadMemberOf(room)?.id ?? null,
-        sendToMember, planNudges, resumeRound, adviseStop, rewindStage, applyPlan, adjustModel,
+        sendToMember, planNudges, resumeRound, adviseStop, rewindStage, applyPlan,
         setMembers, confirmStage, roundOpen, amendAcceptance,
       })
       // 处理掉的分支返回 undefined，没处理才返回 false；只认这一个出口。

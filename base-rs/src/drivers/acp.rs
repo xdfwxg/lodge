@@ -107,6 +107,7 @@ async fn turn(
             ));
         }
     };
+    crate::sandbox::tag_turn(&mut command, &ctx.turn_id);
     #[cfg(windows)]
     crate::platform::hide_window(&mut command);
     let mut child = match command.spawn() {
@@ -127,19 +128,14 @@ async fn turn(
     }
     let stderr_tail = Arc::new(std::sync::Mutex::new(String::new()));
     if let Some(stderr) = child.stderr.take() {
-        let tail = stderr_tail.clone();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if let Ok(mut text) = tail.lock() {
-                    text.push_str(&line);
-                    text.push('\n');
-                    if text.len() > 8_000 {
-                        *text = crate::text::tail_bytes(&text, 8_000).to_string();
-                    }
-                }
-            }
-        });
+        super::spawn_stderr_reader(
+            stderr,
+            stderr_tail.clone(),
+            app.clone(),
+            ctx.thread_id.clone(),
+            ctx.bot_id.clone(),
+            ctx.turn_id.clone(),
+        );
     }
     let Some(stdin) = child.stdin.take() else {
         return Some((TurnOutcome::Failed, "ACP 回合没有 stdin".to_string(), TurnUsage::default()));

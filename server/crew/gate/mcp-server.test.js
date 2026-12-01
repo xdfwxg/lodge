@@ -19,7 +19,7 @@ test('the gate server speaks the minimal MCP handshake', () => {
 
 test('the gate server lists the judgment tools and the planner rewind tool', () => {
   const response = handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'submit_plan', 'adjust_member_model', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round', 'request_scope'])
+  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'submit_plan', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round', 'request_scope'])
   assert.equal(GATE_TOOLS[0].inputSchema.required.includes('reason'), true)
 })
 

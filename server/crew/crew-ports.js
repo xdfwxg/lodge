@@ -22,7 +22,8 @@ export const createCrewPorts = ({
 } = {}) => {
   // 平台执行 agent 写的命令只有一个出口：基座的受限执行。
   if (typeof runSandboxed === 'function') {
-    setCommandRunner(({ cwd, command }) => runSandboxed({ work: cwd, command }))
+    // 跑命令的根就是这次的工作目录：和 git/截图一样由产品声明。
+    setCommandRunner(({ cwd, command }) => runSandboxed({ work: cwd, command, roots: [cwd] }))
   }
   // 工作区的 git 也只走基座：产品说目录和参数，基座在边界里跑。
   if (typeof runGitSync === 'function') {

@@ -37,7 +37,14 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, atta
     }
     const label = basename(relative).replace(/[^\w.-]+/g, '-')
     const local = join(dir, `stage-${stage + 1}-${label}.png`)
-    const shot = await capture({ file: source, out: local })
+    // 视觉证据是可选的：截不到就跳过，不能让复核因此开不了场。
+    // 页面和输出都在这一份副本里，根由这里声明。
+    let shot = null
+    try {
+      shot = await capture({ file: source, out: local, roots: [room.repoPath] })
+    } catch {
+      continue
+    }
     if (shot === null || !existsSync(shot)) continue
     try {
       const bytes = readFileSync(shot)

@@ -102,7 +102,7 @@ try {
 
   const bot = (await client.createBot({
     name: '验收员',
-    modelSelection: { instanceId: 'fake', model: 'fake/echo' },
+    engine: 'fake',
     settings: { lease: { tools: { deny: [] } } },
   })).bot
   assert.equal(typeof bot.id, 'string')
@@ -202,7 +202,7 @@ try {
   // 点名路由：群里有两位时，mentions 决定谁回答。
   const second = (await client.createBot({
     name: '第二位',
-    modelSelection: { instanceId: 'fake', model: 'fake/echo' },
+    engine: 'fake',
     settings: { lease: { tools: { deny: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, second.id] })
@@ -215,7 +215,7 @@ try {
   // 没接入的驱动诚实失败，不静默换模型。claude 与 codex 已接入，这里用仍未接入的 gemini。
   const unsupported = (await client.createBot({
     name: '未接入',
-    modelSelection: { instanceId: 'gemini', model: '' },
+    engine: 'gemini',
     settings: { lease: { tools: { deny: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, second.id, unsupported.id] })

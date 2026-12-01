@@ -35,8 +35,12 @@ const ensureLocalExcludes = (path, base) => {
     const file = join(base, '.lodge-exclude')
     const content = `${LOCAL_EXCLUDES.join('\n')}\n`
     if (!existsSync(file) || readFileSync(file, 'utf8') !== content) writeFileSync(file, content)
-    git(path, ['config', '--worktree', 'core.excludesFile', file])
-  } catch {}
+    // 排除文件在房间目录里，不在成员工作区里：两个都要声明。
+    git(path, ['config', '--worktree', 'core.excludesFile', file], { roots: [base] })
+  } catch (error) {
+    // 失败不拦建房，但不能静默：没有这份排除，执行官的 `git add -A` 会把本地运行文件带进交付。
+    log.warn(`[lodge] 本地排除没挂上（${path}）：${error?.message ?? error}`)
+  }
 }
 const enableWorktreeConfig = source => {
   try {
@@ -294,7 +298,8 @@ export const prepareRoom = ({ source, short, members }) => {
       const path = join(base, member.id)
       if (isExecutor(member)) {
         const branch = `crew/${short}/${member.id}`
-        git(source, ['worktree', 'add', '-b', branch, path, 'HEAD'])
+        // 目标目录在源仓库外：基座要求参数里的绝对路径都落在声明的根里。
+        git(source, ['worktree', 'add', '-b', branch, path, 'HEAD'], { roots: [base] })
         ensureLocalExcludes(path, base)
         branches[member.id] = branch
         byMember[member.id] = { path, kind: 'worktree', branch }
@@ -303,7 +308,7 @@ export const prepareRoom = ({ source, short, members }) => {
         continue
       }
       if (member.role === 'verifier') {
-        git(source, ['worktree', 'add', '--detach', path, 'HEAD'])
+        git(source, ['worktree', 'add', '--detach', path, 'HEAD'], { roots: [base] })
         ensureLocalExcludes(path, base)
         stripTrackedSecrets(path)
         byMember[member.id] = { path, kind: 'verify' }
@@ -321,7 +326,7 @@ export const prepareRoom = ({ source, short, members }) => {
     if (workers.length > 1) {
       const path = join(base, 'integration')
       const branch = `crew/${short}/integration`
-      git(source, ['worktree', 'add', '-b', branch, path, 'HEAD'])
+      git(source, ['worktree', 'add', '-b', branch, path, 'HEAD'], { roots: [base] })
       ensureLocalExcludes(path, base)
       integration = { path, branch, kind: 'worktree' }
       environment.integration = syncLocalEnvironment(source, path)
@@ -370,10 +375,10 @@ export const addMember = ({ room, member }) => {
       git(source, ['rev-parse', '--verify', `refs/heads/${branch}`])
       git(source, ['branch', '-D', branch])
     } catch {}
-    git(source, ['worktree', 'add', '-b', branch, path, 'HEAD'])
+    git(source, ['worktree', 'add', '-b', branch, path, 'HEAD'], { roots: [base] })
     ensureLocalExcludes(path, base)
   } else if (member.role === 'verifier') {
-    git(source, ['worktree', 'add', '--detach', path, 'HEAD'])
+    git(source, ['worktree', 'add', '--detach', path, 'HEAD'], { roots: [base] })
     ensureLocalExcludes(path, base)
     stripTrackedSecrets(path)
   } else {
@@ -396,7 +401,7 @@ export const removeMember = ({ room, member }) => {
   if (typeof path !== 'string' || path === '') return false
   if (!isWithin(scratchRoot(), path)) return false
   try {
-    git(room.sourceRepo, ['worktree', 'remove', '--force', path])
+    git(room.sourceRepo, ['worktree', 'remove', '--force', path], { roots: [dirname(path)] })
   } catch {
     rmSync(path, { recursive: true, force: true })
     // 目录是手删的，git 的元数据还记着它；不清掉会在下次 add 时撞见旧 worktree。
@@ -466,7 +471,7 @@ export const isolatedCopy = ({ source, ref }) => {
   const root = mkdtempSync(join(tmpdir(), 'lodge-proof-'))
   const path = join(root, 'repo')
   try {
-    git(source, ['worktree', 'add', '--detach', path, ref || 'HEAD'])
+    git(source, ['worktree', 'add', '--detach', path, ref || 'HEAD'], { roots: [root] })
     stripTrackedSecrets(path)
     return { root, path, ref: ref || 'HEAD', environment: syncLocalEnvironment(source, path, { copyEnv: false }) }
   } catch (error) {
@@ -477,7 +482,7 @@ export const isolatedCopy = ({ source, ref }) => {
 
 export const removeIsolatedCopy = ({ source, copy }) => {
   try {
-    git(source, ['worktree', 'remove', '--force', copy.path])
+    git(source, ['worktree', 'remove', '--force', copy.path], { roots: [copy.root] })
   } catch {}
   try {
     rmSync(copy.root, { recursive: true, force: true })

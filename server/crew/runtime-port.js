@@ -31,7 +31,7 @@ export const RUNTIME_METHOD_GROUPS = Object.freeze({
   ]),
   members: Object.freeze(['createMemberBot', 'patchMemberBot', 'setBotSkills', 'deleteMemberBot', 'interruptBot', 'instances', 'probe', 'register']),
   cards: Object.freeze(['answerCard']),
-  observability: Object.freeze(['health', 'capabilities', 'features']),
+  observability: Object.freeze(['health', 'capabilities', 'features', 'readiness']),
 })
 
 export const RUNTIME_NAMESPACES = Object.freeze({

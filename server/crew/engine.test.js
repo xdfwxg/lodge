@@ -9,7 +9,7 @@ const fakeClient = () => {
   return {
     captured,
     bootstrap: async () => ({
-      bots: [{ id: 'bot-1', name: 'MausBot', modelSelection: { instanceId: 'claude', model: 'claude-sonnet-5' } }],
+      bots: [{ id: 'bot-1', name: 'MausBot', engine: 'claude' }],
       groups: [],
     }),
     createBot: async payload => {
@@ -18,7 +18,7 @@ const fakeClient = () => {
     },
     patchBot: async (id, payload) => {
       captured.botPatch = { id, payload }
-      return { bot: { id, threadId: 'thread-1', modelSelection: payload.modelSelection } }
+      return { bot: { id, threadId: 'thread-1', engine: payload.engine } }
     },
     createGroup: async payload => {
       captured.group = payload
@@ -179,14 +179,14 @@ test('a body patch sends the lease as one object', async () => {
     soul: '新性格',
     description: '工位',
     lease,
-    modelSelection: { instanceId: 'pi', model: 'deepseek/deepseek-flash' },
+    engine: 'pi',
   })
   assert.equal(result.threadId, 'thread-1')
   assert.deepEqual(client.captured.botPatch.payload, {
     soul: '新性格',
     description: '工位',
     lease,
-    modelSelection: { instanceId: 'pi', model: 'deepseek/deepseek-flash' },
+    engine: 'pi',
   })
 })
 
@@ -288,10 +288,10 @@ test('a member engine binds to an available runtime instance', async () => {
   const engine = createEngine({ client })
   const member = await engine.createMemberBot({ name: 'Executor', engine: 'codex-cli' })
   assert.equal(member.engine, 'codex')
-  assert.equal(member.model, 'gpt-5.6-sol')
+  // 产品只点名引擎：模型由基座交给引擎自己决定。
+  assert.equal(member.model, undefined)
   assert.equal(member.fallback, false)
-  assert.equal(client.captured.bot.modelSelection.instanceId, 'codex')
-  assert.equal(client.captured.bot.modelSelection.model, 'gpt-5.6-sol')
+  assert.equal(client.captured.bot.engine, 'codex')
 })
 
 test('pi-cli binds to a piAgent instance', async () => {
@@ -307,12 +307,10 @@ test('pi-cli binds to a piAgent instance', async () => {
     }],
   })
   const engine = createEngine({ client })
-  const member = await engine.createMemberBot({ name: 'Executor', engine: 'pi-cli', model: 'deepseekAnthropic/deepseek-flash' })
+  const member = await engine.createMemberBot({ name: 'Executor', engine: 'pi-cli' })
   assert.equal(member.engine, 'pi')
-  assert.equal(member.model, 'deepseekAnthropic/deepseek-flash')
   assert.equal(member.fallback, false)
-  assert.equal(client.captured.bot.modelSelection.instanceId, 'pi')
-  assert.equal(client.captured.bot.modelSelection.model, 'deepseekAnthropic/deepseek-flash')
+  assert.equal(client.captured.bot.engine, 'pi')
 })
 
 test('a CLI engine with no model list uses its own configured default', async () => {
@@ -330,61 +328,8 @@ test('a CLI engine with no model list uses its own configured default', async ()
   const engine = createEngine({ client })
   const member = await engine.createMemberBot({ name: 'Chat', engine: 'claude' })
   assert.equal(member.engine, 'claude')
-  assert.equal(member.model, '')
   assert.equal(member.fallback, false)
-  assert.deepEqual(client.captured.bot.modelSelection, { instanceId: 'claude', model: '' })
-})
-
-test('a CLI-modeled engine keeps the requested model instead of switching engines', async () => {
-  // 真房：按风险给 claude 派 deepseek-flash 验收，claude 列不出可选模型，
-  // 旧逻辑把它当成“不在列表”悄悄换到了 pi——房间写着 Claude Code，跑的却是 pi。
-  const client = fakeClient()
-  client.instances = async () => ({
-    instances: [
-      {
-        instanceId: 'claude',
-        driverKind: 'claude',
-        displayName: 'Claude Code',
-        snapshot: { state: 'available' },
-        models: { default: '', options: [], source: 'cli', fast: 'deepseek-flash' },
-        capabilities: { approvalReview: true },
-      },
-      {
-        instanceId: 'pi',
-        driverKind: 'piAgent',
-        displayName: 'Pi',
-        snapshot: { state: 'available' },
-        models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash', label: 'Flash' }] },
-        capabilities: {},
-      },
-    ],
-  })
-  const engine = createEngine({ client })
-  const member = await engine.createMemberBot({ name: 'Verifier', engine: 'claude', model: 'deepseek-flash' })
-  assert.equal(member.engine, 'claude')
-  assert.equal(member.model, 'deepseek-flash')
-  assert.equal(member.fallback, false)
-  assert.deepEqual(client.captured.bot.modelSelection, { instanceId: 'claude', model: 'deepseek-flash' })
-})
-
-test('an unoffered model is refused with the models this engine offers', async () => {
-  const client = fakeClient()
-  client.instances = async () => ({
-    instances: [{
-      instanceId: 'pi',
-      driverKind: 'piAgent',
-      displayName: 'Pi',
-      snapshot: { state: 'available' },
-      models: { default: 'deepseekAnthropic/deepseek-v4-pro', options: [{ id: 'deepseekAnthropic/deepseek-flash', label: 'Flash' }] },
-      capabilities: {},
-    }],
-  })
-  const engine = createEngine({ client })
-  // 写错模型不替它换：退回并列明可用的是哪些。
-  await assert.rejects(
-    () => engine.createMemberBot({ name: 'Executor', engine: 'pi', model: 'unknown/model' }),
-    /不在 pi 的可选列表.*deepseekAnthropic\/deepseek-flash/,
-  )
+  assert.equal(client.captured.bot.engine, 'claude')
 })
 
 test('an unavailable member engine is refused instead of substituted', async () => {
@@ -423,7 +368,7 @@ test('cancelTurn interrupts the busy bot in the room', async () => {
   let captured = null
   const client = {
     bootstrap: async () => ({
-      bots: [{ id: 'bot-1', name: 'MausBot', modelSelection: { instanceId: 'claude', model: 'claude-sonnet-5' } }],
+      bots: [{ id: 'bot-1', name: 'MausBot', engine: 'claude' }],
       groups: [{ id: 'room-1', name: 'Room', threadId: 'thread-1', busyBotId: 'bot-1', memberIds: ['bot-1'], usage: { turns: 1, costUsd: 0 } }],
     }),
     interruptBot: async (botId, body) => {
@@ -527,7 +472,7 @@ test('answerCard forwards the decision to the runtime thread', async () => {
 test('cancelTurn reports when the room is not running', async () => {
   const client = {
     bootstrap: async () => ({
-      bots: [{ id: 'bot-1', name: 'MausBot', modelSelection: { instanceId: 'claude', model: 'claude-sonnet-5' } }],
+      bots: [{ id: 'bot-1', name: 'MausBot', engine: 'claude' }],
       groups: [{ id: 'room-1', name: 'Room', threadId: 'thread-1', memberIds: ['bot-1'], usage: { turns: 0, costUsd: 0 } }],
     }),
   }
@@ -555,34 +500,11 @@ test('an activity carries the tool step for the room status', async () => {
   assert.equal(messages[0].tool.spoken, 'running a command')
 })
 
-test('an explicit CREW_MODEL override wins over the base default bot, loudly', async () => {
-  const saved = { instance: process.env.CREW_MODEL_INSTANCE, model: process.env.CREW_MODEL }
-  const warnings = []
-  const warn = console.warn
-  console.warn = (...args) => warnings.push(args.join(' '))
-  try {
-    delete process.env.CREW_MODEL_INSTANCE
-    delete process.env.CREW_MODEL
-    const baseClient = fakeClient()
-    await createEngine({ client: baseClient }).createMemberBot({ name: '默认' })
-    assert.deepEqual(baseClient.captured.bot.modelSelection, { instanceId: 'claude', model: 'claude-sonnet-5' })
-
-    process.env.CREW_MODEL_INSTANCE = 'pi'
-    process.env.CREW_MODEL = 'deepseek/deepseek-flash'
-    const overrideClient = fakeClient()
-    await createEngine({ client: overrideClient }).createMemberBot({ name: '覆盖' })
-    assert.deepEqual(overrideClient.captured.bot.modelSelection, { instanceId: 'pi', model: 'deepseek/deepseek-flash' })
-    assert.ok(
-      warnings.some(line => line.includes('CREW_MODEL_INSTANCE') && line.includes('覆盖基座默认模型')),
-      'the silent override becomes a startup warning',
-    )
-  } finally {
-    console.warn = warn
-    if (saved.instance === undefined) delete process.env.CREW_MODEL_INSTANCE
-    else process.env.CREW_MODEL_INSTANCE = saved.instance
-    if (saved.model === undefined) delete process.env.CREW_MODEL
-    else process.env.CREW_MODEL = saved.model
-  }
+test('without a named engine the base default bot supplies the engine only', async () => {
+  const client = fakeClient()
+  await createEngine({ client }).createMemberBot({ name: '默认' })
+  // 基座默认 bot 只贡献引擎；模型不在产品的选择里。
+  assert.equal(client.captured.bot.engine, 'claude')
 })
 
 test('pi members carry the sandbox declarations from the product layer', async () => {
@@ -602,7 +524,7 @@ test('pi members carry the sandbox declarations from the product layer', async (
     },
     patchBot: async (id, payload) => {
       captured.patch = payload
-      return { bot: { id, threadId: 'thread-1', modelSelection: payload.modelSelection } }
+      return { bot: { id, threadId: 'thread-1', engine: payload.engine } }
     },
   }
   const engine = createEngine({ client })
@@ -622,7 +544,7 @@ test('pi members carry the sandbox declarations from the product layer', async (
   assert.equal(captured.bot.settings.lease.network, 'proxy')
 
   await engine.patchMemberBot('pi-1', {
-    modelSelection: { instanceId: 'pi', model: 'pi/default' },
+    engine: 'pi',
     lease: { ...lease, profile: 'standard', limits: { fileBytes: 2048, processes: 16 }, network: 'none' },
   })
   assert.equal(captured.patch.lease.profile, 'standard')

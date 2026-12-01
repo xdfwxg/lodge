@@ -47,7 +47,7 @@ try {
   const client = createBaseClient({ baseUrl })
   const bot = (await client.createBot({
     name: '把式',
-    modelSelection: { instanceId: 'fake', model: 'fake/echo' },
+    engine: 'fake',
     settings: { lease: { scope: { read: ['/tmp'], write: [], exec: false, network: [] } } },
   })).bot
   const group = (await client.createGroup({ name: '持久房', memberIds: [bot.id] })).group
@@ -93,7 +93,7 @@ try {
   // 取消按线程隔离：慢回合被停，另一个群照常完成。
   const secondBot = (await client.createBot({
     name: '另一位',
-    modelSelection: { instanceId: 'fake', model: 'fake/echo' },
+    engine: 'fake',
     settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const second = (await client.createGroup({ name: '另一间', memberIds: [secondBot.id] })).group

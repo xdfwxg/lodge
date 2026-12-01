@@ -63,7 +63,7 @@ try {
 
   const bot = async (settings = {}) => (await client.createBot({
     name: 'ACP 成员',
-    modelSelection: { instanceId: 'fake-acp', model: '' },
+    engine: 'fake-acp',
     settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } }, ...settings },
   })).bot
   const plain = await bot()

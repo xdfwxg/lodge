@@ -21,7 +21,9 @@ test('an html deliverable is captured once and remembered on the room', async ()
       room,
       stageIndex: 1,
       evidence,
-      capture: async ({ out }) => {
+      capture: async ({ out, roots }) => {
+        // 页面和输出都在这一份副本里：根由这里声明，基座才允许读写。
+        assert.deepEqual(roots, [repo])
         writeFileSync(out, Buffer.from([1, 2, 3]))
         return out
       },
@@ -50,6 +52,26 @@ test('an html deliverable is captured once and remembered on the room', async ()
       updateRound: () => room,
     })
     assert.equal(again.length, 1)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('a capture that fails is a skipped preview, not a blocked review', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'lodge-preview-'))
+  try {
+    mkdirSync(join(repo, 'out'), { recursive: true })
+    writeFileSync(join(repo, 'out', 'members.html'), '<html></html>')
+    const room = { id: 'room-p', repoPath: repo, previews: [] }
+    const result = await ensurePreviews({
+      room,
+      stageIndex: 0,
+      evidence: { id: 'ev-2', meta: { changedFiles: ['out/members.html'] } },
+      capture: async () => { throw new Error('base 403 /api/sandbox/capture: 要截的页面不在声明范围内') },
+      attachments: { uploadImage: async () => null },
+      updateRound: () => room,
+    })
+    assert.deepEqual(result, [])
   } finally {
     rmSync(repo, { recursive: true, force: true })
   }

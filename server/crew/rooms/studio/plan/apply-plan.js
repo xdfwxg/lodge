@@ -58,13 +58,11 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   const instances = await instancesAtNeed(engine)
   const byId = new Map(instances.map(item => [item.id, item]))
   // 退回时说清这台机器上能用什么：只说“找不到”会让同一个错再犯一次。
+  // 只讲引擎：模型是引擎自己的事，列出来只会让它再写一遍。
   const offered = () => instances
-    .filter(item => item?.available !== false && (
-      (typeof item?.models?.default === 'string' && item.models.default !== '') ||
-      item?.models?.source === 'cli'
-    ))
-    .map(item => `${item.id}（${item.models?.default ? `默认模型 ${item.models.default}` : '模型由 CLI 决定'}）`)
-    .join('；')
+    .filter(item => item?.available !== false)
+    .map(item => item.id)
+    .join('、')
   // 普通目录不能合并、也不能原地开第二位执行官：这是工作文件夹的事实，退回时一并给。
   const workspaceFact = () => (workspaceOf(room).capabilities().merge === true
     ? ''
@@ -81,7 +79,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     const clean = String(message).replace(/[。．.]+$/u, '')
     if (count < rejectionLimit && lead !== null && typeof sendToMember === 'function') {
       // 退回的时候把事实再给一遍：重试那一回合看不到开场的引擎清单，只写“不合规”它会再猜一次。
-      void sendToMember(roomId, lead.id, `队伍或方案还不合规：${clean}。这台机器上能用的是 ${offered()}。engine 只填左边那个名字，model 可以留空。${workspaceFact()}改一版，再用 submit_plan 提交。`).catch(() => {})
+      void sendToMember(roomId, lead.id, `队伍或方案还不合规：${clean}。这台机器上能用的是 ${offered()}。engine 只填引擎名，模型不用写。${workspaceFact()}改一版，再用 submit_plan 提交。`).catch(() => {})
       return
     }
     systemNotice({
@@ -147,30 +145,8 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     await reject(`目标里点名的这些文件既不在工作包里，也没写进 plan.inputs：${missingFiles.join('、')}。要写的放进工作包（包就是写边界），只读的写进 inputs；系统不猜。`)
     return
   }
-  // 给规划师列可选模型之前先检查一遍：不检查就没有模型可选。
-  // 没写模型就由引擎用自己的默认值——那是引擎的选择，不是平台的。
-  // 写了却写错：退回让它改，并列出这台引擎真实可用的模型；平台不替它改。
-  const modelNotes = new Map()
-  const normalizeModel = async member => {
-    const instance = byId.get(member.engine)
-    const optionIds = (Array.isArray(instance.models?.options) ? instance.models.options : [])
-      .map(option => (typeof option === 'string' ? option : option?.id))
-      .filter(id => typeof id === 'string' && id !== '')
-    const defaultModel = typeof instance.models?.default === 'string' ? instance.models.default : ''
-    const given = typeof member.model === 'string' ? member.model.trim() : ''
-    const offers = [...new Set([defaultModel, ...optionIds].filter(id => id !== ''))]
-    if (given !== '') {
-      const known = offers.includes(given) || instance.models?.source === 'cli'
-      if (!known) {
-        await reject(`${member.name ?? member.engine} 写的模型 ${given} 在这台机器上没有；${member.engine} 可用的是 ${offers.length === 0 ? '它自己的默认模型' : offers.join('、')}`)
-        return false
-      }
-      return true
-    }
-    if (defaultModel !== '') member.model = defaultModel
-    return true
-  }
   // 引擎是规划真正的选择：写错就退回并列出这台机器上能用的，平台不代改（哪怕只有一台）。
+  // 模型不在这里：每台引擎用自己的默认模型，产品不选、不验、不纠正。
   const ready = instances.filter(item => item?.available !== false && engineReady(item, { requireActing: true }))
   const workable = member => {
     const instance = byId.get(member.engine)
@@ -193,7 +169,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       await reject(`${byId.get(member.engine) === undefined ? `找不到引擎 ${member.engine}` : `${byId.get(member.engine).name ?? member.engine} 这一版还不能在工作室干活`}；这台机器上能用的是 ${offered()}。engine 只填引擎名`)
       return
     }
-    if (!(await normalizeModel(member))) return
   }
   // 装好了但这一版还不能动手的引擎也是事实：说“只装了一家”会骗人。
   const idleNames = instances
@@ -258,13 +233,25 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       } catch {}
     }
   }
+  // 名字是给人看的标签：规划师不写时用引擎自己的名字；重名加序号，房间才分得清谁是谁。
+  const takenNames = new Set((store.readRoom(roomId)?.members ?? []).map(member => String(member.name ?? '').toLowerCase()))
+  const nameFor = executor => {
+    const base = String(executor.name ?? '').trim() || String(byId.get(executor.engine)?.name ?? executor.engine)
+    let name = base
+    let index = 2
+    while (takenNames.has(name.toLowerCase())) {
+      name = `${base}${index}`
+      index += 1
+    }
+    takenNames.add(name.toLowerCase())
+    return name
+  }
   const crew = []
   for (const executor of proposal.crew.executors) {
     const addedResult = await memberAdd.add(store.readRoom(roomId), {
       role: 'worker',
-      name: executor.name ?? '',
+      name: nameFor(executor),
       engine: executor.engine,
-      model: executor.model,
     })
     if (addedResult?.ok !== true) {
       await rollback()
@@ -279,7 +266,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       role: 'verifier',
       name: verifier.name ?? '',
       engine: verifier.engine,
-      model: verifier.model,
     })
     if (verifierResult?.ok !== true) {
       await rollback()
@@ -352,12 +338,8 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     current.orchestration = needed > 1 ? 'parallel' : current.orchestration
     return { events: [] }
   })
-  const crewText = crew.map(item => `${item.role} ${memberDisplayName(store.readRoom(roomId), item.memberId)}（${item.model}）`).join('、')
+  const crewText = crew.map(item => `${item.role} ${memberDisplayName(store.readRoom(roomId), item.memberId)}（${item.engine}）`).join('、')
   store.appendMessage(roomId, { kind: 'system', text: `队伍已经开好：${crewText}。` })
-  if (modelNotes.size > 0) {
-    // 引擎和模型不是规划的决定：补成这台机器的实际值时说出来，别让房间以为原样生效了。
-    store.appendMessage(roomId, { kind: 'system', text: `引擎和模型按这台机器补上了：${[...modelNotes.values()].join('、')}。` })
-  }
   emit?.('room', store.readRoom(roomId))
   if (workIndex >= 0) {
     try {

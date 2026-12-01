@@ -413,39 +413,6 @@ test('a bootstrap planner that forgets submit_plan is nudged once, then surfaced
   assert.equal(store.readRoom('room-1').blocked?.stage, 0)
 })
 
-test('a lead model change goes to the platform as three fields', async () => {
-  const room = makeRoom({
-    stages: [{ title: '目标对齐', kind: 'decision', spine: true, state: 'active' }],
-    members: [
-      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-planner', name: 'Planner' } },
-    ],
-    workers: [],
-  })
-  const store = fakeStore(room)
-  const changes = []
-  const turns = createLiveTurns({
-    store,
-    roomId: 'room-1',
-    emit: () => {},
-    sendToMember: async () => ({ messageId: null }),
-    commands: { run: async () => ({}) },
-    files: { exists: () => false, read: () => Buffer.from('') },
-    adjustModel: async (roomId, request) => { changes.push({ roomId, request }) },
-  })
-  turns.trackTool({
-    kind: 'activity',
-    turnId: 't-model',
-    tool: {
-      id: 'call-model',
-      name: 'mcp__lodge_gate__adjust_member_model',
-      input: JSON.stringify({ member: '执行官', engine: 'pi', model: 'deepseek-flash', why: '登录失效' }),
-    },
-  })
-  await turns.captureTurn({ reply: '换了模型', turnId: 't-model', toolCalls: 1 }, 'bot-planner')
-  await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(changes[0].request, { member: '执行官', engine: 'pi', model: 'deepseek-flash', why: '登录失效' })
-})
-
 test('asking a decision pauses every member except the planner', async () => {
   const room = makeRoom({
     stages: [

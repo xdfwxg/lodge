@@ -99,17 +99,24 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       return fail('conflict', '角色技能还没有准备好；先检查 Lodge 服务的技能库，或稍后重启 Lodge')
     }
   }
-  if (wantsSkills && typeof engine.features === 'function') {
-    const features = await engine.features()
-    if (features?.skillsLibrary !== true) {
-      return fail('conflict', 'Lodge 服务的技能库还没打开；先打开技能库，或去掉成员技能')
-    }
+  // 建房之前先看同一份就绪事实：后台旧了、没连上都当场说清，不让房间跑起来再空等。
+  // 引擎实现不了这次握手时（测试替身、旧驱动）不假装知道，交给后面的真实调用。
+  const readiness = typeof engine.readiness === 'function' ? await engine.readiness() : null
+  if (readiness !== null && readiness.state !== 'ok') {
+    return fail('conflict', readiness.state === 'outdated'
+      ? '后台服务比应用旧，缺这次要用的能力；更新并重启后台服务后再建房间'
+      : '没连上后台服务；先确认它在运行，再建房间')
   }
-  // 执行房要用受控 git 和后台的边界：后台服务旧了就在建房这一步说清，不让房间跑起来再空等。
-  if (roomType === 'studio' && typeof engine.features === 'function') {
-    const features = await engine.features()
-    if (features?.sandboxGit === false) {
-      return fail('conflict', '后台服务比应用旧，缺执行要用的能力；更新并重启后台服务后再建房间')
+  // 工作室的边界靠沙箱；后台明确关掉时，不假装有边界。
+  if (roomType.id === 'studio' && readiness?.sandbox === 'off') {
+    return fail('conflict', '后台服务的沙箱没有打开；工作室的边界靠它，先在服务设置里打开沙箱再建房间')
+  }
+  if (wantsSkills) {
+    const skillsReady = readiness !== null
+      ? readiness.skillsLibrary === true
+      : (typeof engine.features === 'function' ? (await engine.features())?.skillsLibrary === true : null)
+    if (skillsReady === false) {
+      return fail('conflict', 'Lodge 服务的技能库还没打开；先打开技能库，或去掉成员技能')
     }
   }
 
@@ -364,7 +371,7 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       store.appendMessage(room.id, { kind: 'system', text: '浏览器没准备好，这间房的成员这次不查网页。' })
     }
     await live.attach(room, { resume: false })
-    // 规划师要选模型，得先知道这台机器上有哪些 engine/model；只给可用的默认模型。
+    // 规划师只选引擎：把这台机器上能用的引擎列给它，模型由每台引擎自己决定。
     const engines = typeof engine.instances === 'function' ? await engine.instances() : []
     room = await mode.start({
       engines,

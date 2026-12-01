@@ -226,10 +226,11 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
     }),
 
     // 受限执行：证明/反例由基座在边界里跑。work 必须在基座声明的工作根下，整轮不出网。
-    runSandboxed: ({ work, command, timeoutMs = 120_000 } = {}) => json('/api/sandbox/run', {
+    // roots 与 git/截图同一条规则：这次要碰的目录由调用方声明，基座不猜。
+    runSandboxed: ({ work, command, timeoutMs = 120_000, roots = [] } = {}) => json('/api/sandbox/run', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ work, command, timeoutMs }),
+      body: JSON.stringify({ work, command, timeoutMs, roots }),
       timeout: timeoutMs + 5_000,
     }),
 
@@ -273,8 +274,9 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
       return JSON.parse(answer.body === '' ? 'null' : answer.body)
     },
 
-    // 受控 git 在不在：404 说明后台服务比应用旧，这是部署事实，建执行房之前就要拦。
-    sandboxGitAvailable: async () => {
+    // 受控 git 在不在：404 是部署事实（后台比应用旧），连不上是另一件事。
+    // 三态，不把“没连上”说成“版本旧”。
+    sandboxGitState: async () => {
       try {
         const response = await fetch(new URL('/api/sandbox/git', baseUrl), {
           method: 'POST',
@@ -282,17 +284,18 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
           body: '{}',
           signal: AbortSignal.timeout(3_000),
         })
-        return response.status !== 404
+        return response.status === 404 ? 'outdated' : 'ok'
       } catch {
-        return false
+        return 'unreachable'
       }
     },
 
     // 截图渲染：基座登记过的平台执行者；本机没有浏览器时回 {out: null}。
-    capture: ({ file, out, width = 1200, height = 900, timeoutMs = 120_000 } = {}) => json('/api/sandbox/capture', {
+    // roots 是这次调用要碰的目录（页面和输出所在的工作副本）：由调用方声明，基座不猜。
+    capture: ({ file, out, width = 1200, height = 900, timeoutMs = 120_000, roots = [] } = {}) => json('/api/sandbox/capture', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ file, out, width, height, timeoutMs }),
+      body: JSON.stringify({ file, out, width, height, timeoutMs, roots }),
       timeout: timeoutMs + 10_000,
     }),
 

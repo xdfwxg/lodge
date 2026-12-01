@@ -26,11 +26,38 @@ pub struct RunRequest {
     pub timeout_ms: Option<u64>,
     #[serde(default)]
     pub max_processes: Option<u32>,
+    /// 这次调用要碰的目录：调用方自己的副本由它声明，和 git/截图同一条规则。
+    #[serde(default)]
+    pub roots: Vec<String>,
 }
 
 /// 可执行的工作根由启动方声明；没声明就不执行，不猜。
 fn declared_roots() -> Vec<PathBuf> {
     crate::platform::work_roots()
+}
+
+/// 启动时的根，加上这次调用自己声明的根（最多 8 个；每个都要是已存在的绝对目录）。
+/// 三个沙箱动作（跑命令、git、截图）共用这一份规则，少一个入口就少一种漏法。
+fn roots_with_declared(extra: &[String]) -> Result<Vec<PathBuf>, String> {
+    if extra.len() > 8 {
+        return Err("一次最多声明 8 个根".into());
+    }
+    let mut roots = declared_roots();
+    for raw in extra {
+        if !std::path::Path::new(raw).is_absolute() {
+            return Err("声明的根要给绝对路径".into());
+        }
+        let path = std::fs::canonicalize(raw)
+            .map_err(|_| format!("声明的根不存在：{raw}"))?;
+        if !path.is_dir() {
+            return Err(format!("声明的根不是目录：{raw}"));
+        }
+        roots.push(PathBuf::from(raw));
+        roots.push(path);
+    }
+    roots.sort();
+    roots.dedup();
+    Ok(roots)
 }
 
 pub async fn run(
@@ -40,11 +67,11 @@ pub async fn run(
     if body.command.trim().is_empty() {
         return Err(fail(StatusCode::BAD_REQUEST, "命令不能为空"));
     }
-    let roots = declared_roots();
+    let roots = roots_with_declared(&body.roots).map_err(|reason| fail(StatusCode::BAD_REQUEST, &reason))?;
     if roots.is_empty() {
         return Err(fail(
             StatusCode::FORBIDDEN,
-            "没有声明可执行的工作根；先设 LODGE_WORK_ROOTS",
+            "没有声明可执行的工作根；先设 LODGE_WORK_ROOTS 或这次带上 roots",
         ));
     }
     let work = std::fs::canonicalize(&body.work)
@@ -273,13 +300,16 @@ pub struct CaptureRequest {
     pub height: Option<u32>,
     #[serde(default, rename = "timeoutMs")]
     pub timeout_ms: Option<u64>,
+    /// 这次调用要碰的目录：页面和输出都在调用方自己的副本里时由它声明。
+    #[serde(default)]
+    pub roots: Vec<String>,
 }
 
 pub async fn capture(
     State(app): State<Arc<App>>,
     Json(body): Json<CaptureRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    let roots = declared_roots();
+    let roots = roots_with_declared(&body.roots).map_err(|reason| fail(StatusCode::BAD_REQUEST, &reason))?;
     if roots.is_empty() {
         return Err(fail(
             StatusCode::FORBIDDEN,
@@ -349,7 +379,9 @@ pub async fn capture(
     let boundary = boundary
         .allow_unix_bind(&[std::env::temp_dir()])
         // 浏览器要注册自己的 mach 服务（渲染进程会合）；只按它的前缀放行。
-        .allow_mach_register(&["com.google.Chrome.".to_string()]);
+        .allow_mach_register(&["com.google.Chrome.".to_string()])
+        // 渲染器要整套 Mach 服务（窗口服务器、CoreDisplay 等）；普通回合仍只给最小集合。
+        .allow_broad_mach();
     let mut command = match crate::render::command(&browser, &file, &out, &profile, width, height) {
         Ok(command) => command,
         Err(reason) => {
@@ -417,24 +449,7 @@ pub async fn git(
     if body.args.is_empty() {
         return Err(fail(StatusCode::BAD_REQUEST, "缺少 git 参数"));
     }
-    let mut roots = declared_roots();
-    if body.roots.len() > 8 {
-        return Err(fail(StatusCode::BAD_REQUEST, "一次最多声明 8 个根"));
-    }
-    for raw in &body.roots {
-        if !std::path::Path::new(raw).is_absolute() {
-            return Err(fail(StatusCode::BAD_REQUEST, "声明的根要给绝对路径"));
-        }
-        let path = std::fs::canonicalize(raw)
-            .map_err(|_| fail(StatusCode::BAD_REQUEST, &format!("声明的根不存在：{raw}")))?;
-        if !path.is_dir() {
-            return Err(fail(StatusCode::BAD_REQUEST, &format!("声明的根不是目录：{raw}")));
-        }
-        roots.push(std::path::PathBuf::from(raw));
-        roots.push(path);
-    }
-    roots.sort();
-    roots.dedup();
+    let roots = roots_with_declared(&body.roots).map_err(|reason| fail(StatusCode::BAD_REQUEST, &reason))?;
     if roots.is_empty() {
         return Err(fail(
             StatusCode::FORBIDDEN,

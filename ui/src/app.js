@@ -167,7 +167,7 @@ export function App() {
         onProfile: () => setProfileOpen(true),
         onHoldMember: (roomId, memberId, held) => store.holdMember(roomId, memberId, held),
         engines: state.engines ?? [],
-        onSwapBody: (roomId, memberId, engine, model) => store.swapBodyIn(roomId, memberId, engine, model),
+        onSwapBody: (roomId, memberId, engine, spec) => store.swapBodyIn(roomId, memberId, engine, spec),
         onPolicy: (id, policy) => store.setRoomPolicy(id, policy),
         onWebhook: (id, action) => store.roomWebhook(id, action),
         onRename: (id, name) => store.renameRoom(id, name),

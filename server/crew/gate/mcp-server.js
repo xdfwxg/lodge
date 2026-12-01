@@ -231,7 +231,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'submit_plan',
-    description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（含 engine/model）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界，平台在交付副本里逐条跑、把输出和 expect 比（expect 是命令打出来的整段 stdout；命令会打印绝对路径、时间、临时目录这种每次都变的内容时，把 input 改成只打印稳定部分，例如 `cmd >/dev/null; echo exit=$?`，不要写“包含”或一句描述）；执行官照它写检查（检查命令仍由执行官交回时给）；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
+    description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（每位只写 engine；name 可以留空，默认用引擎的名字；模型由引擎自己决定，不要写）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界，平台在交付副本里逐条跑、把输出和 expect 比（expect 是命令打出来的整段 stdout；命令会打印绝对路径、时间、临时目录这种每次都变的内容时，把 input 改成只打印稳定部分，例如 `cmd >/dev/null; echo exit=$?`，不要写“包含”或一句描述）；执行官照它写检查（检查命令仍由执行官交回时给）；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -342,9 +342,8 @@ export const GATE_TOOLS = Object.freeze([
                 properties: {
                   name: { type: 'string', maxLength: 32 },
                   engine: { type: 'string', maxLength: 80 },
-                  model: { type: 'string', maxLength: 160 },
                 },
-                required: ['engine', 'model'],
+                required: ['engine'],
                 additionalProperties: false,
               },
             },
@@ -354,21 +353,6 @@ export const GATE_TOOLS = Object.freeze([
         },
       },
       required: ['contract', 'plan', 'crew'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'adjust_member_model',
-    description: '给房间里的某位成员换模型：只换 engine/model，不改成员、不改提示词。用于登录失效、额度用完或选错模型。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        member: { type: 'string', maxLength: 64 },
-        engine: { type: 'string', maxLength: 80 },
-        model: { type: 'string', maxLength: 160 },
-        why: { type: 'string', maxLength: 300 },
-      },
-      required: ['member', 'engine', 'model'],
       additionalProperties: false,
     },
   },
@@ -576,13 +560,6 @@ const callTool = (id, params) => {
     return toolOk(id, `已把问题发给用户：${question}`, { ok: true, kind: 'question', question })
   }
   // 继续不需要理由：用户说一句「接着做」就够了。
-  if (name === 'adjust_member_model') {
-    const member = String(args.member ?? '').trim()
-    const engineId = String(args.engine ?? '').trim()
-    const model = String(args.model ?? '').trim()
-    if (member === '' || engineId === '' || model === '') return toolFailure(id, 'member、engine、model 都要填。')
-    return toolOk(id, `已收到换模型请求：${member} → ${model}`, { ok: true, member, engine: engineId, model })
-  }
   if (name === 'resume_round') return toolOk(id, '已收到继续请求。', { ok: true })
   if (name === 'amend_acceptance') {
     const outcomeId = String(args.outcomeId ?? '').trim().slice(0, 40)

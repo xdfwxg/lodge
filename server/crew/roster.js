@@ -60,9 +60,6 @@ export const rosterFromRoles = entries => {
     const customPrompt = typeof entry.prompt === 'string' && entry.prompt.trim() !== ''
     const engineExplicit = typeof entry.engine === 'string' && entry.engine.trim() !== ''
     const engine = engineExplicit ? entry.engine.trim().slice(0, 40) : base.engine
-    const model = typeof entry.model === 'string' && entry.model.trim() !== ''
-      ? entry.model.trim().slice(0, 160)
-      : base.model
     const station = typeof entry.station === 'string' && entry.station.trim() !== '' ? entry.station.trim().slice(0, 80) : base.station
     const skills = Array.isArray(entry.skills) ? entry.skills.filter(isId).slice(0, 8) : base.skills
     const mcp = entry.mcp === undefined ? base.mcp : normalizeMcpGrants(entry.mcp)
@@ -82,7 +79,6 @@ export const rosterFromRoles = entries => {
       ...(stance === '' ? {} : { stance }),
       engine,
       engineExplicit,
-      model,
       station,
       skills,
       mcp,
@@ -116,9 +112,6 @@ export const roleMembers = members => ({
 const validateCapabilities = member => {
   if (!['lead', 'worker', 'verifier'].includes(member.role)) {
     throw new Error(`member contract: ${member.id} has an invalid role`)
-  }
-  if (member.model !== undefined && (typeof member.model !== 'string' || member.model.trim() === '' || member.model.length > 160)) {
-    throw new Error(`member contract: ${member.id} model must be a model id`)
   }
   if (!Array.isArray(member.skills) || member.skills.some(id => !isId(id))) {
     throw new Error(`member contract: ${member.id} skills must be base skill names`)

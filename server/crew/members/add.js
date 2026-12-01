@@ -1,6 +1,6 @@
 import { isExecutor } from '../room-members.js'
 import { instancesAtNeed } from '../instances.js'
-import { availableEngines, engineBlockCopy, engineBlockReason, engineReady, modelBlockReason, resolveEngine } from '../../../shared/engine-readiness.js'
+import { availableEngines, engineBlockCopy, engineBlockReason, engineReady, resolveEngine } from '../../../shared/engine-readiness.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../shared/desktop-mcp.js'
 import { desktopGrant } from '../../desktop-mcp.js'
 import { supportsToolScoping } from '../tool-scope.js'
@@ -58,19 +58,14 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
     // 加成员是真实需要：没检查过的引擎先检查一次，再决定谁来干。
     const instances = await instancesAtNeed(engine)
     const requested = typeof body.engine === 'string' ? body.engine.trim() : ''
-    const requestedModel = typeof body.model === 'string' ? body.model.trim() : ''
-    const instance = requested !== '' || requestedModel !== ''
-      ? resolveEngine(instances, requested, requestedModel)
+    const instance = requested !== ''
+      ? resolveEngine(instances, requested)
       : instances.find(item => engineReady(item, { requireActing: true }))
     // 没有工具面的引擎（claude / codex v1）根本做不了工作室的活：这一条先于审批讲。
     const issue = engineBlockReason(instance, { requireActing: true })
     if (issue !== '') {
       return fail('invalid', engineBlockCopy(issue, { available: availableEngines(instances) }))
     }
-    const modelIssue = modelBlockReason(instance, requestedModel)
-    if (modelIssue !== '') return fail('invalid', modelIssue)
-    const model = requestedModel !== '' ? requestedModel : (instance.models?.default ?? '')
-
     const template = membersFor('delivery-triad').find(member => member.role === role)
     const id = uniqueId(room, role)
     const defaultPrompt = template.prompt
@@ -87,7 +82,6 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
       id,
       name,
       engine: instance.id,
-      model,
       prompt: bodySpec.prompt,
       skills: bodySpec.skills,
       mcp: bodySpec.mcp,
@@ -116,7 +110,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
       memberWorkspace = provider.addMember({ room, member: spec })
       incarnation = await bodies.incarnate({
         member: spec,
-        config: { engine: instance.id, model, scope: instance.capabilities?.scope, soul, spec: bodySpec, ...(policy === null ? {} : { policy }) },
+        config: { engine: instance.id, scope: instance.capabilities?.scope, soul, spec: bodySpec, ...(policy === null ? {} : { policy }) },
         thread: {
           name: `${room.name} · ${name}`,
           goal: room.goal,
@@ -158,7 +152,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
         return {
           events: [{
             type: 'member.added',
-            payload: { memberId: id, role, engine: incarnation.body.engine, model: incarnation.body.model },
+            payload: { memberId: id, role, engine: incarnation.body.engine },
           }],
         }
       })
@@ -178,7 +172,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
       const actualInstance = (Array.isArray(instances) ? instances : []).find(item => item?.id === actual.engine) ?? instance
       store.appendMessage(room.id, {
         kind: 'system',
-        text: `给房间加了一位${ROLE_LABEL[role]}：${name}（${actualInstance?.name ?? actualInstance?.id ?? actual.engine}${actual.model === undefined || actual.model === '' ? '' : ` · ${actual.model}`}）。`,
+        text: `给房间加了一位${ROLE_LABEL[role]}：${name}（${actualInstance?.name ?? actualInstance?.id ?? actual.engine}）。`,
       })
       if (incarnation.fallback === true && typeof incarnation.reason === 'string' && incarnation.reason !== '') {
         store.appendMessage(room.id, {

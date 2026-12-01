@@ -34,10 +34,7 @@ export function BodySwapDialog({
   const [confirming, setConfirming] = useState(false)
   const { busyId: loginBusyId, note: loginNote, login, clearNote } = useEngineLogin(onRefresh)
   const engine = available.find(item => item.id === engineId)
-  // 只换执行者：留在同一个执行者就保留它现在的模型；换到别家才用那家的默认模型。
-  const model = engineId === currentEngine
-    ? (member.body?.model ?? engine?.models?.default ?? '')
-    : (engine?.models?.default ?? '')
+  // 只换执行者：模型由引擎自己决定，界面不选、不填。
   const blockedReason = engineBlockReason(engine, { requireActing: requiresGate })
   const blocked = blockedReason !== ''
   const unchanged = engineId === currentEngine
@@ -123,8 +120,8 @@ export function BodySwapDialog({
         : h('button', {
           type: 'button',
           className: 'crew-accept crew-dialog-primary',
-          disabled: busy || unchanged || blocked || engineId === '' || model === '',
-          onClick: () => onConfirm({ engine: engineId, model }),
+          disabled: busy || unchanged || blocked || engineId === '',
+          onClick: () => onConfirm({ engine: engineId }),
         }, busy ? '正在保存…' : '完成')))
   )
 }

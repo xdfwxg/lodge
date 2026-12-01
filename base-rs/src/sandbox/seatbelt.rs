@@ -20,6 +20,121 @@ fn escape(path: &Path) -> String {
 
 /// 规则顺序即语义：Seatbelt 最后匹配的规则生效，所以先放开、再挡读隔离、最后把 `.git` 收回只读。
 /// `network-bind` 故意不写：本地监听（dev server、HTTP MCP）默认不允许，探针 `localBind` 锁住这个决定。
+/// 与引擎无关的基础授权。规则集对照 anthropics/sandbox-runtime（Apache-2.0）的
+/// macOS 规则：进程、Mach 服务、IOKit、sysctl 都按“列出最小集合”给，不给通配。
+const BASE_RULES_HEAD: &str = r#"(allow process-exec)
+(allow process-fork)
+(allow process-info* (target same-sandbox))
+(allow signal (target same-sandbox))
+(allow mach-priv-task-port (target same-sandbox))
+(allow user-preference-read)
+"#;
+
+/// 普通回合的 Mach 服务：列出最小集合，不给通配（对照 anthropics/sandbox-runtime）。
+const MACH_RULES_NARROW: &str = r#"(allow mach-lookup
+  (global-name "com.apple.audio.systemsoundserver")
+  (global-name "com.apple.distributed_notifications@Uv3")
+  (global-name "com.apple.FontObjectsServer")
+  (global-name "com.apple.fonts")
+  (global-name "com.apple.logd")
+  (global-name "com.apple.lsd.mapdb")
+  (global-name "com.apple.PowerManagement.control")
+  (global-name "com.apple.system.logger")
+  (global-name "com.apple.system.notification_center")
+  (global-name "com.apple.system.opendirectoryd.libinfo")
+  (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.bsd.dirhelper")
+  (global-name "com.apple.securityd.xpc")
+  (global-name "com.apple.coreservices.launchservicesd")
+  (global-name "com.apple.SecurityServer")
+)
+"#;
+
+/// 平台执行者（截图渲染器）的 Mach 服务：整套放行，剪贴板仍然挡住。
+const MACH_RULES_BROAD: &str = r#"(allow mach-lookup)
+(deny mach-lookup (global-name-prefix "com.apple.pasteboard"))
+"#;
+
+const BASE_RULES_TAIL: &str = r#"(allow ipc-posix-shm)
+(allow ipc-posix-sem)
+(allow iokit-open
+  (iokit-registry-entry-class "IOSurfaceRootUserClient")
+  (iokit-registry-entry-class "RootDomainUserClient")
+  (iokit-user-client-class "IOSurfaceSendRight")
+)
+(allow iokit-get-properties)
+(allow system-socket (require-all (socket-domain AF_SYSTEM) (socket-protocol 2)))
+(allow sysctl-read
+  (sysctl-name "hw.activecpu")
+  (sysctl-name "hw.busfrequency_compat")
+  (sysctl-name "hw.byteorder")
+  (sysctl-name "hw.cacheconfig")
+  (sysctl-name "hw.cachelinesize_compat")
+  (sysctl-name "hw.cpufamily")
+  (sysctl-name "hw.cpufrequency")
+  (sysctl-name "hw.cpufrequency_compat")
+  (sysctl-name "hw.cputype")
+  (sysctl-name "hw.l1dcachesize_compat")
+  (sysctl-name "hw.l1icachesize_compat")
+  (sysctl-name "hw.l2cachesize_compat")
+  (sysctl-name "hw.l3cachesize_compat")
+  (sysctl-name "hw.logicalcpu")
+  (sysctl-name "hw.logicalcpu_max")
+  (sysctl-name "hw.machine")
+  (sysctl-name "hw.memsize")
+  (sysctl-name "hw.ncpu")
+  (sysctl-name "hw.nperflevels")
+  (sysctl-name "hw.packages")
+  (sysctl-name "hw.pagesize_compat")
+  (sysctl-name "hw.pagesize")
+  (sysctl-name "hw.physicalcpu")
+  (sysctl-name "hw.physicalcpu_max")
+  (sysctl-name "hw.tbfrequency_compat")
+  (sysctl-name "hw.vectorunit")
+  (sysctl-name "kern.argmax")
+  (sysctl-name "kern.bootargs")
+  (sysctl-name "kern.hostname")
+  (sysctl-name "kern.hv_vmm_present")
+  (sysctl-name "kern.maxfiles")
+  (sysctl-name "kern.maxfilesperproc")
+  (sysctl-name "kern.maxproc")
+  (sysctl-name "kern.ngroups")
+  (sysctl-name "kern.osproductversion")
+  (sysctl-name "kern.osrelease")
+  (sysctl-name "kern.ostype")
+  (sysctl-name "kern.osvariant_status")
+  (sysctl-name "kern.osversion")
+  (sysctl-name "kern.secure_kernel")
+  (sysctl-name "kern.tcsm_available")
+  (sysctl-name "kern.tcsm_enable")
+  (sysctl-name "kern.usrstack64")
+  (sysctl-name "kern.version")
+  (sysctl-name "kern.willshutdown")
+  (sysctl-name "machdep.cpu.brand_string")
+  (sysctl-name "machdep.ptrauth_enabled")
+  (sysctl-name "security.mac.lockdown_mode_state")
+  (sysctl-name "sysctl.proc_cputype")
+  (sysctl-name "vm.loadavg")
+  (sysctl-name-prefix "hw.optional.arm")
+  (sysctl-name-prefix "hw.optional.arm.")
+  (sysctl-name-prefix "hw.optional.armv8_")
+  (sysctl-name-prefix "hw.perflevel")
+  (sysctl-name-prefix "kern.proc.all")
+  (sysctl-name-prefix "kern.proc.pgrp.")
+  (sysctl-name-prefix "kern.proc.pid.")
+  (sysctl-name-prefix "machdep.cpu.")
+  (sysctl-name-prefix "net.routetable.")
+)
+(allow sysctl-write (sysctl-name "kern.tcsm_enable"))
+(allow distributed-notification-post)
+(allow file-ioctl (literal "/dev/null"))
+(allow file-ioctl (literal "/dev/zero"))
+(allow file-ioctl (literal "/dev/random"))
+(allow file-ioctl (literal "/dev/urandom"))
+(allow file-ioctl (literal "/dev/tty"))
+(allow file-ioctl file-read-data file-write-data (require-all (literal "/dev/null") (vnode-type CHARACTER-DEVICE)))
+"#;
+
 pub fn render(
     writable: &[PathBuf],
     read_deny: &[PathBuf],
@@ -34,6 +149,7 @@ pub fn render(
     unix_bind: &[PathBuf],
     mach_register: &[String],
     late_allow_ancestors: &[PathBuf],
+    broad_mach: bool,
 ) -> String {
     let network_rules = match network {
         Network::Proxy { port } => {
@@ -114,15 +230,11 @@ pub fn render(
         .iter()
         .map(|path| format!("(allow file-read* (literal \"{}\"))\n", escape(path)))
         .collect::<String>();
+    let mach_rules = if broad_mach { MACH_RULES_BROAD } else { MACH_RULES_NARROW };
     format!(
         "(version 1)\n\
          (deny default)\n\
-         (allow process*)\n\
-         (allow signal (target same-sandbox))\n\
-         (allow sysctl-read)\n\
-         (allow mach-lookup)\n\
-         (deny mach-lookup (global-name-prefix \"com.apple.pasteboard\"))\n\
-         (allow ipc-posix*)\n\
+         {BASE_RULES_HEAD}{mach_rules}{BASE_RULES_TAIL}\
          {network_rules}{unix_bind_rules}{mach_register_rules}\n\
          {read_rules}\n\
          (allow file-write* {writable_rules} (literal \"/dev/null\") (literal \"/dev/stdout\") (literal \"/dev/stderr\") (literal \"/dev/fd/1\") (literal \"/dev/fd/2\"))\n\
@@ -194,6 +306,7 @@ mod tests {
             &[],
             &[],
             &[],
+            false,
         )
     }
 
@@ -204,9 +317,12 @@ mod tests {
         assert!(text.contains("(allow file-write* (subpath \"/tmp/work\")"));
         assert!(text.contains("(deny file-read* file-write* (subpath \"/tmp/sibling\"))"));
         assert!(text.contains("(deny file-write* (subpath \"/tmp/work/.git\"))"));
-        // 剪贴板不在文件系统里：不单独挡，成员能读到用户刚复制的密码。
-        let clipboard = text.find("(deny mach-lookup (global-name-prefix \"com.apple.pasteboard\"))").unwrap();
-        assert!(clipboard > text.find("(allow mach-lookup)").unwrap(), "the pasteboard denial comes after the broad grant");
+        // Mach 服务按“列出最小集合”给：没有通配授权，剪贴板自然不在名单里。
+        assert!(!text.contains("(allow mach-lookup)\n"), "no blanket mach-lookup");
+        assert!(text.contains("(global-name \"com.apple.system.logger\")"));
+        assert!(!text.contains("com.apple.pasteboard"));
+        assert!(text.contains("(allow sysctl-read\n"));
+        assert!(!text.contains("(allow sysctl-read)"), "sysctls are an explicit list");
         let scratch_deny = text.find("(deny file-read* file-write* (subpath \"/tmp/lodge-turns\"))").unwrap();
         let scratch_literal = text.find("(allow file-read* (literal \"/tmp/lodge-turns\"))").unwrap();
         let scratch_allow = text.find("(subpath \"/tmp/lodge-turns/turn-1\")").unwrap();
@@ -233,6 +349,7 @@ mod tests {
             &[],
             &[],
             &[],
+            false,
         );
         let deny = text
             .find("(deny file-read* file-write* (subpath \"/tmp/base\"))")
@@ -270,6 +387,7 @@ mod tests {
             &[],
             &[],
             &[],
+            false,
         );
         assert!(text.contains("(deny network-outbound)"));
         assert!(text.contains("(remote ip \"localhost:8899\")"));
@@ -300,6 +418,7 @@ mod tests {
             &[PathBuf::from("/tmp/lodge-render")],
             &[],
             &[],
+            false,
         );
         assert!(text.contains("(allow network-bind (local unix-socket (subpath \"/tmp/lodge-render\")))"));
         // 只放开 unix socket：TCP 监听仍然一律不许。
@@ -323,6 +442,7 @@ mod tests {
             &[],
             &["com.google.Chrome.".to_string()],
             &[],
+            false,
         );
         assert!(text.contains("(allow mach-register (global-name-prefix \"com.google.Chrome.\"))"));
         assert!(!text.contains("(allow mach-register)"));
@@ -331,7 +451,7 @@ mod tests {
     #[test]
     fn quotes_and_backslashes_cannot_break_out_of_a_rule() {
         let odd = PathBuf::from("/tmp/we\"ird\\name");
-        let text = render(&[odd], &[], &[], &[], &[], &[], &[], &[], &Network::Open, &[], &[], &[], &[]);
+        let text = render(&[odd], &[], &[], &[], &[], &[], &[], &[], &Network::Open, &[], &[], &[], &[], false);
         assert!(text.contains("we\\\"ird\\\\name"));
     }
 }

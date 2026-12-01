@@ -2,7 +2,7 @@
 //! 只实现最小 runtime 契约；不认识房型，也不替 Lodge 做判定。
 
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -255,6 +255,7 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
             return;
         }
     };
+    crate::sandbox::tag_turn(&mut command, &ctx.turn_id);
     #[cfg(windows)]
     crate::platform::hide_window(&mut command);
     let mut child = match command.spawn() {
@@ -274,9 +275,11 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
             return;
         }
     };
-    // 进程数看门人：只数这一组的进程，超限就整组停掉；别让 fork 风暴拖垮机器。
-    let over_processes = Arc::new(AtomicBool::new(false));
+    // 进程树看门人：每 2 秒数一次这一组的进程、采一次常驻内存、读一次磁盘余量；超限整组停掉。
+    // macOS 没有 cgroup：内存与磁盘只能按采样做，不用 rlimit 假装配额（RLIMIT_AS 在 macOS 不生效）。
     let process_limit = sandbox.processes();
+    let memory_limit = crate::sandbox::turn_memory_limit();
+    let disk_limit = crate::sandbox::turn_disk_limit();
     #[cfg(windows)]
     let job = Arc::new(match crate::platform::Job::create(process_limit) {
         Ok(job) => Some(job),
@@ -285,77 +288,76 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
             None
         }
     });
-    if let Some(pid) = child.id() {
-        ctx.cancel.set_pid(pid);
-        if ctx.cancel.is_cancelled() {
-            ctx.cancel.cancel();
-        }
-        #[cfg(windows)]
-        if let Some(job) = job.as_ref().as_ref() {
-            if let Err(error) = job.assign(pid) {
-                eprintln!("lodge-base-slice: 进程没有进 Job（{error}）；这一回合只能按进程树兜底");
+    #[cfg(unix)]
+    let watch = match child.id() {
+        Some(pid) => {
+            ctx.cancel.set_pid(pid);
+            if ctx.cancel.is_cancelled() {
+                ctx.cancel.cancel();
             }
+            super::watch_tree(
+                pid,
+                super::WatchLimits {
+                    processes: process_limit,
+                    memory: memory_limit,
+                    disk: disk_limit,
+                },
+                Some(sandbox.scratch().to_path_buf()),
+                Some(sandbox.work().to_path_buf()),
+                ctx.cancel.clone(),
+            )
         }
-        let over = over_processes.clone();
-        let cancel = ctx.cancel.clone();
-        #[cfg(windows)]
-        let job_for_watch = job.clone();
-        tokio::spawn(async move {
-            // 连续几拍数不出来才停：进程表最满的时候连 `ps` 都 fork 不出来；
-            // 偶发一次读不到不该杀掉正常回合，一直读不到就是已经满了。
-            let mut unreadable = 0u32;
-            loop {
-                tokio::time::sleep(Duration::from_secs(2)).await;
-                if cancel.is_cancelled() {
-                    break;
-                }
-                #[cfg(unix)]
-                let too_many = match crate::sandbox::descendant_count(pid) {
-                    Some(count) => {
-                        unreadable = 0;
-                        count > process_limit as usize
-                    }
-                    None => {
-                        unreadable += 1;
-                        unreadable >= 2
-                    }
-                };
-                #[cfg(windows)]
-                let too_many = job_for_watch
-                    .as_ref()
-                    .as_ref()
-                    .map(|job| job.active_processes() > process_limit as usize)
-                    .unwrap_or(false);
-                if too_many {
-                    over.store(true, Ordering::Relaxed);
-                    #[cfg(unix)]
-                    crate::sandbox::kill_tree(pid);
-                    #[cfg(windows)]
-                    if let Some(job) = job_for_watch.as_ref().as_ref() {
-                        job.kill();
-                    }
-                    // 不停手：杀了再来一轮，漏掉的（刚 fork 出来的）下一拍继续收。
-                    continue;
+        None => super::WatchFlags::idle(),
+    };
+    #[cfg(windows)]
+    let watch = {
+        let flags = super::WatchFlags::idle();
+        if let Some(pid) = child.id() {
+            ctx.cancel.set_pid(pid);
+            if ctx.cancel.is_cancelled() {
+                ctx.cancel.cancel();
+            }
+            if let Some(job) = job.as_ref().as_ref() {
+                if let Err(error) = job.assign(pid) {
+                    eprintln!("lodge-base-slice: 进程没有进 Job（{error}）；这一回合只能按进程树兜底");
                 }
             }
-        });
-    }
+            let over_job = flags.processes.clone();
+            let job_for_watch = job.clone();
+            let cancel = ctx.cancel.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    if cancel.is_cancelled() {
+                        break;
+                    }
+                    let too_many = job_for_watch
+                        .as_ref()
+                        .as_ref()
+                        .map(|job| job.active_processes() > process_limit as usize)
+                        .unwrap_or(false);
+                    if too_many {
+                        over_job.store(true, Ordering::Relaxed);
+                        if let Some(job) = job_for_watch.as_ref().as_ref() {
+                            job.kill();
+                        }
+                    }
+                }
+            });
+        }
+        flags
+    };
 
     let stderr_tail = Arc::new(std::sync::Mutex::new(String::new()));
     if let Some(stderr) = child.stderr.take() {
-        let tail = stderr_tail.clone();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if let Ok(mut text) = tail.lock() {
-                    text.push_str(&line);
-                    text.push('\n');
-                    if text.len() > 8_000 {
-                        *text = crate::text::tail_bytes(&text, 8_000).to_string();
-                    }
-                }
-            }
-        });
+        super::spawn_stderr_reader(
+            stderr,
+            stderr_tail.clone(),
+            app.clone(),
+            ctx.thread_id.clone(),
+            ctx.bot_id.clone(),
+            ctx.turn_id.clone(),
+        );
     }
 
     // 扩展没加载就没有工具边界：发提示词前等它的标记，等不到就让这一回合诚实失败。
@@ -680,13 +682,41 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
         }
     }
 
-    if over_processes.load(Ordering::Relaxed) {
+    if watch.processes.load(Ordering::Relaxed) {
         settle_pi(
             app,
             ctx,
             &mut settled,
             TurnOutcome::Stopped,
             &format!("进程数到上限（{process_limit}）；这一回合停在半路。"),
+            &usage,
+        );
+        return;
+    }
+    if watch.memory.load(Ordering::Relaxed) {
+        settle_pi(
+            app,
+            ctx,
+            &mut settled,
+            TurnOutcome::Stopped,
+            &format!(
+                "这一回合的进程树超过内存上限（{} MB）；已整组停掉。",
+                memory_limit / (1024 * 1024)
+            ),
+            &usage,
+        );
+        return;
+    }
+    if watch.disk.load(Ordering::Relaxed) {
+        settle_pi(
+            app,
+            ctx,
+            &mut settled,
+            TurnOutcome::Stopped,
+            &format!(
+                "这一回合写到磁盘的量超过上限（{} MB），或磁盘余量低于下限；已整组停掉。",
+                disk_limit / (1024 * 1024)
+            ),
             &usage,
         );
         return;

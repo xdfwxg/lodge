@@ -45,7 +45,7 @@ try {
 
   const bot = (await client.createBot({
     name: '外部工具成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { cwd: work, lease: { tools: { native: ['read'] }, mcp: { servers: ['probe'] }, approval: 'ask', budget: { idleMs: 90_000, maxMs: 240_000 }, scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const group = (await client.createGroup({ name: '外部工具房', memberIds: [bot.id] })).group

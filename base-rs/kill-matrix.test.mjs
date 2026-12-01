@@ -89,7 +89,7 @@ try {
   await waitFor(async () => {
     try { return (await fetch(`${baseUrl}/api/health`)).ok } catch { return false }
   }, 'health')
-  const created = await client.createBot({ name: '被杀的成员', modelSelection: { instanceId: 'pi', model: '' }, settings: { soul: '你是执行官' } })
+  const created = await client.createBot({ name: '被杀的成员', engine: 'pi', settings: { soul: '你是执行官' } })
   const group = await client.createGroup({ name: '杀进程', memberIds: [created.bot.id] })
 
   const killPoint = async (text, delayMs) => {

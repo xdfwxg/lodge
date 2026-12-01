@@ -1,4 +1,4 @@
-import { asksBeforeExternalAction, defaultModelOf, engineReady } from '../../../../shared/engine-readiness.js'
+import { asksBeforeExternalAction, engineReady } from '../../../../shared/engine-readiness.js'
 import { ROOM_CHAT_BULLETIN, roomChatName } from '../../room-chat.js'
 import { createBodyFactory } from '../../body.js'
 import { instancesAtNeed } from '../../instances.js'
@@ -55,10 +55,7 @@ export const createProvisioner = ({ engine }) => {
         const candidateId = pickVerifierEngine(instances, workerKinds)
         if (candidateId !== null) requestedEngine = candidateId
       }
-      // 用户没指定模型时跟着引擎的默认模型走；写死的厂商模型名不能带到别的引擎上。
-      const requestedModel = member.engineExplicit === true
-        ? member.model
-        : defaultModelOf(defaultOf(requestedEngine))
+      // 模型是引擎自己的事：成员只声明引擎，模型取这台引擎自己的默认值。
       const mcp = [...(Array.isArray(member.mcp) ? member.mcp : [])]
       if (desktop === true && kindOf(member) === 'executor' && !mcp.some(grant => grant?.server === DESKTOP_MCP_SERVER_NAME)) {
         mcp.push(desktopGrant())
@@ -67,7 +64,6 @@ export const createProvisioner = ({ engine }) => {
         member,
         config: {
           engine: requestedEngine,
-          model: requestedModel,
           // 基座声明的工具面粒度，跟着这一回合的租约走。
           scope: instances.find(item => item.id === requestedEngine)?.capabilities?.scope,
           soul: mode.memberSoul?.(member) ?? member.prompt,

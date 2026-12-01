@@ -62,7 +62,7 @@ try {
   const engine = createEngine({ client })
   const bot = (await client.createBot({
     name: 'pi 成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { soul: '你是小林，先找漏洞，再谈信心。', lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const group = (await client.createGroup({ name: 'pi 契约房', memberIds: [bot.id] })).group
@@ -100,7 +100,7 @@ try {
   // 声明优先：`network: none` 的成员拿不到代理；没声明的成员照常走代理。
   const noNetBot = (await client.createBot({
     name: '断网成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { network: 'none' } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, noNetBot.id] })
@@ -139,7 +139,7 @@ try {
   )
   const toolBot = (await client.createBot({
     name: '工具成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { soul: '你是执行官', lease: { tools: { native: ['bash', 'read'] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id] })
@@ -171,7 +171,7 @@ try {
   await client.createMcpServer({ name: 'gate', command: process.execPath, args: ['-e', 'x'], enabled: true })
   const mcpBot = (await client.createBot({
     name: '挂载成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { tools: { native: ['read'], deny: ['mcp:gate:hidden', 'native:bash'] }, mcp: { servers: ['gate'] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id] })
@@ -206,7 +206,7 @@ try {
   })
   const urlBot = (await client.createBot({
     name: '远端成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { tools: { native: ['read'] }, mcp: { servers: ['remote'] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, urlBot.id] })
@@ -266,7 +266,8 @@ try {
     && event.message?.turn?.turnId === activity.message.turnId)
   const receipt = receiptTurn.message.turn.receipt
   // pi 的自报模型随终态走：房间拿它核对“写着的”和“实际跑的”。
-  assert.equal(receiptTurn.message.turn.model, 'fake-pi-model')
+  // 模型不进回合公开事实（产品不知道模型）。
+  assert.equal(receiptTurn.message.turn.model, undefined)
   assert.equal(receipt.outcome, 'completed')
   assert.ok(receipt.lease !== undefined, '回执带实际生效的租约')
   assert.ok(
@@ -283,7 +284,7 @@ try {
   // 闭环：租约要求交回，但这一回合没有调用任何提交工具——基座记成 incomplete，不当完成。
   const silentBot = (await client.createBot({
     name: '未交回成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { closure: { mode: 'required', tools: ['submit_work'] }, tools: { native: [] } } },
   })).bot
   const silentGroup = (await client.createGroup({ name: '闭环房', memberIds: [silentBot.id] })).group
@@ -327,7 +328,7 @@ try {
   const ownDir = mkdtempSync(join(tmpdir(), 'lodge-own-cwd-'))
   const cwdBot = (await client.createBot({
     name: '目录成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { cwd: ownDir, lease: { tools: { native: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, cwdBot.id] })
@@ -346,7 +347,7 @@ try {
   writeFileSync(join(siblingDir, 'secret.txt'), 'hidden')
   const siblingBot = (await client.createBot({
     name: '兄弟成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { cwd: siblingDir, lease: { tools: { native: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, cwdBot.id, siblingBot.id] })
@@ -406,7 +407,7 @@ try {
   // 进程数：声明 4，fork 出 10 个就整组停掉，终态写清原因。
   const processBot = (await client.createBot({
     name: '进程成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { cwd: '/tmp', lease: { tools: { native: [] }, limits: { processes: 4 } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, processBot.id] })
@@ -422,7 +423,7 @@ try {
   // 预算：工具调用到上限就停，终态写清原因；不是无限刷下去。
   const budgetBot = (await client.createBot({
     name: '预算成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { tools: { native: ['read'] }, budget: { toolCalls: 2 } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, budgetBot.id] })
@@ -437,7 +438,7 @@ try {
   // 时间预算：模型不出声也要有时限，不能把回合挂到下次重启。
   const slowBot = (await client.createBot({
     name: '时间预算成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { tools: { native: ['read'] }, budget: { maxMs: 1500 } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, budgetBot.id, slowBot.id] })
@@ -453,7 +454,7 @@ try {
   // 一直不出字：不等墙上预算，空转窗口一到就停，并写清是“没有动静”。
   const idleBot = (await client.createBot({
     name: '沉默预算成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { tools: { native: ['read'] }, budget: { idleMs: 1200, maxMs: 60000 } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, budgetBot.id, slowBot.id, idleBot.id] })

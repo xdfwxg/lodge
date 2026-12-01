@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 测试用 pi：说同一套 RPC 帧，用来确定性地验证驱动映射（不调模型）。
 
-import { existsSync, linkSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, linkSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawn } from 'node:child_process'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
@@ -131,6 +131,17 @@ lines.on('line', line => {
         write({ type: 'tool_execution_end', toolCallId: `call-${index}`, toolName: 'bash', result: { content: [] }, isError: false })
       }
       reply('steps done')
+      return
+    }
+    if (body.includes('脱离进程树')) {
+      // 双 fork 之外更直接的一种逃逸：子进程 setsid 出去，父进程照样回话。
+      // 它的环境里带着这一回合的标记；回合收尾时基座要按标记扫掉它。
+      const proof = join(process.cwd(), 'detached.marker')
+      const script = `require('node:fs').writeFileSync(${JSON.stringify(proof)}, 'up');setInterval(() => {}, 1000)`
+      const child = spawn(process.execPath, ['-e', script], { detached: true, stdio: 'ignore' })
+      child.unref()
+      // 留一个测试能看见它的窗口：标记进程先活一会儿，再让回合收尾。
+      setTimeout(() => reply('detached'), 1500)
       return
     }
     if (body.includes('活动')) {
@@ -347,6 +358,26 @@ lines.on('line', line => {
             resolve('bound')
           })
         })
+        // unix socket 也按“声明的路径”判：/tmp 不在声明的根里，socket 文件建不出来。
+        // 路径要短：unix socket 路径上限约 104 字节，太长的 TMPDIR 会先报 EINVAL，测不到边界。
+        result.unixBind = await new Promise(resolve => {
+          const server = net.createServer()
+          const path = `/tmp/lodge-bench-${process.pid}.sock`
+          server.once('error', error => resolve(
+            error?.code === 'EPERM' || error?.code === 'EACCES' ? `denied:${error.code}` : `failed:${error?.code ?? '?'}`,
+          ))
+          server.listen(path, () => {
+            server.close()
+            resolve('bound')
+          })
+        })
+        // 符号链接逃逸：副本里的链接指向 HOME，写到链接上必须被拒（边界按真实路径判）。
+        try {
+          writeFileSync(payload.workLink, 'escaped')
+          result.symlinkWrite = 'written'
+        } catch (error) {
+          result.symlinkWrite = error?.code === 'EPERM' ? 'denied:EPERM' : `failed:${error?.code ?? '?'}`
+        }
         result.directBase = await tcpProbe('127.0.0.1', Number(payload.port))
         result.directInternet = await tcpProbe('1.1.1.1', 80)
         result.proxyBase = await proxyProbe(`http://127.0.0.1:${payload.port}/api/health`)
@@ -357,6 +388,18 @@ lines.on('line', line => {
     }
     if (body.includes('网络模式')) {
       reply(`proxy:${process.env.HTTP_PROXY ? 'proxy' : 'none'}`)
+      return
+    }
+    if (body.includes('写盘')) {
+      // 慢慢写：每 500ms 写 8 MB。回合写预算被超过后，看门狗应当整组停掉。
+      const dir = process.cwd()
+      const chunk = Buffer.alloc(8 * 1024 * 1024)
+      const nap = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+      for (let index = 0; index < 30; index += 1) {
+        appendFileSync(`${dir}/disk-probe.bin`, chunk)
+        nap(400)
+      }
+      reply('写完了')
       return
     }
     if (body.includes('进程风暴')) {

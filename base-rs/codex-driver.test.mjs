@@ -90,8 +90,8 @@ try {
   const instance = (await client.probeInstances(['codex'])).instances.find(item => item.instanceId === 'codex')
   assert.equal(instance.snapshot.state, 'available')
   assert.equal(instance.driverKind, 'codex')
-  assert.equal(instance.models.default, 'deepseek-chat')
-  assert.equal(instance.models.options[0]?.id, 'deepseek-chat')
+  // 模型不进公开形状。
+  assert.equal(instance.models, undefined)
   assert.equal(instance.capabilities?.approvalReview, false, 'v1 has no approval cards')
   assert.equal(instance.capabilities?.streaming, false, 'v1 has no content deltas')
   assert.equal(instance.capabilities?.tools, true, '能改文件、跑命令')
@@ -102,7 +102,7 @@ try {
   await client.createMcpServer({ name: 'probe', command: 'node', args: ['/tmp/probe.js'], enabled: true })
   const bot = async (name, settings = {}) => (await client.createBot({
     name,
-    modelSelection: { instanceId: 'codex', model: 'deepseek-chat' },
+    engine: 'codex',
     settings: { ...baseSettings, ...settings },
   })).bot
   const echoBot = await bot('codex 聊天成员', { soul: '你是小陈，说话简短。' })

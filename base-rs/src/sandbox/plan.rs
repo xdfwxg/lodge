@@ -135,6 +135,8 @@ pub struct TurnSandbox {
     /// 允许注册的 mach 服务名前缀（渲染器的进程间通信要用）；回合本身是空的。
     #[cfg_attr(windows, allow(dead_code))]
     mach_register: Vec<String>,
+    // 渲染器这类平台执行者需要整套 Mach 服务（Chrome 起不来）；普通回合只给最小集合。
+    broad_mach: bool,
 }
 
 impl TurnSandbox {
@@ -330,6 +332,7 @@ impl TurnSandbox {
             late_allow_ancestors,
             unix_bind: Vec::new(),
             mach_register: Vec::new(),
+            broad_mach: false,
         })
     }
 
@@ -390,6 +393,15 @@ impl TurnSandbox {
     }
 
     /// 平台执行者要注册的 mach 服务名前缀：按前缀放行，不放开整个命名空间。
+    pub fn allow_broad_mach(mut self) -> Self {
+        self.broad_mach = true;
+        self
+    }
+
+    pub fn broad_mach(&self) -> bool {
+        self.broad_mach
+    }
+
     pub fn allow_mach_register(mut self, prefixes: &[String]) -> Self {
         for prefix in prefixes {
             if !self.mach_register.contains(prefix) {
@@ -976,6 +988,7 @@ mod tests {
             plan.unix_bind(),
             plan.mach_register(),
             plan.late_allow_ancestors(),
+            plan.broad_mach(),
         );
         assert!(profile.contains("(remote ip \"localhost:8899\")"), "代理档照旧只开代理");
         assert!(profile.contains("(remote ip \"localhost:8799\")"), "基座端口也要能连回");
@@ -1071,6 +1084,7 @@ mod tests {
                 plan.unix_bind(),
                 plan.mach_register(),
                 plan.late_allow_ancestors(),
+                plan.broad_mach(),
             ),
         )
         .unwrap();
@@ -1181,6 +1195,7 @@ mod tests {
                 plan.unix_bind(),
                 plan.mach_register(),
                 plan.late_allow_ancestors(),
+                plan.broad_mach(),
             ),
         )
         .unwrap();
@@ -1256,7 +1271,7 @@ mod tests {
             .parent()
             .expect("repo root")
             .to_path_buf();
-        let script = repo.join("server").join("crew").join("gate").join("mcp-server.js");
+        let script = repo.join("server").join("crew").join("gate").join("mcp-server.js"); // base-vocab-ok: 被测对象是产品脚本
         if !script.is_file() {
             return;
         }
@@ -1297,6 +1312,7 @@ mod tests {
                 plan.unix_bind(),
                 plan.mach_register(),
                 plan.late_allow_ancestors(),
+                plan.broad_mach(),
             ),
         )
         .unwrap();

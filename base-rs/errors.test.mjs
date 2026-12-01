@@ -46,7 +46,7 @@ try {
     await assert.rejects(
       () => client.createBot({
         name: '写不进去',
-        modelSelection: { instanceId: 'fake', model: 'fake/echo' },
+        engine: 'fake',
         settings: { lease: { tools: { deny: [] } } },
       }),
       /base 500/,
@@ -57,7 +57,7 @@ try {
     db.exec('DROP TRIGGER fail_bot')
     const created = await client.createBot({
       name: '写进去了',
-      modelSelection: { instanceId: 'fake', model: 'fake/echo' },
+      engine: 'fake',
       settings: { lease: { tools: { deny: [] } } },
     })
     assert.equal(typeof created.bot?.id, 'string')

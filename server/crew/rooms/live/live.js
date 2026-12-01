@@ -65,7 +65,6 @@ export const createLiveRooms = ({
   // 服务层在建房时注入：规划师对齐回合结束后自动确认对齐，不再等人点一个没有界面的确认。
   let confirmStage = null
   let applyPlan = null
-  let adjustModel = null
   let rewindStage = null
   let stopRound = null
   let resumeRound = null
@@ -94,7 +93,6 @@ export const createLiveRooms = ({
       setMembers: (roomId, ids) => chat.setMembers(roomId, ids),
       confirmStage: (roomId, index, options) => confirmStage?.(roomId, index, options),
       applyPlan: (roomId, proposal) => applyPlan?.(roomId, proposal),
-      adjustModel: (roomId, request) => adjustModel?.(roomId, request),
       rewindStage: (roomId, request) => rewindStage?.(roomId, request),
       stopRound: (roomId, request) => stopRound?.(roomId, request),
       resumeRound: roomId => resumeRound?.(roomId),
@@ -620,7 +618,6 @@ export const createLiveRooms = ({
     },
     setConfirmStage: handler => { confirmStage = handler },
     setApplyPlan: handler => { applyPlan = handler },
-    setAdjustModel: handler => { adjustModel = handler },
     setRewindStage: handler => { rewindStage = handler },
     setStopRound: handler => { stopRound = handler },
     setResumeRound: handler => { resumeRound = handler },

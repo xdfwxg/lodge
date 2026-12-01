@@ -84,8 +84,7 @@ try {
   }, 'health')
   const instances = await client.instances()
   const pi = (instances.instances ?? []).find(instance => instance.instanceId === 'pi')
-  const model = real ? (pi?.models?.default ?? '') : ''
-  const created = await client.createBot({ name: '浸泡成员', modelSelection: { instanceId: 'pi', model }, settings: { soul: '你是执行官' } })
+  const created = await client.createBot({ name: '浸泡成员', engine: 'pi', settings: { soul: '你是执行官' } })
   const group = await client.createGroup({ name: '浸泡', memberIds: [created.bot.id] })
   const threadId = group.group.threadId ?? created.bot.threadId
   // 预热一轮，量具从“已经工作过”的进程开始算。

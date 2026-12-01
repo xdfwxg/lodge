@@ -60,7 +60,7 @@ pub async fn register(
             .into_iter()
             .find(|item| item.kind == kind)
             .ok_or_else(|| "画像写好了，但发现层还没有看到它".to_string())?;
-        return Ok(Registration { instance: discovered.to_instance() });
+        return Ok(Registration { instance: discovered.to_public_instance() });
     }
 
     let mut attempts = Vec::new();
@@ -196,7 +196,7 @@ pub async fn register(
         .find(|item| item.kind == kind)
         .ok_or_else(|| "画像写好了，但发现层还没有看到它".to_string())?;
     Ok(Registration {
-        instance: discovered.to_instance(),
+        instance: discovered.to_public_instance(),
     })
 }
 

@@ -355,6 +355,8 @@ fn finish(
     grant: Option<serde_json::Value>,
     receipt: Option<serde_json::Value>,
 ) {
+    // 先收干净：带了这一回合标记的进程可能已经脱离进程树，终态一到就一个也不留。
+    crate::sandbox::kill_tagged(turn_id);
     let at = now();
     // 耗时从回合账本的起点算起；读不到起点才记 0（例如恢复时行已不在），不猜。
     let duration_ms = store
@@ -507,7 +509,7 @@ mod tests {
     #[test]
     fn a_submission_carries_its_full_input_and_is_capped() {
         let registry = TurnRegistry::default();
-        registry.note_tool("t-1", "mcp__lodge_gate__submit_plan", true, Some("sub-1"), Some("{\"goal\":\"切图\"}"));
+        registry.note_tool("t-1", "mcp__probe__submit_one", true, Some("sub-1"), Some("{\"goal\":\"切图\"}"));
         let receipt = registry.take_receipt("t-1").expect("receipt");
         let item = &receipt["submissions"][0];
         assert_eq!(item["submissionId"], "sub-1");
@@ -524,22 +526,22 @@ mod tests {
     }
 
     #[test]
-    fn a_planner_turn_closes_with_any_of_its_tools() {
+    fn a_turn_with_a_required_closure_closes_with_any_of_its_tools() {
         // 真实现场：验收退回后规划师调用 submit_decision，租约却只认 submit_plan，
         // 回合被记成 incomplete，房间一直显示“正在安排”。
         let closure = serde_json::json!({
             "mode": "required",
-            "tools": ["submit_plan", "submit_decision", "ask_decision", "stop_round"],
+            "tools": ["submit_one", "submit_two", "ask", "stop"],
         });
         let decision = vec![serde_json::json!({
-            "tool": "mcp__lodge_gate__submit_decision",
+            "tool": "mcp__probe__submit_two",
             "submissionId": "sub-1",
         })];
         assert!(closure_submitted(Some(&closure), Some(&decision)));
-        let plan = vec![serde_json::json!({ "tool": "mcp__lodge_gate__submit_plan" })];
+        let plan = vec![serde_json::json!({ "tool": "mcp__probe__submit_one" })];
         assert!(closure_submitted(Some(&closure), Some(&plan)));
         // 别的角色的工具关不掉规划师的回合。
-        let foreign = vec![serde_json::json!({ "tool": "mcp__lodge_gate__submit_work" })];
+        let foreign = vec![serde_json::json!({ "tool": "mcp__probe__submit_three" })];
         assert!(!closure_submitted(Some(&closure), Some(&foreign)));
         // 没有提交、或租约没写工具，都不算闭环。
         assert!(!closure_submitted(Some(&closure), None));

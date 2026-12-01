@@ -8,7 +8,6 @@ test('a represented body is ready unless it is missing, unavailable or logged ou
   assert.equal(bodyIssueOf({ instanceId: 'pi', available: true, authenticated: false, capabilities: { scope: 'exact' } }), '登录失效')
   assert.equal(bodyIssueOf({ instanceId: 'pi', available: false, reason: 'CLI not found' }), 'CLI not found')
   assert.equal(bodyIssueOf({ instanceId: 'pi', available: false, reason: '' }), 'Agent 不可用')
-  assert.equal(bodyIssueOf({ instanceId: 'pi', available: true, models: { default: '', options: [] }, capabilities: { scope: 'exact' } }), '没有配置模型')
 })
 
 test('body issues name the member they belong to', () => {

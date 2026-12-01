@@ -45,12 +45,14 @@ const setup = (instances = [
   const memberAdd = {
     add: async (current, body) => {
       const id = `${body.role}-${(count += 1)}`
+      // 真实 add 只认引擎：模型取这台引擎自己的默认值。
+      const instance = instances.find(item => item.id === body.engine)
       current.members.push({
         id,
         name: body.name === '' ? id : body.name,
         role: body.role,
         roleKind: body.role === 'worker' ? 'executor' : 'verifier',
-        body: { engine: body.engine, model: body.model },
+        body: { engine: body.engine, model: instance?.models?.default ?? '' },
       })
       return { ok: true, body: { memberId: id } }
     },
@@ -416,39 +418,28 @@ test('an unknown engine is refused with the engines this machine actually has', 
   assert.deepEqual(ctx.started, [])
   const told = ctx.sent.at(-1).text
   assert.match(told, /找不到引擎 deepseek/)
-  assert.match(told, /pi（默认模型 y）/)
-  assert.match(told, /claude（默认模型 x）/)
+  assert.match(told, /这台机器上能用的是/)
+  assert.match(told, /pi/)
+  assert.match(told, /claude/)
   assert.match(told, /engine 只填引擎名/)
 })
 
-test('a model given as { id, label } is accepted, and a wrong name comes back with what the engine offers', async () => {
-  // 真房教训：可选模型是对象时，旧的 includes(member.model) 连合法 id 都判错，
-  // 退回消息还把对象拼成 [object Object]。模型名是机器配置，不该让规划猜。
+test('a model the planner writes is ignored; the engine uses its own default', async () => {
+  // 模型是引擎自己的身体：规划师写什么模型都不该进入产品，也不该让它写错后返工。
   const ctx = setup([
-    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash', label: 'Flash' }, { id: 'deepseek/deepseek-pro', label: 'Pro' }] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
+    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash' }] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
   ])
   await ctx.applier('room-1', proposal({
-    crew: {
-      executors: [{ engine: 'pi', model: 'deepseek/deepseek-pro', name: '执行官甲' }],
-      verifiers: [{ engine: 'pi', model: 'deepseek/deepseek-pro', name: '验收员' }],
-    },
-  }))
-  assert.equal(ctx.room.members.length, 3, '对象形式的可选模型要认 id')
-
-  const second = setup([
-    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash', label: 'Flash' }] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
-  ])
-  await second.applier('room-1', proposal({
     crew: {
       executors: [{ engine: 'pi', model: 'pi/claude-sonnet-4-5', name: '执行官甲' }],
       verifiers: [{ engine: 'pi', model: 'deepseek/deepseek-flash', name: '验收员' }],
     },
   }))
-  // 写错模型退回给它自己改，并列出这台引擎真实可用的模型；平台不替它换。
-  assert.deepEqual(second.started, [])
-  const told = second.sent.at(-1).text
-  assert.match(told, /pi\/claude-sonnet-4-5/)
-  assert.match(told, /deepseek\/deepseek-flash/)
+  // 队伍照常开出来；成员记的是引擎自己的默认模型，不是规划师写的那串。
+  assert.equal(ctx.room.members.length, 3)
+  const executor = ctx.room.members.find(member => member.roleKind === 'executor' || member.role === 'worker')
+  assert.equal(executor.body.engine, 'pi')
+  assert.equal(executor.body.model, 'deepseek/deepseek-flash')
 })
 
 test('a made-up engine name is refused with the engines this machine has, even on a single-engine machine', async () => {

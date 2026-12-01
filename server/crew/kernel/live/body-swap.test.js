@@ -17,7 +17,6 @@ const member = (id, role, engine) => ({
     roomRef: `base-${id}`,
     sessionRef: `thread-${id}`,
     engine,
-    model: 'old-model',
     spec: { prompt: `你是${id}`, skills: [], mcp: [] },
   },
 })
@@ -66,7 +65,8 @@ const harness = ({ authenticated, failPatch } = {}) => {
     patchMemberBot: async (id, payload) => {
       if (failPatch === true) throw new Error('base 409 /api/bots/x: {"error":"this channel is working — stop that turn first"}')
       calls.patched.push({ id, payload })
-      return { id, threadId: 'thread-worker', engine: payload.modelSelection.instanceId, model: payload.modelSelection.model }
+      // 产品只点名引擎；模型由引擎自己决定，回执里也不需要它。
+      return { id, threadId: 'thread-worker', engine: payload.engine ?? 'pi' }
     },
     setBotSkills: async (id, skills) => calls.skills.push({ id, skills }),
   }
@@ -97,7 +97,6 @@ test('swapping keeps the member and its history, and replaces the body', async (
   assert.equal(worker.body.roomRef, 'base-worker')
   assert.equal(worker.body.sessionRef, 'thread-worker')
   assert.equal(worker.body.engine, 'claude')
-  assert.equal(worker.body.model, 'sonnet')
   assert.equal(room.state, 'active')
   assert.equal(room.pauseReason, null)
   assert.equal(room.memberError, undefined)

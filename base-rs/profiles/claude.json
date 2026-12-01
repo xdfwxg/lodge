@@ -75,7 +75,8 @@
     "{prompt}"
   ],
   "env": {
-    "CLAUDE_CONFIG_DIR": "{session_home}"
+    "CLAUDE_CONFIG_DIR": "{session_home}",
+    "CLAUDE_CODE_TMPDIR": "{scratch}"
   },
   "skills": "skill-mcp",
   "mcp": "json-file",

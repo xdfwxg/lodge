@@ -73,7 +73,7 @@ try {
   await client.createMcpServer({ name: 'lodge_probe', command: process.execPath, args: [probe], readRoots: [dir], enabled: true })
   const bot = (await client.createBot({
     name: '真实 codex MCP',
-    modelSelection: { instanceId: 'codex', model: codex.models?.default ?? 'deepseek-chat' },
+    engine: 'codex',
     settings: { lease: { scope: { read: [], write: [], exec: true, network: [] }, mcp: { servers: ['lodge_probe'] } } },
   })).bot
   const group = (await client.createGroup({ name: '真实 codex MCP 房', memberIds: [bot.id] })).group

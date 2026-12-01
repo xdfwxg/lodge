@@ -21,22 +21,6 @@
               "displayName": "string",
               "driverKind": "string",
               "instanceId": "string",
-              "models": {
-                "type": "object",
-                "keys": {
-                  "default": "string",
-                  "options": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "keys": {
-                        "id": "string",
-                        "label": "string"
-                      }
-                    }
-                  }
-                }
-              },
               "snapshot": {
                 "type": "object",
                 "keys": {
@@ -63,14 +47,8 @@
                 "items": "string"
               },
               "createdAt": "number",
+              "engine": "string",
               "id": "string",
-              "modelSelection": {
-                "type": "object",
-                "keys": {
-                  "instanceId": "string",
-                  "model": "string"
-                }
-              },
               "name": "string",
               "settings": {
                 "type": "object",

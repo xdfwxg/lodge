@@ -51,11 +51,11 @@ const stageOf = (raw, index) => {
   }
 }
 
+// 成员只声明引擎：模型是引擎自己的身体，产品不选、不写、不验。
 const memberOf = raw => {
   const engine = text(raw?.engine, 80)
-  const model = text(raw?.model, 160)
-  if (engine === '' || model === '') return null
-  return { engine, model, ...(text(raw?.name, 32) === '' ? {} : { name: text(raw?.name, 32) }) }
+  if (engine === '') return null
+  return { engine, ...(text(raw?.name, 32) === '' ? {} : { name: text(raw?.name, 32) }) }
 }
 
 export const normalizeCrewProposal = input => {
@@ -165,7 +165,7 @@ export const normalizeCrewProposal = input => {
   if (rawExecutors.length > 3) return { error: '执行官最多 3 位' }
   const executors = rawExecutors.map(memberOf)
   if (executors.length === 0) return { error: '队伍里没有执行官' }
-  if (executors.some(member => member === null)) return { error: '执行官缺 engine/model' }
+  if (executors.some(member => member === null)) return { error: '执行官缺 engine（写这台机器上的引擎名）' }
   // 验收员不在这里：开几位、开谁由平台按阶段结构派生——普通一位，高风险两位，
   // 优先和执行官不同厂商。规划师只决定谁干活，不替平台算检票规则。
   const names = executors.map(member => (member.name ?? '').toLowerCase()).filter(Boolean)

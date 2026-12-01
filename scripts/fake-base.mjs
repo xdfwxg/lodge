@@ -8,7 +8,6 @@ const instances = {
       driverKind: 'claudeAgent',
       displayName: 'Claude',
       snapshot: { state: 'available', authenticated: true },
-      models: { default: 'claude-sonnet-5', options: [] },
       login: { args: ['login'], command: 'claude' },
       capabilities: {},
     },

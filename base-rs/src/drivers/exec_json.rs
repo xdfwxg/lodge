@@ -193,6 +193,8 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
             return;
         }
     };
+    // 回合标记：脱离进程树的子孙也认得出是谁的，收尾时一个不留。
+    crate::sandbox::tag_turn(&mut command, &ctx.turn_id);
     // 沙箱包装层默认把 stdin 接成管道；一次性 CLI 会等 stdin 的 EOF 才开跑。
     command.stdin(Stdio::null());
     #[cfg(windows)]
@@ -212,28 +214,50 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
             return;
         }
     };
-    if let Some(pid) = child.id() {
-        ctx.cancel.set_pid(pid);
-        if ctx.cancel.is_cancelled() {
-            ctx.cancel.cancel();
+    // 进程树看门人：数进程、采内存、读磁盘余量，超限整组停掉；理由进回执。
+    let process_limit = ctx.sandbox.as_ref().map(|sandbox| sandbox.processes()).unwrap_or(128);
+    let memory_limit = crate::sandbox::turn_memory_limit();
+    let disk_limit = crate::sandbox::turn_disk_limit();
+    let watch = {
+        #[cfg(unix)]
+        {
+            match child.id() {
+                Some(pid) => {
+                    ctx.cancel.set_pid(pid);
+                    if ctx.cancel.is_cancelled() {
+                        ctx.cancel.cancel();
+                    }
+                    super::watch_tree(
+                        pid,
+                        super::WatchLimits {
+                            processes: process_limit,
+                            memory: memory_limit,
+                            disk: disk_limit,
+                        },
+                        ctx.sandbox.as_ref().map(|sandbox| sandbox.scratch().to_path_buf()),
+                        ctx.sandbox.as_ref().map(|sandbox| sandbox.work().to_path_buf()),
+                        ctx.cancel.clone(),
+                    )
+                }
+                None => super::WatchFlags::idle(),
+            }
         }
-    }
+        #[cfg(not(unix))]
+        {
+            super::WatchFlags::idle()
+        }
+    };
 
     let stderr_tail = Arc::new(std::sync::Mutex::new(String::new()));
     if let Some(stderr) = child.stderr.take() {
-        let tail = stderr_tail.clone();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if let Ok(mut text) = tail.lock() {
-                    text.push_str(&line);
-                    text.push('\n');
-                    if text.len() > 8_000 {
-                        *text = crate::text::tail_bytes(&text, 8_000).to_string();
-                    }
-                }
-            }
-        });
+        super::spawn_stderr_reader(
+            stderr,
+            stderr_tail.clone(),
+            app.clone(),
+            ctx.thread_id.clone(),
+            ctx.bot_id.clone(),
+            ctx.turn_id.clone(),
+        );
     }
 
     let Some(stdout) = child.stdout.take() else {
@@ -249,10 +273,10 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     };
     match profile.dialect {
         Dialect::CodexExecJson => {
-            read_codex_stream(app, ctx, profile, stdout, stderr_tail).await;
+            read_codex_stream(app, ctx, profile, stdout, stderr_tail, watch.processes.clone(), watch.memory.clone(), watch.disk.clone()).await;
         }
         Dialect::ClaudeStreamJson => {
-            read_claude_stream(app, ctx, profile, stdout, stderr_tail, watermark, session.is_some()).await;
+            read_claude_stream(app, ctx, profile, stdout, stderr_tail, watermark, session.is_some(), watch.processes.clone(), watch.memory.clone(), watch.disk.clone()).await;
         }
         Dialect::PlainText => {
             read_plain_text(app, ctx, profile, stdout).await;
@@ -594,12 +618,40 @@ async fn read_plain_text(
     settle_turn(app, ctx, profile, TurnOutcome::Completed, text.trim_end(), &TurnUsage::default());
 }
 
+/// 看门狗停了这一回合：理由要能进回执，人看得到是保险丝断了。
+fn watch_reason(
+    over: &Arc<std::sync::atomic::AtomicBool>,
+    over_mem: &Arc<std::sync::atomic::AtomicBool>,
+    over_disk: &Arc<std::sync::atomic::AtomicBool>,
+) -> Option<String> {
+    use std::sync::atomic::Ordering;
+    if over.load(Ordering::Relaxed) {
+        return Some("进程数到上限；这一回合停在半路。".to_string());
+    }
+    if over_mem.load(Ordering::Relaxed) {
+        return Some(format!(
+            "这一回合的进程树超过内存上限（{} MB）；已整组停掉。",
+            crate::sandbox::turn_memory_limit() / (1024 * 1024)
+        ));
+    }
+    if over_disk.load(Ordering::Relaxed) {
+        return Some(format!(
+            "这一回合写到磁盘的量超过上限（{} MB），或磁盘余量低于下限；已整组停掉。",
+            crate::sandbox::turn_disk_limit() / (1024 * 1024)
+        ));
+    }
+    None
+}
+
 async fn read_codex_stream(
     app: &App,
     ctx: &DriverContext,
     profile: &Profile,
     stdout: tokio::process::ChildStdout,
     stderr_tail: Arc<std::sync::Mutex<String>>,
+    over: Arc<std::sync::atomic::AtomicBool>,
+    over_mem: Arc<std::sync::atomic::AtomicBool>,
+    over_disk: Arc<std::sync::atomic::AtomicBool>,
 ) {
     let mut lines = BufReader::new(stdout).lines();
     let mut text = String::new();
@@ -725,6 +777,10 @@ async fn read_codex_stream(
     if ctx.cancel.is_cancelled() {
         return;
     }
+    if let Some(limit_reason) = watch_reason(&over, &over_mem, &over_disk) {
+        settle_turn(app, ctx, profile, TurnOutcome::Stopped, &limit_reason, &TurnUsage::default());
+        return;
+    }
     let reason = if !last_error.is_empty() {
         failure_reason(profile, &last_error)
     } else if !last_item_error.is_empty() {
@@ -743,6 +799,9 @@ async fn read_claude_stream(
     stderr_tail: Arc<std::sync::Mutex<String>>,
     watermark: Option<String>,
     resumed: bool,
+    over: Arc<std::sync::atomic::AtomicBool>,
+    over_mem: Arc<std::sync::atomic::AtomicBool>,
+    over_disk: Arc<std::sync::atomic::AtomicBool>,
 ) {
     let mut lines = BufReader::new(stdout).lines();
     let mut text = String::new();
@@ -882,6 +941,10 @@ async fn read_claude_stream(
     }
 
     if ctx.cancel.is_cancelled() {
+        return;
+    }
+    if let Some(limit_reason) = watch_reason(&over, &over_mem, &over_disk) {
+        settle_turn(app, ctx, profile, TurnOutcome::Stopped, &limit_reason, &TurnUsage::default());
         return;
     }
     let reason = stderr_reason(&stderr_tail, &format!("{} 没有给出终态就退出了", profile.id));
@@ -1140,7 +1203,7 @@ mod tests {
     }
 
     #[test]
-    fn room_mcp_servers_become_codex_config_overrides() {
+    fn group_mcp_servers_become_codex_config_overrides() {
         let text = r#"{"mcpServers":{"probe":{"command":"node","args":["server.mjs"],"env":{"ID":"r-1"}},"odd.name":{"command":"x","args":[]}}}"#;
         let settings = codex_mcp_settings(text);
         assert!(settings.contains(&"mcp_servers.probe.command=\"node\"".to_string()));

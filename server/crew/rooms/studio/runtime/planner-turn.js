@@ -6,7 +6,7 @@ import { memberDisplayName } from '../../../members/labels.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { OPEN_ROUND_STATUSES, STAGE_STATE } from '../../../../../shared/states.js'
-import { amendAcceptanceOf, askDecisionOf, askQuestionOf, modelAdjustmentOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
+import { amendAcceptanceOf, askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
 import { dispatchOf } from '../../../assignment-projections.js'
 import { hasLaterWorkStage } from '../acceptance/review-policy.js'
 import { systemNotice } from '../../../notices.js'
@@ -60,7 +60,7 @@ const askedForExampleOutput = ({ store, roomId, stageIndex, sendToMember, lead }
 export const handlePlannerTurn = async (deps) => {
   const {
     store, roomId, emit, state, room, memberId, turn, turnId, calls, role, leadTurn,
-    sendToMember, planNudges, resumeRound, adviseStop, rewindStage, applyPlan, adjustModel,
+    sendToMember, planNudges, resumeRound, adviseStop, rewindStage, applyPlan,
     setMembers, confirmStage, roundOpen, amendAcceptance,
   } = deps
   const leadId = deps.leadId
@@ -163,17 +163,6 @@ export const handlePlannerTurn = async (deps) => {
             return { events: [{ type: 'stage.blocked', payload: { stage: index, reason: 'setup' } }] }
           })
           if (stuck !== null) emit?.('room', stuck)
-        })
-        return
-      }
-    }
-    if (role === 'lead' && memberId !== null && memberId === leadMemberOf(room)?.id) {
-      const modelChange = modelAdjustmentOf(calls)
-      if (modelChange !== null && typeof adjustModel === 'function') {
-        state.capturedTurns.add(turnId)
-        state.recordTurn(true)
-        void Promise.resolve(adjustModel(roomId, modelChange)).catch(error => {
-          systemNotice({ store, roomId, text: '换模型没成功；待处理。', error })
         })
         return
       }

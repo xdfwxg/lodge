@@ -54,7 +54,7 @@ const probeAmendedExamples = async ({ room, messages, stageIndex, acceptance, ru
 }
 
 // 实时房间的回合副作用：证据捕获、验收命令、复核请求。
-export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMember, askPlanner = null, files, expireCards = null, writeDiagnostic = null, confirmStage = null, applyPlan = null, adjustModel = null, rewindStage = null, stopRound = null, resumeRound = null, screenshots = null, attachments = null, setMembers = null, runCommand = null }) => {
+export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMember, askPlanner = null, files, expireCards = null, writeDiagnostic = null, confirmStage = null, applyPlan = null, rewindStage = null, stopRound = null, resumeRound = null, screenshots = null, attachments = null, setMembers = null, runCommand = null }) => {
   const state = createTurnState({ store, roomId, emit })
   // 接上房间时如果卡还开着，基座群聊只留规划师；其余成员等第一次派活再放回。
   const syncDecisionMembers = () => {
@@ -413,7 +413,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     return maybeStop()
   }
 
-  const capture = createTurnCapture({ store, roomId, emit, files, state, integrator, review, routePlannerDecision, markResultReady: result.markResultReady, confirmStage, applyPlan, adjustModel, rewindStage, adviseStop, resumeRound, writeDiagnostic, setMembers, sendToMember, planNudges, amendAcceptance, retryStage: stageStarter.startStage })
+  const capture = createTurnCapture({ store, roomId, emit, files, state, integrator, review, routePlannerDecision, markResultReady: result.markResultReady, confirmStage, applyPlan, rewindStage, adviseStop, resumeRound, writeDiagnostic, setMembers, sendToMember, planNudges, amendAcceptance, retryStage: stageStarter.startStage })
 
   // 每个回合结束后都看一眼：建议停下的那一轮，等最后一位在跑的成员交回后再停。
   const captureTurn = (...args) => {

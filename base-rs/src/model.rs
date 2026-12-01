@@ -151,6 +151,76 @@ pub fn lease_strict(settings: &Value) -> bool {
     }
 }
 
+/// 租约里基座认识的取值：写错就拒绝开局，不按默认值猜。
+/// 缺省/空串是“没声明”，走默认；非空却认不出，说明调用方和基座说的不是一种话。
+pub fn lease_problem(settings: &Value) -> Option<String> {
+    let lease = lease_of(settings);
+    enum_problem("租约的 network", lease.get("network"), &["proxy", "model", "none"])
+        .or_else(|| enum_problem("租约的 profile", lease.get("profile"), &["standard", "strict"]))
+        .or_else(|| enum_problem("租约的 approval", lease.get("approval"), &["ask", "auto"]))
+        .or_else(|| {
+            enum_problem(
+                "租约的 work.copy",
+                lease.get("work").and_then(|work| work.get("copy")),
+                &["read-write", "read-only"],
+            )
+        })
+        .or_else(|| tools_problem(lease.get("tools")))
+}
+
+fn enum_problem(label: &str, value: Option<&Value>, allowed: &[&str]) -> Option<String> {
+    let value = value.and_then(Value::as_str).unwrap_or("");
+    (!value.is_empty() && !allowed.contains(&value))
+        .then(|| format!("{label} 只能是 {}，收到 {value}", allowed.join(" / ")))
+}
+
+/// 工具名单是授权面：写法错了不能静默丢弃（等于少拦一个工具），要当场拒绝。
+/// 只认 `native:<name>` 和 `mcp:<server>:<tool>` 两种选择器。
+fn tools_problem(tools: Option<&Value>) -> Option<String> {
+    let tools = tools?;
+    for field in ["native", "deny", "contract"] {
+        let Some(value) = tools.get(field) else {
+            continue;
+        };
+        let list = match value {
+            Value::String(one) => vec![one.as_str()],
+            Value::Array(items) => {
+                let mut list = Vec::new();
+                for item in items {
+                    match item.as_str() {
+                        Some(one) => list.push(one),
+                        None => return Some(format!("租约的 tools.{field} 只能写字符串")),
+                    }
+                }
+                list
+            }
+            _ => return Some(format!("租约的 tools.{field} 只能是字符串或字符串数组")),
+        };
+        for selector in list {
+            if selector.is_empty() {
+                return Some(format!("租约的 tools.{field} 里有空字符串"));
+            }
+            if field == "deny" && !valid_selector(selector) {
+                return Some(format!(
+                    "租约的 tools.deny 只认 native:<name> / mcp:<server>:<tool>，收到 {selector}"
+                ));
+            }
+        }
+    }
+    None
+}
+
+fn valid_selector(selector: &str) -> bool {
+    if let Some(name) = selector.strip_prefix("native:") {
+        return !name.is_empty();
+    }
+    if let Some(rest) = selector.strip_prefix("mcp:") {
+        let (server, tool) = rest.split_once(':').unwrap_or(("", ""));
+        return !server.is_empty() && !tool.is_empty();
+    }
+    false
+}
+
 /// 这一回合要盯的目录：产品在开跑前声明，基座只报这些目录里的 git 改动。
 pub fn declared_watch(settings: &Value) -> Vec<String> {
     string_list(settings.get("watch"))
@@ -303,6 +373,28 @@ mod tests {
         assert_eq!(nonsense.max_ms, DEFAULT_MAX_MS);
         assert_eq!(nonsense.idle_ms, DEFAULT_IDLE_MS);
         assert_eq!(nonsense.tool_ms, DEFAULT_TOOL_MS);
+    }
+
+    #[test]
+    fn a_misspelled_lease_is_refused_instead_of_defaulted() {
+        assert_eq!(lease_problem(&json!({})), None, "没声明就是没声明");
+        assert_eq!(
+            lease_problem(&json!({ "lease": {
+                "network": "none", "profile": "strict", "approval": "ask",
+                "work": { "copy": "read-write" },
+                "tools": { "deny": ["mcp:agents:*", "native:bash"] },
+            } })),
+            None,
+            "合法写法照旧通过"
+        );
+        assert!(lease_problem(&json!({ "lease": { "network": "prox" } })).unwrap().contains("network"));
+        assert!(lease_problem(&json!({ "lease": { "profile": "tight" } })).unwrap().contains("profile"));
+        assert!(lease_problem(&json!({ "lease": { "approval": "yes" } })).unwrap().contains("approval"));
+        assert!(lease_problem(&json!({ "lease": { "work": { "copy": "write" } } })).unwrap().contains("work.copy"));
+        // 选择器写法错了不能静默丢弃：那等于少拦一个工具。
+        assert!(lease_problem(&json!({ "lease": { "tools": { "deny": ["plain_name"] } } })).is_some());
+        assert!(lease_problem(&json!({ "lease": { "tools": { "deny": ["mcp:agents"] } } })).is_some());
+        assert!(lease_problem(&json!({ "lease": { "tools": { "native": [1] } } })).unwrap().contains("tools.native"));
     }
 
     #[test]

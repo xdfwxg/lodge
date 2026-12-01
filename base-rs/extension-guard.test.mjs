@@ -36,7 +36,7 @@ try {
   }, 'health')
   const created = await client.createBot({
     name: '边界成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { soul: '你是执行官' },
   })
   const bot = created.bot

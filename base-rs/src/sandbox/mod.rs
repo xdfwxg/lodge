@@ -133,6 +133,11 @@ impl TurnSandbox {
             .engine_home()
             .ok_or_else(|| "沙箱里的引擎目录没有建好".to_string())?;
         command.env("PI_CODING_AGENT_DIR", engine_home);
+        // 临时目录也归这一回合：CLI 用 os.tmpdir() 时不能落到 /tmp（那里不在声明的根里，
+        // 会被沙箱拦成 EPERM——真事：claude 在 /tmp/claude-501 建目录失败，回合直接废）。
+        for key in ["TMPDIR", "TMP", "TEMP"] {
+            command.env(key, self.scratch());
+        }
         #[cfg(target_os = "macos")]
         {
             let profile = self.scratch().join("sandbox.sb");
@@ -152,6 +157,7 @@ impl TurnSandbox {
                     self.unix_bind(),
                     self.mach_register(),
                     self.late_allow_ancestors(),
+                    self.broad_mach(),
                 ),
             )
             .map_err(|error| format!("沙箱配置写不出来：{error}"))?;
@@ -234,24 +240,32 @@ fn set_file_limit(command: &mut Command, bytes: u64) {
 /// 枚举本身要 fork `/bin/ps`；进程表满的时候这一步也会失败，所以返回 `None`，
 /// 由调用方当成“停不下来”处理——把它当 0 就等于在机器最满的时候放行。
 #[cfg(unix)]
-pub fn descendant_pids(root: u32) -> Option<Vec<u32>> {
-    use std::collections::HashMap;
-    let Ok(output) = std::process::Command::new("/bin/ps")
-        .args(["-Ao", "pid=,ppid="])
+fn process_table() -> Option<Vec<(u32, u32, u64)>> {
+    // 一次 ps 同时拿 pid、父进程和常驻内存（KB）：进程数和内存上限共用同一份采样。
+    let output = std::process::Command::new("/bin/ps")
+        .args(["-Ao", "pid=,ppid=,rss="])
         .output()
-    else {
-        return None;
-    };
+        .ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
-    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut rows = Vec::new();
     for line in text.lines() {
         let mut fields = line.split_whitespace();
-        let (Some(pid), Some(ppid)) = (fields.next(), fields.next()) else {
+        let (Some(pid), Some(ppid), Some(rss)) = (fields.next(), fields.next(), fields.next()) else {
             continue;
         };
-        let (Ok(pid), Ok(ppid)) = (pid.parse::<u32>(), ppid.parse::<u32>()) else {
+        let (Ok(pid), Ok(ppid), Ok(rss)) = (pid.parse::<u32>(), ppid.parse::<u32>(), rss.parse::<u64>()) else {
             continue;
         };
+        rows.push((pid, ppid, rss));
+    }
+    Some(rows)
+}
+
+pub fn descendant_pids(root: u32) -> Option<Vec<u32>> {
+    use std::collections::HashMap;
+    let rows = process_table()?;
+    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    for (pid, ppid, _) in rows {
         children.entry(ppid).or_default().push(pid);
     }
     let mut found = Vec::new();
@@ -263,6 +277,156 @@ pub fn descendant_pids(root: u32) -> Option<Vec<u32>> {
         }
     }
     Some(found)
+}
+
+/// 一回合允许写掉多少磁盘（按这一回合目录的增长量算）。默认 2 GiB，可用 `LODGE_TURN_DISK_BYTES` 调。
+/// 不用 statfs 的余量差：APFS 会把可清理空间算进 free，写了几百 MB 余量不一定动。
+pub fn turn_disk_limit() -> u64 {
+    std::env::var("LODGE_TURN_DISK_BYTES")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|bytes| *bytes >= 64 * 1024 * 1024)
+        .unwrap_or(2 * 1024 * 1024 * 1024)
+}
+
+/// 一回合进程树的内存上限（字节）。默认 2 GiB，可用 `LODGE_TURN_MEMORY_BYTES` 调。
+/// 这是保险丝，不是产品旋钮：上限到了整组停掉，理由进回执。
+pub fn turn_memory_limit() -> u64 {
+    std::env::var("LODGE_TURN_MEMORY_BYTES")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|bytes| *bytes >= 64 * 1024 * 1024)
+        .unwrap_or(2 * 1024 * 1024 * 1024)
+}
+
+/// 一个目录当前占多少字节（KB 的 `du`，macOS/Linux 都有）。读不到就不猜。
+/// 看门狗每 10 秒才调一次：比 statfs 准，比每次 tick 都遍历便宜。
+///
+/// `du` 自带 2 秒时限：工作目录可能是共享的大目录（没声明目录时就是 TMPDIR），
+/// 一次采样不能把看门狗卡在磁盘上。超时就杀掉、返回 `None`——宁可这一拍不量，也不挂住。
+pub fn tree_bytes(path: &std::path::Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        let mut child = std::process::Command::new("du")
+            .args(["-sk"])
+            .arg(path)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()?;
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                _ => {
+                    // SIGKILL 对正在做磁盘 IO 的进程要等 IO 回来才生效：收一秒钟，收不掉就放手，
+                    // 让下一次采样重新来——不能在这里无限等，那正是这次要修的病。
+                    let _ = child.kill();
+                    let reap = std::time::Instant::now() + Duration::from_secs(1);
+                    while std::time::Instant::now() < reap {
+                        match child.try_wait() {
+                            Ok(Some(_)) | Err(_) => break,
+                            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                        }
+                    }
+                    return None;
+                }
+            }
+        }
+        let output = child.wait_with_output().ok()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let kb: u64 = text.split_whitespace().next()?.parse().ok()?;
+        return Some(kb * 1024);
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// 回合标记的环境变量名：驱动给引擎写一行，收尾按它扫进程。名字只在这里写一次。
+pub const TURN_TAG_ENV: &str = "LODGE_TURN_TAG";
+
+/// 给这一回合的命令盖上标记：脱离进程树的子孙也认得出是谁的。
+pub fn tag_turn(command: &mut tokio::process::Command, turn_id: &str) {
+    command.env(TURN_TAG_ENV, turn_id);
+}
+
+/// 收掉带着这个回合标记的进程。它们可能已经双 fork 过继给 launchd，不在回合的进程树里：
+/// 配额数不到，`kill_tree` 也收不到，回合结束后会留着。标记是驱动启动引擎时写进环境的一行；
+/// 沙箱仍然随进程走（读写、网络都还拦着），这一步只是不留活口。读不到进程表就不猜。
+#[cfg(unix)]
+pub fn kill_tagged(tag: &str) -> usize {
+    if tag.is_empty() {
+        return 0;
+    }
+    let marker = format!("{TURN_TAG_ENV}={tag}");
+    let Ok(output) = std::process::Command::new("/bin/ps")
+        .args(["eww", "-Ao", "pid=,command="])
+        .output()
+    else {
+        return 0;
+    };
+    let self_pid = std::process::id();
+    let mut killed = 0;
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        if !line.contains(&marker) {
+            continue;
+        }
+        let Some(pid) = line
+            .split_whitespace()
+            .next()
+            .and_then(|value| value.parse::<i32>().ok())
+        else {
+            continue;
+        };
+        if pid <= 1 || pid as u32 == self_pid {
+            continue;
+        }
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+        killed += 1;
+    }
+    killed
+}
+
+#[cfg(not(unix))]
+pub fn kill_tagged(_tag: &str) -> usize {
+    0
+}
+
+/// 整棵树的常驻内存（字节）。macOS 没有 cgroup：配额只能按采样做，读不到就不猜。
+pub fn descendant_rss_bytes(root: u32) -> Option<u64> {
+    let rows = process_table()?;
+    let pids = descendant_pids_from(&rows, root);
+    let kb: u64 = rows
+        .iter()
+        .filter(|(pid, _, _)| pids.contains(pid))
+        .map(|(_, _, rss)| *rss)
+        .sum();
+    Some(kb * 1024)
+}
+
+fn descendant_pids_from(rows: &[(u32, u32, u64)], root: u32) -> Vec<u32> {
+    use std::collections::HashMap;
+    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    for (pid, ppid, _) in rows {
+        children.entry(*ppid).or_default().push(*pid);
+    }
+    let mut found = Vec::new();
+    let mut stack = vec![root];
+    while let Some(pid) = stack.pop() {
+        for child in children.get(&pid).into_iter().flatten() {
+            found.push(*child);
+            stack.push(*child);
+        }
+    }
+    found
 }
 
 /// 进程树里有多少进程；枚举失败返回 `None`（不当作 0）。Windows 用 Job Object 计数。
@@ -366,6 +530,47 @@ mod tree_tests {
         let _ = child.kill();
         let _ = child.wait();
         assert!(pids.len() >= 1, "孙子进程也算：{pids:?}");
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::{descendant_rss_bytes, turn_disk_limit, turn_memory_limit};
+
+    #[cfg(unix)]
+    #[test]
+    fn the_tree_memory_sample_reads_this_process() {
+        // 采样读不到就不猜；读得到时，这个进程自己的常驻内存必须非零。
+        let rss = descendant_rss_bytes(std::process::id()).expect("ps readable");
+        assert!(rss > 1024 * 1024, "rss={rss}");
+    }
+
+    #[test]
+    fn the_disk_fuse_has_a_default_and_ignores_nonsense() {
+        let saved = std::env::var("LODGE_TURN_DISK_BYTES").ok();
+        std::env::remove_var("LODGE_TURN_DISK_BYTES");
+        assert_eq!(turn_disk_limit(), 2 * 1024 * 1024 * 1024);
+        std::env::set_var("LODGE_TURN_DISK_BYTES", "1");
+        assert_eq!(turn_disk_limit(), 2 * 1024 * 1024 * 1024, "低于 64 MB 的荒谬值不生效");
+        if let Some(saved) = saved {
+            std::env::set_var("LODGE_TURN_DISK_BYTES", saved);
+        } else {
+            std::env::remove_var("LODGE_TURN_DISK_BYTES");
+        }
+    }
+
+    #[test]
+    fn the_memory_fuse_has_a_default_and_ignores_nonsense() {
+        let saved = std::env::var("LODGE_TURN_MEMORY_BYTES").ok();
+        std::env::remove_var("LODGE_TURN_MEMORY_BYTES");
+        assert_eq!(turn_memory_limit(), 2 * 1024 * 1024 * 1024);
+        std::env::set_var("LODGE_TURN_MEMORY_BYTES", "1");
+        assert_eq!(turn_memory_limit(), 2 * 1024 * 1024 * 1024, "低于 64 MB 的荒谬值不生效");
+        if let Some(saved) = saved {
+            std::env::set_var("LODGE_TURN_MEMORY_BYTES", saved);
+        } else {
+            std::env::remove_var("LODGE_TURN_MEMORY_BYTES");
+        }
     }
 }
 

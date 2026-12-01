@@ -45,7 +45,7 @@ try {
 
   const created = await client.createBot({
     name: '设置成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { soul: '你是执行官', cwd: turnDir, lease: { tools: { native: ['read', 'bash'] }, approval: 'auto', budget: { toolCalls: 50, maxMs: 30_000 }, network: 'none' } },
   })
   const bot = created.bot

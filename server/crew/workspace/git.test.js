@@ -10,21 +10,9 @@ import {
 } from './git.js'
 
 // 直接 `node --test` 跑这个文件时没有测试预载；注入和 npm test 预载同一份的本地执行。
-setGitRunner(({ work, args }) => {
-  const startedAt = Date.now()
-  try {
-    const stdout = execFileSync('git', args, { cwd: work, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
-    return { code: 0, timedOut: false, stdout, stderr: '', durationMs: Date.now() - startedAt }
-  } catch (error) {
-    return {
-      code: Number.isInteger(error?.status) ? error.status : null,
-      timedOut: false,
-      stdout: String(error?.stdout ?? ''),
-      stderr: String(error?.stderr ?? error?.message ?? ''),
-      durationMs: Date.now() - startedAt,
-    }
-  }
-})
+// 这个替身和基座一样检查“绝对路径要在声明的根里”，少声明就会红。
+import { localGitRunner } from '../../../scripts/test-git-runner.mjs'
+setGitRunner(localGitRunner)
 import { rosterFromRoles, membersFor } from '../roster.js'
 
 const repo = () => {

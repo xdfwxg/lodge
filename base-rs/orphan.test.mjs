@@ -52,7 +52,7 @@ try {
   const client = createBaseClient({ baseUrl })
   const bot = (await client.createBot({
     name: 'pi',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const group = (await client.createGroup({ name: '孤儿房', memberIds: [bot.id] })).group

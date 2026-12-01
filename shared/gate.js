@@ -11,7 +11,6 @@ export const GATE_TOOL_NAMES = Object.freeze({
   submit_work: 'work',
   submit_decision: 'planner',
   submit_plan: 'plan',
-  adjust_member_model: 'model',
   ask_decision: 'ask',
   ask_question: 'question',
 })
@@ -164,22 +163,6 @@ export const workSubmissionOf = calls => {
       if (checks.length >= 50) break
     }
     return { summary, files, outcomes, checks }
-  }
-  return null
-}
-
-// 规划师给成员换模型：只认 member/engine/model 三个字段。
-export const modelAdjustmentOf = calls => {
-  if (!Array.isArray(calls)) return null
-  for (const call of [...calls].reverse()) {
-    if (toolKind(call?.name) !== 'model') continue
-    const input = parseInput(call?.input)
-    if (input === null) return null
-    const member = typeof input.member === 'string' ? input.member.trim() : ''
-    const engine = typeof input.engine === 'string' ? input.engine.trim() : ''
-    const model = typeof input.model === 'string' ? input.model.trim() : ''
-    if (member === '' || engine === '' || model === '') return null
-    return { member, engine, model, why: typeof input.why === 'string' ? input.why.trim().slice(0, 300) : '' }
   }
   return null
 }

@@ -14,7 +14,7 @@ const instance = (id, engine, model) => ({
 const stages = files => [{ packages: [{ files }] }]
 const executors = [{ engine: 'claude', model: 'x' }]
 
-test('a pinned verifier model is used as given', () => {
+test('a pinned verifier names an engine; the engine decides its model', () => {
   const instances = [
     { ...instance('claude', 'claude', ''), models: { default: '', options: [], source: 'cli' } },
     instance('pi', 'pi', 'exec/model'),
@@ -24,11 +24,11 @@ test('a pinned verifier model is used as given', () => {
     stages: [{ packages: [{ files: ['src/a.js'] }] }],
     executors: exec,
     instances,
-    prefer: { engine: 'claude', model: 'pinned-model' },
+    prefer: { engine: 'claude' },
   })
-  // 点名的模型必须真的用上：以前只认引擎，模型被换回引擎默认。
   assert.equal(low.verifiers[0].engine, 'claude')
-  assert.equal(low.verifiers[0].model, 'pinned-model')
+  // 验收员不带模型：模型取那台引擎自己的默认值。
+  assert.equal(low.verifiers[0].model, undefined)
 })
 
 test('a normal step needs one verifier; parallel or protected files need two', () => {
@@ -95,23 +95,13 @@ test('a pin for an engine that is not ready falls back to the platform rule', ()
   assert.deepEqual(crew.verifiers.map(item => item.engine), ['pi'])
 })
 
-test('a pinned model matches any model the instance offers, not just its default', () => {
-  const claude = { ...instance('claude', 'claude', 'claude-sonnet-5'), models: { default: '', options: [{ id: 'claude-sonnet-5' }], source: 'cli' } }
-  const crew = planVerifierCrew({
-    stages: stages(['src/a.js']),
-    executors,
-    instances: [instance('codex', 'codex', 'z'), claude],
-    prefer: { engine: 'claude', model: 'claude-sonnet-5' },
-  })
-  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
-})
-
-test('a pinned model the instance does not offer falls back instead of pretending', () => {
+test('a model written in the pin does not change who verifies', () => {
+  // 模型不是点名的一部分：旧房间里可能还留着 model 字段，它不该让点名失效或换人。
   const crew = planVerifierCrew({
     stages: stages(['src/a.js']),
     executors,
     instances: [instance('codex', 'codex', 'z'), instance('claude', 'claude', 'x')],
     prefer: { engine: 'claude', model: 'not-installed' },
   })
-  assert.deepEqual(crew.verifiers.map(item => item.engine), ['codex'])
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
 })

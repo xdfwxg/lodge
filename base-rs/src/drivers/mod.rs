@@ -11,10 +11,13 @@ pub mod fake;
 pub mod pi;
 pub mod profiles;
 
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use tokio::io::AsyncBufReadExt;
 use tokio::sync::oneshot;
 
 use crate::events::message_frame;
@@ -606,6 +609,223 @@ pub(crate) fn thread_context_since(
     (text, watermark)
 }
 
+/// 引擎自己会说“在重试”（网关没回、限流、超时）：把它变成一条事实给房间看。
+/// 只展示，不参与判定——重试的上限和策略归引擎，基座只管把发生的事报出来。
+pub(crate) fn retry_notice(line: &str) -> Option<String> {
+    let lower = line.to_ascii_lowercase();
+    if !(lower.contains("retrying") || lower.contains("no response from the gateway")) {
+        return None;
+    }
+    // 尝试次数：`(6/9)` 或 `6/9`。
+    let attempt = {
+        let mut found = None;
+        let bytes = line.as_bytes();
+        let mut index = 0;
+        while index + 2 < bytes.len() {
+            if bytes[index].is_ascii_digit() && bytes[index + 1] == b'/' && bytes[index + 2].is_ascii_digit() {
+                let mut start = index;
+                while start > 0 && bytes[start - 1].is_ascii_digit() {
+                    start -= 1;
+                }
+                let mut end = index + 2;
+                while end + 1 < bytes.len() && bytes[end + 1].is_ascii_digit() {
+                    end += 1;
+                }
+                found = Some(format!("{}", &line[start..=end]));
+                break;
+            }
+            index += 1;
+        }
+        found
+    };
+    // 原因：去掉“重试”那一段和分隔符，只留人话；没有原因就只说次数。
+    let reason = {
+        let head = line.split('·').next().unwrap_or(line).trim();
+        let cut = head.to_ascii_lowercase().find("retrying");
+        let trimmed = cut.map(|at| head[..at].trim()).unwrap_or(head);
+        trimmed.trim_end_matches(['.', ',', ' ']).to_string()
+    };
+    let reason: String = reason.chars().take(160).collect();
+    let text = match (&attempt, reason.is_empty()) {
+        (Some(attempt), false) => format!("引擎在重试 {attempt}：{reason}"),
+        (Some(attempt), true) => format!("引擎在重试 {attempt}"),
+        (None, false) => format!("引擎在重试：{reason}"),
+        (None, true) => "引擎在重试".to_string(),
+    };
+    Some(text)
+}
+
+/// 收集 stderr 尾巴；顺便把引擎的重试报成 notice 帧（同一条只报一次）。
+pub(crate) fn spawn_stderr_reader(
+    stderr: tokio::process::ChildStderr,
+    tail: Arc<std::sync::Mutex<String>>,
+    app: Arc<App>,
+    thread_id: String,
+    bot_id: String,
+    turn_id: String,
+) {
+    tokio::spawn(async move {
+        let mut last_notice = String::new();
+        let mut lines = tokio::io::BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            if let Ok(mut text) = tail.lock() {
+                text.push_str(&line);
+                text.push('\n');
+                if text.len() > 8_000 {
+                    *text = crate::text::tail_bytes(&text, 8_000).to_string();
+                }
+            }
+            if let Some(notice) = retry_notice(&line) {
+                if notice == last_notice {
+                    continue;
+                }
+                last_notice = notice.clone();
+                let message = json!({
+                    "id": uuid::Uuid::new_v4().to_string(),
+                    "threadId": thread_id,
+                    "at": now(),
+                    "role": "agent",
+                    "authorRef": bot_id,
+                    "kind": "notice",
+                    "text": notice,
+                    "turnId": turn_id,
+                });
+                app.events.emit(message_frame(&thread_id, message));
+            }
+        }
+    });
+}
+
+/// 一次回合的资源上限。保险丝，不是产品旋钮：到线就停，理由进回执。
+pub(crate) struct WatchLimits {
+    pub processes: u32,
+    pub memory: u64,
+    pub disk: u64,
+}
+
+/// 看门狗量到的越界事实；驱动收尾时读它写理由。
+pub(crate) struct WatchFlags {
+    pub processes: Arc<AtomicBool>,
+    pub memory: Arc<AtomicBool>,
+    pub disk: Arc<AtomicBool>,
+}
+
+impl WatchFlags {
+    /// 没有看门狗可挂时（没有 pid、非 Unix）用这一份：永远不越界。
+    pub(crate) fn idle() -> Self {
+        Self {
+            processes: Arc::new(AtomicBool::new(false)),
+            memory: Arc::new(AtomicBool::new(false)),
+            disk: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
+/// 回合进程树的看门狗：每 2 秒数进程、采内存、查磁盘余量，每 10 秒量一次回合目录的增长。
+/// 超限整组停掉，继续盯着——漏掉的（刚 fork 出来的）下一拍再收。
+///
+/// 采样都在阻塞线程里做：`ps`/`du` 不能让异步 worker 陪着等磁盘。
+/// 工作目录只有在**不含回合临时目录**时才单算：没声明 cwd 时工作目录就是 TMPDIR，
+/// 量它既慢、量的也不是这一回合的账。
+#[cfg(unix)]
+pub(crate) fn watch_tree(
+    pid: u32,
+    limits: WatchLimits,
+    scratch: Option<PathBuf>,
+    work: Option<PathBuf>,
+    cancel: Arc<crate::turns::CancelToken>,
+) -> WatchFlags {
+    let flags = WatchFlags {
+        processes: Arc::new(AtomicBool::new(false)),
+        memory: Arc::new(AtomicBool::new(false)),
+        disk: Arc::new(AtomicBool::new(false)),
+    };
+    let over = flags.processes.clone();
+    let over_mem = flags.memory.clone();
+    let over_disk = flags.disk.clone();
+    tokio::spawn(async move {
+        // 连续几拍数不出来才停：进程表最满的时候连 `ps` 都 fork 不出来；
+        // 偶发一次读不到不该杀掉正常回合，一直读不到就是已经满了。
+        let mut unreadable = 0u32;
+        let mut ticks = 0u32;
+        let mut disk_baseline: Option<u64> = None;
+        loop {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            ticks += 1;
+            if cancel.is_cancelled() {
+                break;
+            }
+            let measure_disk = disk_baseline.is_none() || ticks % 5 == 0;
+            let scratch_for_sample = scratch.clone();
+            let work_for_sample = work.clone();
+            let sample = tokio::task::spawn_blocking(move || {
+                let processes = crate::sandbox::descendant_count(pid);
+                let memory = crate::sandbox::descendant_rss_bytes(pid);
+                let disk_low = scratch_for_sample
+                    .as_deref()
+                    .map(|path| crate::sandbox::low_disk(path).is_some())
+                    .unwrap_or(false);
+                let disk = if measure_disk {
+                    turn_disk_bytes(scratch_for_sample.as_deref(), work_for_sample.as_deref())
+                } else {
+                    None
+                };
+                (processes, memory, disk_low, disk)
+            })
+            .await
+            .ok();
+            let Some((processes, memory, disk_low, disk)) = sample else {
+                continue;
+            };
+            let too_many = match processes {
+                Some(count) => {
+                    unreadable = 0;
+                    count > limits.processes as usize
+                }
+                None => {
+                    unreadable += 1;
+                    unreadable >= 2
+                }
+            };
+            let too_much_memory = memory.map(|bytes| bytes > limits.memory).unwrap_or(false);
+            let mut too_much_disk = disk_low;
+            if let Some(total) = disk {
+                match disk_baseline {
+                    Some(baseline) if total.saturating_sub(baseline) > limits.disk => {
+                        too_much_disk = true;
+                    }
+                    None => disk_baseline = Some(total),
+                    _ => {}
+                }
+            }
+            if too_many || too_much_memory || too_much_disk {
+                if too_many {
+                    over.store(true, Ordering::Relaxed);
+                }
+                if too_much_memory {
+                    over_mem.store(true, Ordering::Relaxed);
+                }
+                if too_much_disk {
+                    over_disk.store(true, Ordering::Relaxed);
+                }
+                crate::sandbox::kill_tree(pid);
+            }
+        }
+    });
+    flags
+}
+
+/// 这一回合量到的磁盘占用：临时目录一定算；工作目录只有不含临时目录时才单算。
+fn turn_disk_bytes(scratch: Option<&std::path::Path>, work: Option<&std::path::Path>) -> Option<u64> {
+    let scratch = scratch?;
+    let scratch_bytes = crate::sandbox::tree_bytes(scratch)?;
+    let work_bytes = match work {
+        Some(work) if !scratch.starts_with(work) => crate::sandbox::tree_bytes(work)?,
+        _ => 0,
+    };
+    Some(scratch_bytes + work_bytes)
+}
+
 /// 进程没有给出终态就退出时的原因：优先用 stderr 尾巴，没有才用兜底句。
 pub(crate) fn stderr_reason(tail: &Arc<std::sync::Mutex<String>>, fallback: &str) -> String {
     let text = tail
@@ -739,6 +959,27 @@ impl TurnClock {
 }
 
 #[cfg(test)]
+mod retry_notice_tests {
+    use super::retry_notice;
+
+    #[test]
+    fn a_gateway_retry_line_becomes_a_plain_fact() {
+        // 真实现场：客户端界面写着 "No response from the gateway · Retrying (6/9)"。
+        assert_eq!(
+            retry_notice("No response from the gateway · Retrying (6/9)"),
+            Some("引擎在重试 6/9：No response from the gateway".to_string())
+        );
+        assert_eq!(retry_notice("Retrying (2/5)"), Some("引擎在重试 2/5".to_string()));
+    }
+
+    #[test]
+    fn ordinary_stderr_does_not_enter_the_message_flow() {
+        assert_eq!(retry_notice("npm WARN deprecated left-pad"), None);
+        assert_eq!(retry_notice(""), None);
+    }
+}
+
+#[cfg(test)]
 mod clock_tests {
     use super::*;
     use crate::model::TurnBudget;
@@ -799,6 +1040,21 @@ mod clock_tests {
             .wait_until()
             .saturating_duration_since(tokio::time::Instant::now());
         assert!(left <= std::time::Duration::from_millis(30_000));
+    }
+
+    #[test]
+    fn a_shared_work_dir_is_not_counted_against_the_turn() {
+        // 真事：没声明 cwd 时工作目录就是 TMPDIR，`du` 要把整个临时目录扫一遍，
+        // 回合卡在启动前，`du` 自己在磁盘上等。临时目录在 work 里面时只量回合自己那一份。
+        let root = std::env::temp_dir().join(format!("lodge-watch-{}", uuid::Uuid::new_v4()));
+        let scratch = root.join("lodge-turns").join("turn");
+        std::fs::create_dir_all(&scratch).unwrap();
+        std::fs::write(scratch.join("small.bin"), vec![0u8; 256 * 1024]).unwrap();
+        std::fs::write(root.join("shared.bin"), vec![0u8; 1024 * 1024]).unwrap();
+        let counted = super::turn_disk_bytes(Some(&scratch), Some(&root)).expect("scratch is measurable");
+        assert!(counted >= 256 * 1024, "the turn's own scratch counts: {counted}");
+        assert!(counted < 1024 * 1024, "the shared work dir must not count: {counted}");
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

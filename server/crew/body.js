@@ -61,7 +61,6 @@ export const createBodyFactory = ({ engine }) => {
       cwd: typeof thread.cwd === 'string' ? thread.cwd : '',
       lease,
       engine: config.engine,
-      model: config.model,
     })
     try {
       if (skills.length > 0) {
@@ -90,7 +89,6 @@ export const createBodyFactory = ({ engine }) => {
           roomRef: baseRoom.id,
           sessionRef: baseRoom.sessionRef,
           engine: memberRef.engine,
-          ...(memberRef.model === undefined ? {} : { model: memberRef.model }),
           spec: bodySpec,
           // 判定工具是否真的挂上，决定复核时能不能只认工具提交；注册失败时这里为空。
           ...(roomTools.length === 0 ? {} : { roomTools: [...roomTools] }),

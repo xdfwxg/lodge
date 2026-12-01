@@ -45,7 +45,7 @@ try {
   const engine = createEngine({ client })
   const bot = (await client.createBot({
     name: 'pi 成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { soul: '安静', lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const group = (await client.createGroup({ name: '重试房', memberIds: [bot.id] })).group

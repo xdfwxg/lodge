@@ -90,7 +90,7 @@ try {
   for (const instance of instances.instances) {
     assert.equal(typeof instance.instanceId, 'string')
     assert.equal(typeof instance.driverKind, 'string')
-    assert.equal(typeof instance.models, 'object')
+    assert.equal(instance.models, undefined, 'instances do not expose models')
   }
 
   const bootstrap = await (await fetch(`${baseUrl}/api/bots?messages=0`)).json()

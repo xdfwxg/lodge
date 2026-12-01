@@ -29,7 +29,7 @@ export const crossesBoundary = input => BOUNDARY_CROSSING.test(String(input?.com
 // 写在自己工作副本里的文件不问人：副本就是这次交付的现场，边界由沙箱和写包对账兜底。
 // 从进程自己的工作目录算，所以相对路径和绝对路径都按同一条规则判断。
 // 这是基座侧的独立实现（基座不 import 产品代码）；产品侧对应的是
-// server/crew/workspace/paths.js 的 isWithin，两边各自守自己的边界。
+// 和平台那份路径包含判断同形，两边各自守自己的边界。
 const insideWorkspace = input => {
   const value = input !== null && typeof input === 'object' ? input : {}
   const target = typeof value.path === 'string'

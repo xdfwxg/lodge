@@ -13,11 +13,13 @@ const pathOf = (shape, ...keys) => keys.reduce((node, key) => node?.keys?.[key],
 test('the recorded shape still carries every field the engine reads', () => {
   const instances = pathOf(fixture.endpoints.instances, 'instances')
   assert.equal(instances?.type, 'array')
-  for (const key of ['instanceId', 'driverKind', 'displayName', 'snapshot', 'models', 'login', 'capabilities']) {
+  for (const key of ['instanceId', 'driverKind', 'displayName', 'snapshot', 'login', 'capabilities']) {
     assert.ok(key in instances.items.keys || key === 'login', `instances[].${key}`)
   }
   assert.equal(instances.items.keys.snapshot.keys.state, 'string')
-  assert.equal(instances.items.keys.models.keys.options.items.keys.id, 'string')
+  // 模型不出基座：实例和 bot 的公开形状里都没有模型字段，只有引擎。
+  assert.equal('models' in instances.items.keys, false)
+  assert.equal('engine' in fixture.endpoints.bootstrap.keys.bots.items.keys, true)
 
   const groups = pathOf(fixture.endpoints.bootstrap, 'bots') && fixture.endpoints.bootstrap.keys.groups
   assert.equal(groups.type, 'array')
@@ -38,17 +40,13 @@ test('the engine normalizes a payload with the recorded real shape', async () =>
     'instances.0.displayName': 'Claude',
     'instances.0.snapshot.state': 'available',
     'instances.0.snapshot.reason': '',
-    'instances.0.models.default': 'm-1',
-    'instances.0.models.options.0.id': 'm-1',
-    'instances.0.models.options.0.label': 'M 1',
   })
   const bootstrap = sampleFromShape(fixture.endpoints.bootstrap, {
     'bots.0.id': 'bot-1',
     'bots.0.threadId': 'thread-bot',
     'bots.0.name': '甲',
-    'bots.0.modelSelection.instanceId': 'claude',
-    'bots.0.modelSelection.model': 'm-1',
-    'groups.0.id': 'group-1',
+    'bots.0.engine': 'claude',
+        'groups.0.id': 'group-1',
     'groups.0.threadId': 'thread-group',
     'groups.0.name': '圆桌',
     'groups.0.bulletin': '把发布检查做出来',
@@ -87,8 +85,8 @@ test('the engine normalizes a payload with the recorded real shape', async () =>
     { id: list[0].id, engine: list[0].engine, name: list[0].name, available: list[0].available },
     { id: 'claude', engine: 'claudeAgent', name: 'Claude', available: true },
   )
-  assert.equal(list[0].models.default, 'm-1')
-  assert.equal(list[0].models.options[0].id, 'm-1')
+  // 模型不进产品：基座给的模型字段在这里被丢掉，产品只认引擎。
+  assert.equal(list[0].models, undefined)
 })
 
 test('shape comparison reports a removed field and ignores a new one', () => {

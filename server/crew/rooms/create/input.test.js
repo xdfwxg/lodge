@@ -75,6 +75,6 @@ test('a studio room can start with a chosen planner and no crew', () => {
   const members = resolveMembers(request, resolveRoomType('studio'), { bootstrap: normalized.bootstrap })
   assert.deepEqual(members.roster.map(member => member.role), ['lead'])
   assert.equal(members.lead.engine, 'claude')
-  assert.equal(members.lead.model, 'planner-model')
+  assert.equal(members.lead.model, undefined)
   assert.equal(members.bootstrap, true)
 })

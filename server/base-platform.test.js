@@ -73,7 +73,7 @@ test('a missing base fails the sync call instead of running git locally', () => 
 })
 
 test('the capture call goes to the platform renderer', () => withFake(async client => {
-  const result = await client.capture({ file: '/room/page.html', out: '/room/shot.png', width: 900, height: 700 })
+  const result = await client.capture({ file: '/room/page.html', out: '/room/shot.png', width: 900, height: 700, roots: ['/room'] })
   assert.equal(result.out, '/room/shot.png')
   assert.equal(result.bytes, 4)
   assert.deepEqual(result.echo, {
@@ -82,6 +82,7 @@ test('the capture call goes to the platform renderer', () => withFake(async clie
     width: 900,
     height: 700,
     timeoutMs: 120_000,
+    roots: ['/room'],
   })
 }))
 

@@ -15,7 +15,6 @@ export const normalizeMembers = members => (Array.isArray(members) ? members : [
   ...(member.prompt ? { prompt: member.prompt } : {}),
   ...(member.station ? { station: member.station } : {}),
   ...(member.engine ? { engine: member.engine } : {}),
-  ...(member.model ? { model: member.model } : {}),
   ...(member.personality ? { personality: member.personality } : {}),
   ...(member.voice ? { voice: member.voice } : {}),
   ...(member.lens ? { lens: member.lens } : {}),

@@ -408,7 +408,7 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
         onConfirm: async input => {
           setSwapBusy(true)
           setSwapError(null)
-          const result = await store.swapBody(swapId, input.engine, input.model, input)
+          const result = await store.swapBody(swapId, input.engine, input)
           setSwapBusy(false)
           if (result?.ok !== true) {
             setSwapError(result?.error ?? '没能保存')

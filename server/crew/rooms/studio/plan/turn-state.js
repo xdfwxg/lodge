@@ -72,14 +72,20 @@ export const createTurnState = ({ store, roomId, emit }) => {
   }
 
   // 回执到了就把预览换成真提交：按工具名和顺序对上这一回合的调用。
+  // 一次回合里同一个工具可能交几遍（执行官常重交 submit_work）；每条回执只对一条调用，
+  // 否则后几条一直是界面预览——被截断的命令会原样拿去跑。
   const applyReceipt = (turnId, receipt) => {
     const calls = turns.get(turnId)
     const submissions = Array.isArray(receipt?.submissions) ? receipt.submissions : []
+    const replaced = new Set()
     for (const submission of submissions) {
       if (typeof submission?.submissionId !== 'string') continue
       if (typeof submission.input !== 'string' || submission.input.trim() === '') continue
-      const index = (calls ?? []).findIndex(call => call.name === submission.tool && call.ok !== false)
+      const index = (calls ?? []).findIndex((call, at) => (
+        !replaced.has(at) && call.name === submission.tool && call.ok !== false
+      ))
       if (index < 0) continue
+      replaced.add(index)
       calls[index] = { ...calls[index], input: submission.input }
     }
   }

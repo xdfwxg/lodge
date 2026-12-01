@@ -43,7 +43,7 @@ try {
   // 2. 新回合被拒绝，原因带回来，而不是悄悄跑起来。
   const created = await client.createBot({
     name: '边界成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { soul: '你是执行官' },
   })
   const group = await client.createGroup({ name: '自检群', memberIds: [created.bot.id] })
