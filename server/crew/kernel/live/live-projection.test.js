@@ -293,3 +293,22 @@ test('tool activity keeps what it is doing for the room status', () => {
   assert.equal(stored.meta.target, 'pip')
   assert.match(stored.meta.detail, /opencv/)
 })
+
+test('a fuse stop is rendered from the facts the base reports', () => {
+  const stored = projector.toStored('room-1', {
+    id: 's1',
+    kind: 'stopped',
+    role: 'agent',
+    text: '',
+    limit: {
+      kind: 'memory',
+      limitMb: 2048,
+      measuredBytes: 3_221_225_472,
+      processes: 41,
+      groups: [{ name: 'node', count: 30, bytes: 1_610_612_736 }],
+    },
+  })
+  assert.equal(stored.kind, 'system')
+  assert.match(stored.text, /内存上限（2048 MB）/)
+  assert.match(stored.text, /占得最多：node ×30 1\.5 GB/)
+})

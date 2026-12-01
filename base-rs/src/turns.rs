@@ -188,6 +188,8 @@ pub struct TurnRegistry {
     sites: Mutex<HashMap<String, Vec<String>>>,
     /// 实际走过的远程连接，按主机汇总；落终态时进 digest。
     egress: Mutex<HashMap<String, Vec<EgressUse>>>,
+    /// 保险丝断掉的事实（哪种上限、量到多少、谁占得最多）；回执原样带出，文案由产品写。
+    limits: Mutex<HashMap<String, serde_json::Value>>,
     /// 出口代理的拒绝要进时间线；总线在 App 装配时接上。
     events: std::sync::OnceLock<Arc<EventBus>>,
 }
@@ -324,6 +326,17 @@ impl TurnRegistry {
 
     fn take_receipt(&self, turn_id: &str) -> Option<serde_json::Value> {
         self.receipts.lock().ok()?.remove(turn_id)
+    }
+
+    /// 保险丝断掉的事实：基座只交数字和进程名，房间里的句子由产品写。
+    pub fn note_limit(&self, turn_id: &str, facts: serde_json::Value) {
+        if let Ok(mut limits) = self.limits.lock() {
+            limits.entry(turn_id.to_string()).or_insert(facts);
+        }
+    }
+
+    fn take_limit(&self, turn_id: &str) -> Option<serde_json::Value> {
+        self.limits.lock().ok()?.remove(turn_id)
     }
 
     /// 记一行引擎自己的输出（stdout / stderr）。脱敏在这里做，写回执时不再二次处理。
@@ -518,29 +531,20 @@ pub fn settle(
     let output = registry.take_output(turn_id);
     let egress = registry.take_egress(turn_id);
     let mut receipt = registry.take_receipt(turn_id);
+    let limit = registry.take_limit(turn_id);
     // 闭环：租约要求交回、回执里却没有任何提交，就不能算完成。
     // 基座只判断“有没有闭环”，交回的东西好不好仍然由房间的验收规则回答。
     let mut outcome = outcome;
     let mut text = text.to_string();
     if let Some(entry) = receipt.as_mut() {
-        let closure = entry.get("lease").and_then(|lease| lease.get("closure"));
-        let required = closure
-            .and_then(|value| value.get("mode"))
-            .and_then(serde_json::Value::as_str)
-            == Some("required");
-        // 闭环只认这个角色自己的这组工具：别人交的东西关不掉我的回合。
-        // 一组而不是一个：规划师一回合可能以交方案、给决定或问人收口。
-        let submitted = closure_submitted(
-            closure,
-            entry.get("submissions").and_then(serde_json::Value::as_array),
-        );
-        entry["closure"] = serde_json::json!({ "required": required, "submitted": submitted });
-        if outcome == TurnOutcome::Completed && required && !submitted {
-            outcome = TurnOutcome::Incomplete;
-            text = "这一回合没有交回结果（没有调用提交工具）；这一步还没有交回。".to_string();
+        if let Some((required, submitted)) = annotate_closure(entry) {
+            if outcome == TurnOutcome::Completed && required && !submitted {
+                outcome = TurnOutcome::Incomplete;
+                text = "这一回合没有交回结果（没有调用提交工具）；这一步还没有交回。".to_string();
+            }
         }
     }
-    finish(store, events, thread_id, bot_id, turn_id, outcome, &text, usage, grant, receipt, output, egress);
+    finish(store, events, thread_id, bot_id, turn_id, outcome, &text, usage, grant, receipt, output, egress, limit);
     // 跑通的一回合是这台引擎能用的最硬证据；失败不归到引擎头上。
     crate::discovery::note_turn(store, bot_id, outcome);
 }
@@ -562,8 +566,14 @@ pub fn settle_forced(
     let grant = registry.take_grant(turn_id);
     let output = registry.take_output(turn_id);
     let egress = registry.take_egress(turn_id);
-    let receipt = registry.take_receipt(turn_id);
-    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, grant, receipt, output, egress);
+    let mut receipt = registry.take_receipt(turn_id);
+    let limit = registry.take_limit(turn_id);
+    // 被停下的回合也要带闭环事实：租约要求交回、这一回合有没有交，是同一份回执的两个字段。
+    // 缺了它，产品只能记一条“回执和租约对不上”，人看到的是平台自己没写全。
+    if let Some(entry) = receipt.as_mut() {
+        annotate_closure(entry);
+    }
+    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, grant, receipt, output, egress, limit);
 }
 
 fn finish(
@@ -579,6 +589,7 @@ fn finish(
     receipt: Option<serde_json::Value>,
     output: Option<serde_json::Value>,
     egress: Option<serde_json::Value>,
+    limit: Option<serde_json::Value>,
 ) {
     // 先收干净：带了这一回合标记的进程可能已经脱离进程树，终态一到就一个也不留。
     crate::sandbox::kill_tagged(turn_id);
@@ -590,7 +601,7 @@ fn finish(
         .flatten()
         .map(|started| (at - started).max(0))
         .unwrap_or(0);
-    let body = match outcome {
+    let mut body = match outcome {
         TurnOutcome::Completed => json!({
             "id": uuid::Uuid::new_v4().to_string(),
             "at": at,
@@ -615,7 +626,7 @@ fn finish(
             "at": at,
             "role": "agent",
             "kind": "stopped",
-            "text": if text.is_empty() { "已停下" } else { text },
+            "text": if text.is_empty() && limit.is_none() { "已停下" } else { text },
             "turnId": turn_id,
             "from": { "botId": bot_id },
         }),
@@ -629,6 +640,9 @@ fn finish(
             "from": { "botId": bot_id },
         }),
     };
+    if let Some(limit) = limit.clone() {
+        body["limit"] = limit;
+    }
     events.emit(message_frame(thread_id, body));
     let mut digest = json!({
         "botId": bot_id,
@@ -661,6 +675,10 @@ fn finish(
     // 这一回合实际去过哪些远程主机：和 grant.sites 并排，声明 vs 实际可核对。
     if let Some(egress) = egress {
         digest["egress"] = egress;
+    }
+    // 保险丝断掉的事实：数字与进程名，房间里的句子由产品渲染。
+    if let Some(limit) = limit {
+        digest["limit"] = limit;
     }
     // 回合回执：实际生效的租约、每个工具调用、判定提交都在这里。
     // 业务读这一份，不再从活动文本里拼；没有发生就是没有，不猜。
@@ -717,6 +735,24 @@ fn clear_group_busy(store: &Store, events: &EventBus, thread_id: &str, turn_id: 
 
 /// 租约要求闭环时，回执里的提交必须命中这一角色的工具组。
 /// 组里任一工具都算：规划师可能交方案、给退回决定或问人。
+/// 把闭环事实写进回执：租约要什么、这一回合交没交。
+/// 只在有租约时写；没有租约的回执不编“要求/没要求”。
+/// 闭环只认这个角色自己的这组工具：别人交的东西关不掉我的回合。
+fn annotate_closure(entry: &mut serde_json::Value) -> Option<(bool, bool)> {
+    let closure = entry.get("lease").and_then(|lease| lease.get("closure"))?;
+    let required = closure
+        .get("mode")
+        .and_then(serde_json::Value::as_str)
+        == Some("required");
+    // 一组而不是一个：规划师一回合可能以交方案、给决定或问人收口。
+    let submitted = closure_submitted(
+        Some(closure),
+        entry.get("submissions").and_then(serde_json::Value::as_array),
+    );
+    entry["closure"] = serde_json::json!({ "required": required, "submitted": submitted });
+    Some((required, submitted))
+}
+
 fn closure_submitted(
     closure: Option<&serde_json::Value>,
     submissions: Option<&Vec<serde_json::Value>>,
@@ -904,6 +940,99 @@ mod tests {
         assert_eq!(denial["turnId"], "turn-1");
         // 基座只交事实；房间里怎么说由产品层决定。
         assert_eq!(denial["text"], "network-outbound example.com:80");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn a_forced_stop_still_carries_the_closure_fact() {
+        // 真实现场：被外部停下的回合只落了 digest，回执缺 closure；
+        // 产品只能记“回执和租约对不上”。停下的回合也要写清“要求交回、没交”。
+        let path = std::env::temp_dir().join(format!("lodge-forced-closure-{}.db", uuid::Uuid::new_v4()));
+        let store = std::sync::Arc::new(crate::store::Store::open(&path).unwrap());
+        store.start_turn("t1", "b1", "turn-1").unwrap();
+        let events = crate::events::EventBus::new(store.clone()).expect("bus");
+        let registry = TurnRegistry::default();
+        assert!(registry.try_register("t1", TurnHandle {
+            thread_id: "t1".into(),
+            bot_id: "b1".into(),
+            turn_id: "turn-1".into(),
+            cancel: CancelToken::new(),
+        }));
+        registry.record_lease("turn-1", serde_json::json!({
+            "closure": { "mode": "required", "tools": ["submit_work"] }
+        }));
+        settle_forced(
+            &store,
+            &events,
+            &registry,
+            "t1",
+            "b1",
+            "turn-1",
+            TurnOutcome::Stopped,
+            "stopped",
+            &TurnUsage::default(),
+        );
+        let messages = store.thread_messages("t1", 100).unwrap();
+        let digest = messages
+            .iter()
+            .find(|message| message.get("kind").and_then(serde_json::Value::as_str) == Some("digest"))
+            .and_then(|message| message.get("digest"))
+            .expect("digest");
+        assert_eq!(digest["receipt"]["closure"], serde_json::json!({ "required": true, "submitted": false }));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn a_limit_stop_carries_its_facts_and_no_base_copy() {
+        // 保险丝断了：基座交事实（哪种上限、量到多少、谁占得最多），句子由产品写。
+        let path = std::env::temp_dir().join(format!("lodge-limit-facts-{}.db", uuid::Uuid::new_v4()));
+        let store = std::sync::Arc::new(crate::store::Store::open(&path).unwrap());
+        store.start_turn("t1", "b1", "turn-1").unwrap();
+        let events = crate::events::EventBus::new(store.clone()).expect("bus");
+        let registry = TurnRegistry::default();
+        assert!(registry.try_register("t1", TurnHandle {
+            thread_id: "t1".into(),
+            bot_id: "b1".into(),
+            turn_id: "turn-1".into(),
+            cancel: CancelToken::new(),
+        }));
+        registry.note_limit("turn-1", serde_json::json!({
+            "kind": "memory",
+            "limitMb": 2048,
+            "measuredBytes": 3_221_225_472_u64,
+            "processes": 41,
+            "groups": [{ "name": "node", "count": 30, "bytes": 1_610_612_736_u64 }],
+        }));
+        settle_forced(
+            &store,
+            &events,
+            &registry,
+            "t1",
+            "b1",
+            "turn-1",
+            TurnOutcome::Stopped,
+            "",
+            &TurnUsage::default(),
+        );
+        let messages = store.thread_messages("t1", 100).unwrap();
+        let stopped = messages
+            .iter()
+            .find(|message| message.get("kind").and_then(serde_json::Value::as_str) == Some("stopped"))
+            .expect("stopped message");
+        // 基座不再写“超过内存上限”这句话，事实在 limit 里。
+        assert_eq!(stopped["text"], "");
+        assert_eq!(stopped["limit"]["kind"], "memory");
+        let digest = messages
+            .iter()
+            .find(|message| message.get("kind").and_then(serde_json::Value::as_str) == Some("digest"))
+            .and_then(|message| message.get("digest"))
+            .expect("digest");
+        assert_eq!(digest["limit"]["measuredBytes"], 3_221_225_472_u64);
+        assert_eq!(digest["limit"]["groups"][0]["name"], "node");
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("db-wal"));
         let _ = std::fs::remove_file(path.with_extension("db-shm"));
@@ -1134,6 +1263,7 @@ pub fn recover(
                 None,
                 None,
                 None,
+                None,
             ),
             Err(error) => {
                 eprintln!("lodge-base-slice: 读回合账本失败: {error}");
@@ -1146,6 +1276,7 @@ pub fn recover(
                     TurnOutcome::Failed,
                     "基座重启：这一回合没有完成。",
                     &TurnUsage::default(),
+                    None,
                     None,
                     None,
                     None,

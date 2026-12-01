@@ -274,10 +274,10 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     };
     match profile.dialect {
         Dialect::CodexExecJson => {
-            read_codex_stream(app, ctx, profile, stdout, stderr_tail, watch.processes.clone(), watch.memory.clone(), watch.disk.clone(), watch.memory_detail.clone()).await;
+            read_codex_stream(app, ctx, profile, stdout, stderr_tail, watch.processes.clone(), watch.memory.clone(), watch.disk.clone(), watch.limit.clone()).await;
         }
         Dialect::ClaudeStreamJson => {
-            read_claude_stream(app, ctx, profile, stdout, stderr_tail, watermark, session.is_some(), watch.processes.clone(), watch.memory.clone(), watch.disk.clone(), watch.memory_detail.clone()).await;
+            read_claude_stream(app, ctx, profile, stdout, stderr_tail, watermark, session.is_some(), watch.processes.clone(), watch.memory.clone(), watch.disk.clone(), watch.limit.clone()).await;
         }
         Dialect::PlainText => {
             read_plain_text(app, ctx, profile, stdout).await;
@@ -619,30 +619,21 @@ async fn read_plain_text(
     settle_turn(app, ctx, profile, TurnOutcome::Completed, text.trim_end(), &TurnUsage::default());
 }
 
-/// 看门狗停了这一回合：理由要能进回执，人看得到是保险丝断了。
-fn watch_reason(
+/// 看门狗停了这一回合：只回答“保险丝断没断”，事实随 digest 走，句子由产品写。
+fn limit_reached(
     over: &Arc<std::sync::atomic::AtomicBool>,
     over_mem: &Arc<std::sync::atomic::AtomicBool>,
     over_disk: &Arc<std::sync::atomic::AtomicBool>,
-    memory_detail: &Arc<std::sync::Mutex<Option<String>>>,
-) -> Option<String> {
+) -> bool {
     use std::sync::atomic::Ordering;
-    if over.load(Ordering::Relaxed) {
-        return Some("进程数到上限；这一回合停在半路。".to_string());
+    over.load(Ordering::Relaxed) || over_mem.load(Ordering::Relaxed) || over_disk.load(Ordering::Relaxed)
+}
+
+/// 把保险丝事实交给回执；取走一次就清掉。
+fn note_limit(app: &App, ctx: &DriverContext, limit: &Arc<std::sync::Mutex<Option<serde_json::Value>>>) {
+    if let Some(facts) = limit.lock().ok().and_then(|mut slot| slot.take()) {
+        app.turns.note_limit(&ctx.turn_id, facts);
     }
-    if over_mem.load(Ordering::Relaxed) {
-        return Some(super::memory_fuse_reason(
-            crate::sandbox::turn_memory_limit() / (1024 * 1024),
-            memory_detail,
-        ));
-    }
-    if over_disk.load(Ordering::Relaxed) {
-        return Some(format!(
-            "这一回合写到磁盘的量超过上限（{} MB），或磁盘余量低于下限；已整组停掉。",
-            crate::sandbox::turn_disk_limit() / (1024 * 1024)
-        ));
-    }
-    None
 }
 
 /// 连续三次“等待网络”且一次工具都没用，才算起不来；偶发一次重连不打断。
@@ -659,7 +650,7 @@ async fn read_codex_stream(
     over: Arc<std::sync::atomic::AtomicBool>,
     over_mem: Arc<std::sync::atomic::AtomicBool>,
     over_disk: Arc<std::sync::atomic::AtomicBool>,
-    memory_detail: Arc<std::sync::Mutex<Option<String>>>,
+    limit: Arc<std::sync::Mutex<Option<serde_json::Value>>>,
 ) {
     let mut lines = BufReader::new(stdout).lines();
     let mut text = String::new();
@@ -809,8 +800,9 @@ async fn read_codex_stream(
     if ctx.cancel.is_cancelled() {
         return;
     }
-    if let Some(limit_reason) = watch_reason(&over, &over_mem, &over_disk, &memory_detail) {
-        settle_turn(app, ctx, profile, TurnOutcome::Stopped, &limit_reason, &TurnUsage::default());
+    if limit_reached(&over, &over_mem, &over_disk) {
+        note_limit(app, ctx, &limit);
+        settle_turn(app, ctx, profile, TurnOutcome::Stopped, "", &TurnUsage::default());
         return;
     }
     let reason = if !last_error.is_empty() {
@@ -834,7 +826,7 @@ async fn read_claude_stream(
     over: Arc<std::sync::atomic::AtomicBool>,
     over_mem: Arc<std::sync::atomic::AtomicBool>,
     over_disk: Arc<std::sync::atomic::AtomicBool>,
-    memory_detail: Arc<std::sync::Mutex<Option<String>>>,
+    limit: Arc<std::sync::Mutex<Option<serde_json::Value>>>,
 ) {
     let mut lines = BufReader::new(stdout).lines();
     let mut text = String::new();
@@ -980,8 +972,9 @@ async fn read_claude_stream(
     if ctx.cancel.is_cancelled() {
         return;
     }
-    if let Some(limit_reason) = watch_reason(&over, &over_mem, &over_disk, &memory_detail) {
-        settle_turn(app, ctx, profile, TurnOutcome::Stopped, &limit_reason, &TurnUsage::default());
+    if limit_reached(&over, &over_mem, &over_disk) {
+        note_limit(app, ctx, &limit);
+        settle_turn(app, ctx, profile, TurnOutcome::Stopped, "", &TurnUsage::default());
         return;
     }
     let reason = stderr_reason(&stderr_tail, &format!("{} 没有给出终态就退出了", profile.id));

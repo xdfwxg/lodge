@@ -742,8 +742,9 @@ pub(crate) struct WatchFlags {
     pub processes: Arc<AtomicBool>,
     pub memory: Arc<AtomicBool>,
     pub disk: Arc<AtomicBool>,
-    /// 内存越界那一刻占得最多的几个进程（名字和大小）；只写一次，供回执说清是谁。
-    pub memory_detail: Arc<std::sync::Mutex<Option<String>>>,
+    /// 保险丝断掉的第一次事实：哪种上限、量到多少、谁占得最多。
+    /// 基座只交事实，房间里的句子由产品渲染。
+    pub limit: Arc<std::sync::Mutex<Option<serde_json::Value>>>,
 }
 
 impl WatchFlags {
@@ -753,24 +754,14 @@ impl WatchFlags {
             processes: Arc::new(AtomicBool::new(false)),
             memory: Arc::new(AtomicBool::new(false)),
             disk: Arc::new(AtomicBool::new(false)),
-            memory_detail: Arc::new(std::sync::Mutex::new(None)),
+            limit: Arc::new(std::sync::Mutex::new(None)),
         }
     }
-}
 
-/// 内存保险丝断了的理由：上限之外再带上“占得最多的是谁”，回执里能直接看出是引擎、浏览器还是校验脚本。
-pub(crate) fn memory_fuse_reason(limit_mb: u64, detail: &Arc<std::sync::Mutex<Option<String>>>) -> String {
-    let hogs = detail
-        .lock()
-        .ok()
-        .and_then(|slot| slot.clone())
-        .unwrap_or_default();
-    let tail = if hogs.is_empty() {
-        String::new()
-    } else {
-        format!("{hogs}。")
-    };
-    format!("这一回合的进程树超过内存上限（{limit_mb} MB）；已整组停掉。{tail}")
+    /// 取走保险丝事实（只写一次）。
+    pub(crate) fn take_limit(&self) -> Option<serde_json::Value> {
+        self.limit.lock().ok()?.take()
+    }
 }
 
 /// 回合进程树的看门狗：每 2 秒数进程、采内存、查磁盘余量，每 10 秒量一次回合目录的增长。
@@ -791,12 +782,12 @@ pub(crate) fn watch_tree(
         processes: Arc::new(AtomicBool::new(false)),
         memory: Arc::new(AtomicBool::new(false)),
         disk: Arc::new(AtomicBool::new(false)),
-        memory_detail: Arc::new(std::sync::Mutex::new(None)),
+        limit: Arc::new(std::sync::Mutex::new(None)),
     };
     let over = flags.processes.clone();
     let over_mem = flags.memory.clone();
     let over_disk = flags.disk.clone();
-    let memory_detail = flags.memory_detail.clone();
+    let limit = flags.limit.clone();
     let debug_memory = std::env::var("LODGE_DEBUG_MEMORY").ok().as_deref() == Some("1");
     tokio::spawn(async move {
         // 连续几拍数不出来才停：进程表最满的时候连 `ps` 都 fork 不出来；
@@ -867,47 +858,53 @@ pub(crate) fn watch_tree(
                 }
                 if too_much_memory {
                     over_mem.store(true, Ordering::Relaxed);
-                    // 断的那一拍读一次带名字的进程表：回执里说清是引擎、浏览器还是校验脚本吃满了。
-                    // 只读一次；读不到就不写，不拿空清单冒充“没有大户”。
-                    let needs_detail = memory_detail
-                        .lock()
-                        .map(|slot| slot.is_none())
-                        .unwrap_or(false);
-                    if needs_detail {
-                        let measured = memory.map(crate::sandbox::memory_size_text);
-                        let process_count = processes;
+                }
+                if too_much_disk {
+                    over_disk.store(true, Ordering::Relaxed);
+                }
+                // 断的那一拍留一次事实：哪种上限、量到多少、谁占得最多。
+                // 基座不写句子；房间里的文案由产品从这些数字和进程名渲染。
+                let needs_limit = limit.lock().map(|slot| slot.is_none()).unwrap_or(false);
+                if needs_limit {
+                    let facts = if too_many {
+                        serde_json::json!({
+                            "kind": "processes",
+                            "limit": limits.processes,
+                            "count": processes,
+                        })
+                    } else if too_much_memory {
                         let groups = tokio::task::spawn_blocking(move || {
                             crate::sandbox::descendant_memory_groups(pid, 3)
                         })
                         .await
                         .ok()
-                        .flatten();
-                        let groups_text = groups
-                            .map(|groups| crate::sandbox::memory_groups_text(&groups))
-                            .unwrap_or_default();
-                        // 量到的总量、进程数、占得最多的几组：各自读到才写，读不到不猜。
-                        let mut parts = Vec::new();
-                        if let Some(measured) = measured {
-                            parts.push(format!("量到 {measured}"));
-                        }
-                        if let Some(count) = process_count {
-                            parts.push(format!("共 {count} 个进程"));
-                        }
-                        if !groups_text.is_empty() {
-                            parts.push(format!("占得最多：{groups_text}"));
-                        }
-                        let text = parts.join("；");
-                        if !text.is_empty() {
-                            if let Ok(mut slot) = memory_detail.lock() {
-                                if slot.is_none() {
-                                    *slot = Some(text);
-                                }
-                            }
+                        .flatten()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|(name, count, bytes)| serde_json::json!({
+                            "name": name,
+                            "count": count,
+                            "bytes": bytes,
+                        }))
+                        .collect::<Vec<_>>();
+                        serde_json::json!({
+                            "kind": "memory",
+                            "limitMb": limits.memory / (1024 * 1024),
+                            "measuredBytes": memory,
+                            "processes": processes,
+                            "groups": groups,
+                        })
+                    } else {
+                        serde_json::json!({
+                            "kind": "disk",
+                            "limitMb": limits.disk / (1024 * 1024),
+                        })
+                    };
+                    if let Ok(mut slot) = limit.lock() {
+                        if slot.is_none() {
+                            *slot = Some(facts);
                         }
                     }
-                }
-                if too_much_disk {
-                    over_disk.store(true, Ordering::Relaxed);
                 }
                 crate::sandbox::kill_tree(pid);
             }

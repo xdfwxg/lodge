@@ -415,10 +415,16 @@ try {
   await client.sendGroupMessage(group.id, '进程风暴', { mentions: [processBot.id] })
   await waitFor(
     () => events.slice(beforeStorm).some(event => event.type === 'message'
-      && String(event.message?.text ?? '').includes('进程数到上限（4）')),
+      && event.message?.kind === 'turn'
+      && event.message?.turn?.limit?.kind === 'processes'),
     'process count stops the fork storm',
     100,
   )
+  // 基座只交事实：上限和实测值在回合的 limit 里，句子由产品渲染。
+  const stormTurn = events.slice(beforeStorm)
+    .map(event => event.message?.turn)
+    .find(turn => turn?.limit?.kind === 'processes')
+  assert.equal(stormTurn.limit.limit, 4)
 
   // 预算：工具调用到上限就停，终态写清原因；不是无限刷下去。
   const budgetBot = (await client.createBot({

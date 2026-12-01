@@ -683,41 +683,20 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
         }
     }
 
-    if watch.processes.load(Ordering::Relaxed) {
+    // 保险丝断了：基座只交事实（哪种上限、量到多少、谁占得最多），句子由产品写。
+    if watch.processes.load(Ordering::Relaxed)
+        || watch.memory.load(Ordering::Relaxed)
+        || watch.disk.load(Ordering::Relaxed)
+    {
+        if let Some(limit) = watch.take_limit() {
+            app.turns.note_limit(&ctx.turn_id, limit);
+        }
         settle_pi(
             app,
             ctx,
             &mut settled,
             TurnOutcome::Stopped,
-            &format!("进程数到上限（{process_limit}）；这一回合停在半路。"),
-            &usage,
-        );
-        return;
-    }
-    if watch.memory.load(Ordering::Relaxed) {
-        settle_pi(
-            app,
-            ctx,
-            &mut settled,
-            TurnOutcome::Stopped,
-            &super::memory_fuse_reason(
-                memory_limit / (1024 * 1024),
-                &watch.memory_detail,
-            ),
-            &usage,
-        );
-        return;
-    }
-    if watch.disk.load(Ordering::Relaxed) {
-        settle_pi(
-            app,
-            ctx,
-            &mut settled,
-            TurnOutcome::Stopped,
-            &format!(
-                "这一回合写到磁盘的量超过上限（{} MB），或磁盘余量低于下限；已整组停掉。",
-                disk_limit / (1024 * 1024)
-            ),
+            "",
             &usage,
         );
         return;

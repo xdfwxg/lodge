@@ -4,6 +4,7 @@ import { traceRetire } from './crew/retire-trace.js'
 import { RUNTIME_EVENT } from './crew/runtime-port.js'
 import { actionForTool } from '../shared/tool-action.js'
 import { frameThread } from '../shared/base-contract.js'
+import { limitCopyOf } from '../shared/limit-copy.js'
 
 // Engine 适配器：把具体基座翻译成 crew 的 runtime 端口与规范化事件。
 // 这是 Lodge 与基座之间唯一的 HTTP/词汇边界。基座冻结：不改基座本体；
@@ -61,7 +62,7 @@ const normalizeActivity = (label, responderName) => (
 
 // 语义动作的映射在 shared/tool-action.js；适配器只负责协议转换。
 
-const normalizeMessage = (raw, responderName) => {
+export const normalizeMessage = (raw, responderName) => {
   if (raw === null || typeof raw !== 'object') return null
   const common = {
     id: raw.id,
@@ -120,6 +121,7 @@ const normalizeMessage = (raw, responderName) => {
   }
   if (raw.kind === 'digest') {
     const digest = raw.digest ?? {}
+    const limit = digest.limit ?? null
     return {
       ...common,
       kind: 'turn',
@@ -127,7 +129,8 @@ const normalizeMessage = (raw, responderName) => {
         turnId: digest.turnId,
         at: digest.at ?? raw.at ?? common.at,
         durationMs: digest.durationMs,
-        reply: digest.reply ?? '',
+        // 保险丝断掉的事实由基座交，句子由产品写；没有事实才用基座的文字。
+        reply: (limit === null ? '' : limitCopyOf(limit)) || (digest.reply ?? ''),
         // 终态是基座的事实，Lodge 只读：stopped/failed 的回合不是交付结果。
         ...(typeof digest.stopReason === 'string' && digest.stopReason !== '' ? { stopReason: digest.stopReason } : {}),
         toolCalls: digest.toolCalls,
@@ -140,6 +143,8 @@ const normalizeMessage = (raw, responderName) => {
         ...(digest.egress === undefined ? {} : { egress: digest.egress }),
         // 回合回执：生效的租约、工具调用、判定提交。业务读这一份，不拼活动文本。
         ...(digest.receipt === undefined ? {} : { receipt: digest.receipt }),
+        // 保险丝事实：哪种上限、量到多少、谁占得最多（文案由产品渲染）。
+        ...(limit === null ? {} : { limit }),
       },
     }
   }

@@ -537,31 +537,6 @@ fn process_row_with_comm(line: &str) -> Option<(u32, u64, &str)> {
     Some((pid, rss, rest[rss_end..].trim_start()))
 }
 
-/// 回执里的“占得最多”：按组写名字、个数和总量，最多三组；空清单返回空串，不写半句话。
-pub fn memory_groups_text(groups: &[(String, usize, u64)]) -> String {
-    groups.iter()
-        .filter(|(name, count, bytes)| !name.is_empty() && *count > 0 && *bytes > 0)
-        .take(3)
-        .map(|(name, count, bytes)| {
-            if *count > 1 {
-                format!("{name} ×{count} {}", memory_size_text(*bytes))
-            } else {
-                format!("{name} {}", memory_size_text(*bytes))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("、")
-}
-
-pub fn memory_size_text(bytes: u64) -> String {
-    let mb = bytes / (1024 * 1024);
-    if mb >= 1024 {
-        format!("{:.1} GB", mb as f64 / 1024.0)
-    } else {
-        format!("{mb} MB")
-    }
-}
-
 fn descendant_pids_from(rows: &[(u32, u32, u64)], root: u32) -> Vec<u32> {
     use std::collections::HashMap;
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -698,24 +673,19 @@ mod memory_tests {
     #[cfg(unix)]
     #[test]
     fn the_memory_groups_read_names_without_guessing() {
-        use super::{descendant_memory_groups, memory_groups_text, process_row_with_comm};
+        use super::{descendant_memory_groups, process_row_with_comm};
         // macOS 的 comm 是完整路径且带空格：只切前两个数字，后面整段都算名字。
         let line = "  4321   65536 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
         let (pid, rss, comm) = process_row_with_comm(line).expect("row");
         assert_eq!((pid, rss), (4321, 65536));
         assert_eq!(comm.rsplit('/').next(), Some("Google Chrome"));
-        // 同一程序的一串小进程要合成一组：真实现场是“总量 2.1 GB，但单个最大的只有 79 MB”。
+        // 分组只交事实（名字、个数、字节）；房间里的句子由产品渲染。
         let groups = vec![
-            ("node".to_string(), 30, 1_610_612_736), // 1.5 GB
+            ("node".to_string(), 30, 1_610_612_736),
             ("pi".to_string(), 1, 79 * 1024 * 1024),
-            ("chrome-devtools-mcp".to_string(), 1, 54 * 1024 * 1024),
-            ("extra".to_string(), 4, 10 * 1024 * 1024),
         ];
-        assert_eq!(
-            memory_groups_text(&groups),
-            "node ×30 1.5 GB、pi 79 MB、chrome-devtools-mcp 54 MB"
-        );
-        assert_eq!(memory_groups_text(&[]), "");
+        assert_eq!(groups[0].1, 30);
+        assert_eq!(groups[1].0, "pi");
         // 读不到进程表时返回 None，不拿空清单冒充“没有大户”。
         assert!(descendant_memory_groups(std::process::id(), 3).is_some());
     }
