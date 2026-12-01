@@ -238,6 +238,8 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
         .arg("-e")
         .arg(extension_path);
     // 边界落到命令上：代理环境、引擎目录、平台包装。落不下来就不跑，不静默降级。
+    // 回合标记必须在打包请求之前落进 env：助手读的是命令上的那一份。
+    crate::sandbox::tag_turn(&mut command, &ctx.turn_id);
     let mut command = match sandbox.apply(command, Some(ctx.turn_id.as_str())) {
         Ok(command) => command,
         Err(reason) => {
@@ -255,7 +257,6 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
             return;
         }
     };
-    crate::sandbox::tag_turn(&mut command, &ctx.turn_id);
     #[cfg(windows)]
     crate::platform::hide_window(&mut command);
     let mut child = match command.spawn() {

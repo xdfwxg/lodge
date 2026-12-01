@@ -93,6 +93,8 @@ try {
   const group = await client.createGroup({ name: '杀进程', memberIds: [created.bot.id] })
 
   const killPoint = async (text, delayMs) => {
+    const thread = group.group?.threadId ?? group.threadId ?? created.bot.threadId
+    const beforeDigests = (await client.threadMessages(thread, 50)).messages.filter(message => message.kind === 'digest').length
     await client.sendGroupMessage(group.group.id, text)
     await sleep(delayMs)
     const pids = fakePids()
@@ -101,8 +103,8 @@ try {
       try { process.kill(pid, 'SIGKILL') } catch {}
     }
     await waitFor(async () => {
-      const messages = await client.threadMessages(group.group.threadId ?? created.bot.threadId, 50)
-      return messages.messages.some(message => message.kind === 'digest')
+      const messages = await client.threadMessages(thread, 50)
+      return messages.messages.filter(message => message.kind === 'digest').length > beforeDigests
     }, `${text}: a terminal digest`)
     const messages = await client.threadMessages(group.group.threadId ?? created.bot.threadId, 50)
     const digest = messages.messages.filter(message => message.kind === 'digest').at(-1)

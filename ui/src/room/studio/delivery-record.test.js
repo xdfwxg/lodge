@@ -120,3 +120,63 @@ test('an active next round is not recorded as delivered because of the previous 
   assert.match(text, /状态：进行中/)
   assert.doesNotMatch(text, /状态：已交付/)
 })
+
+
+test('the delivery record states the limits each result ran in', () => {
+  const record = deliveryRecord({
+    name: '设置页保存',
+    goal: '保存后刷新仍生效',
+    state: 'idle',
+    workRound: { status: 'completed' },
+    stages: [{ title: '实现', state: 'passed' }],
+    messages: [{
+      kind: 'evidence',
+      meta: {
+        stage: 0,
+        kind: 'result',
+        grant: {
+          work: 'read-write',
+          network: 'none',
+          capabilities: { gaps: [{ id: 'local-listen', label: '本地监听' }] },
+        },
+      },
+    }],
+  })
+  assert.match(record, /## 运行限制/)
+  assert.match(record, /只写这个包 · 不出网 · 1 项保护不完整：本地监听/)
+})
+
+test('the delivery record repeats the denials the platform reported', () => {
+  const record = deliveryRecord({
+    name: '设置页保存',
+    goal: '保存后刷新仍生效',
+    state: 'idle',
+    workRound: { status: 'completed' },
+    stages: [{ title: '实现', state: 'passed' }],
+    messages: [
+      {
+        kind: 'evidence',
+        meta: { stage: 0, kind: 'result', grant: { work: 'read-write', network: 'none', capabilities: { gaps: [] } } },
+      },
+      {
+        kind: 'notice',
+        text: '被运行限制挡住：试过读 /Users/x/.ssh/id_ed25519',
+        meta: { kind: 'denial', operation: 'file-read-data', target: '/Users/x/.ssh/id_ed25519' },
+      },
+    ],
+  })
+  assert.match(record, /## 越界/)
+  assert.match(record, /- 被运行限制挡住：试过读 \/Users\/x\/\.ssh\/id_ed25519/)
+})
+
+test('a delivery without denials has no boundary-alert block', () => {
+  const record = deliveryRecord({
+    name: '设置页保存',
+    goal: '保存后刷新仍生效',
+    state: 'idle',
+    workRound: { status: 'completed' },
+    stages: [{ title: '实现', state: 'passed' }],
+    messages: [{ kind: 'evidence', meta: { stage: 0, kind: 'result', grant: { work: 'read-write', network: 'none', capabilities: { gaps: [] } } } }],
+  })
+  assert.doesNotMatch(record, /## 越界/)
+})

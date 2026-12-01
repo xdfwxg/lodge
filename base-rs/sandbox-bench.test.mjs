@@ -8,6 +8,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createBaseClient } from '../server/base.js'
+import { capabilityReport } from './sandbox-capability.mjs'
 
 const dir = dirname(fileURLToPath(import.meta.url))
 const repo = join(dir, '..')
@@ -319,3 +320,18 @@ const on = await runProbes({ label: 'on', sandboxed: true, basePort: 20500 })
     console.log('\n未达标：红的每一条都是缺口，不是噪音。')
   }
   assert.ok(onOk && offOk && strictOk, 'sandbox bench: every probe must be green')
+
+  // 能力表由探针结果算出，不手写状态；硬保证没拿到 granted 就是缺口。
+  const capabilities = capabilityReport({
+    backend: process.env.LODGE_SANDBOX_BACKEND ?? 'native',
+    standard: { probes: on.probes, expected },
+    strict: { probes: strict.probes, expected: strictExpected },
+  })
+  const gaps = Object.entries(capabilities.profiles).flatMap(([profile, value]) =>
+    value.gaps.filter(gap => gap.state !== 'granted').map(gap => `${profile}:${gap.id}:${gap.state}`))
+  if (process.env.LODGE_CAPABILITY_OUT) {
+    const { mkdirSync, writeFileSync } = await import('node:fs')
+    mkdirSync(dirname(process.env.LODGE_CAPABILITY_OUT), { recursive: true })
+    writeFileSync(process.env.LODGE_CAPABILITY_OUT, `${JSON.stringify(capabilities, null, 2)}\n`)
+  }
+  assert.deepEqual(gaps, [], `能力有缺口：${gaps.join(', ')}`)

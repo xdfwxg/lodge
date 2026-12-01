@@ -53,6 +53,7 @@ export const assertLease = lease => {
   if (!ENUMS.approval.has(lease.approval)) throw new Error(`租约的 approval 只能是 ask / auto，收到 ${lease.approval}`)
   if (!ENUMS.profile.has(lease.profile)) throw new Error(`租约的 profile 只能是 standard / strict，收到 ${lease.profile}`)
   if (!ENUMS.network.has(lease.network)) throw new Error(`租约的 network 只能是 proxy / model / none，收到 ${lease.network}`)
+  if (lease.denials !== undefined && typeof lease.denials !== 'boolean') throw new Error('租约的 denials 只能是 true / false')
   const closure = lease.closure
   if (closure?.mode === 'required') {
     // 一个回合可能以几种方式收口（规划师尤其如此）；租约声明整组，任一命中即闭环。
@@ -111,6 +112,8 @@ export const turnLeaseFor = ({
   profile: 'strict',
   limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
   network: policy === null ? 'proxy' : networkModeOf(policy),
+  // 越界进时间线：工作室每一步都把被边界挡住的动作报上来，归到这一回合。
+  denials: true,
   })
 }
 

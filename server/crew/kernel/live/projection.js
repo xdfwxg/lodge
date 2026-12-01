@@ -129,7 +129,22 @@ export const createMessageProjector = ({ store }) => {
     // digest 是基座的上下文摘要，不是成员说的话；notice 等是运行提示，归系统，不伪装成聊天。
     if (message.kind === 'digest') return null
     if (['notice', 'lookup', 'resumed', 'cut', 'stopped', 'done'].includes(message.kind)) {
-      return text === '' ? null : { ...common, kind: 'system', text }
+      if (text === '') return null
+      // 边界拒绝是事实：留下发生了什么和回合身份，交付回执按回合归属，不靠文字猜。
+      if (message.meta?.kind === 'denial') {
+        return {
+          ...common,
+          kind: 'system',
+          text,
+          ...(typeof message.turnId === 'string' && message.turnId !== '' ? { turnId: message.turnId } : {}),
+          meta: {
+            kind: 'denial',
+            ...(typeof message.meta.operation === 'string' ? { operation: message.meta.operation } : {}),
+            ...(typeof message.meta.target === 'string' ? { target: message.meta.target } : {}),
+          },
+        }
+      }
+      return { ...common, kind: 'system', text }
     }
     // 回合身份留在消息上：同一个成员的一次回答若被拆成几条，房间只留最后一条。
     const turnMeta = typeof message.turnId === 'string' && message.turnId !== ''

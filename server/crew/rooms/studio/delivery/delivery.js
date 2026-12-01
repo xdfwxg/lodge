@@ -78,6 +78,8 @@ export const buildDelivery = (room, messages = []) => {
         changedFiles: Array.isArray(message.meta?.changedFiles) ? message.meta.changedFiles : [],
         resultText: typeof message.meta?.resultText === 'string' ? message.meta.resultText : '',
         proof: message.meta?.proof !== null && typeof message.meta?.proof === 'object' ? message.meta.proof : null,
+        // 这一回合实际跑在什么边界里：平台事实，随结果交给结果卡。
+        grant: message.meta?.grant !== null && typeof message.meta?.grant === 'object' ? message.meta.grant : null,
         simulated: message.meta?.simulated === true,
       }))
     // 交付卡只认这一段最后一次交付的判定：重做前的退回和更早的 PASS 不进结论。
@@ -111,6 +113,16 @@ export const buildDelivery = (room, messages = []) => {
     }
   })
   const changedFiles = unique(stages.flatMap(stage => stage.changedFiles))
+  // 中途被边界挡住的动作：拒绝事实原话照抄，带回合身份；一处定义，卡片和记录共用。
+  const denials = messages
+    .filter(message => message.meta?.kind === 'denial')
+    .map(message => ({
+      id: message.id,
+      text: typeof message.text === 'string' ? message.text : '',
+      operation: message.meta?.operation ?? '',
+      target: message.meta?.target ?? '',
+      turnId: typeof message.turnId === 'string' ? message.turnId : null,
+    }))
   const visualMissing = messages.some(message => message.kind === 'verdict' && message.meta?.visualMissing === true)
   // 渲染图需要一双能看的眼睛；声明和实际看到分开记，不把声明当成已验证。
   const previews = Array.isArray(room.previews) ? room.previews : []
@@ -172,6 +184,7 @@ export const buildDelivery = (room, messages = []) => {
     ],
     stages,
     changedFiles,
+    denials,
     visualMissing,
     vision,
     openQuestions: typeof room.openQuestion === 'string' && room.openQuestion.trim() !== ''

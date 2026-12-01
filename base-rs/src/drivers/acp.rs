@@ -97,6 +97,8 @@ async fn turn(
     for (key, value) in profile.env {
         command.env(key, value.replace("{scratch}", &sandbox.scratch().display().to_string()));
     }
+    // 回合标记必须在打包请求之前落进 env：助手读的是命令上的那一份。
+    crate::sandbox::tag_turn(&mut command, &ctx.turn_id);
     let mut command = match sandbox.apply(command, Some(ctx.turn_id.as_str())) {
         Ok(command) => command,
         Err(reason) => {
@@ -107,7 +109,6 @@ async fn turn(
             ));
         }
     };
-    crate::sandbox::tag_turn(&mut command, &ctx.turn_id);
     #[cfg(windows)]
     crate::platform::hide_window(&mut command);
     let mut child = match command.spawn() {

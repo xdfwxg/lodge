@@ -74,6 +74,10 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("--mcp-gate") {
         std::process::exit(mcp_gate::run());
     }
+    // MXC 后端助手：在调用方的 stdio 上跑一个 workload，不碰 HTTP，也不进 tokio 运行时。
+    if args.get(1).map(String::as_str) == Some("--mxc-exec") {
+        std::process::exit(sandbox::mxc::exec_entry(&args[2..]));
+    }
     #[cfg(unix)]
     if args.get(1).map(String::as_str) == Some("--supervise") {
         supervise(&args[2..]);

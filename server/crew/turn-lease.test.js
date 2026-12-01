@@ -29,6 +29,8 @@ test('an executor lease is one object with tools, copy, mcp, budget and sandbox'
   assert.equal(lease.network, 'proxy')
   assert.ok(lease.budget.toolCalls > 0)
   assert.ok(lease.limits.processes > 0)
+  // 越界进时间线：工作室每一步都开着拒绝捕获，主持人席位不写结果、不需要。
+  assert.equal(lease.denials, true)
 })
 
 test('codex is strict too: its config lives in CODEX_HOME and the key comes from the base', () => {
@@ -69,6 +71,7 @@ test('a host seat has no tools, a read-only copy and the strict profile', () => 
   assert.equal(lease.work.copy, 'read-only')
   assert.equal(lease.profile, 'strict')
   assert.equal(lease.network, 'proxy')
+  assert.equal(lease.denials, undefined, '聊天室主持人席位不产出交付，不捕获越界')
 })
 
 test('a role closes with its own tools, not any submission', () => {
@@ -91,6 +94,7 @@ test('a misspelled lease is refused at construction, not silently weakened', () 
   assert.throws(() => assertLease({ ...base, approval: 'never' }), /approval/)
   assert.throws(() => assertLease({ ...base, profile: 'loose' }), /profile/)
   assert.throws(() => assertLease({ ...base, network: 'open' }), /network/)
+  assert.throws(() => assertLease({ ...base, denials: 'yes' }), /denials/)
   assert.throws(() => assertLease({ ...base, closure: { mode: 'required', tools: ['submit_other'] } }), /闭环工具/)
   assert.throws(() => assertLease({ ...base, closure: { mode: 'required', tools: [] } }), /闭环工具/)
   assert.throws(() => assertLease({ ...base, tools: { ...base.tools, native: 'read' } }), /tools\.native/)

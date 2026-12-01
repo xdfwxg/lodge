@@ -17,6 +17,22 @@ test('base notices stay system lines, not fake chat', () => {
   assert.match(stored.text, /Paused/)
 })
 
+test('a denial stays a system line and keeps what was blocked and the turn', () => {
+  const stored = projector.toStored('room-1', {
+    id: 'd1',
+    kind: 'notice',
+    role: 'agent',
+    text: '被运行限制挡住：试过读 /Users/x/.ssh/id_ed25519',
+    turnId: 'turn-9',
+    meta: { kind: 'denial', operation: 'file-read-data', target: '/Users/x/.ssh/id_ed25519' },
+  })
+  assert.equal(stored.kind, 'system')
+  assert.equal(stored.turnId, 'turn-9')
+  assert.equal(stored.meta.kind, 'denial')
+  assert.equal(stored.meta.operation, 'file-read-data')
+  assert.equal(stored.meta.target, '/Users/x/.ssh/id_ed25519')
+})
+
 test('empty trailing base messages never become empty chat bubbles', () => {
   assert.equal(projector.toStored('room-1', { id: 'm2', kind: 'text', role: 'bot', authorRef: 'bot-1', text: '' }), null)
   assert.equal(projector.toStored('room-1', { id: 'm3', kind: 'text', role: 'bot', authorRef: 'bot-1', text: '  ' }), null)

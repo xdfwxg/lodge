@@ -137,6 +137,8 @@ pub struct TurnSandbox {
     mach_register: Vec<String>,
     // 渲染器这类平台执行者需要整套 Mach 服务（Chrome 起不来）；普通回合只给最小集合。
     broad_mach: bool,
+    /// 拒绝捕获的日志标签；空表示这一回合不捕获。
+    denial_tag: Option<String>,
 }
 
 impl TurnSandbox {
@@ -270,6 +272,9 @@ impl TurnSandbox {
                 PathBuf::from("/etc"),
                 PathBuf::from("/private/var/db"),
                 PathBuf::from("/private/var/run"),
+                // macOS 的 /bin/sh 启动时要读 /var/select/sh（选哪个 shell）。
+                PathBuf::from("/private/var/select"),
+                PathBuf::from("/var/select"),
                 PathBuf::from("/dev"),
             ];
             roots.extend(path_forms(&work));
@@ -333,6 +338,7 @@ impl TurnSandbox {
             unix_bind: Vec::new(),
             mach_register: Vec::new(),
             broad_mach: false,
+            denial_tag: None,
         })
     }
 
@@ -402,6 +408,15 @@ impl TurnSandbox {
         self.broad_mach
     }
 
+    /// 打开这一回合的拒绝捕获；标签只进规则和日志，不进界面。
+    pub fn enable_denials(&mut self, tag: String) {
+        self.denial_tag = Some(tag);
+    }
+
+    pub fn denial_tag(&self) -> Option<&str> {
+        self.denial_tag.as_deref()
+    }
+
     pub fn allow_mach_register(mut self, prefixes: &[String]) -> Self {
         for prefix in prefixes {
             if !self.mach_register.contains(prefix) {
@@ -448,6 +463,10 @@ impl TurnSandbox {
             "network": network,
             "read": if self.strict { "allowlist" } else { "deny-list" },
             "limits": { "fileBytes": self.file_bytes, "processes": self.processes },
+            "backend": crate::sandbox::backend(),
+            "capabilities": {
+                "gaps": crate::sandbox::capability::gaps(if self.strict { "strict" } else { "standard" }),
+            },
             "sandbox": if crate::sandbox::enabled() { "on" } else { "off" },
         })
     }
@@ -989,6 +1008,7 @@ mod tests {
             plan.mach_register(),
             plan.late_allow_ancestors(),
             plan.broad_mach(),
+            plan.denial_tag(),
         );
         assert!(profile.contains("(remote ip \"localhost:8899\")"), "代理档照旧只开代理");
         assert!(profile.contains("(remote ip \"localhost:8799\")"), "基座端口也要能连回");
@@ -1085,6 +1105,7 @@ mod tests {
                 plan.mach_register(),
                 plan.late_allow_ancestors(),
                 plan.broad_mach(),
+                plan.denial_tag(),
             ),
         )
         .unwrap();
@@ -1196,6 +1217,7 @@ mod tests {
                 plan.mach_register(),
                 plan.late_allow_ancestors(),
                 plan.broad_mach(),
+                plan.denial_tag(),
             ),
         )
         .unwrap();
@@ -1313,6 +1335,7 @@ mod tests {
                 plan.mach_register(),
                 plan.late_allow_ancestors(),
                 plan.broad_mach(),
+                plan.denial_tag(),
             ),
         )
         .unwrap();

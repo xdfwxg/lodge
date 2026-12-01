@@ -367,7 +367,12 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             // 它在基座数据目录里；沙箱只放开这一份，其余仍读不到。
             session_home: Some(app.store.dir().join("engines").join(&bot_id)),
         }) {
-            Ok(sandbox) => Some(sandbox),
+            Ok(mut sandbox) => {
+                if crate::model::lease_denials(&settings) && cfg!(target_os = "macos") {
+                    sandbox.enable_denials(format!("lodge-deny-{turn_id}"));
+                }
+                Some(sandbox)
+            }
             Err(reason) => {
                 settle(
                     &app.turns,

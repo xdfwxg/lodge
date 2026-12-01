@@ -14,6 +14,9 @@ mod plan;
 pub(crate) mod win_plan;
 #[cfg(target_os = "macos")]
 mod seatbelt;
+pub(crate) mod mxc;
+pub mod capability;
+pub(crate) mod denial;
 #[cfg(windows)]
 pub mod windows;
 
@@ -78,6 +81,12 @@ pub fn scrub_env(command: &mut tokio::process::Command) {
 
 /// `/api/health` 的 box 字段：本机现在能不能给沙箱，不猜。
 pub fn state() -> &'static str {
+    if backend() == "mxc" {
+        if std::env::var("LODGE_SANDBOX").map(|value| value == "off").unwrap_or(false) {
+            return "off";
+        }
+        return if mxc::available() { "on" } else { "off" };
+    }
     #[cfg(target_os = "macos")]
     {
         if std::env::var("LODGE_SANDBOX").map(|value| value == "off").unwrap_or(false) {
@@ -92,6 +101,19 @@ pub fn state() -> &'static str {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         "off"
+    }
+}
+
+/// 后端选择：`LODGE_SANDBOX_BACKEND` 显式指定；没指定时按平台走老后端，
+/// 其它平台暂由 MXC 承接（探针阶段）。
+pub fn backend() -> &'static str {
+    match std::env::var("LODGE_SANDBOX_BACKEND").ok().as_deref() {
+        Some("mxc") => "mxc",
+        Some("seatbelt") if cfg!(target_os = "macos") => "seatbelt",
+        Some("windows") if cfg!(windows) => "windows",
+        _ if cfg!(target_os = "macos") => "seatbelt",
+        _ if cfg!(windows) => "windows",
+        _ => "mxc",
     }
 }
 
@@ -128,15 +150,9 @@ impl TurnSandbox {
         if !enabled() {
             return Ok(command);
         }
-        // 沙箱里的引擎目录：两个平台都用同一条环境变量指过去。
-        let engine_home = self
-            .engine_home()
-            .ok_or_else(|| "沙箱里的引擎目录没有建好".to_string())?;
-        command.env("PI_CODING_AGENT_DIR", engine_home);
-        // 临时目录也归这一回合：CLI 用 os.tmpdir() 时不能落到 /tmp（那里不在声明的根里，
-        // 会被沙箱拦成 EPERM——真事：claude 在 /tmp/claude-501 建目录失败，回合直接废）。
-        for key in ["TMPDIR", "TMP", "TEMP"] {
-            command.env(key, self.scratch());
+        self.prepare_environment(&mut command)?;
+        if backend() == "mxc" {
+            return mxc::apply(self, command);
         }
         #[cfg(target_os = "macos")]
         {
@@ -158,30 +174,10 @@ impl TurnSandbox {
                     self.mach_register(),
                     self.late_allow_ancestors(),
                     self.broad_mach(),
+                    self.denial_tag(),
                 ),
             )
             .map_err(|error| format!("沙箱配置写不出来：{error}"))?;
-            // 只改引擎目录，不动 HOME：登录的密钥在系统钥匙串里，跟着 HOME 走会找不到。
-            // 严格档：HOME 换成回合里的一次性目录，工具缓存和配置都落在边界内。
-            if self.is_strict() {
-                let home = self.scratch().join("home");
-                let _ = std::fs::create_dir_all(home.join("Library"));
-                // 钥匙串客户端按 HOME 找 ~/Library/Keychains；假 HOME 里链回真实钥匙串（读白名单只放行这个目录）。
-                if let Some(real_home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
-                    let real = real_home.join("Library").join("Keychains");
-                    let link = home.join("Library").join("Keychains");
-                    if real.is_dir() && !link.exists() {
-                        let _ = std::os::unix::fs::symlink(&real, &link);
-                    }
-                }
-                command.env("HOME", &home);
-                // 严格档不读真实 HOME 里的 git 配置：给一份空配置，状态查询照常。
-                let gitconfig = self.scratch().join("gitconfig");
-                let _ = std::fs::write(&gitconfig, "");
-                command
-                    .env("GIT_CONFIG_GLOBAL", &gitconfig)
-                    .env("GIT_CONFIG_NOSYSTEM", "1");
-            }
             let mut wrapped = seatbelt::wrap(command, &profile);
             set_file_limit(&mut wrapped, self.file_bytes());
             return Ok(wrapped);
@@ -214,6 +210,42 @@ impl TurnSandbox {
             let _ = command;
             Err("这个平台还没有沙箱后端".to_string())
         }
+    }
+
+    /// 通用环境：引擎目录、临时目录、严格档的一次性 HOME。后端无关。
+    fn prepare_environment(&self, command: &mut Command) -> Result<(), String> {
+        let engine_home = self
+            .engine_home()
+            .ok_or_else(|| "沙箱里的引擎目录没有建好".to_string())?;
+        command.env("PI_CODING_AGENT_DIR", engine_home);
+        // 临时目录也归这一回合：CLI 用 os.tmpdir() 时不能落到 /tmp（那里不在声明的根里，
+        // 会被沙箱拦成 EPERM——真事：claude 在 /tmp/claude-501 建目录失败，回合直接废）。
+        for key in ["TMPDIR", "TMP", "TEMP"] {
+            command.env(key, self.scratch());
+        }
+        // 只改引擎目录，不动 HOME：登录的密钥在系统钥匙串里，跟着 HOME 走会找不到。
+        // 严格档：HOME 换成回合里的一次性目录，工具缓存和配置都落在边界内。
+        #[cfg(unix)]
+        if self.is_strict() {
+            let home = self.scratch().join("home");
+            let _ = std::fs::create_dir_all(home.join("Library"));
+            // 钥匙串客户端按 HOME 找 ~/Library/Keychains；假 HOME 里链回真实钥匙串（读白名单只放行这个目录）。
+            if let Some(real_home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
+                let real = real_home.join("Library").join("Keychains");
+                let link = home.join("Library").join("Keychains");
+                if real.is_dir() && !link.exists() {
+                    let _ = std::os::unix::fs::symlink(&real, &link);
+                }
+            }
+            command.env("HOME", &home);
+            // 严格档不读真实 HOME 里的 git 配置：给一份空配置，状态查询照常。
+            let gitconfig = self.scratch().join("gitconfig");
+            let _ = std::fs::write(&gitconfig, "");
+            command
+                .env("GIT_CONFIG_GLOBAL", &gitconfig)
+                .env("GIT_CONFIG_NOSYSTEM", "1");
+        }
+        Ok(())
     }
 }
 

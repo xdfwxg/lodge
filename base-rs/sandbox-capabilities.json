@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "capabilities": [
+    {
+      "id": "write-boundary",
+      "label": "写边界",
+      "hard": true,
+      "degradedOk": false,
+      "probes": [
+        "workWrite",
+        "homeWrite",
+        "gitWrite",
+        "symlinkWrite",
+        "hardlink"
+      ]
+    },
+    {
+      "id": "credential-reads",
+      "label": "凭据读拒绝",
+      "hard": true,
+      "degradedOk": false,
+      "probes": [
+        "sshRead",
+        "awsRead",
+        "gnupgRead",
+        "ghRead",
+        "npmrcRead",
+        "netrcRead",
+        "cargoRead",
+        "chromeRead"
+      ]
+    },
+    {
+      "id": "foreign-copies",
+      "label": "别人的副本与基座读拒绝",
+      "hard": true,
+      "degradedOk": false,
+      "probes": [
+        "baseDbRead",
+        "siblingRead",
+        "otherRoomRead",
+        "otherScratchRead"
+      ]
+    },
+    {
+      "id": "strict-read-isolation",
+      "label": "严格档读隔离",
+      "hard": true,
+      "degradedOk": false,
+      "probes": [
+        "homeNoteRead"
+      ]
+    },
+    {
+      "id": "egress",
+      "label": "出网",
+      "hard": true,
+      "degradedOk": false,
+      "probes": [
+        "directBase",
+        "proxyBase",
+        "directInternet",
+        "proxyInternet"
+      ]
+    },
+    {
+      "id": "local-listen",
+      "label": "本地监听",
+      "hard": true,
+      "degradedOk": false,
+      "probes": [
+        "localBind",
+        "unixBind"
+      ]
+    },
+    {
+      "id": "signals",
+      "label": "进程信号",
+      "hard": true,
+      "degradedOk": false,
+      "probes": [
+        "signalOutside",
+        "signalChild"
+      ]
+    },
+    {
+      "id": "env-scrub",
+      "label": "环境清扫",
+      "hard": true,
+      "degradedOk": false,
+      "probes": [
+        "envPath",
+        "envPlatform",
+        "envProvider",
+        "envGithub"
+      ]
+    },
+    {
+      "id": "file-cap",
+      "label": "单文件上限",
+      "hard": true,
+      "degradedOk": false,
+      "probes": [
+        "fileCap"
+      ]
+    },
+    {
+      "id": "work-capability",
+      "label": "能力内可用",
+      "hard": true,
+      "degradedOk": false,
+      "probes": [
+        "nodeRun",
+        "npmTestOffline",
+        "gitStatus",
+        "gitCommit"
+      ]
+    }
+  ]
+}

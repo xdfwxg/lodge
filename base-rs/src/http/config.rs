@@ -17,6 +17,8 @@ pub async fn health(State(app): State<Arc<App>>) -> Json<Value> {
         // 房间能选哪些上网方式：旧基座没有这一项，房间就不能设“只连模型”。
         "network_modes": ["proxy", "model", "none"],
         "egress": if app.egress.is_some() { "proxy" } else { "off" },
+        // 沙箱能力三态：由基准算出、落盘；没有报告就是 null，不猜。
+        "sandbox_capabilities": crate::sandbox::capability::load(),
         // 自检结果：ok=false 时新回合会被拒绝，原因在 problems 里。
         "self_check": app.self_check.to_json(),
         "egress_blocked": app

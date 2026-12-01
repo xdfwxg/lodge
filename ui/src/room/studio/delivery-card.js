@@ -87,7 +87,20 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
   const verdicts = stages.flatMap(stage => stage.verdicts ?? [])
   // 结果卡只重复最后一轮交付的检查：前面各步在自己的判定卡里已经说过。
   const deliveredStage = [...stages].reverse().find(stage => (stage.verdicts ?? []).length > 0)
+    ?? [...stages].reverse().find(stage => (stage.results ?? []).length > 0)
   const deliveredChecks = uniqueChecksOf(deliveredStage?.verdicts ?? [])
+  // 这一轮实际跑在什么限制里：结果卡只说用户能感知的三件事。
+  const deliveredGrant = (deliveredStage?.results ?? []).at(-1)?.grant ?? null
+  const grantGaps = Array.isArray(deliveredGrant?.capabilities?.gaps) ? deliveredGrant.capabilities.gaps : []
+  const boundaryText = deliveredGrant === null
+    ? ''
+    : `运行限制：${[
+      deliveredGrant.work === 'read-write' ? '只写这个包' : '只能读',
+      deliveredGrant.network === 'none' ? '不出网' : deliveredGrant.network === 'proxy' ? '只走代理' : '可出网',
+      ...(grantGaps.length > 0 ? [`${grantGaps.length} 项保护不完整`] : []),
+    ].join(' · ')}`
+  // 中途真被边界挡过什么：只列平台报上来的拒绝，不补。
+  const deliveredDenials = Array.isArray(delivery.denials) ? delivery.denials : []
   // 一个人只算一位；同一验收员的多次判定不能把“几位通过”抬高。
   const byAuthor = list => [...new Map(list.map(verdict => [
     verdict.authorId ?? verdict.id ?? '',
@@ -235,6 +248,13 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                 : '结果已交付'),
             h(ChecksLine, { checks: deliveredChecks }))
           : null,
+        boundaryText === '' ? null : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, boundaryText),
+        deliveredDenials.length === 0 ? null : h('details', { className: 'crew-fold' },
+          h('summary', null, `中途被运行限制挡住 ${deliveredDenials.length} 次`),
+          h('ul', null, deliveredDenials.map(fact => h('li', { key: fact.id }, fact.text)))),
+        grantGaps.length === 0 ? null : h('details', { className: 'crew-fold' },
+          h('summary', null, '哪些保护不完整'),
+          h('ul', null, grantGaps.map(gap => h('li', { key: gap.id ?? gap.label }, gap.label ?? gap.id)))),
         metrics === '' || hasPreview ? null : h('p', { className: 'crew-delivery-metrics' }, metrics),
         (() => {
           const vision = delivery.vision ?? null

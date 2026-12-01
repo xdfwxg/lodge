@@ -150,6 +150,7 @@ pub fn render(
     mach_register: &[String],
     late_allow_ancestors: &[PathBuf],
     broad_mach: bool,
+    denial_tag: Option<&str>,
 ) -> String {
     let network_rules = match network {
         Network::Proxy { port } => {
@@ -231,7 +232,7 @@ pub fn render(
         .map(|path| format!("(allow file-read* (literal \"{}\"))\n", escape(path)))
         .collect::<String>();
     let mach_rules = if broad_mach { MACH_RULES_BROAD } else { MACH_RULES_NARROW };
-    format!(
+    let profile = format!(
         "(version 1)\n\
          (deny default)\n\
          {BASE_RULES_HEAD}{mach_rules}{BASE_RULES_TAIL}\
@@ -244,7 +245,31 @@ pub fn render(
          {scratch_root_literal}\
          {scratch_allow_rules}\
          {late_allow_rules}{late_allow_ancestor_rules}",
-    )
+    );
+    match denial_tag {
+        Some(tag) => tag_denies(&profile, tag),
+        None => profile,
+    }
+}
+
+/// 给每条 deny 规则加上日志标签：Seatbelt 的拒绝事件会带上它，捕获器据此归属回合。
+/// 与 MXC 的做法相同（打标 + `log stream`），实现是我们的。
+fn tag_denies(profile: &str, tag: &str) -> String {
+    let modifier = format!(" (with message \"{}\")", tag.replace('\\', "\\\\").replace('"', "\\\""));
+    let mut out = String::with_capacity(profile.len() + 256);
+    for line in profile.split_inclusive('\n') {
+        let Some(rest) = line.strip_prefix("(deny ") else {
+            out.push_str(line);
+            continue;
+        };
+        let ops_end = rest.find(['(', ')', '\n']).unwrap_or(rest.len());
+        let ops = rest[..ops_end].trim_end();
+        out.push_str("(deny ");
+        out.push_str(ops);
+        out.push_str(&modifier);
+        out.push_str(&rest[ops.len()..]);
+    }
+    out
 }
 
 /// 把已经拼好的命令搬进 sandbox-exec：`sandbox-exec -f <规则> -- <原命令...>`。
@@ -307,6 +332,7 @@ mod tests {
             &[],
             &[],
             false,
+            None,
         )
     }
 
@@ -350,6 +376,7 @@ mod tests {
             &[],
             &[],
             false,
+            None,
         );
         let deny = text
             .find("(deny file-read* file-write* (subpath \"/tmp/base\"))")
@@ -388,6 +415,7 @@ mod tests {
             &[],
             &[],
             false,
+            None,
         );
         assert!(text.contains("(deny network-outbound)"));
         assert!(text.contains("(remote ip \"localhost:8899\")"));
@@ -419,6 +447,7 @@ mod tests {
             &[],
             &[],
             false,
+            None,
         );
         assert!(text.contains("(allow network-bind (local unix-socket (subpath \"/tmp/lodge-render\")))"));
         // 只放开 unix socket：TCP 监听仍然一律不许。
@@ -443,6 +472,7 @@ mod tests {
             &["com.google.Chrome.".to_string()],
             &[],
             false,
+            None,
         );
         assert!(text.contains("(allow mach-register (global-name-prefix \"com.google.Chrome.\"))"));
         assert!(!text.contains("(allow mach-register)"));
@@ -451,7 +481,7 @@ mod tests {
     #[test]
     fn quotes_and_backslashes_cannot_break_out_of_a_rule() {
         let odd = PathBuf::from("/tmp/we\"ird\\name");
-        let text = render(&[odd], &[], &[], &[], &[], &[], &[], &[], &Network::Open, &[], &[], &[], &[], false);
+        let text = render(&[odd], &[], &[], &[], &[], &[], &[], &[], &Network::Open, &[], &[], &[], &[], false, None);
         assert!(text.contains("we\\\"ird\\\\name"));
     }
 }

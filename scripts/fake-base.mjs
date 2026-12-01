@@ -8,6 +8,8 @@ const instances = {
       driverKind: 'claudeAgent',
       displayName: 'Claude',
       snapshot: { state: 'available', authenticated: true },
+      // 真基座会报这份事实；桌面壳启动时用它判断 CLI 有没有配好。
+      models: { default: 'fake-model', options: [] },
       login: { args: ['login'], command: 'claude' },
       capabilities: {},
     },

@@ -126,6 +126,62 @@ test('the delivery sheet shows goal, stages, verdicts and files', async () => {
   assert.match(text(tree), /在文件夹打开/)
 })
 
+test('the result card states the limits the work actually ran in', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      stages: [{
+        index: 0,
+        title: '实现',
+        state: 'passed',
+        results: [{
+          id: 'e1',
+          changedFiles: [],
+          grant: {
+            work: 'read-write',
+            network: 'none',
+            backend: 'mxc',
+            capabilities: { gaps: [{ id: 'strict-read-isolation', label: '严格档读隔离' }] },
+          },
+        }],
+        verdicts: [],
+        changedFiles: [],
+      }],
+      changedFiles: [],
+    },
+  }))
+  assert.match(text(tree), /运行限制：只写这个包 · 不出网 · 1 项保护不完整/)
+  assert.match(text(tree), /严格档读隔离/)
+  assert.equal(copyIssueOf(text(tree)), null)
+})
+
+test('the result card repeats what the boundary actually blocked', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      stages: [{
+        index: 0,
+        title: '实现',
+        state: 'passed',
+        results: [{ id: 'e1', changedFiles: [] }],
+        verdicts: [],
+        changedFiles: [],
+      }],
+      denials: [
+        { id: 'd1', text: '被运行限制挡住：试过读 /Users/x/.ssh/id_ed25519', operation: 'file-read-data', target: '/Users/x/.ssh/id_ed25519' },
+        { id: 'd2', text: '被运行限制挡住：试过写 /Users/x/another/notes.md', operation: 'file-write-data', target: '/Users/x/another/notes.md' },
+      ],
+      changedFiles: [],
+    },
+  }))
+  assert.match(text(tree), /中途被运行限制挡住 2 次/)
+  assert.match(text(tree), /试过读 \/Users\/x\/\.ssh\/id_ed25519/)
+  assert.match(text(tree), /试过写 \/Users\/x\/another\/notes\.md/)
+  assert.equal(copyIssueOf(text(tree)), null)
+})
+
 test('a delivered result offers a rewind entry only when the caller can rewind', async () => {
   const { DeliveryCard } = await load()
   const delivery = {

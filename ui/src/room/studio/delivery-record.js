@@ -45,6 +45,24 @@ const verdictRows = room => (room.messages ?? [])
     return `- ${stage}：${pass} · ${nameOf(room.members, message.authorId)}${text === '' ? '' : ` · ${text}`}${covered}`
   })
 
+// 交付记录里的运行限制：只写平台交回的事实，不重算、不补。
+const boundaryRows = room => (room.messages ?? [])
+  .filter(message => message.kind === 'evidence' && message.meta?.kind === 'result')
+  .flatMap(message => {
+    const grant = message.meta?.grant
+    if (grant === null || typeof grant !== 'object') return []
+    const parts = [grant.work === 'read-write' ? '只写这个包' : '只能读']
+    parts.push(grant.network === 'none' ? '不出网' : grant.network === 'proxy' ? '只走代理' : '可出网')
+    const gaps = Array.isArray(grant.capabilities?.gaps) ? grant.capabilities.gaps : []
+    if (gaps.length > 0) parts.push(`${gaps.length} 项保护不完整：${gaps.map(gap => gap.label ?? gap.id).join('、')}`)
+    return [`- 第 ${(message.meta?.stage ?? 0) + 1} 步：${parts.join(' · ')}`]
+  })
+
+// 越界事实：平台在回合里报上来的拒绝，原话照抄；没有就不写。
+const denialRows = room => (room.messages ?? [])
+  .filter(message => message.meta?.kind === 'denial')
+  .map(message => `- ${line(message.text)}`)
+
 const fileRows = room => {
   const files = new Set()
   for (const message of room.messages ?? []) {
@@ -75,6 +93,12 @@ export const deliveryRecord = room => {
     '## 验收',
     ...(verdictRows(room).length > 0 ? verdictRows(room) : ['- 没有验收结论']),
     '',
+    '## 运行限制',
+    ...(boundaryRows(room).length > 0 ? boundaryRows(room) : ['- 没有记录运行限制']),
+    '',
+    ...(denialRows(room).length > 0
+      ? ['## 越界', ...denialRows(room), '']
+      : []),
     '## 交付',
     ...(fileRows(room).length > 0 ? fileRows(room).map(file => `- ${file}`) : ['- 没有记录交付文件']),
     room.branch === undefined || room.branch === '' ? '' : `分支：${room.branch}`,

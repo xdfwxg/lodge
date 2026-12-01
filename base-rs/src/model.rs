@@ -125,6 +125,11 @@ pub fn lease_of(settings: &Value) -> &Value {
     settings.get("lease").unwrap_or(&Value::Null)
 }
 
+/// 这一回合要不要把沙箱拒绝读成房间事实（目前只有 macOS 有捕获器）。
+pub fn lease_denials(settings: &Value) -> bool {
+    lease_of(settings).get("denials").and_then(Value::as_bool).unwrap_or(false)
+}
+
 pub fn lease_contract_tools(settings: &Value) -> Vec<String> {
     string_list(lease_of(settings).get("tools").and_then(|tools| tools.get("contract")))
 }
@@ -166,6 +171,10 @@ pub fn lease_problem(settings: &Value) -> Option<String> {
             )
         })
         .or_else(|| tools_problem(lease.get("tools")))
+        .or_else(|| match lease.get("denials") {
+            None | Some(Value::Bool(_)) => None,
+            Some(other) => Some(format!("租约的 denials 只能是 true / false，收到 {other}")),
+        })
 }
 
 fn enum_problem(label: &str, value: Option<&Value>, allowed: &[&str]) -> Option<String> {
@@ -393,6 +402,7 @@ mod tests {
         assert!(lease_problem(&json!({ "lease": { "work": { "copy": "write" } } })).unwrap().contains("work.copy"));
         // 选择器写法错了不能静默丢弃：那等于少拦一个工具。
         assert!(lease_problem(&json!({ "lease": { "tools": { "deny": ["plain_name"] } } })).is_some());
+        assert!(lease_problem(&json!({ "lease": { "denials": "yes" } })).unwrap().contains("denials"));
         assert!(lease_problem(&json!({ "lease": { "tools": { "deny": ["mcp:agents"] } } })).is_some());
         assert!(lease_problem(&json!({ "lease": { "tools": { "native": [1] } } })).unwrap().contains("tools.native"));
     }

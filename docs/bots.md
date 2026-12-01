@@ -21,7 +21,7 @@
 **一、给边界**
 
 - 一回合一份租约（`server/crew/turn-lease.js`）：工具面、工作副本读写、MCP、预算、网络、审批、沙箱档位合成一个对象，构造时校验，拼错即失败。回合还可以声明要盯的目录（`settings.watch`）：基座每 1.5 秒把新增/修改/删除报成 `work.changed`，产品拿它唤醒看门狗；基座只报路径和类型。
-- 沙箱只约束副作用（`base-rs/src/sandbox/`）：写只允许自己的副本与临时目录，别人的副本、基座数据、凭据连读都拒绝，出网只走声明出口；立不起来就拒绝这一回合。
+- 沙箱只约束副作用（`base-rs/src/sandbox/`）：写只允许自己的副本与临时目录，别人的副本、基座数据、凭据连读都拒绝，出网只走声明出口；立不起来就拒绝这一回合。被挡住的动作是事实，不是沉默：这一回合的拒绝规则带标签，基座读本机沙箱日志，把文件、网络、执行上的越界写成一条带回合身份的消息（`sandbox/denial.rs`）；引擎启动时的系统探测不算越界，不进时间线。
 - 外部动作不禁止、先问人（`kernel/live/approvals.js`）：推送、安装、删除、发送走审批卡，规则只看副作用。**问人不挑引擎**：pi / ACP 走引擎自己的通道；没有原生通道的（claude / codex）由基座 MCP 网关在转发外部工具前走同一个审批端点，出口代理在连接离开机器前也问同一个端点；拒绝、问不通或超时都不执行。
 - 按步的形状批一次（`server/crew/approval-shape.js`）：批准一次，这一步同类动作放行并记账；换一类、换一步重问。卡片在按下前说清覆盖范围。
 - 角色决定“不做什么”，不决定“只能做什么”（`shared/role-definitions.js`、`tool-scope.js`）：规划师只读、执行官写、验收员只判——分工，不是能力裁剪。
@@ -74,6 +74,13 @@
 - **规则按最小集合给**：Mach 服务、sysctl、IOKit、IPC 都是显式名单，没有通配授权，剪贴板不在名单里；规则集对照 `anthropics/sandbox-runtime`（Apache-2.0，见 `third_party/sandbox-runtime-NOTICE.txt`）。唯一的例外是截图渲染器：Chrome 自己要一组私有 Mach 服务，它拿整套 mach-lookup、剪贴板仍挡；引擎回合没有这个例外。
 - **沙箱开没开是显式事实**：`box: off` 时工作室建房会被拒绝（“沙箱没有打开”），聊天室照常；不假装有边界。
 - **两道闸，两个问题**：基座管“这一刻这个动作能不能做”（按回合+目标缓存），产品管“这一步还问不问”（按步+类）；前者是授权，后者是提问策略，不是两份真相。
+## 沙箱：契约是我们的，门禁是探针，后端可替换
+
+- **契约是我们的租约**（`TurnInputs` / `TurnSandbox`），不是任何厂商的 JSON policy。厂商策略只是后端的缓存；换后端，契约不动。
+- **探针是门禁**。38 条攻击基准定义“能力”；`granted / degraded / unsupported` 挂在能力上，不挂在后端上。安装、升级或切换后端时跑一遍并把结果落盘，运行时只读这份事实；房间依赖的硬保证遇到 `unsupported` 就失败关闭，`degraded` 必须写清弱在哪一条。
+- **后端可替换**。`apply(Command)` 是唯一接缝：macOS 默认用 MXC 启动器 + `profileOverride`（规则仍是我们的），`LODGE_SANDBOX_BACKEND=seatbelt` 保留回退；Linux/Windows 走 MXC 时，Windows 的强制遥测必须在构建期移除，否则不发。
+- **复现包**随交付带上：canonical policy hash、厂商 schema 版本、探针套件版本与结果、backend、os_build、输出哈希，以及 rerun 命令。
+
 ## 分层
 
 - 业务逻辑只在 `server/crew/`；驱动差异在 `server/base.js`；共享契约在 `shared/`；界面在 `ui/src/`；依赖只向内。

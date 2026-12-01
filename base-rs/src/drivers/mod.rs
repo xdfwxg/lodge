@@ -25,6 +25,7 @@ use crate::model::{Lease, TurnOutcome, TurnUsage};
 use crate::state::App;
 use crate::store::{now, CardRow};
 use crate::turns::{settle, Decision};
+use crate::sandbox::denial::DenialWatch;
 
 // 驱动的工具活动与提交号：pi 和 claude 共用一份，活动消息的形状只写一次。
 pub(crate) fn step_of(name: &str, input: &str) -> Value {
@@ -251,6 +252,21 @@ pub fn spawn(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
 }
 
 async fn run_driver(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
+    // 越界事件：这一回合开着拒绝捕获时，先把日志流挂上，拒绝一出现就进时间线。
+    let watch = match ctx.sandbox.as_ref().and_then(|sandbox| sandbox.denial_tag()) {
+        Some(tag) => {
+            DenialWatch::start(
+                tag.to_string(),
+                crate::platform::home_dir().map(|path| path.display().to_string()).unwrap_or_default(),
+                app.clone(),
+                ctx.thread_id.clone(),
+                ctx.bot_id.clone(),
+                ctx.turn_id.clone(),
+            )
+            .await
+        }
+        None => None,
+    };
     match kind {
         DriverKind::Fake => fake::run(app, ctx).await,
         DriverKind::Pi => pi::run(app, ctx).await,
@@ -295,6 +311,9 @@ async fn run_driver(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
                 &TurnUsage::default(),
             );
         }
+    }
+    if let Some(watch) = watch {
+        watch.finish().await;
     }
 }
 

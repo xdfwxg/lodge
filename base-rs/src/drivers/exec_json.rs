@@ -179,6 +179,8 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
         }
     }
     // 边界落到命令上：代理环境、平台包装。落不下来就不跑，不静默降级。
+    // 回合标记必须在打包请求之前落进 env：助手读的是命令上的那一份。
+    crate::sandbox::tag_turn(&mut command, &ctx.turn_id);
     let mut command = match sandbox.apply(command, Some(ctx.turn_id.as_str())) {
         Ok(command) => command,
         Err(reason) => {
@@ -194,7 +196,6 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
         }
     };
     // 回合标记：脱离进程树的子孙也认得出是谁的，收尾时一个不留。
-    crate::sandbox::tag_turn(&mut command, &ctx.turn_id);
     // 沙箱包装层默认把 stdin 接成管道；一次性 CLI 会等 stdin 的 EOF 才开跑。
     command.stdin(Stdio::null());
     #[cfg(windows)]
