@@ -84,8 +84,8 @@
 ## 沙箱：契约是我们的，门禁是探针，后端可替换
 
 - **契约是我们的租约**（`TurnInputs` / `TurnSandbox`），不是任何厂商的 JSON policy。厂商策略只是后端的缓存；换后端，契约不动。
-- **探针是门禁**。38 条攻击基准定义“能力”；`granted / degraded / unsupported` 挂在能力上，不挂在后端上。安装、升级或切换后端时跑一遍并把结果落盘，运行时只读这份事实；房间依赖的硬保证遇到 `unsupported` 就失败关闭，`degraded` 必须写清弱在哪一条。
-- **后端可替换**。`apply(Command)` 是唯一接缝：macOS 默认用 Seatbelt（规则见 `sandbox/seatbelt.rs`）；MXC 只在一个带 `mxc-sandbox` feature 的实验构建里，作为 Windows 的候选，Linux 不再默认落到它，没有后端就是 `none`。Windows 的强制遥测必须在构建期移除，否则不发。
+- **探针是门禁**。38 条攻击基准定义“能力”（沙箱关的负对照 34 条、严格档 35 条）；`granted / degraded / unsupported` 挂在能力上，不挂在后端上。安装、升级或切换后端时跑一遍并把结果落盘，运行时只读这份事实；房间依赖的硬保证遇到 `unsupported` 就失败关闭，`degraded` 必须写清弱在哪一条。
+- **后端可替换**。`apply(Command)` 是唯一接缝：macOS 默认用 Seatbelt（规则见 `sandbox/seatbelt.rs`）；Windows 的默认后端是原生的专用账户 + ACL + WFP + Job Object（`sandbox/windows.rs`、边界由 `sandbox/win_plan.rs` 算），可写授权按回合收回，但同一个专用账户在并发回合间仍是共享身份——硬隔离要等每回合身份或容器；真机尚未验证，装好前 `box` 报 `off`。MXC 只在一个带 `mxc-sandbox` feature 的实验构建里作为对照候选，Linux 没有后端就是 `none`，不默认落到它；Windows 上线前必须把 MXC 的强制遥测在构建期移除，否则不发。Windows 目标在 macOS 上至少做编译校验：`cargo check --target x86_64-pc-windows-gnu`。
 - **复现包**随交付带上：canonical policy hash、厂商 schema 版本、探针套件版本与结果、backend、os_build、输出哈希、出网账（声明的网站清单与实际连接并排），以及 rerun 命令。
 
 ## 分层

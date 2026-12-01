@@ -17,7 +17,28 @@ mod seatbelt;
 #[cfg(feature = "mxc-sandbox")]
 pub(crate) mod mxc;
 pub mod capability;
+// 拒绝捕获靠 macOS 的统一日志（`log stream` + `sandbox-exec` 标记）；别的平台没有这条事实来源。
+#[cfg(target_os = "macos")]
 pub(crate) mod denial;
+#[cfg(not(target_os = "macos"))]
+pub(crate) mod denial {
+    /// 非 macOS 平台的空实现：没有统一日志可读，就不假装能捕获拒绝。
+    pub struct DenialWatch;
+    impl DenialWatch {
+        pub async fn start(
+            _tag: String,
+            _home: String,
+            _app: std::sync::Arc<crate::state::App>,
+            _thread_id: String,
+            _bot_id: String,
+            _turn_id: String,
+        ) -> Option<Self> {
+            None
+        }
+
+        pub async fn finish(self) {}
+    }
+}
 #[cfg(windows)]
 pub mod windows;
 
@@ -309,6 +330,7 @@ fn process_table() -> Option<Vec<(u32, u32, u64)>> {
     Some(rows)
 }
 
+#[cfg(unix)]
 pub fn descendant_pids(root: u32) -> Option<Vec<u32>> {
     use std::collections::HashMap;
     let rows = process_table()?;
@@ -449,6 +471,7 @@ pub fn kill_tagged(_tag: &str) -> usize {
 }
 
 /// 整棵树的常驻内存（字节）。macOS 没有 cgroup：配额只能按采样做，读不到就不猜。
+#[cfg(unix)]
 pub fn descendant_rss_bytes(root: u32) -> Option<u64> {
     let rows = process_table()?;
     let pids = descendant_pids_from(&rows, root);

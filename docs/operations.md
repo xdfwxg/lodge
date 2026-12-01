@@ -267,6 +267,15 @@ codex 的契约与真机冒烟：`node base-rs/codex-driver.test.mjs`（已进 `
 
 基座已经有 Windows 平台接缝：Job Object 收整棵进程树、`cmd` 作为执行 shell、按 PATHEXT 找 `pi`、用户目录看 `USERPROFILE`、临时目录和磁盘余量走 Windows API。**Windows 沙箱后端已经写进代码，但还没在真机上验证**：装好前 `/api/health` 的 `box` 如实报 `off`；装好后报 `on`，回合以专用账户运行，出网只走回环上的出口代理。
 
+写授权按回合走生命周期：`apply()` 把这一回合真正授予过的可写路径写进参数包，引导进程退出时收回（`icacls /remove:g`），基座在回合收尾还有一道兜底（helper 被外部停掉时 Drop 跑不到）。引擎目录和祖先目录上的读/执行授权是跨回合共享的只读授权，不在收回之列。已知限制：所有沙箱回合共用同一个专用账户，**并发回合之间仍是同一身份**；按回合收回只保证回合结束后不再留着写权限，硬隔离要等每回合身份或容器。
+
+在 macOS 上可以做的编译校验（不需要真机）：
+
+```bash
+rustup target add x86_64-pc-windows-gnu
+cargo check --manifest-path base-rs/Cargo.toml --target x86_64-pc-windows-gnu
+```
+
 先决条件：Windows 10/11 x64、Rust MSVC（rustup + Visual Studio Build Tools 的 C++ 组件）、Node 22+、git、已安装并登录的 `pi`（`pi auth check`）。
 
 安装沙箱（一次，管理员 PowerShell）：

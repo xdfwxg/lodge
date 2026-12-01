@@ -270,6 +270,12 @@ async fn run_driver(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
         }
         None => None,
     };
+    // 回合的写授权按这一回合收回；helper 被外部停掉时它自己的 Drop 跑不到，这里是第二道。
+    #[cfg(windows)]
+    let revoke_scratch = ctx
+        .sandbox
+        .as_ref()
+        .map(|sandbox| sandbox.scratch().to_path_buf());
     match kind {
         DriverKind::Fake => fake::run(app, ctx).await,
         DriverKind::Pi => pi::run(app, ctx).await,
@@ -314,6 +320,10 @@ async fn run_driver(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
                 &TurnUsage::default(),
             );
         }
+    }
+    #[cfg(windows)]
+    if let Some(scratch) = revoke_scratch.as_deref() {
+        crate::sandbox::windows::revoke_turn(scratch);
     }
     if let Some(watch) = watch {
         watch.finish().await;
@@ -787,6 +797,7 @@ pub(crate) fn watch_tree(
     let over_mem = flags.memory.clone();
     let over_disk = flags.disk.clone();
     let memory_detail = flags.memory_detail.clone();
+    let debug_memory = std::env::var("LODGE_DEBUG_MEMORY").ok().as_deref() == Some("1");
     tokio::spawn(async move {
         // 连续几拍数不出来才停：进程表最满的时候连 `ps` 都 fork 不出来；
         // 偶发一次读不到不该杀掉正常回合，一直读不到就是已经满了。
@@ -821,6 +832,14 @@ pub(crate) fn watch_tree(
             let Some((processes, memory, disk_low, disk)) = sample else {
                 continue;
             };
+            // 排障用：设了 LODGE_DEBUG_MEMORY=1 就把每拍的实测值写进基座日志（默认不写）。
+            if debug_memory {
+                eprintln!(
+                    "lodge-base-slice: memory {} MB · processes {}",
+                    memory.map(|bytes| bytes / (1024 * 1024)).unwrap_or(0),
+                    processes.unwrap_or(0),
+                );
+            }
             let too_many = match processes {
                 Some(count) => {
                     unreadable = 0;
