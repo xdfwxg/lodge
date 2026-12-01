@@ -30,8 +30,10 @@
 - **边界回执**：结果卡与下载的交付记录都带“运行限制：只写这个包 · 不出网 · N 项保护不完整”，缺项可展开；中途被边界挡过的动作也进回执（结果卡“中途被运行限制挡住 N 次”，交付记录“越界”一节），原话照抄，不重算。
 - **边界卡与计划时核对**：已实现（`shared/round-boundary.js`、`server/crew/rooms/studio/plan/apply-plan.js`、`ui/src/room/studio/boundary-card.js`）。方案落地时从计划推出每一步能写哪些文件，并把房间的读/出网与这台机器的保护检查（能力报告）一起存进轮次；界面在时间线最上方画一张边界卡（只写方案里的工作包 · 能读仓库 · 出网方式 · 本机保护状态），和回执读同一份事实。**报告明确说硬保证做不到时，方案不落地**，房间停在一条可读的原因上等人修机器；退回给规划师只会再撞一次，所以不走退回。**没检查过也不开跑**：`checked !== true` 同样停下并说清，不把“未知”当“没问题”。报告必须是这台机器的这个后端跑出来的：基座 health 只交出这一后端的报告或 null，产品不再各判一遍。
 - **首次启动的基准**：已实现。打包版首启时由主进程跑随包带上的同一套探针（`build/capability` → `resources/app/base-rs`，假引擎有可执行位），结果写到 `userData/sandbox-capability.json`，基座经 `LODGE_CAPABILITY_FILE` 只读；没有报告（或后端不符时基座交 null）、**探针套件版本变了、应用升级过**才跑；刚跑过没成功会等 12 小时再试，不在每次启动刷屏。开发态仍用 `npm run sandbox:capabilities`（`base-rs/serve.mjs` 指向 `.data/sandbox-capability.json`）。打包布局用同一份脚本实测过：从 `app/base-rs` 起探针、`app/server` 取客户端，36/36 + 负对照 34/34 + 严格档 35/35 全绿并写出报告。
-- **复现包**：已实现。回合 `grant` 带 `policyHash`（对语义边界做 SHA-256，不哈希渲染后的规则）、`osBuild`、探针报告的 `schema/version/hash/checked`；交付证据额外记每个交付文件的 `sha256`。**指纹齐不齐写在包里**：读不到、超过 8 MB、超过 200 个上限的文件分别进 `outputsSkipped` / `outputsOmitted`，`outputsComplete` 直接回答“这份包是不是全的”。结果卡详情里的「下载复现包」给出一份 JSON：房间/轮次、机器事实、每一回合的边界指纹、输出哈希、在交付副本里重跑的命令。
+- **复现包**：已实现。回合 `grant` 带 `policyHash`（对语义边界做 SHA-256，不哈希渲染后的规则）、`osBuild`、探针报告的 `schema/version/hash/checked`；交付证据额外记每个交付文件的 `sha256`。**出网账随回执和包走**：每回合 `grant.sites` 是声明的网站清单，digest 的 `egress` 是实际去过的远程主机（按主机汇总、拒绝也记），复现包把两者并排，结果卡用一句话说清“这轮只连过……”。**指纹齐不齐写在包里**：读不到、超过 8 MB、超过 200 个上限的文件分别进 `outputsSkipped` / `outputsOmitted`，`outputsComplete` 直接回答“这份包是不是全的”。结果卡详情里的「下载复现包」给出一份 JSON：房间/轮次、机器事实、每一回合的边界指纹、输出哈希、在交付副本里重跑的命令。
 - **权限等级**：已实现（`shared/trust-level.js`、`ui/src/room/studio/create.js`、`ui/src/room/permission-dialog.js`）。开房时只问一个“权限”：最稳 / 标准 / 放手，每个等级就是一组既有策略（默认标准 = 原来的默认）；权限对话框收成同一个等级选择，改过任意一项的房间以“自定义”打开，仍可逐项调整。等级不引入新语义，租约仍从同一组键推导——`server/crew/turn-lease.test.js` 断言等级与逐项设置得到同一份租约。
+- **审批的等待有上界**：基座给每个回合记下墙上截止时刻，审批端点的等待取 `min(人的窗口, 回合剩余)`（至少 500ms 让端点回话）；回合落终态（结束、失败、取消）时，还在等这个回合回答的卡立刻按拒绝收口。引擎不会再为一个已经不在的回合等十分钟，也不会在验收的 5 分钟预算里被一张卡拖死。
+- **出网清单**：已实现（`shared/egress-scope.js`、`server/crew/turn-lease.js`、`base-rs/src/egress.rs`）。房间等级把“能去哪些网站”物化成一份平台维护的清单（包源与代码托管；最稳 = 只连模型；验收员永远只连模型），随租约写进这一回合的 `lease.sites`。基座开局时记下，出口代理只认“模型主机 + 这份清单”：不在清单里的连接当场拒绝，并把拒绝作为事实写进时间线（`network-outbound host:port`），运行中不再逐条询问。边界卡从“只走代理”变成“能去 N 个开发网站”，展开列出具体主机。改清单是显式的边界编辑：拒绝旁边一个动作「允许这个网站并重试这一步」，写一句理由，网站进这间房的清单和边界历史（卡上能查“边界改过几次、为什么”），下一回合的租约才带上它。
 - **本机证明**：已实现（`ui/src/room/sandbox-check-dialog.js`）。房间菜单「检查这台机器的沙箱」打开一张清单：严格档的每条保护逐条显示“有 / 有折扣 / 做不到”，并写清检查时间；数据就是基座 health 带出的同一份能力报告，和 `npm run sandbox:capabilities` 的产物同源。没有报告（或报告来自别的后端）就如实说“还没检查过”，不假装全绿。
 - **越界事件的噪音边界**：真实引擎启动时会摸 `~/Library/Preferences`、`~/Library/Caches`、`$TMPDIR` 同级的系统缓存 `C`（Spotlight 的 `mds`）、卷根条目（`/.fseventsd`、`/mnt`）和 mDNS、元数据服务的 unix socket；这些是系统管道，不是用户的活数据，不进时间线。**写**这些位置仍然是真实越界，照报；用户数据、真实出网、进程执行照旧。网络目标的原始形态（`remote:*:64504`）也不直接上界面，措辞在 `shared/denial-copy.js` 里说成“连到端口 64504”。
 - **文案归属**：基座只交事实（操作、路径、能力状态）；房间里的越界措辞在 `shared/denial-copy.js`，能力标签与“哪条是硬保证”在 `shared/capability-guarantees.js`，都由文案门禁覆盖。
@@ -72,6 +74,7 @@
 | 5. 本机证明 | **已做**：房间菜单里的清单，逐条三态 + 检查时间；无报告时如实说没检查过 | `ui/src/room/sandbox-check-dialog.test.js`、`e2e/sandbox-check.spec.mjs` |
 | 6. 复现包 | **已做**：边界指纹/系统版本/探针报告指纹/输出哈希（含跳过与超限）/重跑命令压成一份 JSON | `base-rs/src/sandbox/plan.rs` 单测、`shared/repro-bundle.test.js`、`server/crew/rooms/studio/runtime/result.test.js` |
 | 7. 首次启动基准 | **已做**：打包版首启、升级、换套件版本时跑同一套探针并落盘 | `electron/capability-check.test.js`、`scripts/prepare-capability.mjs`、打包布局实测 |
+| 8. 出网清单 | **已做**：等级 → 平台维护的网站清单；租约携带、代理按清单拒绝、拒绝进时间线；边界卡列出站点 | `shared/egress-scope.test.js`、`server/crew/turn-lease.test.js`、`base-rs/sandbox-bench.test.mjs`、`base-rs/src/egress.rs` 单测、`ui/src/room/studio/boundary-card.test.js` |
 
 每步用现有门禁验收：`npm run check:sandbox`、`check:base`、`npm test`、`check:acceptance`。阶段内不新增沙箱机制，只把已有事实放到用户面前。
 

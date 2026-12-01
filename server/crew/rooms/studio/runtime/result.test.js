@@ -114,6 +114,25 @@ test('the delivered evidence records a content hash for each output file', async
   }
 })
 
+test('the delivered evidence carries the hosts the turn actually reached', async () => {
+  const ctx = setup({ entry: 'node ok.mjs', steps: [] })
+  try {
+    const egress = [
+      { host: 'api.deepseek.com', port: 443, verdict: 'allowed', count: 4 },
+      { host: 'example.com', port: 80, verdict: 'denied', count: 1 },
+    ]
+    await ctx.marker.markResultReady(ctx.room, 0, 't-egress', true, 'done', 'executor', null, { egress })
+    const evidence = ctx.messages.find(message => message.kind === 'evidence' && message.meta?.kind === 'result')
+    assert.deepEqual(evidence.meta.egress, egress)
+    // 没有记录就不写这个键，不补想象。
+    await ctx.marker.markResultReady(ctx.room, 0, 't-no-egress', true, 'done', 'executor')
+    const plain = ctx.messages.filter(message => message.kind === 'evidence' && message.meta?.kind === 'result').at(-1)
+    assert.equal(plain.meta.egress, undefined)
+  } finally {
+    rmSync(ctx.source, { recursive: true, force: true })
+  }
+})
+
 test('an output file too large to hash is reported as skipped, not dropped', async () => {
   const ctx = setup({ entry: 'node ok.mjs', steps: [] }, {
     changes: async () => ({ files: ['src/big.bin'], diff: 'diff', status: '' }),

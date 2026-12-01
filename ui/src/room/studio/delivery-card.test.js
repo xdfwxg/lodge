@@ -156,6 +156,56 @@ test('the result card states the limits the work actually ran in', async () => {
   assert.equal(copyIssueOf(text(tree)), null)
 })
 
+test('the result card says which hosts the round actually reached', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      stages: [{
+        index: 0,
+        title: '实现',
+        state: 'passed',
+        results: [{
+          id: 'e1',
+          changedFiles: [],
+          grant: { work: 'read-write', network: 'proxy', backend: 'seatbelt', capabilities: { gaps: [] } },
+          egress: [
+            { host: 'api.deepseek.com', port: 443, verdict: 'allowed', count: 12 },
+            { host: 'github.com', port: 443, verdict: 'allowed', count: 2 },
+            { host: 'example.com', port: 80, verdict: 'denied', count: 1 },
+          ],
+        }],
+        verdicts: [],
+        changedFiles: [],
+      }],
+      changedFiles: [],
+    },
+  }))
+  // 只报实际连上的主机；被拒绝的不是“连过”。
+  assert.match(text(tree), /这轮只连过 api\.deepseek\.com、github\.com/)
+  assert.doesNotMatch(text(tree), /这轮只连过[^]*example\.com/)
+  assert.equal(copyIssueOf(text(tree)), null)
+})
+
+test('a round with no recorded egress says nothing about hosts', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      stages: [{
+        index: 0,
+        title: '实现',
+        state: 'passed',
+        results: [{ id: 'e1', changedFiles: [], grant: { work: 'read-write', network: 'proxy', capabilities: { gaps: [] } } }],
+        verdicts: [],
+        changedFiles: [],
+      }],
+      changedFiles: [],
+    },
+  }))
+  assert.doesNotMatch(text(tree), /这轮只连过/)
+})
+
 test('the result card repeats what the boundary actually blocked', async () => {
   const { DeliveryCard } = await load()
   const tree = render(DeliveryCard({

@@ -156,6 +156,53 @@ pub fn lease_strict(settings: &Value) -> bool {
     }
 }
 
+/// 这一回合允许的额外网站（模型主机之外）：只认主机名，不认 URL / 端口 / 通配。
+/// 没有声明就是没有；产品在开工前把清单写进租约，运行中不再逐条询问。
+pub fn lease_sites(settings: &Value) -> Vec<String> {
+    const LIMIT: usize = 50;
+    let mut sites: Vec<String> = lease_of(settings)
+        .get("sites")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(|site| site.trim().trim_end_matches('.').to_ascii_lowercase())
+                .filter(|site| !site.is_empty())
+                .take(LIMIT)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    sites.retain(|site| seen.insert(site.clone()));
+    sites
+}
+
+fn sites_problem(sites: Option<&Value>) -> Option<String> {
+    let Some(value) = sites else { return None };
+    let Value::Array(items) = value else {
+        return Some("租约的 sites 只能写主机名数组".to_string());
+    };
+    if items.len() > 50 {
+        return Some("租约的 sites 至多 50 个主机名".to_string());
+    }
+    for item in items {
+        let Some(site) = item.as_str() else {
+            return Some("租约的 sites 只能写主机名".to_string());
+        };
+        let site = site.trim().trim_end_matches('.');
+        let valid = !site.is_empty()
+            && site.len() <= 253
+            && site.contains('.')
+            && site
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+        if !valid {
+            return Some(format!("租约的 site 不是主机名：{site}"));
+        }
+    }
+    None
+}
+
 /// 租约里基座认识的取值：写错就拒绝开局，不按默认值猜。
 /// 缺省/空串是“没声明”，走默认；非空却认不出，说明调用方和基座说的不是一种话。
 pub fn lease_problem(settings: &Value) -> Option<String> {
@@ -171,6 +218,7 @@ pub fn lease_problem(settings: &Value) -> Option<String> {
             )
         })
         .or_else(|| tools_problem(lease.get("tools")))
+        .or_else(|| sites_problem(lease.get("sites")))
         .or_else(|| match lease.get("denials") {
             None | Some(Value::Bool(_)) => None,
             Some(other) => Some(format!("租约的 denials 只能是 true / false，收到 {other}")),
@@ -382,6 +430,21 @@ mod tests {
         assert_eq!(nonsense.max_ms, DEFAULT_MAX_MS);
         assert_eq!(nonsense.idle_ms, DEFAULT_IDLE_MS);
         assert_eq!(nonsense.tool_ms, DEFAULT_TOOL_MS);
+    }
+
+    #[test]
+    fn the_round_sites_are_hostnames_only_and_bounded() {
+        let sites = lease_sites(&json!({ "lease": { "sites": ["GitHub.com.", "registry.npmjs.org", "github.com", ""] } }));
+        assert_eq!(sites, vec!["github.com".to_string(), "registry.npmjs.org".to_string()]);
+        assert!(lease_sites(&json!({})).is_empty());
+        // 主机名以外的东西一律拒绝开局：URL、端口、通配、空串。
+        for bad in ["https://github.com", "github.com:443", "*.github.com", "localhost", ""] {
+            assert!(
+                lease_problem(&json!({ "lease": { "sites": [bad] } })).is_some(),
+                "应当拒绝 {bad}"
+            );
+        }
+        assert_eq!(lease_problem(&json!({ "lease": { "sites": ["github.com"] } })), None);
     }
 
     #[test]

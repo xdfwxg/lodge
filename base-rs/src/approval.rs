@@ -79,20 +79,6 @@ pub fn ask(approval: &Approval, tool: &str, detail: &str) -> Verdict {
     post_decision(approval, body, wait())
 }
 
-/// 出口审批问的是主机和端口；拿到 allow 才转发这条连接。
-pub fn ask_egress(approval: &Approval, host: &str, port: u16, wait: Duration) -> Verdict {
-    let body = json!({
-        "threadId": &approval.thread_id,
-        "botId": &approval.bot_id,
-        "turnId": &approval.turn_id,
-        "tool": "egress",
-        "detail": format!("{host}:{port}"),
-        "host": host,
-        "port": port,
-    });
-    post_decision(approval, body, wait)
-}
-
 fn post_decision(approval: &Approval, body: Value, wait: Duration) -> Verdict {
     match post_json(&approval.url, &body, wait) {
         Some(answer) if answer.get("behavior").and_then(Value::as_str) == Some("allow") => Verdict::Allow,

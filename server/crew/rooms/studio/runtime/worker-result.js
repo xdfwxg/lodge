@@ -222,7 +222,10 @@ export const captureWorkerResult = async (deps) => {
       const key = `${stage}:${turnId}`
       if (target?.kind === 'deliverable' && target.state === STAGE_STATE.active && !state.resultRuns.has(key)) {
         state.resultRuns.add(key)
-        void markResultReady(room, stage, turnId, worked, turn?.reply ?? '', memberId ?? '', turn?.grant ?? null, { scope: assignment?.context?.repairScope ?? [] }).catch(error => {
+        void markResultReady(room, stage, turnId, worked, turn?.reply ?? '', memberId ?? '', turn?.grant ?? null, {
+          scope: assignment?.context?.repairScope ?? [],
+          egress: turn?.egress ?? null,
+        }).catch(error => {
           systemNotice({ store, roomId, text: '这一步的结果没能固定下来；待处理。', error })
         })
       }

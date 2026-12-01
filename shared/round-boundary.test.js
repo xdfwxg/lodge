@@ -48,11 +48,24 @@ test('the boundary states what this round can touch and carries the machine fact
   assert.deepEqual(boundary.steps.map(step => step.files), [['src/a.js', 'src/b.js'], ['README.md'], []])
   assert.equal(boundary.reads, 'repo')
   assert.equal(boundary.network, 'model')
+  // 只连模型的房间没有额外网站。
+  assert.deepEqual(boundary.sites, [])
   assert.equal(boundary.checked, true)
   assert.equal(boundary.profile, 'strict')
   assert.equal(boundary.gaps.length, 1)
-  // 没声明策略的房间走保守默认：模型 + 允许的网站。
-  assert.equal(boundaryOf({ plan, room: {}, facts }).network, 'proxy')
+  // 没声明策略的房间走保守默认：模型 + 允许的网站（平台维护的开发网站清单）。
+  const fallback = boundaryOf({ plan, room: {}, facts })
+  assert.equal(fallback.network, 'proxy')
+  assert.ok(fallback.sites.includes('registry.npmjs.org'))
+  assert.ok(fallback.sites.includes('github.com'))
+  // 房间改过的边界：网站进清单，理由进历史。
+  const amended = boundaryOf({
+    plan,
+    room: { policy: { network: 'proxy' }, egressSites: ['docs.example.com'], egressAmendments: [{ host: 'docs.example.com', reason: '要查 API', at: 7 }] },
+    facts,
+  })
+  assert.ok(amended.sites.includes('docs.example.com'))
+  assert.deepEqual(amended.amendments, [{ host: 'docs.example.com', reason: '要查 API', at: 7 }])
 })
 
 test('only hard guarantees the machine clearly cannot keep block the plan', () => {

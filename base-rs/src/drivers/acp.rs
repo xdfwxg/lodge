@@ -320,7 +320,7 @@ async fn turn(
             } else {
                 // 卡上的选择用选项名匹配；deny 或没人回答就是取消这一次调用。
                 let key = format!("acp-{request_id}");
-                let rx = prepare_ask(app, &key);
+                let rx = prepare_ask(app, &key, &ctx.turn_id);
                 let detail = params.to_string();
                 let asked = emit_question(app, ctx, &key, tool, &format!("允许 {tool} 吗？"), &detail, &labels);
                 if !asked {

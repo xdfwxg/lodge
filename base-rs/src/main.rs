@@ -13,6 +13,7 @@ mod http;
 mod mcp_gate;
 mod model;
 mod platform;
+mod redact;
 mod registration;
 mod render;
 mod sandbox;
@@ -177,14 +178,9 @@ async fn server(args: Vec<String>) {
     let (egress, egress_model) = if egress_mode == "off" {
         (None, None)
     } else {
-        // 非模型的出口先问基座（同一张卡、同一个端点）：模型主机自动放行，
-        // 其余主机在回合里逐条交给人决定；没有回合身份的连接仍按静态白名单。
-        let ask = egress::EgressAsk {
-            turns: turns.clone(),
-            url: format!("http://127.0.0.1:{approval_port}/api/approvals"),
-            wait: approval::wait(),
-        };
-        let proxy = match egress::start_at_with(egress::allowlist(), proxy_port, Some(ask)).await {
+        // 模型主机自动放行；其余主机只看这一回合的网站清单（开工前写进租约），
+        // 不在清单里当场拒绝，运行中不再逐条询问。没有回合身份的连接仍按静态白名单。
+        let proxy = match egress::start_at_with(egress::allowlist(), proxy_port, Some(turns.clone())).await {
             Ok(proxy) => proxy,
             Err(error) => {
                 eprintln!("lodge-base-slice: 出口代理起不来，拒绝启动: {error}");
@@ -198,7 +194,8 @@ async fn server(args: Vec<String>) {
             proxy.local_ports
         );
         // 只连模型的房间走第二个代理：只放行模型厂商，额外网站一律不认。
-        let model = match egress::start_at(egress::provider_allowlist(), model_port).await {
+        // 模型代理也接账本：模型主机的实际连接同样进这一回合的出网账。
+        let model = match egress::start_at_with(egress::provider_allowlist(), model_port, Some(turns.clone())).await {
             Ok(proxy) => proxy,
             Err(error) => {
                 eprintln!("lodge-base-slice: 模型出口代理起不来，拒绝启动: {error}");

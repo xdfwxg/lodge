@@ -36,6 +36,20 @@ test('a delivered result carries the boundary it actually ran in', () => {
   assert.deepEqual(delivery.stages[1].results[0].grant, grant)
 })
 
+test('a result carries the hosts the round actually reached', () => {
+  const egress = [
+    { host: 'api.deepseek.com', port: 443, verdict: 'allowed', count: 9 },
+    { host: 'example.com', port: 80, verdict: 'denied', count: 1 },
+  ]
+  const withEgress = messages.map(message => (
+    message.id === 'e1' ? { ...message, meta: { ...message.meta, egress } } : message
+  ))
+  const delivery = buildDelivery(room(), withEgress)
+  assert.deepEqual(delivery.stages[1].results[0].egress, egress)
+  // 没有记录就是空，不补想象。
+  assert.deepEqual(buildDelivery(room(), messages).stages[1].results[0].egress, [])
+})
+
 test('a result carries its turn and output hashes for the repro bundle', () => {
   const facts = messages.map(message => (
     message.id === 'e1'

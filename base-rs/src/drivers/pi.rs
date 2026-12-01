@@ -820,7 +820,7 @@ async fn pi_ask(app: &App, ctx: &DriverContext, frame: &Value, child: &mut tokio
         .chars()
         .take(8000)
         .collect::<String>();
-    let rx = prepare_ask(app, &request_id);
+    let rx = prepare_ask(app, &request_id, &ctx.turn_id);
     if !emit_question(app, ctx, &request_id, &tool, &question, &detail, &options) {
         app.turns.drop_card(&request_id);
         return PiAsk::StorageFailed;

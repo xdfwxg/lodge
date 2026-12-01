@@ -668,7 +668,11 @@ async fn read_codex_stream(
             return;
         }
         let line = match tokio::time::timeout_at(clock.wait_until(), lines.next_line()).await {
-            Ok(Ok(Some(line))) => line,
+            Ok(Ok(Some(line))) => {
+                // 原始行进回执尾部（脱敏在基座一处做）：引擎挂住时能看到它最后在说什么。
+                app.turns.note_output(&ctx.turn_id, "stdout", &line);
+                line
+            }
             Ok(Ok(None)) => break,
             Ok(Err(error)) => {
                 let reason = format!("{} 输出中断：{error}", profile.display);
@@ -818,7 +822,11 @@ async fn read_claude_stream(
             return;
         }
         let line = match tokio::time::timeout_at(clock.wait_until(), lines.next_line()).await {
-            Ok(Ok(Some(line))) => line,
+            Ok(Ok(Some(line))) => {
+                // 原始行进回执尾部（脱敏在基座一处做）：引擎挂住时能看到它最后在说什么。
+                app.turns.note_output(&ctx.turn_id, "stdout", &line);
+                line
+            }
             Ok(Ok(None)) => break,
             Ok(Err(error)) => {
                 let reason = format!("{} 输出中断：{error}", profile.id);

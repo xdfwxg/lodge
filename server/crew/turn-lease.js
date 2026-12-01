@@ -16,6 +16,7 @@ const budgetFor = member => (
   member?.roleKind === 'verifier' || member?.role === 'verifier' ? VERIFIER_BUDGET : TURN_BUDGET
 )
 import { approvalOf, networkModeOf } from '../../shared/room-policy.js'
+import { SITE_LIMIT, normalizeSites, sitesOf } from '../../shared/egress-scope.js'
 
 // 一回合的完整授权只有一个对象：工具面、副本读写、MCP、预算、档位、网络、审批。
 // 适配层只做透传；新增一条声明只改这里，不会在某个白名单里被悄悄丢掉。
@@ -73,7 +74,23 @@ export const assertLease = lease => {
   if (!Number.isFinite(lease.budget?.toolCalls) || !Number.isFinite(lease.budget?.maxMs)) {
     throw new Error('租约的 budget 要写 toolCalls 和 maxMs')
   }
+  if (lease.sites !== undefined) {
+    if (!Array.isArray(lease.sites) || lease.sites.length > SITE_LIMIT) {
+      throw new Error(`租约的 sites 必须是至多 ${SITE_LIMIT} 个主机名的数组`)
+    }
+    for (const site of lease.sites) {
+      if (normalizeSites([site])[0] !== site) throw new Error(`租约的 site 不是主机名：${site}`)
+    }
+  }
   return lease
+}
+
+const sitesFor = (member, policy, room) => {
+  const role = member?.roleKind ?? member?.role
+  const base = sitesOf(policy, { role })
+  if (role === 'verifier') return base
+  const extra = room === null || room === undefined ? [] : normalizeSites(room.egressSites)
+  return normalizeSites([...base, ...extra])
 }
 
 export const turnLeaseFor = ({
@@ -83,6 +100,7 @@ export const turnLeaseFor = ({
   grants = [],
   roomTools = [],
   contractTools = [],
+  room = null,
 }) => {
   const closureTools = closureToolsOf(member?.roleKind ?? member?.role)
   return assertLease({
@@ -112,6 +130,9 @@ export const turnLeaseFor = ({
   profile: 'strict',
   limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
   network: policy === null ? 'proxy' : networkModeOf(policy),
+  // 允许的网站：平台按房间等级给出，再加上这间房显式加过的网站；
+  // 验收员只连模型，没有额外网站（边界放宽也不改它的只读姿态）。
+  sites: sitesFor(member, policy, room),
   // 越界进时间线：工作室每一步都把被边界挡住的动作报上来，归到这一回合。
   denials: true,
   })
@@ -128,4 +149,6 @@ export const hostLease = ({ approval = 'ask', grants = [], roomTools = [] } = {}
   profile: 'strict',
   limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
   network: 'proxy',
+  // 主持人自己不需要额外网站：只连模型和已声明的本机端口。
+  sites: [],
 })

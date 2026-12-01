@@ -143,6 +143,13 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     if !started {
         return Err(StartError::Conflict("这一轮还在跑；先等它结束".to_string()));
     }
+    // 这一回合能去哪些网站：租约写好了就记下；没有就是空清单，模型主机之外一个也不放行。
+    app.turns.record_sites(&turn_id, crate::model::lease_sites(&settings));
+    // 墙上截止时刻：审批端点的等待不能超过它，回合结束时未答复的卡按拒绝收口。
+    app.turns.record_deadline(
+        &turn_id,
+        crate::store::now().max(0) as u64 + crate::model::budget_of(&settings).max_ms,
+    );
     if let Err(error) = app.store.start_turn(&thread_id, &bot_id, &turn_id) {
         app.turns.cancel(&thread_id);
         return Err(StartError::Internal(error));
@@ -471,7 +478,9 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         Some(json!({ "mcpServers": wrapped }).to_string())
     };
     // 边界是这一回合的事实，先记进回合账本；落终态时随 digest 进证据。
-    if let Some(grant) = sandbox.as_ref().map(|sandbox| sandbox.grant()) {
+    if let Some(mut grant) = sandbox.as_ref().map(|sandbox| sandbox.grant()) {
+        // 这一回合声明的网站清单也是边界事实：复现包拿它对账“声明 vs 实际”。
+        grant["sites"] = json!(crate::model::lease_sites(&settings));
         app.turns.record_grant(&turn_id, grant);
     }
     // 回执里原样带回这一回合生效的租约：业务对照它就知道实际拿到了什么。

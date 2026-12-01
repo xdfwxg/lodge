@@ -1,6 +1,7 @@
 // 这一轮的边界：从计划和房间策略推出“能碰什么”，再把这台机器的保护检查结果附上。
 // 只归一化事实，不做决定；要不要开工由工作室的规划阶段判，界面只把同一份事实画出来。
 import { networkModeOf, roomPolicyOf } from './room-policy.js'
+import { roomSitesOf } from './egress-scope.js'
 
 const list = value => (Array.isArray(value) ? value : [])
 const clean = value => (typeof value === 'string' ? value.trim() : '')
@@ -37,6 +38,10 @@ export const boundaryOf = ({ plan = null, room = null, facts = null } = {}) => {
     reads: 'repo',
     // 房间策略只有两种：只连模型，或模型 + 允许的网站（都走代理）。
     network: networkModeOf(policy),
+    // 允许的网站是平台维护的清单，加上这间房显式改过的网站。
+    sites: roomSitesOf(room),
+    // 边界改过的历史（主机、理由、时间）：卡上能说清“为什么有它”。
+    amendments: Array.isArray(room?.egressAmendments) ? room.egressAmendments : [],
     checked: facts?.checked === true,
     backend: facts?.backend ?? null,
     profile: facts?.profile ?? 'strict',

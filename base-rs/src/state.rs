@@ -45,6 +45,8 @@ impl App {
                 std::process::exit(1);
             }
         };
+        // 出口代理只拿得到注册表：把总线接上，代理的拒绝才能进时间线。
+        turns.attach_events(events.clone());
         recover(&turns, &store, &events);
         crate::sandbox::clean_stale_scratch();
         sweep_engine_homes(&store);

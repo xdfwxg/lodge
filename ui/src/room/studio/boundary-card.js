@@ -1,13 +1,17 @@
 import { createElement as h } from 'react'
 
-const networkWord = network => (network === 'model' ? '只连模型' : '只走代理')
+const networkWord = (network, sites) => (network === 'model'
+  ? '只连模型'
+  : sites.length === 0 ? '只走代理' : `能去 ${sites.length} 个开发网站`)
 
 // 开工前的边界卡：这一轮能碰什么，这台机器的保护检查过没有。
 // 只画轮次里的同一份事实（`room.workRound.boundary`），不重算、不补。
 export function BoundaryCard({ boundary }) {
   if (boundary === null || boundary === undefined || typeof boundary !== 'object') return null
   const steps = Array.isArray(boundary.steps) ? boundary.steps : []
+  const sites = Array.isArray(boundary.sites) ? boundary.sites : []
   const gaps = Array.isArray(boundary.gaps) ? boundary.gaps : []
+  const amendments = Array.isArray(boundary.amendments) ? boundary.amendments : []
   const machine = boundary.checked !== true
     ? '这台机器的保护还没检查过'
     : gaps.length > 0 ? `${gaps.length} 项保护不完整` : '本机保护齐全'
@@ -15,7 +19,13 @@ export function BoundaryCard({ boundary }) {
     h('div', { className: 'studio-boundary-head' },
       h('span', { className: 'studio-boundary-kicker' }, '这一轮的边界'),
       h('span', { className: 'studio-boundary-machine', 'data-checked': boundary.checked === true }, machine)),
-    h('p', { className: 'studio-boundary-line' }, `只写方案里的工作包 · 能读仓库 · ${networkWord(boundary.network)}`),
+    h('p', { className: 'studio-boundary-line' }, `只写方案里的工作包 · 能读仓库 · ${networkWord(boundary.network, sites)}`),
+    sites.length === 0
+      ? null
+      : h('details', { className: 'crew-fold' },
+        h('summary', null, '能去哪些网站'),
+        h('ul', { className: 'studio-boundary-sites' },
+          sites.map(site => h('li', { key: site }, site)))),
     steps.length === 0
       ? null
       : h('details', { className: 'crew-fold' },
@@ -26,6 +36,12 @@ export function BoundaryCard({ boundary }) {
             h('span', null, Array.isArray(step.files) && step.files.length > 0
               ? step.files.join('、')
               : '没有点名的文件'))))),
+    amendments.length === 0
+      ? null
+      : h('details', { className: 'crew-fold' },
+        h('summary', null, `边界改过 ${amendments.length} 次`),
+        h('ul', null, amendments.map((item, index) => h('li', { key: `${item.at ?? index}:${index}` },
+          `${item.host ?? ''}：${item.reason ?? ''}`)))),
     gaps.length === 0
       ? null
       : h('details', { className: 'crew-fold' },

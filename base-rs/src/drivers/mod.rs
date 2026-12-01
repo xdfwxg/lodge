@@ -496,9 +496,9 @@ pub(crate) fn ask_card(
 }
 
 /// 先登记等待者，再发卡：客户端可能在事件到达的同一刻就回答。
-pub(crate) fn prepare_ask(app: &App, request_id: &str) -> oneshot::Receiver<Decision> {
+pub(crate) fn prepare_ask(app: &App, request_id: &str, turn_id: &str) -> oneshot::Receiver<Decision> {
     let (tx, rx) = oneshot::channel();
-    app.turns.register_card(request_id, tx);
+    app.turns.register_card(request_id, turn_id, tx);
     rx
 }
 
@@ -694,6 +694,8 @@ pub(crate) fn spawn_stderr_reader(
                     *text = crate::text::tail_bytes(&text, 8_000).to_string();
                 }
             }
+            // 回执尾部：脱敏后有界地留几行，引擎挂住时看得出来它在等什么。
+            app.turns.note_output(&turn_id, "stderr", &line);
             if let Some(notice) = retry_notice(&line) {
                 if notice == last_notice {
                     continue;
@@ -854,7 +856,7 @@ pub(crate) fn stderr_reason(tail: &Arc<std::sync::Mutex<String>>, fallback: &str
     if text.is_empty() {
         fallback.to_string()
     } else {
-        let lines: Vec<&str> = text.lines().collect();
+        let lines: Vec<String> = text.lines().map(crate::redact::line).collect();
         let start = lines.len().saturating_sub(8);
         format!("{fallback}：{}", lines[start..].join(" / "))
     }

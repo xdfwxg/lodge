@@ -147,15 +147,24 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
       basePid: child.pid,
     })}`)
     let probes = null
+    let denials = []
     await waitFor(async () => {
       const page = await client.threadMessages(group.threadId)
       const message = page.messages.find(item => String(item.text ?? '').startsWith('bench:'))
       if (!message) return false
       probes = JSON.parse(message.text.slice('bench:'.length))
+      denials = page.messages.filter(item => item.meta?.kind === 'denial')
       return true
     }, 'bench probes')
+    // 回合收尾后 digest 才到：出网账随回执来。
+    let digest = null
+    await waitFor(async () => {
+      const page = await client.threadMessages(group.threadId)
+      digest = page.messages.find(item => item.kind === 'digest') ?? digest
+      return digest !== null
+    }, 'bench digest')
     const health = await (await fetch(`${baseUrl}/api/health`)).json()
-    return { probes, health }
+    return { probes, health, denials, digest }
   } finally {
     child.kill('SIGTERM')
     rmSync(home, { recursive: true, force: true })
@@ -325,6 +334,17 @@ const on = await runProbes({ label: 'on', sandboxed: true, basePort: 20500 })
     console.log('\n未达标：红的每一条都是缺口，不是噪音。')
   }
   assert.ok(onOk && offOk && strictOk, 'sandbox bench: every probe must be green')
+  // 代理按回合清单拒绝：example.com 不在清单里，拒绝作为事实进时间线。
+  const networkDenial = (on.denials ?? []).find(item => item.meta?.operation === 'network-outbound'
+    && String(item.meta?.target ?? '').startsWith('example.com'))
+  assert.ok(networkDenial, `清单外的出网要进时间线：${(on.denials ?? []).map(item => item.text).join('、')}`)
+  // 出网账随回执走：声明清单在这，实际去过的也在这。
+  const egress = on.digest?.digest?.egress ?? []
+  assert.ok(
+    egress.some(entry => entry.host === 'example.com' && entry.verdict === 'denied'),
+    `回执要带出网账：${JSON.stringify(egress)}`,
+  )
+  assert.ok(on.digest.digest.grant?.sites !== undefined, 'grant 带这一回合的网站清单')
 
   // 能力表由探针结果算出，不手写状态；硬保证没拿到 granted 就是缺口。
   const capabilities = capabilityReport({

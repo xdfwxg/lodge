@@ -10,6 +10,7 @@ import { leadMemberOf } from '../../room-members.js'
 import { systemNotice } from '../../notices.js'
 import { INTERNAL_PROMPT_MARKER } from '../../internal-prompts.js'
 import { openRoomFromIntent } from './lodge.js'
+import { siteOf } from '../../../../shared/egress-scope.js'
 
 // 一轮工作的动作：开新一轮、发消息、人拍板、结束和退回。
 export const createRoundActions = deps => {
@@ -344,6 +345,46 @@ export const createRoundActions = deps => {
     }),
 
     'resolve-merge': async ({ room }) => resolveMerge(room),
+
+    // 边界外的网站被拒绝后，人做一次决定：把它加进这间房的边界（带理由），下一回合的租约才带上它。
+    // 修改是持久的房间事实；重试由界面在同一动作里发起（复核没结论就再叫复核，其它按当前目标重试）。
+    'allow-site': async ({ room: input, readBody }) => {
+      const room = readRoom(input.id) ?? input
+      const body = await readBody()
+      const host = siteOf(body.host)
+      const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 200) : ''
+      if (host === '') return fail('invalid', '这不像一个网站地址')
+      if (reason === '') return fail('invalid', '写一句为什么要加它')
+      if (room.roomType !== 'studio') return fail('conflict', '只有工作室有这一步的边界')
+      const at = Date.now()
+      const amend = current => {
+        current.egressSites = [...new Set([...(Array.isArray(current.egressSites) ? current.egressSites : []), host])]
+        current.egressAmendments = [
+          ...(Array.isArray(current.egressAmendments) ? current.egressAmendments : []),
+          { host, reason, at },
+        ]
+        if (current.boundary !== null && typeof current.boundary === 'object') {
+          current.boundary.sites = [...new Set([...(Array.isArray(current.boundary.sites) ? current.boundary.sites : []), host])]
+          current.boundary.amendments = [
+            ...(Array.isArray(current.boundary.amendments) ? current.boundary.amendments : []),
+            { host, reason, at },
+          ]
+        }
+        return { events: [{ type: 'room.egress_amended', payload: { host, reason } }] }
+      }
+      // 有活动轮次时一次写回房间和这一轮的边界卡；没有轮次就只改房间（新轮次会重新推边界）。
+      const updated = (typeof updateRound === 'function' ? updateRound(room.id, amend) : null)
+        ?? store.updateRoom(room.id, amend)
+      if (updated === null) return fail('not_found', '没有这个房间')
+      appendMessage(room.id, {
+        kind: 'system',
+        text: `这间房的边界加上了 ${host}：${reason}`,
+        meta: { kind: 'egress_amended', host },
+      })
+      emit('room', store.readRoom(room.id) ?? updated)
+      return ok({ room: store.readRoom(room.id) ?? updated })
+    },
+
     rework: async ({ room, readBody }) => stages.rework(room, await readBody()),
     retry: async ({ room, readBody }) => stages.retry(room, await readBody()),
     rewind: async ({ room, readBody }) => stages.rewind(room, await readBody()),

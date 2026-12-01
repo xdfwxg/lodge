@@ -110,6 +110,7 @@ export const createBodySwap = ({ store, engine, emit }) => {
           policy,
           grants: spec.mcp,
           roomTools: roomToolsFor(member),
+          room,
         }),
         // 只点名引擎：模型由基座交给引擎自己决定。
         engine: instance.id,

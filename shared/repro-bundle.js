@@ -38,6 +38,7 @@ export const reproBundleOf = ({ room = null, delivery = null } = {}) => {
   const policies = []
   const outputs = []
   const outputsSkipped = []
+  const egress = []
   let outputsOmitted = 0
   const commands = []
   for (const stage of stages) {
@@ -53,6 +54,8 @@ export const reproBundleOf = ({ room = null, delivery = null } = {}) => {
           work: text(grant.work) || null,
           read: text(grant.read) || null,
           network: text(grant.network) || null,
+          // 这一回合声明的网站清单：和下面实际去过的对上，就是“声明 vs 实际”。
+          sites: Array.isArray(grant.sites) ? grant.sites.filter(site => typeof site === 'string') : [],
         })
       }
       for (const output of Array.isArray(result.outputs) ? result.outputs : []) {
@@ -65,6 +68,15 @@ export const reproBundleOf = ({ room = null, delivery = null } = {}) => {
       }
       for (const skipped of Array.isArray(result.outputsSkipped) ? result.outputsSkipped : []) {
         outputsSkipped.push({ stage: stage.index ?? null, path: text(skipped.path), reason: text(skipped.reason) })
+      }
+      for (const entry of Array.isArray(result.egress) ? result.egress : []) {
+        egress.push({
+          stage: stage.index ?? null,
+          host: text(entry.host),
+          port: Number.isFinite(entry.port) ? entry.port : null,
+          verdict: text(entry.verdict),
+          count: Number.isFinite(entry.count) ? entry.count : null,
+        })
       }
       if (Number.isFinite(result.outputsOmitted)) outputsOmitted += result.outputsOmitted
     }
@@ -91,6 +103,8 @@ export const reproBundleOf = ({ room = null, delivery = null } = {}) => {
     },
     machine: machineOf(latestGrantOf(stages)),
     policies,
+    // 实际去过的远程主机：和每一拍的 sites 并排，复现包能回答“它到底连过谁”。
+    egress,
     outputs,
     // 指纹齐不齐是复现包自己能回答的问题：跳过、超限都写在包里。
     outputsSkipped,

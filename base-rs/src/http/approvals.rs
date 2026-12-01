@@ -45,6 +45,15 @@ pub async fn ask(
     ask_for(app, body, crate::approval::WAIT).await
 }
 
+/// 这一回合还能等多久：审批的等待不能比回合本身活得久。
+/// 没记录（不是正在跑的回合）就按人的窗口；剩下不到半秒也要给端点一次回话的机会。
+fn wait_for_turn(app: &App, turn_id: &str, wait: Duration) -> Duration {
+    match app.turns.remaining_ms(turn_id) {
+        Some(remaining) => Duration::from_millis(remaining.min(wait.as_millis() as u64).max(500)),
+        None => wait,
+    }
+}
+
 /// 发卡并等一个答复：allow 才放行，deny / 超时 / 回合已经不在都按拒绝。
 pub(crate) async fn ask_for(
     app: Arc<App>,
@@ -80,7 +89,9 @@ pub(crate) async fn ask_for(
         _ => format!("允许 {tool} 吗？"),
     };
     let request_id = uuid::Uuid::new_v4().to_string();
-    let rx = prepare_ask(&app, &request_id);
+    let rx = prepare_ask(&app, &request_id, &turn_id);
+    // 等待有上界：回合结束前必须回话，不能拿人的十分钟窗口越过回合的墙上预算。
+    let wait = wait_for_turn(&app, &turn_id, wait);
     // 请求被中断（网关断开、基座收摊）时也要把这个等待者摘掉，不能留一张没人回答的卡。
     struct Cleanup<'a> {
         app: &'a App,
@@ -255,6 +266,51 @@ mod tests {
         ));
         let answer = handle.await.expect("join").expect("answer");
         assert_eq!(answer.0["behavior"], "allow");
+    }
+
+    #[tokio::test]
+    async fn an_approval_wait_is_bounded_by_the_turn_deadline() {
+        let app = app();
+        running(&app);
+        // 回合只剩 120ms：等答案不能拿人的十分钟窗口越过它。
+        app.turns.record_deadline("turn-1", crate::store::now().max(0) as u64 + 120);
+        let started = std::time::Instant::now();
+        let answer = ask_for(app.clone(), body("mcp__probe__ping"), crate::approval::WAIT)
+            .await
+            .expect("answer");
+        assert_eq!(answer.0["behavior"], "deny");
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "waited {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_turn_that_ends_wakes_a_pending_approval_at_once() {
+        let app = app();
+        running(&app);
+        let mut receiver = app.events.subscribe();
+        let handle = {
+            let app = app.clone();
+            tokio::spawn(async move { ask_for(app, body("mcp__probe__ping"), crate::approval::WAIT).await })
+        };
+        // 等卡真的发出来，再让回合结束。
+        loop {
+            let (_, frame) = receiver.recv().await.expect("event");
+            if frame["message"]["kind"] == "question" {
+                break;
+            }
+        }
+        let started = std::time::Instant::now();
+        assert!(app.turns.claim("thread-1", "turn-1"));
+        let answer = handle.await.expect("join").expect("answer");
+        assert_eq!(answer.0["behavior"], "deny");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "the pending card was not woken: {:?}",
+            started.elapsed()
+        );
     }
 
     #[tokio::test]

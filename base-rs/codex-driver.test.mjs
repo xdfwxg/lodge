@@ -260,7 +260,12 @@ try {
   await waitSince(from, list => list.some(message => message.kind === 'notice'
     && String(message.text).includes('codex 没有给出终态就退出了')
     && String(message.text).includes('connection reset before turn.completed')), 'no-terminal stderr reaches the terminal')
-  assert.equal((await digestSince(from)).digest.stopReason, 'failed')
+  const noTerminal = (await digestSince(from)).digest
+  assert.equal(noTerminal.stopReason, 'failed')
+  // 引擎自己的输出尾部随回执走：卡住时能直接看到最后几句话。
+  assert.ok(noTerminal.outputTail?.stderr?.some(line => line.includes('connection reset before turn.completed')),
+    'stderr tail rides in the digest')
+  assert.ok(noTerminal.outputTail?.stdout?.length > 0, 'stdout tail rides in the digest')
 
   // 8. 时间预算：静默回合到点停，终态写清原因，进程组收干净。
   from = (await messages()).length

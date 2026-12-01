@@ -199,6 +199,7 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
     answerDecision: (decisionId, optionId, text) => store.answerDecision(decisionId, optionId, text),
     readArtifact: readArtifact,
     retry: (stage, note) => store.retry(stage, note),
+    allowSite: (host, reason, stage) => store.allowSite(host, reason, stage),
     notice: text => store.notice(text),
     verify: stage => store.verify(stage),
     resumeChat: () => store.resumeChat(),

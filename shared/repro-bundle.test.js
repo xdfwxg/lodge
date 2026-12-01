@@ -9,6 +9,7 @@ const grant = (over = {}) => ({
   backend: 'seatbelt',
   osBuild: '24A335',
   policyHash: 'a'.repeat(64),
+  sites: ['github.com', 'registry.npmjs.org'],
   capabilities: { checked: true, schema: 1, version: 3, hash: 'b'.repeat(64), gaps: [] },
   ...over,
 })
@@ -25,7 +26,16 @@ const delivery = (over = {}) => ({
       index: 1,
       title: '实现',
       results: [
-        { id: 'e1', turnId: 'turn-1', grant: grant(), outputs: [{ path: 'src/a.js', bytes: 12, sha256: 'c'.repeat(64) }] },
+        {
+          id: 'e1',
+          turnId: 'turn-1',
+          grant: grant(),
+          outputs: [{ path: 'src/a.js', bytes: 12, sha256: 'c'.repeat(64) }],
+          egress: [
+            { host: 'github.com', port: 443, verdict: 'allowed', count: 2 },
+            { host: 'example.com', port: 80, verdict: 'denied', count: 1 },
+          ],
+        },
       ],
       verdicts: [{ checks: [{ command: 'npm test' }, { command: 'node tools/check.mjs' }] }],
       proof: { entry: 'npm test' },
@@ -53,7 +63,13 @@ test('the bundle copies the boundary and machine facts the platform already repo
     work: 'read-write',
     read: 'allowlist',
     network: 'proxy',
+    sites: ['github.com', 'registry.npmjs.org'],
   }])
+  // 实际去过的远程主机：和声明的清单并排。
+  assert.deepEqual(bundle.egress, [
+    { stage: 1, host: 'github.com', port: 443, verdict: 'allowed', count: 2 },
+    { stage: 1, host: 'example.com', port: 80, verdict: 'denied', count: 1 },
+  ])
   assert.deepEqual(bundle.outputs, [{ stage: 1, path: 'src/a.js', bytes: 12, sha256: 'c'.repeat(64) }])
   assert.deepEqual(bundle.outputsSkipped, [])
   assert.equal(bundle.outputsOmitted, 0)

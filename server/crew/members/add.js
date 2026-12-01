@@ -110,6 +110,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
       memberWorkspace = provider.addMember({ room, member: spec })
       incarnation = await bodies.incarnate({
         member: spec,
+        room,
         config: { engine: instance.id, scope: instance.capabilities?.scope, soul, spec: bodySpec, ...(policy === null ? {} : { policy }) },
         thread: {
           name: `${room.name} · ${name}`,

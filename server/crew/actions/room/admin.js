@@ -41,6 +41,7 @@ export const createAdminActions = deps => {
             policy,
             grants: Array.isArray(member.body?.spec?.mcp) ? member.body.spec.mcp : [],
             roomTools: roomToolsFor(member),
+            room,
           }),
         })
       } catch (error) {

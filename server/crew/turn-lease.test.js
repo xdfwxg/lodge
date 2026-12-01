@@ -68,9 +68,14 @@ test('a trust level derives exactly the lease the old settings did', () => {
   const careful = turnLeaseFor({ member: executor, engine: 'pi', scope: 'exact', policy: policyOfLevel('careful') })
   assert.equal(careful.approval, 'ask')
   assert.equal(careful.network, 'model')
+  const standard = turnLeaseFor({ member: executor, engine: 'pi', scope: 'exact', policy: policyOfLevel('standard') })
   const free = turnLeaseFor({ member: executor, engine: 'pi', scope: 'exact', policy: policyOfLevel('free') })
   assert.equal(free.approval, 'auto')
   assert.equal(free.network, 'proxy')
+  // 允许的网站是平台维护的清单：最稳没有，标准和放手都拿到同一份开发网站。
+  assert.deepEqual(careful.sites, [])
+  assert.ok(standard.sites.includes('registry.npmjs.org'))
+  assert.deepEqual(standard.sites, free.sites)
 })
 
 test('tool scoping reads the base-declared scope, not the engine name', () => {
@@ -101,6 +106,24 @@ test('a role closes with its own tools, not any submission', () => {
   assert.deepEqual(executorLease.closure, { mode: 'required', tools: ['submit_work'] })
   assert.deepEqual(verifierLease.closure, { mode: 'required', tools: ['submit_verdict'] })
   assert.deepEqual(hostLease().closure, { mode: 'none' })
+  // 验收员只连模型：没有额外网站，即使房间允许。
+  assert.deepEqual(verifierLease.sites, [])
+  assert.deepEqual(hostLease().sites, [])
+  // 执行官在默认策略下有平台维护的开发网站。
+  assert.ok(executorLease.sites.includes('github.com'))
+  // 房间显式加过的网站随租约走；验收员仍然没有额外网站。
+  const amended = turnLeaseFor({
+    member: executor,
+    policy: policyOfLevel('standard'),
+    room: { policy: policyOfLevel('standard'), egressSites: ['docs.example.com'] },
+  })
+  assert.ok(amended.sites.includes('docs.example.com'))
+  const amendedVerifier = turnLeaseFor({
+    member: { roleKind: 'verifier', permissions: { read: true, exec: true } },
+    policy: policyOfLevel('standard'),
+    room: { policy: policyOfLevel('standard'), egressSites: ['docs.example.com'] },
+  })
+  assert.deepEqual(amendedVerifier.sites, [])
 })
 
 test('a misspelled lease is refused at construction, not silently weakened', () => {
@@ -113,6 +136,10 @@ test('a misspelled lease is refused at construction, not silently weakened', () 
   assert.throws(() => assertLease({ ...base, closure: { mode: 'required', tools: ['submit_other'] } }), /闭环工具/)
   assert.throws(() => assertLease({ ...base, closure: { mode: 'required', tools: [] } }), /闭环工具/)
   assert.throws(() => assertLease({ ...base, tools: { ...base.tools, native: 'read' } }), /tools\.native/)
+  // 网站清单只认主机名；写 URL、端口、通配都当场拒绝，不能当成少了几个网站。
+  assert.throws(() => assertLease({ ...base, sites: ['https://github.com'] }), /site/)
+  assert.throws(() => assertLease({ ...base, sites: ['github.com:443'] }), /site/)
+  assert.throws(() => assertLease({ ...base, sites: 'github.com' }), /sites/)
 })
 
 

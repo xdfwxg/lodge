@@ -272,31 +272,7 @@ export const createLiveApprovals = ({
     // 只读研究是系统能力：读页面、网页搜索和抓取不需要执行权，也不逐次问人。
     // 其他外部动作仍按成员权限判断，再逐次确认。
     // 只读研究仍是系统能力，但成员至少要有读权限；空权限不能借它拿网络。
-    // 出口代理的卡：它问的是“这一回合能不能连这个主机”，不是某个工具。
-    // 由房间策略决定要不要问人；它不走成员权限表（那是一张工具表，认不出 egress）。
-    if (card.tool === 'egress') {
-      const host = typeof card.host === 'string' && card.host !== ''
-        ? card.host
-        : String(card.subtitle ?? card.detail ?? '').trim()
-      const external = { kind: 'network', label: '访问网络', target: host, summary: host, command: '' }
-      const policy = roomPolicyOf(room)
-      const cardSession = sessionRef ?? entry.members.get(memberId)?.sessionRef
-      const shapeStage = shapeStageOf(room)
-      if (policy.external === 'auto' || shapeAllows(room, shapeStage, 'network')) {
-        try {
-          const result = await engine.answerCard({ sessionRef: cardSession, requestId: card.requestId, behavior: 'allow' })
-          if (result?.ok === false) throw new Error(result.error ?? '房间没接受这次确认')
-          markCardAnswer(store, entry.roomId, card.requestId)
-          store.updateRoom(entry.roomId, current => ({
-            events: [{ type: 'approval.shape_allowed', payload: { stage: shapeStage, kind: 'network', memberId } }],
-          }))
-          refresh(entry, { force: true })
-          return
-        } catch {}
-      }
-      await holdForApproval(entry, memberId, card, external, cardSession)
-      return
-    }
+    // 出口不再出卡：能去哪些网站在开工前写进租约，代理按清单放行或当场拒绝。
     const research = member?.permissions?.read === true && canSkipApproval({ member, tool: card.tool })
     const allowed = research || decidePermission(member, card.action, {
       readOnly,

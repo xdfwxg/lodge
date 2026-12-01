@@ -129,6 +129,8 @@ const normalizeMessage = (raw, responderName) => {
         hookCoverage: digest.hookCoverage,
         // 平台实际落下去的边界：随回合事实一起进房间，复核员能看到它。
         ...(digest.grant === undefined ? {} : { grant: digest.grant }),
+        // 这一回合实际去过的远程主机（声明清单在 grant.sites 里）：交付凭它说清“只连过谁”。
+        ...(digest.egress === undefined ? {} : { egress: digest.egress }),
         // 回合回执：生效的租约、工具调用、判定提交。业务读这一份，不拼活动文本。
         ...(digest.receipt === undefined ? {} : { receipt: digest.receipt }),
       },

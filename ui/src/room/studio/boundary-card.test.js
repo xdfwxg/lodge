@@ -64,6 +64,7 @@ test('the boundary card states what this round can touch', async () => {
       ],
       reads: 'repo',
       network: 'proxy',
+      sites: ['registry.npmjs.org', 'github.com'],
       checked: true,
       gaps: [],
     },
@@ -71,7 +72,11 @@ test('the boundary card states what this round can touch', async () => {
   assert.match(text(tree), /这一轮的边界/)
   assert.match(text(tree), /只写方案里的工作包/)
   assert.match(text(tree), /能读仓库/)
-  assert.match(text(tree), /只走代理/)
+  // 网站清单是平台维护的具体主机，不是“只走代理”这种空话。
+  assert.match(text(tree), /能去 2 个开发网站/)
+  assert.match(text(tree), /能去哪些网站/)
+  assert.match(text(tree), /registry\.npmjs\.org/)
+  assert.match(text(tree), /github\.com/)
   assert.match(text(tree), /每一步能写什么/)
   assert.match(text(tree), /实现/)
   assert.match(text(tree), /src\/a\.js、src\/b\.js/)
@@ -114,4 +119,23 @@ test('a machine with gaps names the ones that are incomplete', async () => {
 test('no boundary means no card', async () => {
   const { BoundaryCard } = await load()
   assert.equal(BoundaryCard({ boundary: null }), null)
+})
+
+test('the card shows the amendments that widened this room boundary', async () => {
+  const { BoundaryCard } = await load()
+  const tree = render(BoundaryCard({
+    boundary: {
+      steps: [],
+      reads: 'repo',
+      network: 'proxy',
+      sites: ['github.com', 'docs.example.com'],
+      amendments: [{ host: 'docs.example.com', reason: '要查 API 文档', at: 7 }],
+      checked: true,
+      gaps: [],
+    },
+  }))
+  assert.match(text(tree), /能去 2 个开发网站/)
+  assert.match(text(tree), /边界改过 1 次/)
+  assert.match(text(tree), /docs\.example\.com：要查 API 文档/)
+  assert.equal(copyIssueOf(text(tree)), null)
 })

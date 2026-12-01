@@ -108,3 +108,35 @@ test('a handoff is the sender speaking to the next member', () => {
   assert.match(html, /@执行官/)
   assert.doesNotMatch(html, /data-chain="handoff"/)
 })
+
+test('a network denial offers the one boundary action while the room waits for a decision', () => {
+  const denial = {
+    id: 'd1',
+    kind: 'system',
+    ts: 2,
+    text: '被运行限制挡住：试过连到 example.com:80',
+    meta: { kind: 'denial', operation: 'network-outbound', target: 'example.com:80' },
+  }
+  const html = renderToStaticMarkup(renderStudioMessage({
+    room: {
+      id: 'room-1',
+      messages: [denial],
+      needsYou: { kind: 'blocked', stage: 1 },
+      stages: [{ title: '对齐', state: 'passed' }, { title: '实现', state: 'active' }],
+    },
+    byId: {},
+    message: denial,
+    timeline: {},
+    onAllowSite: () => {},
+  }))
+  assert.match(html, /允许 example\.com 并重试这一步/)
+  // 房间没有在等人时不出这个动作：它会把“改边界”说成“现在就能重试”。
+  const quiet = renderToStaticMarkup(renderStudioMessage({
+    room: { id: 'room-1', messages: [denial], stages: [{ title: '实现', state: 'active' }] },
+    byId: {},
+    message: denial,
+    timeline: {},
+    onAllowSite: () => {},
+  }))
+  assert.doesNotMatch(quiet, /并重试这一步/)
+})

@@ -1,17 +1,15 @@
-//! 最小出口代理：只放行白名单里的主机，其余一律 403 并记一笔。
+//! 最小出口代理：只放行模型主机和这一回合声明的网站，其余一律 403 并记一笔。
 //! 沙箱只管“能不能出网”，这里管“能去哪里”；两边一起才是完整的门。
+//! 运行中不再逐条询问：清单在开工前写进租约，代理只负责执行。
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{lookup_host, TcpListener, TcpStream};
-use tokio::sync::{Mutex, OnceCell};
 
-use crate::approval::{Approval, Verdict};
 use crate::turns::TurnRegistry;
 
 pub struct Egress {
@@ -23,65 +21,22 @@ pub struct Egress {
     pub local_ports: Vec<u16>,
 }
 
-/// 出口审批的去处：代理只知道主机和端口，连不连由 Lodge 决定。
-/// 模型主机不进审批；回环仍按声明过的端口走。
-#[derive(Clone)]
-pub struct EgressAsk {
-    pub turns: Arc<TurnRegistry>,
-    pub url: String,
-    pub wait: Duration,
-}
-
-/// 一台代理的审批状态：按（回合, 主机, 端口）只问一次；回合结束后条目作废。
-struct Gate {
-    ask: EgressAsk,
-    cells: Mutex<HashMap<(String, String, u16), Arc<OnceCell<Verdict>>>>,
-}
-
-impl Gate {
-    /// 有身份才问；身份对应的回合已经不在跑就返回 None（退回静态白名单）。
-    async fn decision(&self, turn_id: &str, host: &str, port: u16) -> Option<Verdict> {
-        let (thread, bot) = self.ask.turns.turn_of(turn_id)?;
-        // 主机名按同一份规范化做缓存键：大小写和末尾的点不制造第二次询问。
-        let host = host.trim_end_matches('.').to_ascii_lowercase();
-        let key = (turn_id.to_string(), host.clone(), port);
-        let cell = {
-            let mut cells = self.cells.lock().await;
-            // TTL 跟回合走：同一回合的主机批过就有效，换一步重新问。
-            cells.retain(|(turn, _, _), _| self.ask.turns.turn_of(turn).is_some());
-            cells
-                .entry(key)
-                .or_insert_with(|| Arc::new(OnceCell::new()))
-                .clone()
-        };
-        let url = self.ask.url.clone();
-        let wait = self.ask.wait;
-        let turn = turn_id.to_string();
-        let verdict = *cell
-            .get_or_init(|| async move {
-                let approval = Approval {
-                    url,
-                    thread_id: thread,
-                    bot_id: bot,
-                    turn_id: turn,
-                };
-                tokio::task::spawn_blocking(move || {
-                    crate::approval::ask_egress(&approval, &host, port, wait)
-                })
-                .await
-                .unwrap_or(Verdict::Unreachable)
-            })
-            .await;
-        Some(verdict)
-    }
+/// 这一回合能去哪些网站：模型主机之外只看租约里的清单。
+/// 没有回合身份（静态连接）就退回基座白名单；有身份但没有清单，一律拒绝。
+fn turn_allows(turns: &TurnRegistry, turn_id: &str, host: &str) -> Option<bool> {
+    let sites = turns.sites_of(turn_id)?;
+    Some(crate::egress::host_allowed(host, &sites))
 }
 
 struct Shared {
     policy: Policy,
-    /// 模型厂商主机：自动放行，不进审批（模型自己的出口代理也一样）。
+    /// 模型厂商主机：自动放行，永远不在这份清单之外。
     model_hosts: Vec<String>,
     blocked: Arc<AtomicU64>,
-    gate: Option<Arc<Gate>>,
+    /// 回合网站清单；没有它（静态代理）就只按基座白名单。
+    turns: Option<Arc<TurnRegistry>>,
+    /// 同一条连接只报一次：引擎重试不会把时间线刷满。
+    notified: std::sync::Mutex<HashSet<(String, String, u16)>>,
 }
 
 /// 出口白名单：远程按主机，回环按端口。
@@ -233,7 +188,7 @@ pub async fn start(policy: Policy) -> std::io::Result<Egress> {
     start_at(policy, 0).await
 }
 
-/// 没有审批去处的代理：模型出口代理和单测用它，白名单之外照旧拒绝。
+/// 没有回合身份的代理：模型出口代理和单测用它，白名单之外照旧拒绝。
 pub async fn start_at(policy: Policy, port: u16) -> std::io::Result<Egress> {
     start_at_with(policy, port, None).await
 }
@@ -243,7 +198,7 @@ pub async fn start_at(policy: Policy, port: u16) -> std::io::Result<Egress> {
 pub async fn start_at_with(
     policy: Policy,
     port: u16,
-    ask: Option<EgressAsk>,
+    turns: Option<Arc<TurnRegistry>>,
 ) -> std::io::Result<Egress> {
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
     let port = listener.local_addr()?.port();
@@ -252,12 +207,8 @@ pub async fn start_at_with(
         policy: policy.clone(),
         model_hosts: provider_allowlist().hosts,
         blocked: blocked.clone(),
-        gate: ask.map(|ask| {
-            Arc::new(Gate {
-                ask,
-                cells: Mutex::new(HashMap::new()),
-            })
-        }),
+        turns,
+        notified: std::sync::Mutex::new(HashSet::new()),
     });
     let loop_shared = shared.clone();
     tokio::spawn(async move {
@@ -326,32 +277,55 @@ async fn handle(mut client: TcpStream, shared: &Shared) {
     let turn_id = proxy_auth(&text);
     let remote = !is_loopback(&host);
     let model = remote && host_allowed(&host, &shared.model_hosts);
-    let mut approval_reason: Option<String> = None;
+    // 模型主机之外的远程主机逐条记：请求、结果、耗时。引擎挂住时，缺一条“结束”就是它卡在那条连接上。
+    let trace = remote && !model;
+    let turn = turn_id.as_deref().unwrap_or("-").to_string();
+    let started = std::time::Instant::now();
+    if trace {
+        eprintln!("lodge-base-slice: egress 请求 {host}:{port} turn={turn}");
+    }
+    let mut denial_reason: Option<String> = None;
+    let via = if trace && shared.turns.is_some() && turn_id.is_some() { "清单" } else { "静态" };
     let allowed = if remote && !model {
-        match (&shared.gate, turn_id.as_deref()) {
-            (Some(gate), Some(turn_id)) => match gate.decision(turn_id, &host, port).await {
-                Some(Verdict::Allow) => true,
-                Some(Verdict::Deny) => {
-                    approval_reason = Some(format!("这一步没有放行 {host}:{port}"));
+        match (shared.turns.as_deref(), turn_id.as_deref()) {
+            (Some(turns), Some(turn_id)) => match turn_allows(turns, turn_id, &host) {
+                Some(true) => true,
+                // 有身份但没有清单、或不在清单里：当场拒绝，不询问。
+                _ => {
+                    denial_reason = Some(format!("{host}:{port} 不在这一轮的网站清单里"));
                     false
                 }
-                Some(Verdict::Unreachable) => {
-                    approval_reason = Some(format!("审批没有接通，{host}:{port} 没有放行"));
-                    false
-                }
-                // 身份对应的回合已经结束：退回静态白名单，不拿旧身份开新口子。
-                None => target_allowed(&host, port, &shared.policy),
             },
+            // 没有回合身份：退回静态白名单，不拿旧身份开新口子。
             _ => target_allowed(&host, port, &shared.policy),
         }
     } else {
-        // 模型主机自动放行，不进审批；回环仍按声明过的端口。
+        // 模型主机自动放行；回环仍按声明过的端口。
         model || target_allowed(&host, port, &shared.policy)
     };
+    let elapsed = started.elapsed().as_millis();
+    // 回合账本：远程连接按主机汇总（模型主机也算），复现包用它对账“声明 vs 实际”。
+    if remote {
+        if let (Some(turns), Some(turn_id)) = (shared.turns.as_deref(), turn_id.as_deref()) {
+            turns.note_egress(turn_id, &host, port, if allowed { "allowed" } else { "denied" }, elapsed as u64);
+        }
+    }
     if !allowed {
         shared.blocked.fetch_add(1, Ordering::Relaxed);
-        if let Some(reason) = approval_reason {
-            eprintln!("lodge-base-slice: egress 拒绝 {host}:{port}：{reason}");
+        if let Some(reason) = denial_reason {
+            eprintln!("lodge-base-slice: egress 拒绝 {host}:{port} turn={turn} {elapsed}ms：{reason}");
+            // 拒绝进时间线：和沙箱拒绝同一种事实，只报一次。
+            if let (Some(turns), Some(turn_id)) = (shared.turns.as_deref(), turn_id.as_deref()) {
+                let key = (turn_id.to_string(), host.clone(), port);
+                let first = shared
+                    .notified
+                    .lock()
+                    .map(|mut set| set.insert(key))
+                    .unwrap_or(false);
+                if first {
+                    turns.emit_denial(turn_id, "network-outbound", &format!("{host}:{port}"));
+                }
+            }
             deny(client, &reason).await;
         } else if is_loopback(&host) {
             eprintln!("lodge-base-slice: egress 拦下本机回环 {host}:{port}");
@@ -361,10 +335,13 @@ async fn handle(mut client: TcpStream, shared: &Shared) {
             )
             .await;
         } else {
-            eprintln!("lodge-base-slice: egress 拦下 {host}:{port}");
+            eprintln!("lodge-base-slice: egress 拦下 {host}:{port} turn={turn}");
             deny(client, &format!("{host} 不在白名单里；需要就加 LODGE_EGRESS_ALLOW")).await;
         }
         return;
+    }
+    if trace {
+        eprintln!("lodge-base-slice: egress 放行 {host}:{port} turn={turn} {elapsed}ms（{via}）");
     }
     // 回环只走声明过的端口；远程名字先解析，解析结果碰到边界内地址就不连，
     // 再按解析出的地址连（不做二次解析，免得 DNS 归攻击者时被带回内网）。
@@ -400,6 +377,12 @@ async fn handle(mut client: TcpStream, shared: &Shared) {
         }
     };
     let Some(mut upstream) = upstream else {
+        if trace {
+            eprintln!(
+                "lodge-base-slice: egress 连不上 {host}:{port} turn={turn} {}ms",
+                started.elapsed().as_millis()
+            );
+        }
         let _ = client
             .write_all(b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
             .await;
@@ -433,6 +416,12 @@ async fn handle(mut client: TcpStream, shared: &Shared) {
         }
     }
     let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+    if trace {
+        eprintln!(
+            "lodge-base-slice: egress 结束 {host}:{port} turn={turn} {}ms",
+            started.elapsed().as_millis()
+        );
+    }
 }
 
 /// 代理 URL 里的用户名（turn id）。没有就退回白名单，不当成“问过了”。
@@ -646,176 +635,33 @@ mod tests {
         turns
     }
 
-    fn gate(port: u16, turns: Arc<TurnRegistry>, wait: Duration) -> Gate {
-        Gate {
-            ask: EgressAsk {
-                turns,
-                url: format!("http://127.0.0.1:{port}/api/approvals"),
-                wait,
-            },
-            cells: Mutex::new(HashMap::new()),
-        }
-    }
-
-    /// 假审批端点：记下请求体，按 mode 回答；mode=hang 时一直不回。
-    async fn fake_approval(
-        mode: &'static str,
-        counter: Arc<std::sync::atomic::AtomicUsize>,
-        bodies: Arc<std::sync::Mutex<Vec<String>>>,
-    ) -> u16 {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        tokio::spawn(async move {
-            loop {
-                let Ok((mut stream, _)) = listener.accept().await else { break };
-                let counter = counter.clone();
-                let bodies = bodies.clone();
-                tokio::spawn(async move {
-                    let request = read_request(&mut stream).await;
-                    counter.fetch_add(1, Ordering::SeqCst);
-                    if let Some(index) = request.find("\r\n\r\n") {
-                        bodies.lock().unwrap().push(request[index + 4..].to_string());
-                    }
-                    if mode == "hang" {
-                        tokio::time::sleep(Duration::from_secs(30)).await;
-                        return;
-                    }
-                    let behavior = if mode == "allow" { "allow" } else { "deny" };
-                    let body = format!("{{\"behavior\":\"{behavior}\"}}");
-                    let _ = stream
-                        .write_all(
-                            format!(
-                                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                                body.len()
-                            )
-                            .as_bytes(),
-                        )
-                        .await;
-                });
-            }
-        });
-        port
-    }
-
-    async fn read_request(stream: &mut TcpStream) -> String {
-        let mut buf = Vec::new();
-        let mut chunk = [0u8; 4096];
-        loop {
-            match stream.read(&mut chunk).await {
-                Ok(0) => break,
-                Ok(read) => buf.extend_from_slice(&chunk[..read]),
-                Err(_) => break,
-            }
-            if let Some(position) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
-                let head = String::from_utf8_lossy(&buf[..position]).to_ascii_lowercase();
-                let length = head
-                    .lines()
-                    .find_map(|line| line.strip_prefix("content-length:"))
-                    .and_then(|value| value.trim().parse::<usize>().ok())
-                    .unwrap_or(0);
-                if buf.len() >= position + 4 + length {
-                    break;
-                }
-            }
-        }
-        String::from_utf8_lossy(&buf).to_string()
-    }
-
-    fn fake() -> (Arc<std::sync::atomic::AtomicUsize>, Arc<std::sync::Mutex<Vec<String>>>) {
-        (
-            Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            Arc::new(std::sync::Mutex::new(Vec::new())),
-        )
-    }
-
     #[test]
-    fn the_proxy_identity_is_the_turn_id_and_is_stripped_before_forwarding() {
-        let head = "CONNECT example.com:443 HTTP/1.1\r\nProxy-Authorization: Basic dHVybi0xOg==\r\n\r\n";
-        assert_eq!(proxy_auth(head).as_deref(), Some("turn-1"));
-        assert_eq!(proxy_auth("CONNECT example.com:443 HTTP/1.1\r\n\r\n"), None);
-        let forwarded = String::from_utf8(strip_proxy_auth(
-            b"GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic dHVybi0xOg==\r\n\r\n",
-        ))
-        .unwrap();
-        assert!(!forwarded.to_ascii_lowercase().contains("proxy-authorization"));
-        assert!(forwarded.contains("Host: example.com"));
-        assert!(forwarded.ends_with("\r\n\r\n"));
-    }
-
-    #[tokio::test]
-    async fn a_host_is_asked_once_per_turn_and_again_on_the_next_turn() {
-        let (counter, bodies) = fake();
-        let port = fake_approval("allow", counter.clone(), bodies.clone()).await;
+    fn a_turn_only_reaches_the_hosts_in_its_list() {
         let turns = registry("turn-1");
-        let gate = gate(port, turns.clone(), Duration::from_secs(2));
-        assert_eq!(gate.decision("turn-1", "example.com", 443).await, Some(Verdict::Allow));
-        assert_eq!(gate.decision("turn-1", "example.com", 443).await, Some(Verdict::Allow));
-        assert_eq!(counter.load(Ordering::SeqCst), 1, "同一回合同一主机只问一次");
-        assert_eq!(gate.decision("turn-1", "example.org", 443).await, Some(Verdict::Allow));
-        assert_eq!(counter.load(Ordering::SeqCst), 2, "换主机再问");
-        assert!(turns.try_register(
-            "thread-2",
-            crate::turns::TurnHandle {
-                thread_id: "thread-2".into(),
-                bot_id: "bot-2".into(),
-                turn_id: "turn-2".into(),
-                cancel: crate::turns::CancelToken::new(),
-            },
-        ));
-        assert_eq!(gate.decision("turn-2", "example.com", 443).await, Some(Verdict::Allow));
-        assert_eq!(counter.load(Ordering::SeqCst), 3, "换一步重新问");
-        assert_eq!(gate.decision("turn-gone", "example.com", 443).await, None);
-        let body = bodies.lock().unwrap().first().cloned().unwrap_or_default();
-        assert!(body.contains("\"tool\":\"egress\""), "{body}");
-        assert!(body.contains("\"host\":\"example.com\""), "{body}");
-        assert!(body.contains("\"port\":443"), "{body}");
-        assert!(body.contains("\"threadId\":\"thread-1\""), "{body}");
-        assert!(body.contains("\"botId\":\"bot-1\""), "{body}");
-        assert!(body.contains("\"turnId\":\"turn-1\""), "{body}");
+        turns.record_sites("turn-1", vec!["github.com".into(), "registry.npmjs.org".into()]);
+        assert_eq!(turn_allows(&turns, "turn-1", "github.com"), Some(true));
+        // 子域跟着规则走：api.github.com 属于 github.com 的清单项。
+        assert_eq!(turn_allows(&turns, "turn-1", "api.github.com"), Some(true));
+        assert_eq!(turn_allows(&turns, "turn-1", "registry.npmjs.org"), Some(true));
+        assert_eq!(turn_allows(&turns, "turn-1", "example.com"), Some(false));
+        // 引擎自己的控制面也过不去：清单之外没有例外。
+        assert_eq!(turn_allows(&turns, "turn-1", "chatgpt.com"), Some(false));
+        // 没有身份的连接没有清单，退回静态白名单。
+        assert_eq!(turn_allows(&turns, "turn-gone", "github.com"), None);
+        // 空清单：模型主机之外一个也不放行。
+        turns.record_sites("turn-1", Vec::new());
+        assert_eq!(turn_allows(&turns, "turn-1", "github.com"), Some(false));
     }
 
     #[tokio::test]
-    async fn a_denied_host_is_denied_and_not_asked_again() {
-        let (counter, bodies) = fake();
-        let port = fake_approval("deny", counter.clone(), bodies).await;
-        let gate = gate(port, registry("turn-1"), Duration::from_secs(2));
-        assert_eq!(gate.decision("turn-1", "example.com", 443).await, Some(Verdict::Deny));
-        assert_eq!(gate.decision("turn-1", "example.com", 443).await, Some(Verdict::Deny));
-        assert_eq!(counter.load(Ordering::SeqCst), 1);
-    }
-
-    #[tokio::test]
-    async fn a_silent_endpoint_denies_without_hanging() {
-        let (counter, bodies) = fake();
-        let port = fake_approval("hang", counter, bodies).await;
-        let gate = gate(port, registry("turn-1"), Duration::from_millis(100));
-        let started = std::time::Instant::now();
-        assert_eq!(
-            gate.decision("turn-1", "example.com", 443).await,
-            Some(Verdict::Unreachable)
-        );
-        assert!(started.elapsed() < Duration::from_secs(3), "超时按拒绝收口，不挂住连接");
-    }
-
-    #[tokio::test]
-    async fn the_proxy_asks_before_connecting_and_shows_a_readable_reason() {
-        let (counter, bodies) = fake();
-        let port = fake_approval("deny", counter.clone(), bodies).await;
-        let proxy = start_at_with(
-            Policy::default(),
-            0,
-            Some(EgressAsk {
-                turns: registry("turn-1"),
-                url: format!("http://127.0.0.1:{port}/api/approvals"),
-                wait: Duration::from_secs(2),
-            }),
-        )
-        .await
-        .unwrap();
+    async fn the_proxy_refuses_a_host_outside_the_turn_list_without_asking() {
+        let turns = registry("turn-1");
+        turns.record_sites("turn-1", vec!["github.com".into()]);
+        let proxy = start_at_with(Policy::default(), 0, Some(turns.clone())).await.unwrap();
         let mut client = TcpStream::connect(("127.0.0.1", proxy.port)).await.unwrap();
         client
             .write_all(
-                b"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic dHVybi0xOg==\r\n\r\n",
+                b"CONNECT chatgpt.com:443 HTTP/1.1\r\nHost: chatgpt.com\r\nProxy-Authorization: Basic dHVybi0xOg==\r\n\r\n",
             )
             .await
             .unwrap();
@@ -823,8 +669,8 @@ mod tests {
         let read = client.read(&mut response).await.unwrap();
         let text = String::from_utf8_lossy(&response[..read]);
         assert!(text.contains("403"), "{text}");
-        assert!(text.contains("这一步没有放行 example.com:443"), "{text}");
-        assert_eq!(counter.load(Ordering::SeqCst), 1);
+        assert!(text.contains("不在这一轮的网站清单里"), "{text}");
+        assert!(proxy.blocked.load(Ordering::Relaxed) >= 1);
     }
 
     #[test]

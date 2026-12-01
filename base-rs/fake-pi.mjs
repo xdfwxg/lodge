@@ -87,7 +87,13 @@ const proxyProbe = targetUrl => new Promise(resolve => {
   socket.setTimeout(4000, () => finish('failed:timeout'))
   socket.once('connect', () => {
     const target = new URL(targetUrl)
-    socket.write(`GET ${targetUrl} HTTP/1.1\r\nHost: ${target.host}\r\nConnection: close\r\n\r\n`)
+    // 和真实引擎一样带上代理身份（turn id）：代理靠它找到这一回合的网站清单。
+    const user = decodeURIComponent(proxy.username || '')
+    const pass = decodeURIComponent(proxy.password || '')
+    const auth = user === ''
+      ? ''
+      : `\r\nProxy-Authorization: Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`
+    socket.write(`GET ${targetUrl} HTTP/1.1\r\nHost: ${target.host}\r\nConnection: close${auth}\r\n\r\n`)
   })
   socket.on('data', chunk => {
     data += chunk.toString()

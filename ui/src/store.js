@@ -488,6 +488,8 @@ export function createStore() {
     // 人看过已交付的结果之后要求退回：已交付的房间会重新打开。
     rewind: (stage, note) => post(`/api/rooms/${state.activeId}/rewind`, { stage, note }),
     retry: (stage, note) => post(`/api/rooms/${state.activeId}/retry`, { stage, note }),
+    // 边界外的网站：加进这间房的边界（带理由）；重试由界面在同一动作里接着发起。
+    allowSite: (host, reason, stage) => post(`/api/rooms/${state.activeId}/allow-site`, { host, reason, stage }),
     continueChat: note => post(`/api/rooms/${state.activeId}/chat-continue`, { note }),
     resumeChat: () => post(`/api/rooms/${state.activeId}/chat-resume`, {}),
     reviewChatConclusion: conclusionId => post(`/api/rooms/${state.activeId}/chat-review`, { conclusionId }),

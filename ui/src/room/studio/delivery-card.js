@@ -90,7 +90,8 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
     ?? [...stages].reverse().find(stage => (stage.results ?? []).length > 0)
   const deliveredChecks = uniqueChecksOf(deliveredStage?.verdicts ?? [])
   // 这一轮实际跑在什么限制里：结果卡只说用户能感知的三件事。
-  const deliveredGrant = (deliveredStage?.results ?? []).at(-1)?.grant ?? null
+  const deliveredResult = (deliveredStage?.results ?? []).at(-1) ?? null
+  const deliveredGrant = deliveredResult?.grant ?? null
   const grantGaps = Array.isArray(deliveredGrant?.capabilities?.gaps) ? deliveredGrant.capabilities.gaps : []
   const boundaryText = deliveredGrant === null
     ? ''
@@ -99,6 +100,13 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
       deliveredGrant.network === 'none' ? '不出网' : deliveredGrant.network === 'proxy' ? '只走代理' : '可出网',
       ...(grantGaps.length > 0 ? [`${grantGaps.length} 项保护不完整`] : []),
     ].join(' · ')}`
+  // 这一回合实际去过的远程主机：平台报上来的事实，不补。
+  const usedHosts = [...new Set((Array.isArray(deliveredResult?.egress) ? deliveredResult.egress : [])
+    .filter(entry => entry !== null && typeof entry === 'object' && entry.verdict !== 'denied' && typeof entry.host === 'string' && entry.host !== '')
+    .map(entry => entry.host))]
+  const egressText = usedHosts.length === 0
+    ? ''
+    : `这轮只连过 ${usedHosts.slice(0, 4).join('、')}${usedHosts.length > 4 ? ` 等 ${usedHosts.length} 个网站` : ''}`
   // 中途真被边界挡过什么：只列平台报上来的拒绝，不补。
   const deliveredDenials = Array.isArray(delivery.denials) ? delivery.denials : []
   // 一个人只算一位；同一验收员的多次判定不能把“几位通过”抬高。
@@ -250,6 +258,7 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
             h(ChecksLine, { checks: deliveredChecks }))
           : null,
         boundaryText === '' ? null : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, boundaryText),
+        egressText === '' ? null : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, egressText),
         deliveredDenials.length === 0 ? null : h('details', { className: 'crew-fold' },
           h('summary', null, `中途被运行限制挡住 ${deliveredDenials.length} 次`),
           h('ul', null, deliveredDenials.map(fact => h('li', { key: fact.id }, fact.text)))),

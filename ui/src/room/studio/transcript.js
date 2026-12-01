@@ -56,6 +56,7 @@ export function StudioTranscript({
   onOpenRoom = null,
   onReworkStage = null,
   onApproval = null,
+  onAllowSite = null,
   onForgetMemory = null,
   hideKinds = [],
   delivery = null,
@@ -133,6 +134,7 @@ export function StudioTranscript({
     onCancelQueue,
     onSteerQueue,
     onOpenRoom,
+    onAllowSite,
   })
   // 系统交接和阶段回执留在后台账本，不进房间；房间里只有三个角色和结果卡。
   const items = []

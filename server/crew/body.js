@@ -20,7 +20,7 @@ export const createBodyFactory = ({ engine }) => {
 
   const healthOf = (engineId, list, member = null) => bodyIssueOf(list.find(item => item.id === engineId), member)
 
-  const incarnate = async ({ member, config, thread }) => {
+  const incarnate = async ({ member, config, thread, room = null }) => {
     const spec = config.spec ?? {}
     const policy = config.policy ?? null
     const skills = mergeRoleSkills(
@@ -53,6 +53,8 @@ export const createBodyFactory = ({ engine }) => {
       roomTools,
       // 平台自己的判定工具：免审批，也不该被当成外部工具。
       contractTools: ['mcp__lodge_gate__'],
+      // 这间房显式加过的网站，随租约一起走。
+      room,
     })
     const memberRef = await engine.createMemberBot({
       name: member.name,
