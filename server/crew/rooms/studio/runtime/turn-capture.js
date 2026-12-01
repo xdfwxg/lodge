@@ -6,7 +6,7 @@ import { verdictPassed } from '../../../../../shared/judgment.js'
 import { closureToolsOf, receiptIssueOf } from '../../../../../shared/turn-receipt.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { ASSIGNMENT_TERMINAL, OPEN_ROUND_STATUSES, PAUSE_REASON, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
-import { boundaryRetryNoteOf } from '../../../../../shared/boundary-note.js'
+import { engineNoteOf } from '../../../blocked.js'
 import { askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
 import {
   activeDispatchAssignments as activeDispatch,
@@ -362,13 +362,15 @@ export const createTurnCapture = ({
         })
         try {
           const before = new Set((store.readAssignments(roomId, { stage: stageIndex, limit: 500 }) ?? []).map(item => item.id))
-          // 被写边界停下的人，重派时要看到“改了什么、怎么改”：只说“再派一次”，它下一回合会照做一遍。
-          const boundaryNote = boundaryRetryNoteOf(store.readRoom(roomId)?.blocked)
+          // 被约束停下的人，重派时要看到“发生了什么、怎么改”：只说“再派一次”，它下一回合会照做一遍。
+          // 哪句话由停因表统一给（blocked.js 的 engine），这里只管把它交给这一回合。
+          const current = store.readRoom(roomId)
+          const retryNote = engineNoteOf({ blocked: current?.blocked, room: current, memberId })
           // 派出去再结束这一拍：房间看到的“在跑”和基座真的收到的是同一刻。
           await retryStage(store.readRoom(roomId), stageIndex, {
             only: [memberId],
             rework: assignment.reason === 'rework',
-            note: boundaryNote,
+            note: retryNote,
             // 每次重派都是一个新交接：补派次数是房间账本上的事实，同一拍重放仍然去重。
             beat: { attempt: Math.max(1, Number(store.readRoom(roomId)?.dispatchRetries?.[stageIndex] ?? 0) || 1) },
           })

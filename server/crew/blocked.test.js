@@ -5,7 +5,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { BLOCKED_REASON } from '../../shared/states.js'
 import { copyIssueOf } from '../../shared/product-copy.js'
-import { BLOCKED_COPY_REASONS, blockedSignalOf } from './blocked.js'
+import { BLOCKED_COPY_REASONS, blockedSignalOf, engineNoteOf } from './blocked.js'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const walk = dir => readdirSync(dir).flatMap(name => {
@@ -58,4 +58,88 @@ test('every place that stops a stage uses a reason from the same vocabulary', ()
       `写的停因 ${reason} 没在 BLOCKED_REASON 里`,
     )
   }
+})
+
+test('the same stop reason gives the engine an executable next step', () => {
+  const people = {
+    members: [
+      { id: 'worker', name: '执行官' },
+      { id: 'other', name: '另一位' },
+    ],
+  }
+  const boundary = engineNoteOf({
+    blocked: {
+      stage: 0,
+      reason: BLOCKED_REASON.boundary,
+      source: 'turn',
+      memberId: 'worker',
+      files: ['tools/check.mjs'],
+    },
+    room: people,
+    memberId: 'worker',
+  })
+  assert.match(boundary, /tools\/check\.mjs/)
+  assert.match(boundary, /request_scope/)
+  // 交回时的退回、或者不是这位成员的事，都不给这一句。
+  assert.equal(engineNoteOf({
+    blocked: { reason: BLOCKED_REASON.boundary, source: 'result', files: ['a'] },
+    room: people,
+    memberId: 'worker',
+  }), '')
+  assert.equal(engineNoteOf({
+    blocked: { reason: BLOCKED_REASON.boundary, source: 'turn', memberId: 'other', files: ['a'] },
+    room: people,
+    memberId: 'worker',
+  }), '')
+
+  const read = engineNoteOf({
+    blocked: { reason: BLOCKED_REASON['read-boundary'], members: ['worker'] },
+    room: people,
+    memberId: 'worker',
+  })
+  assert.match(read, /只看自己的副本/)
+  assert.match(read, /执行官/)
+  assert.equal(engineNoteOf({
+    blocked: { reason: BLOCKED_REASON['read-boundary'], members: ['other'] },
+    room: people,
+    memberId: 'worker',
+  }), '')
+
+  assert.match(engineNoteOf({
+    blocked: { reason: BLOCKED_REASON.timeout, workers: ['worker'] },
+    room: people,
+    memberId: 'worker',
+  }), /拆小/)
+  // 没有可执行下一步的停因不写。
+  assert.equal(engineNoteOf({
+    blocked: { reason: BLOCKED_REASON['check-stuck'] },
+    room: people,
+    memberId: 'worker',
+  }), '')
+  assert.equal(engineNoteOf({ blocked: undefined }), '')
+})
+
+test('every stop reason is explicitly classified for the engine side', () => {
+  // 给引擎的备注是“下一步能改做法”的停因；不写的那些是人的决定或平台内部事。
+  // 新增停因必须在这里选一边——否则“都包含了吗”只能靠自觉。
+  const engineReasons = ['boundary', 'read-boundary', 'timeout'].sort()
+  const silentReasons = ['plan', 'setup', 'review-start', 'check-stuck', 'rework-budget', 'unfixed'].sort()
+  assert.deepEqual(
+    [...engineReasons, ...silentReasons].sort(),
+    [...BLOCKED_COPY_REASONS].sort(),
+  )
+  const people = { members: [{ id: 'worker', name: '执行官' }] }
+  const written = BLOCKED_COPY_REASONS.filter(reason => engineNoteOf({
+    blocked: {
+      reason,
+      source: 'turn',
+      memberId: 'worker',
+      workers: ['worker'],
+      members: ['worker'],
+      files: ['a'],
+    },
+    room: people,
+    memberId: 'worker',
+  }) !== '')
+  assert.deepEqual(written.sort(), engineReasons)
 })

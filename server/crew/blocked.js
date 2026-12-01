@@ -8,13 +8,33 @@ const workerNamesOf = (room, blocked) => (
   (Array.isArray(blocked?.workers) ? blocked.workers : []).map(id => memberDisplayName(room, id)).join('、')
 )
 
+const filesTextOf = blocked => (Array.isArray(blocked?.files) ? blocked.files : [])
+  .filter(Boolean)
+  .slice(0, 5)
+  .join('、')
+
+// 一张表、两个读者：人看 label/detail，引擎看 engine（下一回合能执行的那句话）。
+// 只在“重派给同一位成员”时渲染；不是它的事，或者没有可执行的下一步，就不写。
 const COPY = {
   // 平台自己会继续：停的是那一位成员，不是整步。
-  [BLOCKED_REASON['read-boundary']]: { human: false },
+  [BLOCKED_REASON['read-boundary']]: {
+    human: false,
+    engine: ({ blocked, room, memberId }) => {
+      const members = Array.isArray(blocked?.members) ? blocked.members : []
+      if (members.length > 0 && !members.includes(memberId)) return ''
+      const names = members.map(id => memberDisplayName(room, id)).filter(name => name !== '').join('、')
+      return `上一回合${names === '' ? '' : `（${names}）`}读了别人的工作副本被停下。这一回合只看自己的副本；别人的结果用交接里的证据。`
+    },
+  },
   [BLOCKED_REASON.timeout]: {
     human: true,
     label: ({ names }) => (names === '' ? '这一步超时了' : `${names}超时了`),
     detail: () => '再试一次，或者退回重做这一步。',
+    engine: ({ blocked, memberId }) => {
+      const workers = Array.isArray(blocked?.workers) ? blocked.workers : []
+      if (workers.length > 0 && !workers.includes(memberId)) return ''
+      return '上一回合到时间了，没有交回。把长命令或整段工作拆小，先把做完的部分交回。'
+    },
   },
   [BLOCKED_REASON.plan]: {
     human: true,
@@ -30,6 +50,15 @@ const COPY = {
     human: true,
     label: () => '这一步改到了不该改的文件',
     detail: () => '再试一次，或者退回重做这一步。',
+    engine: ({ blocked, memberId }) => {
+      // 只有回合中途被写边界停下、并且是这位成员的事，才需要这一句；
+      // 交回时的退回有自己的文案，不在这里重复。
+      if (blocked?.source !== 'turn') return ''
+      if (blocked?.memberId !== undefined && blocked.memberId !== memberId) return ''
+      const files = filesTextOf(blocked)
+      if (files === '') return ''
+      return `上一回合改了工作包之外的文件被停下：${files}。这一回合只写工作包里的文件；要改它们，先用 request_scope 申请，申请不到就写进交回摘要，让规划师另外安排。`
+    },
   },
   [BLOCKED_REASON['review-start']]: {
     human: true,
@@ -77,3 +106,11 @@ export const blockedSignalOf = room => {
 }
 
 export const BLOCKED_COPY_REASONS = Object.freeze(Object.keys(COPY))
+
+// 引擎这一侧的那句话：只给“重派同一位成员、且它下一步能因此改做法”的停因。
+// 没有可执行下一步的停因（检查卡死、重做预算用完）不写，免得把过程话塞进提示词。
+export const engineNoteOf = ({ blocked, room = null, memberId = '' } = {}) => {
+  const entry = blocked?.reason === undefined ? null : COPY[blocked.reason]
+  if (entry?.engine === undefined) return ''
+  return entry.engine({ blocked, room, memberId }) ?? ''
+}
