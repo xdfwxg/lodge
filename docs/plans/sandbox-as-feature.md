@@ -27,6 +27,10 @@
 - **MXC**：只作为 Windows 后端候选（ProcessContainer），macOS 上不再当默认执行路径。`LODGE_SANDBOX_BACKEND=mxc` 保留用于实验。Windows 上线前必须在构建期移除 MXC 的强制遥测。
 - **policy-only 已实测并否决**：MXC 自己的 policy 在 macOS 上 standard 34/38、strict 27/35；读隔离、`.git` 只读、回环端口、unix bind、配额都表达不了。
 - **边界回执**：结果卡与下载的交付记录都带“运行限制：只写这个包 · 不出网 · N 项保护不完整”，缺项可展开；中途被边界挡过的动作也进回执（结果卡“中途被运行限制挡住 N 次”，交付记录“越界”一节），原话照抄，不重算。
+- **边界卡与计划时核对**：已实现（`shared/round-boundary.js`、`server/crew/rooms/studio/plan/apply-plan.js`、`ui/src/room/studio/boundary-card.js`）。方案落地时从计划推出每一步能写哪些文件，并把房间的读/出网与这台机器的保护检查（能力报告）一起存进轮次；界面在时间线最上方画一张边界卡（只写方案里的工作包 · 能读仓库 · 出网方式 · 本机保护状态），和回执读同一份事实。报告明确说硬保证做不到时，方案不落地，房间停在一条可读的原因上等人修机器；退回给规划师只会再撞一次，所以不走退回。报告必须是这台机器的这个后端跑出来的：后端对不上就当作“还没检查过”，不拿旧事实冒充。
+- **装机时的基准还没接上**：开发基座经 `base-rs/serve.mjs` 指向 `.data/sandbox-capability.json`，由 `npm run sandbox:capabilities` 在这台机器上跑一次；桌面版还没有安装/首次启动时自动生成报告的步骤，在它上线之前，边界卡会如实显示“这台机器的保护还没检查过”，不冒充已检查。
+- **权限等级**：已实现（`shared/trust-level.js`、`ui/src/room/studio/create.js`、`ui/src/room/permission-dialog.js`）。开房时只问一个“权限”：最稳 / 标准 / 放手，每个等级就是一组既有策略（默认标准 = 原来的默认）；权限对话框收成同一个等级选择，改过任意一项的房间以“自定义”打开，仍可逐项调整。等级不引入新语义，租约仍从同一组键推导——`server/crew/turn-lease.test.js` 断言等级与逐项设置得到同一份租约。
+- **本机证明**：已实现（`ui/src/room/sandbox-check-dialog.js`）。房间菜单「检查这台机器的沙箱」打开一张清单：严格档的每条保护逐条显示“有 / 有折扣 / 做不到”，并写清检查时间；数据就是基座 health 带出的同一份能力报告，和 `npm run sandbox:capabilities` 的产物同源。没有报告（或报告来自别的后端）就如实说“还没检查过”，不假装全绿。能力标签也改成了用户能读的话（“只能写工作副本”“仓库外读不到”），不再用内部叫法。
 - **越界事件**：已实现（`base-rs/src/sandbox/denial.rs`）。给这一回合的每条 deny 规则打标签，`/usr/bin/log stream` 读沙箱报告，就绪/收尾 marker 证明日志流在听、并保证收尾前读完；拒绝变成房间里一条带回合身份的事实。只留数据层面的越界（文件、网络、执行），引擎启动时的系统探测（mach、设备、locale 文件）不进时间线；去重、限 20 条，回合照常收尾。验证见 `base-rs/denial-capture.test.mjs`。
 
 ## 四、为什么这是更好的设计
@@ -59,9 +63,9 @@
 | --- | --- | --- |
 | 1. 边界回执 | **已做**：结果卡与交付记录显示运行限制与不完整项 | 单测覆盖 `grant` 透传与文案门禁 |
 | 2. 越界事件 | **已做**：规则打标 + `log stream` + marker，拒绝进时间线；系统探测不进 | `base-rs/denial-capture.test.mjs`：真实拒绝出现一条归属本回合的事实，回合照常 completed |
-| 3. 边界卡 + 计划时核对 | 待做：从计划推出能力需求，开跑前对能力事实，硬保证缺失在计划阶段拒绝 | 缺能力的机器在计划阶段被拒，原因可读 |
-| 4. 信任等级 | 待做：把散落的边界设置收成开房时的一个等级 | 用户只做一个决定；推导租约与原设置等价 |
-| 5. 本机证明 | 待做：房间里的“检查这台机器的沙箱” | 输出与 `npm run sandbox:capabilities` 一致 |
+| 3. 边界卡 + 计划时核对 | **已做**：从计划推边界；硬保证做不到时在计划阶段停下并说清；开工前的卡与回执同一份事实 | `shared/round-boundary.test.js`、`server/crew/rooms/studio/plan/apply-plan.test.js`、`ui/src/room/studio/boundary-card.test.js` |
+| 4. 信任等级 | **已做**：开房与权限对话框都收成 最稳 / 标准 / 放手；改过的房间以“自定义”打开 | `shared/trust-level.test.js`、`server/crew/turn-lease.test.js`、`ui/src/room/permission-dialog.test.js`、`ui/src/room/studio/create.test.js` |
+| 5. 本机证明 | **已做**：房间菜单里的清单，逐条三态 + 检查时间；无报告时如实说没检查过 | `ui/src/room/sandbox-check-dialog.test.js`、`e2e/sandbox-check.spec.mjs` |
 
 每步用现有门禁验收：`npm run check:sandbox`、`check:base`、`npm test`、`check:acceptance`。阶段内不新增沙箱机制，只把已有事实放到用户面前。
 

@@ -8,7 +8,7 @@ import { createPlanApplier } from './apply-plan.js'
 const setup = (instances = [
   { id: 'claude', engine: 'claude', name: 'Claude', available: true, models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
   { id: 'pi', engine: 'pi', name: 'Pi', available: true, models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
-]) => {
+], engineOver = {}) => {
   const room = {
     id: 'room-1',
     roomType: 'studio',
@@ -63,7 +63,7 @@ const setup = (instances = [
       return { ok: true }
     },
   }
-  const engine = { instances: async () => instances }
+  const engine = { instances: async () => instances, ...engineOver }
   const live = { startStage: async (_room, index) => { started.push(index) } }
   const applier = createPlanApplier({
     store,
@@ -221,6 +221,54 @@ test('a valid plan opens the crew and starts the first work stage', async () => 
   assert.deepEqual(ctx.started, [1])
   assert.match(ctx.messages.at(-1).text, /队伍已经开好/)
   assert.deepEqual(ctx.sent, [])
+  // 开工前的边界卡读的是同一份事实：计划写哪些文件、能读仓库、怎么出网、本机检查过没有。
+  assert.deepEqual(ctx.room.workRound.boundary.steps, [{ index: 0, title: '实现', files: ['src/export.js'] }])
+  assert.equal(ctx.room.workRound.boundary.reads, 'repo')
+  assert.equal(ctx.room.workRound.boundary.network, 'proxy')
+  assert.equal(ctx.room.workRound.boundary.checked, false)
+  assert.deepEqual(ctx.room.workRound.boundary.gaps, [])
+})
+
+const machineReport = backend => ({
+  backend,
+  profiles: {
+    standard: { gaps: [] },
+    strict: {
+      gaps: [{
+        id: 'strict-read-isolation',
+        label: '严格档读隔离',
+        hard: true,
+        state: 'unsupported',
+        reasons: [{ probe: 'homeNoteRead', actual: 'readable', expected: 'denied' }],
+      }],
+    },
+  },
+})
+
+test('a machine that cannot keep a hard guarantee stops before anyone is opened', async () => {
+  const ctx = setup(undefined, {
+    readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: machineReport('seatbelt'), sandboxBackend: 'seatbelt' }),
+  })
+  await ctx.applier('room-1', proposal())
+  // 这是机器的问题，退回给规划师只会再撞一次：只留一条人说得出下文的提示，等修好再继续。
+  assert.deepEqual(ctx.room.members.map(member => member.role), ['lead'])
+  assert.deepEqual(ctx.started, [])
+  assert.deepEqual(ctx.sent, [], '不把机器的问题派给规划师')
+  const notice = ctx.messages.find(message => message.kind === 'system' && /硬保证/.test(message.text ?? ''))
+  assert.ok(notice, '时间线上要说清是哪条保证')
+  assert.match(notice.text, /严格档读隔离/)
+  assert.equal(ctx.room.workRound.openQuestion, '这台机器的沙箱保护不完整：修好后再继续。')
+  assert.equal(ctx.room.workRound.boundary, undefined, '被拦下的方案不写边界')
+})
+
+test('a report from another backend is not used to block or to vouch', async () => {
+  const ctx = setup(undefined, {
+    readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: machineReport('mxc'), sandboxBackend: 'seatbelt' }),
+  })
+  await ctx.applier('room-1', proposal())
+  assert.equal(ctx.room.members.filter(member => member.role === 'worker').length, 1)
+  assert.equal(ctx.room.workRound.boundary.checked, false)
+  assert.deepEqual(ctx.room.workRound.boundary.gaps, [])
 })
 
 test('a writing stage is applied with its deliverable, not a check', async () => {

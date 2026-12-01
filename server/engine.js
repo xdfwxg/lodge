@@ -270,17 +270,31 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
       readinessCache = { state: git, at, skillsLibrary: config?.features?.skillsLibrary === true, detail: git === 'outdated' ? '缺受控 git 端点' : '受控 git 没有响应' }
       return readinessCache
     }
-    // 沙箱开没开是基地的显式事实：off 时工作室没有边界，建房前就要说清。
+    // 沙箱开没开、这台机器的保护检查过没有，都是基座的显式事实：
+    // 工作室建房和交方案前就要读到同一份，不从声明的策略反推。
     let sandbox = 'unknown'
+    let capabilities = null
+    let sandboxBackend = null
     if (typeof client.health === 'function') {
       try {
         const base = await client.health()
         sandbox = typeof base?.box === 'string' ? base.box : 'unknown'
+        capabilities = base?.sandbox_capabilities !== null && typeof base?.sandbox_capabilities === 'object'
+          ? base.sandbox_capabilities
+          : null
+        sandboxBackend = typeof base?.sandbox_backend === 'string' ? base.sandbox_backend : null
       } catch {
         sandbox = 'unknown'
       }
     }
-    readinessCache = { state: 'ok', at, skillsLibrary: config?.features?.skillsLibrary === true, sandbox }
+    readinessCache = {
+      state: 'ok',
+      at,
+      skillsLibrary: config?.features?.skillsLibrary === true,
+      sandbox,
+      capabilities,
+      sandboxBackend,
+    }
     return readinessCache
   }
 
@@ -321,6 +335,11 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
         networkModes: Array.isArray(base?.network_modes) ? base.network_modes : [],
         // 沙箱是显式事实：on / off（`LODGE_SANDBOX=off` 或平台不支持时是 off）。
         sandbox: typeof base?.box === 'string' ? base.box : 'unknown',
+        // 保护检查过的三态报告和后端：没有（或报告来自别的后端）就是 null。
+        capabilities: base?.sandbox_capabilities !== null && typeof base?.sandbox_capabilities === 'object'
+          ? base.sandbox_capabilities
+          : null,
+        sandboxBackend: typeof base?.sandbox_backend === 'string' ? base.sandbox_backend : null,
       }
     } catch (error) {
       return { ok: false, error: String(error?.message ?? error) }

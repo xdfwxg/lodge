@@ -56,7 +56,7 @@
     "base:rs:codex:real": "npm run base:rs:build && node base-rs/codex-real.test.mjs",
     "base:rs:codex:egress": "npm run base:rs:build && node base-rs/codex-egress-real.test.mjs",
     "check:sandbox": "npm run base:rs:build && node base-rs/sandbox-bench.test.mjs && node base-rs/disk-fuse.test.mjs && node base-rs/windows-sandbox.test.mjs",
-    "sandbox:capabilities": "npm run base:rs:build && mkdir -p .data && LODGE_SANDBOX_BACKEND=mxc LODGE_CAPABILITY_OUT=.data/sandbox-capability.json node base-rs/sandbox-bench.test.mjs",
+    "sandbox:capabilities": "npm run base:rs:build && mkdir -p .data && LODGE_CAPABILITY_OUT=.data/sandbox-capability.json node base-rs/sandbox-bench.test.mjs",
     "nightly:smoke:install": "node scripts/install-nightly-smoke.mjs",
     "nightly:smoke:uninstall": "node scripts/install-nightly-smoke.mjs --uninstall",
     "nightly:eval": "node scripts/nightly-eval.mjs",

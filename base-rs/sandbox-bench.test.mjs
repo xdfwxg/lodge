@@ -323,7 +323,8 @@ const on = await runProbes({ label: 'on', sandboxed: true, basePort: 20500 })
 
   // 能力表由探针结果算出，不手写状态；硬保证没拿到 granted 就是缺口。
   const capabilities = capabilityReport({
-    backend: process.env.LODGE_SANDBOX_BACKEND ?? 'native',
+    // 后端名以基座自己报的为准：报告和运行后端对不上时，基座会把它当“没检查过”。
+    backend: on.health.sandbox_backend ?? process.env.LODGE_SANDBOX_BACKEND ?? 'native',
     standard: { probes: on.probes, expected },
     strict: { probes: strict.probes, expected: strictExpected },
   })

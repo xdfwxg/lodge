@@ -11,7 +11,14 @@ pub fn load() -> Option<Value> {
         .ok()
         .filter(|path| !path.is_empty())?;
     let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).ok()
+    fresh(serde_json::from_str(&text).ok()?)
+}
+
+/// 报告必须是**这台机器的这个后端**跑出来的：换了后端或换了机器，旧报告就不再是事实。
+/// 宁可当“没检查过”，也不拿别的后端的结果冒充这一回合的保证。
+fn fresh(report: Value) -> Option<Value> {
+    let reported = report.get("backend").and_then(Value::as_str);
+    (reported == Some(crate::sandbox::backend())).then_some(report)
 }
 
 /// 某个档位的缺口清单；没有报告或没有这个档位都返回空数组。
@@ -31,22 +38,25 @@ pub fn gaps(profile: &str) -> Value {
     }
 }
 
-/// 事实里的后端名；没有报告时用当前编译/开关选中的后端。
+/// 事实里的后端名：永远是这一回合实际用的后端，不从报告里抄。
+/// （报告和运行后端不一致时 `load` 已经把它当不存在了。）
 pub fn backend() -> String {
-    load()
-        .and_then(|report| {
-            report
-                .get("backend")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
-        .unwrap_or_else(|| crate::sandbox::backend().to_string())
+    crate::sandbox::backend().to_string()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_report_from_another_backend_is_not_a_fact() {
+        let mine = crate::sandbox::backend();
+        let other = format!("not-{mine}");
+        assert!(fresh(json!({ "backend": mine, "profiles": {} })).is_some());
+        assert!(fresh(json!({ "backend": other, "profiles": {} })).is_none());
+        assert!(fresh(json!({ "profiles": {} })).is_none(), "没有后端名的报告不认");
+    }
 
     #[test]
     fn gaps_only_come_from_the_matching_profile() {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { assertLease, hostLease, turnLeaseFor, VERIFIER_BUDGET } from './turn-lease.js'
 import { supportsToolScoping } from './tool-scope.js'
+import { TRUST_LEVELS, policyOfLevel } from '../../shared/trust-level.js'
 
 const executor = {
   roleKind: 'executor',
@@ -56,6 +57,20 @@ test('room policy decides approval and network; an engine that cannot scope keep
   assert.equal(scoped.approval, 'auto', '声明了 exact 的引擎可以按房间策略省掉逐次审批')
   const blunt = turnLeaseFor({ member: executor, engine: 'codex', scope: 'coarse', policy })
   assert.equal(blunt.approval, 'ask', '收窄不了的引擎只能继续问人')
+})
+
+test('a trust level derives exactly the lease the old settings did', () => {
+  for (const level of TRUST_LEVELS) {
+    const fromLevel = turnLeaseFor({ member: executor, engine: 'pi', scope: 'exact', policy: policyOfLevel(level.id) })
+    const fromKeys = turnLeaseFor({ member: executor, engine: 'pi', scope: 'exact', policy: { ...level.policy } })
+    assert.deepEqual(fromLevel, fromKeys, `${level.id}: 等级只是同一组键的别名`)
+  }
+  const careful = turnLeaseFor({ member: executor, engine: 'pi', scope: 'exact', policy: policyOfLevel('careful') })
+  assert.equal(careful.approval, 'ask')
+  assert.equal(careful.network, 'model')
+  const free = turnLeaseFor({ member: executor, engine: 'pi', scope: 'exact', policy: policyOfLevel('free') })
+  assert.equal(free.approval, 'auto')
+  assert.equal(free.network, 'proxy')
 })
 
 test('tool scoping reads the base-declared scope, not the engine name', () => {

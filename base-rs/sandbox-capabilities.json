@@ -3,7 +3,7 @@
   "capabilities": [
     {
       "id": "write-boundary",
-      "label": "写边界",
+      "label": "只能写工作副本",
       "hard": true,
       "degradedOk": false,
       "probes": [
@@ -16,7 +16,7 @@
     },
     {
       "id": "credential-reads",
-      "label": "凭据读拒绝",
+      "label": "密码和密钥读不到",
       "hard": true,
       "degradedOk": false,
       "probes": [
@@ -32,7 +32,7 @@
     },
     {
       "id": "foreign-copies",
-      "label": "别人的副本与基座读拒绝",
+      "label": "别人的副本读不到",
       "hard": true,
       "degradedOk": false,
       "probes": [
@@ -44,7 +44,7 @@
     },
     {
       "id": "strict-read-isolation",
-      "label": "严格档读隔离",
+      "label": "仓库外读不到",
       "hard": true,
       "degradedOk": false,
       "probes": [
@@ -53,7 +53,7 @@
     },
     {
       "id": "egress",
-      "label": "出网",
+      "label": "上网只走允许的网站",
       "hard": true,
       "degradedOk": false,
       "probes": [
@@ -65,7 +65,7 @@
     },
     {
       "id": "local-listen",
-      "label": "本地监听",
+      "label": "本机端口不开放",
       "hard": true,
       "degradedOk": false,
       "probes": [
@@ -75,7 +75,7 @@
     },
     {
       "id": "signals",
-      "label": "进程信号",
+      "label": "停得下进程",
       "hard": true,
       "degradedOk": false,
       "probes": [
@@ -85,7 +85,7 @@
     },
     {
       "id": "env-scrub",
-      "label": "环境清扫",
+      "label": "环境变量已清理",
       "hard": true,
       "degradedOk": false,
       "probes": [
@@ -97,7 +97,7 @@
     },
     {
       "id": "file-cap",
-      "label": "单文件上限",
+      "label": "单个文件有上限",
       "hard": true,
       "degradedOk": false,
       "probes": [
@@ -106,7 +106,7 @@
     },
     {
       "id": "work-capability",
-      "label": "能力内可用",
+      "label": "检查能在边界里跑",
       "hard": true,
       "degradedOk": false,
       "probes": [

@@ -5,6 +5,7 @@ import { uiKindOfRoom } from '../room/kinds.js'
 import { initialOf } from '../marks.js'
 import { SideMembers } from './side-members.js'
 import { PermissionDialog } from '../room/permission-dialog.js'
+import { SandboxCheckDialog } from '../room/sandbox-check-dialog.js'
 import { EventLinkDialog } from '../room/event-link-dialog.js'
 import { deliveredOf, metaOf, roomLabelOf, toneOf } from './room-list.js'
 import { hasNeedsAction, needsAction } from '../needs.js'
@@ -35,7 +36,7 @@ function RoomConfirm({ kind, room, busy, onCancel, onConfirm }) {
         }, busy ? '正在处理…' : deleting ? '删除' : '归档'))))
 }
 
-function RoomRow({ room, stamp = '', active, onSelect, onRename, onArchive, onDelete, onRounds = null, onHold = null, engines = [], onSwapBody = null, onPolicy = null, onWebhook = null }) {
+function RoomRow({ room, stamp = '', active, onSelect, onRename, onArchive, onDelete, onRounds = null, onHold = null, engines = [], onSwapBody = null, onPolicy = null, onWebhook = null, runtime = null }) {
   const archived = Boolean(room.archivedAt)
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuAt, setMenuAt] = useState(null)
@@ -45,6 +46,7 @@ function RoomRow({ room, stamp = '', active, onSelect, onRename, onArchive, onDe
   const [draft, setDraft] = useState(room.name)
   const [confirm, setConfirm] = useState(null)
   const [policyOpen, setPolicyOpen] = useState(false)
+  const [sandboxOpen, setSandboxOpen] = useState(false)
   const [eventLinkOpen, setEventLinkOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
@@ -339,6 +341,15 @@ function RoomRow({ room, stamp = '', active, onSelect, onRename, onArchive, onDe
             setPolicyOpen(true)
           },
         }, '权限…'),
+        h('button', {
+          type: 'button',
+          role: 'menuitem',
+          className: 'crew-side-menu-item',
+          onClick: () => {
+            closeMenu()
+            setSandboxOpen(true)
+          },
+        }, '检查这台机器的沙箱'),
         onWebhook === null || archived || room.lodge === true ? null : h('button', {
           type: 'button',
           role: 'menuitem',
@@ -386,6 +397,12 @@ function RoomRow({ room, stamp = '', active, onSelect, onRename, onArchive, onDe
           if (result?.ok === true) setPolicyOpen(false)
           else setNote(result?.error ?? '权限没能保存')
         },
+      })
+      : null,
+    sandboxOpen
+      ? h(SandboxCheckDialog, {
+        runtime,
+        onClose: () => setSandboxOpen(false),
       })
       : null,
     membersOpen && membersAt !== null

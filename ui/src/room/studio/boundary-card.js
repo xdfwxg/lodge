@@ -1,0 +1,35 @@
+import { createElement as h } from 'react'
+
+const networkWord = network => (network === 'model' ? '只连模型' : '只走代理')
+
+// 开工前的边界卡：这一轮能碰什么，这台机器的保护检查过没有。
+// 只画轮次里的同一份事实（`room.workRound.boundary`），不重算、不补。
+export function BoundaryCard({ boundary }) {
+  if (boundary === null || boundary === undefined || typeof boundary !== 'object') return null
+  const steps = Array.isArray(boundary.steps) ? boundary.steps : []
+  const gaps = Array.isArray(boundary.gaps) ? boundary.gaps : []
+  const machine = boundary.checked !== true
+    ? '这台机器的保护还没检查过'
+    : gaps.length > 0 ? `${gaps.length} 项保护不完整` : '本机保护齐全'
+  return h('section', { className: 'studio-boundary', 'aria-label': '这一轮的边界' },
+    h('div', { className: 'studio-boundary-head' },
+      h('span', { className: 'studio-boundary-kicker' }, '这一轮的边界'),
+      h('span', { className: 'studio-boundary-machine', 'data-checked': boundary.checked === true }, machine)),
+    h('p', { className: 'studio-boundary-line' }, `只写方案里的工作包 · 能读仓库 · ${networkWord(boundary.network)}`),
+    steps.length === 0
+      ? null
+      : h('details', { className: 'crew-fold' },
+        h('summary', null, '每一步能写什么'),
+        h('ul', { className: 'studio-boundary-steps' },
+          steps.map(step => h('li', { key: step.index },
+            h('b', null, typeof step.title === 'string' && step.title !== '' ? step.title : `第 ${step.index + 1} 步`),
+            h('span', null, Array.isArray(step.files) && step.files.length > 0
+              ? step.files.join('、')
+              : '没有点名的文件'))))),
+    gaps.length === 0
+      ? null
+      : h('details', { className: 'crew-fold' },
+        h('summary', null, '哪些保护不完整'),
+        h('ul', null, gaps.map(gap => h('li', { key: gap.id ?? gap.label },
+          `${gap.label ?? gap.id}${gap.state === 'degraded' ? '（有折扣）' : ''}`)))))
+}

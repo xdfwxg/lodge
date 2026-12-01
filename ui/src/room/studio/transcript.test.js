@@ -137,6 +137,29 @@ test('a finished room keeps the work record open and ends with the result', asyn
   assert.equal(hasClass(tree, 'studio-result'), true)
 })
 
+test('the round boundary sits above the timeline and reads the round facts', async () => {
+  const { StudioTranscript } = await load()
+  const bare = render(StudioTranscript({ room: finishedRoom(), members, delivery }))
+  assert.equal(hasClass(bare, 'studio-boundary'), false, '没有边界事实就不画卡')
+  const room = {
+    ...finishedRoom(),
+    workRound: {
+      boundary: {
+        steps: [{ index: 0, title: '实现', files: ['src/a.js'] }],
+        reads: 'repo',
+        network: 'proxy',
+        checked: true,
+        gaps: [],
+      },
+    },
+  }
+  const tree = render(StudioTranscript({ room, members, delivery }))
+  assert.equal(hasClass(tree, 'studio-boundary'), true)
+  assert.match(text(tree), /这一轮的边界/)
+  assert.match(text(tree), /只写方案里的工作包 · 能读仓库 · 只走代理/)
+  assert.match(text(tree), /本机保护齐全/)
+})
+
 test('a summary and a duplicate conclusion stay out of the result path', async () => {
   const { StudioTranscript } = await load()
   const room = {

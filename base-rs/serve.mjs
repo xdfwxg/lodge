@@ -17,6 +17,11 @@ const env = { ...process.env }
 if (env.LODGE_WORK_ROOTS === undefined || env.LODGE_WORK_ROOTS === '') {
   env.LODGE_WORK_ROOTS = [workspaceRoot(), worktreeRoot()].join(delimiter)
 }
+// 能力报告由 `npm run sandbox:capabilities` 在这台机器上跑一次；基座只读这份事实。
+// 没有文件（或报告来自别的后端）时基座当作“没检查过”，不会猜。
+if (env.LODGE_CAPABILITY_FILE === undefined || env.LODGE_CAPABILITY_FILE === '') {
+  env.LODGE_CAPABILITY_FILE = resolve(dir, '..', '.data', 'sandbox-capability.json')
+}
 
 const child = spawn(bin, ['--port', port, '--db', db, ...(process.argv.includes('--fake') ? ['--fake'] : [])], {
   stdio: 'inherit',

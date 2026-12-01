@@ -20,13 +20,17 @@ test('browser access is system-wide, not a room request field', () => {
   assert.equal('roomAccess' in request, false)
 })
 
-test('a studio request only carries the goal, the folder and the handoff brief', () => {
+test('a studio request carries the goal, the folder, the handoff brief and one boundary', () => {
   const request = buildStudioRequest(base)
   assert.equal(request.roomType, 'studio')
   assert.equal('verify' in request, false)
   assert.equal('acceptance' in request, false)
   assert.equal('plan' in request, false)
   assert.equal('members' in request, false)
+  // 权限是一个等级，推导出一份策略；默认等级就是以前的默认。
+  assert.deepEqual(request.policy, { files: 'direct', network: 'proxy', external: 'ask' })
+  assert.deepEqual(buildStudioRequest({ ...base, trust: 'careful' }).policy, { files: 'confirm', network: 'model', external: 'ask' })
+  assert.deepEqual(buildStudioRequest({ ...base, trust: 'free' }).policy, { files: 'direct', network: 'proxy', external: 'auto' })
 })
 
 test('a studio started from chat carries where it came from', () => {

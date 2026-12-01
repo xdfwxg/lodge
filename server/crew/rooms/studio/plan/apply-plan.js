@@ -13,6 +13,7 @@ import { activateStage } from './stage-transitions.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
 import { instancesAtNeed } from '../../../instances.js'
 import { firstSyntaxErrorOf } from '../../../checks/command-syntax.js'
+import { boundaryOf, sandboxFactsOf, unsupportedGapsOf } from '../../../../../shared/round-boundary.js'
 
 // 退回是平台在教规划师改：给三次机会再停下来问人。三次都改不对，说明不是措辞问题。
 const rejectionLimit = 3
@@ -118,6 +119,33 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   const refusal = commandRefusal({ command: 'submit_plan', room, by: COMMAND_BY.LEAD, stageIndex: 0 })
   if (refusal !== null) {
     await reject(refusal.text)
+    return
+  }
+  // 这台机器明确做不到的硬保证，退回给规划师只会再撞一次：说清楚，停在这里等人修。
+  const stopForGaps = async gaps => {
+    const labels = gaps.map(gap => gap.label ?? gap.id).join('、')
+    systemNotice({
+      store,
+      roomId,
+      text: `这台机器缺少 ${gaps.length} 项硬保证：${labels}。工作室不能在没有这些保证的情况下开跑；这一轮先停在这里，修好沙箱后再继续。`,
+    })
+    const waiting = store.updateRound(roomId, current => {
+      if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
+      current.openQuestion = '这台机器的沙箱保护不完整：修好后再继续。'
+      return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
+    })
+    if (waiting !== null) emit?.('room', waiting)
+  }
+  // 边界事实只有一份：计划决定能写哪些文件，房间策略决定出网，机器的保护检查决定哪条保证不完整。
+  const sandboxReady = typeof engine?.readiness === 'function' ? await engine.readiness().catch(() => null) : null
+  const facts = sandboxFactsOf({
+    capabilities: sandboxReady?.capabilities ?? null,
+    backend: sandboxReady?.sandboxBackend ?? null,
+  })
+  const boundary = boundaryOf({ plan: proposal.plan, room, facts })
+  const blockedBy = unsupportedGapsOf(boundary)
+  if (blockedBy.length > 0) {
+    await stopForGaps(blockedBy)
     return
   }
   // 目标点名的文件必须有一个归属：要么是这一步的产出（在工作包里），要么是输入（写进 plan.inputs）。
@@ -330,6 +358,8 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   store.updateRound(roomId, round => {
     round.plan = planForStages
     round.stages = stages
+    // 开工前的边界卡：计划能写什么、这台机器的保护检查过没有，随轮次保存，界面和回执读同一份。
+    round.boundary = boundary
     if (workIndex >= 0) activateStage(round, workIndex)
     return { events: [{ type: 'plan.applied', payload: { members: crew.map(item => item.memberId), stages: stages.length } }] }
   })

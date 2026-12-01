@@ -8,6 +8,7 @@ import { HumanGateCard } from './human-gate.js'
 import { PendingDecisionCard } from './pending-decision.js'
 import { MergeConflictCard } from './merge-conflict.js'
 import { DeliveryCard } from './delivery-card.js'
+import { BoundaryCard } from './boundary-card.js'
 import { ApprovalCard } from '../../approval-card.js'
 import { ProcessGroup } from './process-group.js'
 import { RoomReview } from '../room-review.js'
@@ -162,6 +163,8 @@ export function StudioTranscript({
   }
   flush()
 
+  // 开工前的边界卡：这一轮能碰什么、本机保护检查过没有，和回执读同一份轮次事实。
+  const boundary = room.workRound?.boundary ?? null
   const activeIndex = (room.stages ?? []).findIndex(stage => stage.state === 'active')
   const roomMessages = Array.isArray(room.messages) ? room.messages : []
   const pendingApprovals = (room.approvals ?? []).filter(approval => (
@@ -185,6 +188,7 @@ export function StudioTranscript({
   // 结果就是这一轮时间线的最后一条；看完结果可以直接在下面开下一轮。
   if (finished) {
     return h('div', { className: 'studio-timeline studio-result-timeline' },
+      boundary === null ? null : h(BoundaryCard, { key: 'boundary', boundary }),
       ...items,
       h(RoomReview, { key: 'room-review', room, finished: true }),
       h('div', { key: 'room-closing', className: 'studio-result' },
@@ -207,6 +211,7 @@ export function StudioTranscript({
             }))))
   }
   return h(Fragment, null,
+    boundary === null ? null : h('div', { className: 'studio-timeline' }, h(BoundaryCard, { key: 'boundary', boundary })),
     h('div', { className: 'studio-timeline' }, ...items),
     ...approvalCards,
     pendingApprovals.length > 1

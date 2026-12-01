@@ -1,6 +1,8 @@
 export const ROUND_FIELDS = Object.freeze([
   'goal',
   'plan',
+  // 这一轮的边界：计划能写什么、机器的保护检查结果（开工前展示，和回执同一份）。
+  'boundary',
   'stages',
   'gate',
   'orchestration',
