@@ -643,13 +643,12 @@ test('a PASS must cover the stage deliverable before it counts', async () => {
     calls: [call([{ item: '别的要求', evidence: '读了 README.md' }]), proofCall],
   }), true)
   assert.ok(!store.messages.some(message => message.kind === 'verdict'))
-  assert.ok(store.messages.some(message => (
-    message.kind === 'system' && /没有逐条覆盖/.test(message.text ?? '')
-  )))
   // 交不出有效判定也是一次“复核结束”：说清没结论，别让它停在没人管的状态。
+  // 具体怎么结束的写在收据的“经过”里，不再单独占一行。
   const finished = store.messages.find(message => message.meta?.kind === 'review_timeout')
   assert.equal(finished?.meta?.reason, 'invalid')
   assert.match(finished?.text ?? '', /没有拿到有效结论/)
+  assert.ok(finished?.meta?.attempts.some(attempt => /没有逐条覆盖/.test(attempt.text ?? '')))
 })
 
 test('a verdict the gate refused is re-asked in the gate’s own words, not as a coverage miss', async () => {
@@ -705,12 +704,12 @@ test('a verdict the gate refused is re-asked in the gate’s own words, not as a
     turn, memberId: 'verifier', turnId: 't3', room, calls: [refusedCall, proofCall],
   }), true)
   assert.ok(!store.messages.some(message => message.kind === 'verdict'))
-  const system = store.messages.filter(message => message.kind === 'system')
-  assert.ok(system.some(message => /被工具拒了/.test(message.text ?? '')))
-  // 这一拍照样是“复核结束”，但原因写的是工具拒收，不是“没有逐条覆盖”。
+  // 这一拍照样是“复核结束”，但原因写的是工具拒收，不是“没有逐条覆盖”；
+  // 原话收在收据的经过里。
   const finished = store.messages.find(message => message.meta?.kind === 'review_timeout')
   assert.equal(finished?.meta?.reason, 'invalid')
-  assert.ok(!system.some(message => /没有逐条覆盖/.test(message.text ?? '')))
+  assert.ok(finished?.meta?.attempts.some(attempt => /被工具拒了/.test(attempt.text ?? '')))
+  assert.ok(!(finished?.meta?.attempts ?? []).some(attempt => /没有逐条覆盖/.test(attempt.text ?? '')))
 })
 
 test('a PASS without reading a file or running a check is sent back once', async () => {
@@ -1255,8 +1254,14 @@ test('a verifier turn that dies expires the review instead of hanging the room',
   // 重发的那一拍也没跑完：如实收口并说清原因，不让人等满十分钟的超时。
   await turns.captureTurn({ reply: '', turnId: 't-ver-dies-2', toolCalls: 2, stopReason: 'failed' }, 'bot-ver')
   assert.equal(turns.busyReview(), false)
-  assert.ok(store.messages.some(message => message.meta?.kind === 'review_timeout'))
-  assert.ok(store.messages.some(message => /没有跑完/.test(message.text ?? '')))
+  const receipt = store.messages.find(message => message.meta?.kind === 'review_timeout')
+  assert.ok(receipt)
+  // 一次停下只留一张收据：两次停止写进同一张收据的经过里，不再一人一条系统消息。
+  assert.match(receipt.text, /没有跑完/)
+  assert.equal(receipt.meta.attempts.length, 2)
+  assert.ok(receipt.meta.attempts.every(attempt => /没有跑完/.test(attempt.text)))
+  // 每人一条的复核消息不再单独落账；单回合的停止记录还在，但界面按账本隐藏（见 chain.test）。
+  assert.equal(store.messages.filter(message => message.kind === 'system' && message.meta?.kind === undefined && /这一轮仍未通过/.test(message.text ?? '')).length, 0)
   assert.ok(!store.messages.some(message => message.kind === 'verdict'))
 })
 
@@ -1665,10 +1670,14 @@ test('a verifier turn that does not finish is retried once before the round give
   assert.equal(verifierSends(), 2)
   assert.equal(store.messages.some(message => message.meta?.kind === 'review_timeout'), false)
 
-  // 第二次还没跑完：这一拍如实收口，交给人。
+  // 第二次还没跑完：这一拍如实收口，交给人；两次经过都在这张收据里。
   assert.equal(await review.fail({ memberId: 'verifier', reason: '被停下' }), true)
   assert.ok(store.events.some(event => event.type === 'review.timeout'))
-  assert.ok(store.messages.some(message => message.meta?.kind === 'review_timeout'))
+  const receipt = store.messages.find(message => message.meta?.kind === 'review_timeout')
+  assert.ok(receipt)
+  assert.match(receipt.text, /没有跑完/)
+  assert.equal(receipt.meta.reason, 'stopped')
+  assert.equal(receipt.meta.attempts.length, 2)
   assert.equal(verifierSends(), 2)
 })
 

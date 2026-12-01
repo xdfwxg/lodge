@@ -412,9 +412,10 @@ export const createTurnCapture = ({
         meta: { kind: 'turn_stopped', turnId },
       })
       // 验收员没跑完：这一拍复核当场作废，不让房间空等下一次超时。
+      // 只报“谁、怎么停的”；收据由复核轮次在收口时统一交一张。
       review.fail?.({
         memberId,
-        reason: `${memberDisplayName(room, memberId)} 这一回合没有跑完（${stopReason === 'stopped' ? '被停下' : stopReason}）；这一轮仍未通过。`,
+        reason: `${memberDisplayName(room, memberId)} 这一回合没有跑完（${stopLabel}）`,
       })
       emit?.('room', store.readRoom(roomId))
       state.recordTurn(false)

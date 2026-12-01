@@ -67,6 +67,8 @@ export const createReviewCoordinator = ({
           previews,
           attachments,
           retried: true,
+          // 第一拍的停止带进新一拍：最后那张收据要能说清“谁、试过什么”。
+          attempts: [{ verifier: memberId, text: reason, reason: 'stopped', at: Date.now() }],
           sendToMember,
           emit,
         }).catch(() => {
@@ -74,7 +76,7 @@ export const createReviewCoordinator = ({
         })
         return true
       }
-      session.expire(pending, reason === '' ? '复核回合没有跑完；这一轮仍未通过。' : reason)
+      session.expire(pending, reason === '' ? '复核回合没有跑完；这一轮仍未通过。' : reason, 'stopped')
       return true
     },
     isBusy: () => session.isBusy(),

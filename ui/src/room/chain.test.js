@@ -18,6 +18,9 @@ test('only handoff-chain system messages reach the timeline', () => {
   // 需要人处理的错误要看得见；自动重试的提示不占时间线。
   assert.equal(isChainMessage({ kind: 'system', meta: { kind: 'notice', show: true } }), true)
   assert.equal(isChainMessage({ kind: 'system', meta: { kind: 'notice', show: false } }), false)
+  // 一次停下只留一张收据：整轮收口的那张进时间线；单回合的停止记录留在账本里。
+  assert.equal(isChainMessage({ kind: 'system', meta: { kind: 'review_timeout' }, text: '这次复核没有跑完' }), true)
+  assert.equal(isChainMessage({ kind: 'system', meta: { kind: 'turn_stopped', turnId: 't-1' } }), false)
   // 技术性提醒放交付卡，不占时间线，避免让用户操心。
   assert.equal(isChainMessage({ kind: 'system', meta: { kind: 'visual' } }), false)
   assert.equal(isChainMessage({ kind: 'system' }), false)

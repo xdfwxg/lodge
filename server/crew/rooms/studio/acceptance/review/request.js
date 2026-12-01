@@ -42,7 +42,7 @@ export const reviewBeatOf = ({ evidenceId, verifier, retried = false, amendedAt 
   { evidence: `review:${evidenceId}:${verifier}:${retried ? 'retry' : 'first'}${amendedAt > 0 ? `:a${amendedAt}` : ''}` }
 )
 
-export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null }) => {
+export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, attempts = [], advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null }) => {
   const room = store.readRoom(roomId)
   // 谁能发起、阶段和房间在什么状态，只有命令目录说了算。
   const refusal = commandRefusal({ command: 'verify', room: { ...room, state: roomStatusOf(room) }, by: COMMAND_BY.YOU, stageIndex })
@@ -335,6 +335,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     passed: recheck ? 0 : outcome.verdicts.filter(verdictPassed).length,
     rejects: recheck ? 0 : outcome.verdicts.filter(message => !verdictPassed(message)).length,
     requests: new Map(),
+    // 前面几拍停下的经过带进来：最后一张收据要能说清“谁、试过什么”。
+    attempts: Array.isArray(attempts) ? attempts : [],
     // 平台已经替这一拍自动重发过一次：再失败就交给人，不再自己重试。
     retried: alreadyRetried,
   }

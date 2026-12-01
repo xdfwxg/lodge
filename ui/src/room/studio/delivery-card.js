@@ -8,7 +8,7 @@ import { ChecksLine, uniqueChecksOf } from './checks-view.js'
 import { stripAttachmentTags } from '../../../../shared/attachments.js'
 import { IconAction } from '../../primitives.js'
 import { ChatIcon } from '../type-icons.js'
-import { DownloadIcon, InfoIcon, MoreIcon } from '../../icons.js'
+import { DownloadIcon, MoreIcon } from '../../icons.js'
 
 const isAbsolutePath = value => value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value)
 const joinPath = (base, file) => isAbsolutePath(file) ? file : `${base.replace(/\/$/, '')}/${file}`
@@ -323,7 +323,8 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
           open: detailsOpen || undefined,
           onToggle: event => setDetailsOpen(event.currentTarget.open),
         },
-          h('summary', { className: 'visually-hidden' }, '详情'),
+          // 详情是卡上的普通折叠，不藏在 hover 才出现的图标后面：复现包在这里。
+          h('summary', null, '详情'),
           delivery.completedAt || delivery.commit || cost !== '' || delivery.workspacePath || signoff !== ''
             ? h('div', { className: 'studio-delivery-detail-meta' },
               delivery.completedAt
@@ -459,7 +460,6 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
             }, '退回重做'),
           moreNode === null
             ? null
-            : footerIcon(MoreIcon, '交付说明', moreOpen, () => setMoreOpen(value => !value)),
-          footerIcon(InfoIcon, '详情', detailsOpen, () => setDetailsOpen(value => !value)))))
+            : footerIcon(MoreIcon, '交付说明', moreOpen, () => setMoreOpen(value => !value)))))
   )
 }

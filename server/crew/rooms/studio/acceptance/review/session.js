@@ -28,7 +28,9 @@ export const createReviewSession = ({ store, roomId, deliver }) => {
       transitionAssignment(store, request.assignment.id, 'failed', { resultText: '复核超时，没有收到验收结论' })
     }
     store.appendEvent(roomId, 'review.timeout', { stage: request.stage, verifier: request.verifier })
-    store.appendMessage(roomId, { kind: 'system', text })
+    // 一次停下只留一张收据：每位验收员的经过先记在轮次里，等整轮收口时随收据一起交；
+    // 不再一人一条系统消息。
+    round.attempts = [...(round.attempts ?? []), { verifier: request.verifier, text, reason, at: Date.now() }]
     // 同一位验收员只记一次：重开复核再超时，不能在状态里写两遍名字。
     round.timedOut = (round.timedOut ?? []).includes(request.verifier)
       ? round.timedOut
@@ -39,14 +41,23 @@ export const createReviewSession = ({ store, roomId, deliver }) => {
       round.finished = true
       const invalid = round.finishReason === 'invalid'
       const platform = round.finishReason === 'platform'
+      const stopped = round.finishReason === 'stopped'
       store.appendMessage(roomId, {
         kind: 'system',
         text: platform
           ? `这次复核没能完成：平台自己没跑成检查。${round.passed}/${round.total} 位验收员通过。执行端口恢复后再叫一次复核。`
           : invalid
             ? `这次复核没有拿到有效结论：${round.passed}/${round.total} 位验收员通过。可以再叫一次复核，或退回重做。`
-            : `这次复核到时间了：${round.passed}/${round.total} 位验收员通过；其余未回报，不能确认。可以重新发起复核。`,
-        meta: { kind: 'review_timeout', stage: round.stage, verifiers: round.timedOut, reason: round.finishReason },
+            : stopped
+              ? `这次复核没有跑完：${round.passed}/${round.total} 位验收员通过；其余未回报，不能确认。可以重新发起复核。`
+              : `这次复核到时间了：${round.passed}/${round.total} 位验收员通过；其余未回报，不能确认。可以重新发起复核。`,
+        meta: {
+          kind: 'review_timeout',
+          stage: round.stage,
+          verifiers: round.timedOut,
+          reason: round.finishReason,
+          attempts: round.attempts ?? [],
+        },
       })
     }
     return true

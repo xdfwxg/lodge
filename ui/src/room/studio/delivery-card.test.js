@@ -196,6 +196,21 @@ test('the details offer the repro bundle only when the caller can download it', 
   assert.equal(copyIssueOf(text(withRepro)), null)
 })
 
+test('the details are a visible fold on the card, not a hover-only icon', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: { name: '设置页保存', stages: [], changedFiles: [] },
+    onDownloadRepro: () => {},
+  }))
+  const summary = find(tree, node => node.type === 'summary' && text(node) === '详情')
+  assert.ok(summary, '详情折叠要有可见的 summary')
+  assert.notEqual(summary.props?.className, 'visually-hidden')
+  // 复现包就在这个折叠里，卡片一打开就能找到，不需要先 hover。
+  const fold = find(tree, node => node.props?.className?.includes?.('studio-delivery-details'))
+  assert.ok(fold)
+  assert.match(text(fold), /下载复现包/)
+})
+
 test('a delivered result offers a rewind entry only when the caller can rewind', async () => {
   const { DeliveryCard } = await load()
   const delivery = {

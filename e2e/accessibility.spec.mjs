@@ -42,8 +42,7 @@ test('the sample delivery has no WCAG A/AA violations', async ({ page, request }
   await expect(page.locator('.studio-delivery-name')).toBeVisible()
   await expectClean(page)
 
-  await page.locator('.crew-delivery-foot').hover()
-  await page.locator('.crew-delivery-foot').getByRole('button', { name: '详情' }).click()
+  await page.locator('.studio-delivery-details summary').click()
   // 面板展开后先等内容进 DOM，再量对比度。
   await expect(page.locator('.studio-delivery-details[open] .studio-delivery-detail-meta')).toBeVisible()
   await expectClean(page)
