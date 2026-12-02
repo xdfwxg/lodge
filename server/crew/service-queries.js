@@ -45,6 +45,9 @@ export const createServiceQueries = ({
   const SUMMARY_MESSAGES = 3
   const SUMMARY_ASSIGNMENTS = 40
   const FULL_MESSAGES = 400
+  // 投影（workState/停因/交付）要看判定、最后动静和复核请求，3 条摘要不够；
+  // 但界面只拿摘要，多读的这一段只进投影，不发给客户端。
+  const PROJECTION_MESSAGES = 200
   const FULL_ASSIGNMENTS = 200
 
   const displayMessagesOf = (room, limit) => {
@@ -60,10 +63,11 @@ export const createServiceQueries = ({
   }
 
   const roomViewOf = (room, { full = false } = {}) => {
-    const messages = displayMessagesOf(room, full ? FULL_MESSAGES : SUMMARY_MESSAGES)
+    const projectionMessages = displayMessagesOf(room, full ? FULL_MESSAGES : PROJECTION_MESSAGES)
+    const messages = full ? projectionMessages : projectionMessages.slice(-SUMMARY_MESSAGES)
     const assignments = readAssignments(room.id, { limit: full ? FULL_ASSIGNMENTS : SUMMARY_ASSIGNMENTS })
     return {
-      ...presentRoom(room, messages, assignments),
+      ...presentRoom(room, projectionMessages, assignments),
       brief: briefOf(room),
       messages,
       rounds: readWorkRounds(room.id).map(roundSummaryOf),
