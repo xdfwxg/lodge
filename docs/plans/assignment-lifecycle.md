@@ -62,7 +62,7 @@ turn       基座的执行事实：租约、closure、submissions、stopReason�
 | 判定通过 | 该 `review`（verdict）；其余 `review`（cancelled） | 阶段 passed（不新增 obligation） |
 | 判定退回 | 该 `review`（verdict） | `execute`（rework）或 `decide`（human） |
 | 判定要补交 | `review`（needs-supplement） | `execute`（supplement，同成员）；再交回后重新开 review |
-| 回合没交回 | `execute`（failed 或 return-to-open） | `execute`（retry）或 `decide`（human） |
+| 回合没交回 | 这一 attempt（记录 stopReason） | 同一 obligation 开下一次 attempt；达到次数/预算才 `decide`（human） |
 | 审批/决策 | — | `approve`/`decide`（**无 dueAt**） |
 | 取消/重开 | 所有 open obligation（cancelled） | 按阶段重开 |
 
@@ -82,11 +82,22 @@ turn       基座的执行事实：租约、closure、submissions、stopReason�
 
 ### 期限
 
-- `execute`：基座租约；还没被认领的派发用短时限（默认 2 分钟）。
+- `execute`：基座租约，**随回合活动续租**；长任务不会被固定空闲时间判死。只有还没被认领的派发用短时限（默认 2 分钟）。
 - `review`：租约 + 复核启动时限（默认 60 秒）；在跑就不算过期。
 - `integrate`：短时限。
 - `approve`/`decide`：没有期限。
 - **卡住 = 未认领且过 dueAt，或已认领但租约过、回合不在跑**。空闲时间不是期限的替代品；dueAt 是显式事实。
+
+### 长任务的保障
+
+长任务是这个产品的常态：一次拆解可能跑几小时，一次交付可能跨天。架构给四样保障：
+
+1. **租约可续，不用空闲时间判死。** 回合在跑、工具在动、`watch` 有事件，都续租；`stuck` 只在“租约过期 + 回合不在跑 + 没有新证据”时成立。长任务不会因为安静几分钟被标成卡住。
+2. **一条 obligation，多次 attempt。** 回合没交回时只关闭这一次 attempt（带 stopReason、输出尾部），obligation 保持 open；下一次 attempt 带着之前的证据继续。只有次数/预算用完才升级成人的决定。不会从头再来，也不会无限重试。
+3. **检查点在证据里。** 每个回合的回执、工具调用、输出尾部、改动文件都落库；重启时从最后一条证据接着跑，已完成的 attempt 不重放。派工用 obligationId 去重，重启不会重复发同一份活。
+4. **预算是事实，不是卡住。** token、费用、时间、内存、磁盘的保险丝断掉时，关闭这次 attempt 并写明原因，开一条人的决定（继续 / 换路 / 收工）；用户看到的不是“卡住”，而是“到上限了，下一步选哪个”。
+
+用户不需要守着长任务：房间可以在后台跑，完成或需要决定时才出现；暂停时 obligation 保持 open、claim 退回未认领，继续时重新认领，不从零开始。
 
 ### 路由不等于权限
 
@@ -112,8 +123,9 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 | 约束落在副作用上 | 沙箱、租约、审批不变；obligation 不新增权限，只记录“谁该做” |
 | 不占用户时间 | 不新增设置和中间确认；房间自己推进，只有卡住或不可逆时出现一张卡；用户事后否决 |
 | 时间花在引擎干活上 | 平台只做记录、推导和收口；不替引擎理解、不评测、不排位 |
+| 为长任务保驾护航 | 租约可续、一条 obligation 多次 attempt、检查点落库、预算断掉是事实；重启从最后证据继续，用户不用守着 |
 
-**用户 30 秒内看到什么**：开房、说目标、房间自己跑；正常时不打扰；停住时只有一张“这一步停住了，继续/重做”的卡。没有新的状态词，没有“义务”这个词。
+**用户 30 秒内看到什么**：开房、说目标、房间自己跑；正常时不打扰；停住时只有一张“这一步停住了，继续/重做”的卡。长任务在后台跑，完成或需要决定时才出现。没有新的状态词，没有“义务”这个词。
 
 ## 推荐路径与排期
 
