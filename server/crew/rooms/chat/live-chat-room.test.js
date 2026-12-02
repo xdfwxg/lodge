@@ -215,52 +215,37 @@ test('a pending chat turn with no reply is skipped, not sent twice', async () =>
   )))
 })
 
-test('a question asked while the host is busy waits for it, then goes through', async () => {
+test('a question asked while the host is busy gets a readable reply instead of a wait', async () => {
   const ctx = setup()
   let attempts = 0
   const scheduler = createChatScheduler({
     store: ctx.store,
     transport: transportFor(ctx),
-    sendToMember: async (member, text) => {
+    sendToMember: async () => {
       attempts += 1
-      if (attempts <= 2) throw Object.assign(new Error('base 409 /api/groups/g/messages: busy'), { status: 409 })
-      const id = `u${ctx.history.length + 1}`
-      ctx.history.push({ id, role: 'user', kind: 'text', text, authorRef: null, at: Date.now() })
-      ctx.history.push({
-        id: `a${ctx.history.length + 1}`,
-        role: 'agent',
-        kind: 'text',
-        text: '{"action":"reply","reply":"在。"}',
-        authorRef: 'H',
-        at: Date.now(),
-      })
-      return { messageId: id }
+      throw Object.assign(new Error('base 409 /api/groups/g/messages: busy'), { status: 409 })
     },
     roomId: 'room-chat',
     waitMs: 100,
     pollMs: 1,
-    busyWaitMs: 1,
-    busyWaitMaxMs: 200,
   })
   const intent = await scheduler.hostIntent(ctx.room(), '在吗')
   assert.equal(intent.action, 'reply')
-  assert.match(intent.reply, /在/)
-  assert.equal(attempts, 3)
+  assert.match(intent.reply, /还有一轮没说完/)
+  assert.equal(attempts, 1)
 })
 
-test('a host that stays busy hands the reason back instead of hanging', async () => {
+test('a send failure other than busy still surfaces', async () => {
   const ctx = setup()
   const scheduler = createChatScheduler({
     store: ctx.store,
     transport: transportFor(ctx),
-    sendToMember: async () => { throw Object.assign(new Error('base 409 /api/groups/g/messages: busy'), { status: 409 }) },
+    sendToMember: async () => { throw new Error('base 500 /api/groups/g/messages') },
     roomId: 'room-chat',
     waitMs: 100,
     pollMs: 1,
-    busyWaitMs: 1,
-    busyWaitMaxMs: 20,
   })
-  await assert.rejects(() => scheduler.hostIntent(ctx.room(), '在吗'), error => error?.status === 409)
+  await assert.rejects(() => scheduler.hostIntent(ctx.room(), '在吗'), /base 500/)
 })
 
 test('a malformed host answer can still recover a round', async () => {
@@ -627,7 +612,7 @@ test('a chat room can run fewer turns than the default', async () => {
 })
 
 
-test('a busy base skips the round instead of queueing every speaker', async () => {
+test('a busy base no longer skips the round; sends go through the base queue', async () => {
   const ctx = setup({ busy: true })
   const scheduler = createChatScheduler({
     store: ctx.store,
@@ -635,16 +620,14 @@ test('a busy base skips the round instead of queueing every speaker', async () =
     sendToMember: ctx.sendToMember,
     roomId: 'room-chat',
     random: () => 0,
-    waitMs: 10,
+    waitMs: 100,
     pollMs: 1,
-    idleMs: 5,
   })
   await scheduler.start(ctx.room())
-  assert.equal(ctx.history.filter(message => message.role === 'user' && !message.text.includes('请总结')).length, 0)
-  assert.ok(ctx.messages.some(message => /Lodge 服务一直忙/.test(message.text ?? '')))
-  assert.equal(ctx.messages.some(message => message.kind === 'chat_conclusion'), false)
+  assert.ok(ctx.messages.some(message => message.kind === 'chat_conclusion'))
+  assert.equal(ctx.messages.some(message => /Lodge 服务一直忙/.test(message.text ?? '')), false)
   assert.equal(ctx.room().chat.running, false)
-  assert.equal(ctx.room().chat.interrupted, true)
+  assert.equal(ctx.room().chat.interrupted, false)
 })
 
 test('a member muted mid-round does not get the next turn', async () => {
@@ -712,7 +695,6 @@ test('three silent speakers end the round early', async () => {
     random: () => 0,
     waitMs: 5,
     pollMs: 1,
-    idleMs: 5,
   })
   await scheduler.start(ctx.room())
   assert.ok(ctx.messages.some(message => /本轮提前收尾/.test(message.text ?? '')))

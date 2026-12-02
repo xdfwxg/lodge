@@ -16,6 +16,5 @@ export const createChatTransport = ({ engine, store, roomId }) => {
     ready: thread.ready,
     messageIds: thread.messageIds,
     findReply: (memberId, before) => thread.findReply(refOf(memberId), before),
-    isIdle: thread.isIdle,
   }
 }

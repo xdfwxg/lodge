@@ -92,9 +92,6 @@ export const createChatScheduler = ({
   waitMs = DEFAULT_WAIT_MS,
   pollMs = POLL_MS,
   syncChat = async () => {},
-  idleMs = 60_000,
-  busyWaitMs = 600,
-  busyWaitMaxMs = 20_000,
 }) => {
   const runs = new Map()
 
@@ -121,16 +118,6 @@ export const createChatScheduler = ({
       await sleep(pollMs)
     }
     return null
-  }
-
-  const waitIdle = async (run, timeout = 60_000) => {
-    const deadline = Date.now() + timeout
-    while (Date.now() < deadline) {
-      if (run.cancelled) return false
-      if (await transport.isIdle()) return true
-      await sleep(pollMs)
-    }
-    return false
   }
 
   // 主持人按话题选今晚的班底；只做一次，之后阵容固定。
@@ -280,12 +267,7 @@ export const createChatScheduler = ({
     })
 
     try {
-      let idle = true
-      let busyStopped = false
       if (speakers.length > 0) {
-        idle = await waitIdle(run, idleMs)
-        if (!idle) store.appendMessage(roomId, { kind: 'system', text: 'Lodge 服务一直忙，这一轮先不再叫人发言。' })
-        if (idle) {
         let misses = 0
         let last = seeded?.last ?? null
         for (let turn = resumedFrom + 1; turn <= turnLimit; turn += 1) {
@@ -398,18 +380,10 @@ export const createChatScheduler = ({
                 : [],
             }
           })
-          if (!(await waitIdle(run, idleMs))) {
-            store.appendMessage(roomId, { kind: 'system', text: 'Lodge 服务一直忙，这一轮先不再叫人发言。' })
-            busyStopped = true
-            break
-          }
-       }
         }
       }
 
       if (run.cancelled) return { started: true, cancelled: true, round }
-      // 基座一直忙就没有讨论可总结；把这一轮留成可继续的状态，不写一条空结论。
-      if (!idle || busyStopped) return { started: true, interrupted: true, round, reason: 'busy' }
       const beforeSummary = store.readRoom(roomId)
       if (beforeSummary === null || beforeSummary.state !== ROOM_STATE.active) {
         return { started: true, cancelled: true, round }
@@ -466,7 +440,6 @@ export const createChatScheduler = ({
       hidePrompt(sent?.messageId)
       let reply = await waitForBot('host', before, run)
       if (reply === null && !run.cancelled) {
-        await waitIdle(run, Math.min(30_000, idleMs))
         before = await transport.messageIds()
         sent = await sendToMember('host', hostPrompt({
         room: store.readRoom(roomId) ?? room,
@@ -551,20 +524,6 @@ export const createChatScheduler = ({
     }
   }
 
-  // 宿主正忙时人又问了一句：这是人在等一个回答，不是后台任务；原地等它说完再问。
-  // 只对 409 重问，别的错照实抛出去；等到上限还忙，就把原因交给人。
-  const sendWhileBusy = async run => {
-    const deadline = Date.now() + busyWaitMaxMs
-    for (;;) {
-      try {
-        return await run()
-      } catch (error) {
-        if (error?.status !== 409 || Date.now() >= deadline) throw error
-        await new Promise(resolve => setTimeout(resolve, busyWaitMs))
-      }
-    }
-  }
-
   const hostIntent = async (inputRoom, text) => {
     if (runs.has(roomId)) return { action: 'reply', reply: '这一轮还在进行，等他们说完再继续。', speakers: [] }
     const room = store.readRoom(roomId) ?? inputRoom
@@ -572,7 +531,14 @@ export const createChatScheduler = ({
     const speakers = (room.members ?? []).map(member => member.id)
     const ask = async prompt => {
       const before = await transport.messageIds()
-      const sent = await sendWhileBusy(() => sendToMember('host', prompt))
+      let sent
+      try {
+        sent = await sendToMember('host', prompt)
+      } catch (error) {
+        // 基座说它还在跑上一轮：不按时间原地等，直接把可读的话交回人。
+        if (error?.status === 409) return { busy: true }
+        throw error
+      }
       hidePrompt(sent?.messageId)
       const reply = await waitForBot('host', before, { cancelled: false })
       return reply === null ? null : String(reply.text ?? reply.turn?.reply ?? '')
@@ -587,6 +553,9 @@ export const createChatScheduler = ({
       exchanges: exchangesSinceRoom(store.readMessages(roomId)),
     })
     const first = await ask(prompt)
+    if (first !== null && typeof first === 'object') {
+      return { action: 'reply', reply: '我这边还有一轮没说完，等我说完再问一次。', speakers: [] }
+    }
     if (first === null) return { action: 'reply', reply: '我刚才没接住，再说一次？', speakers: [] }
     const parsed = parseHostIntent(first, { speakers, allowOpen })
     if (parsed.structured === true) return parsed
@@ -598,7 +567,7 @@ export const createChatScheduler = ({
         ? '{"action":"reply","reply":"..."} 或 {"action":"open","room":"studio" 或 "chat","reply":"..."}'
         : '{"action":"reply","reply":"..."} 或 {"action":"round","speakers":["成员id"],"reply":"..."}',
     ].join('\n'))
-    if (repaired === null) return parsed
+    if (repaired === null || typeof repaired === 'object') return parsed
     const second = parseHostIntent(repaired, { speakers, allowOpen })
     if (second.structured !== true) return parsed
     return second

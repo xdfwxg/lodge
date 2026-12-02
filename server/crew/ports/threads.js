@@ -34,16 +34,5 @@ export const createThreadPort = ({ engine, store, roomId }) => {
       const last = texts[texts.length - 1]
       return last === undefined ? null : { text: last.text ?? '', turnId: last.turnId ?? '' }
     },
-    isIdle: async () => {
-      const chatId = room()?.chatRoom?.id
-      if (typeof chatId !== 'string' || chatId === '') return true
-      try {
-        const rooms = await engine.rooms()
-        const found = rooms.find(item => item.id === chatId)
-        return found === undefined || found.working !== true
-      } catch {
-        return true
-      }
-    },
   }
 }
