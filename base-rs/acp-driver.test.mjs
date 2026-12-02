@@ -11,6 +11,8 @@ import { createBaseClient } from '../server/base.js'
 const dir = dirname(fileURLToPath(import.meta.url))
 const bin = process.env.LODGE_BASE_RS_BIN ?? join(dir, 'target', 'debug', process.platform === 'win32' ? 'lodge-base-slice.exe' : 'lodge-base-slice')
 const fakeAcp = join(dir, 'fake-acp-agent.mjs')
+// 自检要求 pi 可执行文件接受扩展入口；ACP 契约本身不跑 pi，用同一个替身满足探针。
+const fakePi = join(dir, process.platform === 'win32' ? 'fake-pi.cmd' : 'fake-pi.mjs')
 chmodSync(fakeAcp, 0o755)
 const dataDir = mkdtempSync(join(tmpdir(), 'lodge-acp-'))
 const homeDir = join(dataDir, 'home')
@@ -41,7 +43,7 @@ const waitFor = async (check, label, tries = 300) => {
 const child = spawn(
   bin,
   ['--port', String(port), '--db', join(dataDir, 'base.db')],
-  { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, HOME: homeDir, LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off' } },
+  { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, HOME: homeDir, LODGE_PI_BIN: fakePi, LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off' } },
 )
 
 try {
