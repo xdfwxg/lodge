@@ -15,7 +15,6 @@
     "dev:ui": "vite",
     "build": "vite build",
     "desktop": "npm run build && electron .",
-    "prepare": "node scripts/setup-hooks.mjs",
     "prepare:runtimes": "node scripts/prepare-runtimes.mjs",
     "prepare:base": "node scripts/prepare-base-rs.mjs",
     "prepare:capability": "node scripts/prepare-capability.mjs",
