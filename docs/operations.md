@@ -258,6 +258,8 @@ codex 的契约与真机冒烟：`node base-rs/codex-driver.test.mjs`（已进 `
 - `--memory off,seeded` 对照「有没有工作区记忆」；`--baseline` 和上一次同题结果比通过率、返工、墙钟和成本。
 - `npm run eval:rooms -- --validate` 只检查题库：原样必须不通过；它已进 `check:done`。题库细节见 `evals/rooms/README.md`。
 - `npm run eval:history-bench` 在 5k 条消息上量历史检索的 p50/p95，不调模型，已进 `check:done`；细节见 `evals/history-bench/README.md`。
+- `npm run eval:compare` 是手动对照工具：同一任务换编排（Lodge 房间 / Pi 单会话 / Pi 每轮新进程），调真实模型，不进 `check:done`，不排期。
+- 规划探针与执行探针（`eval:planning-probe`、`eval:execution-probe`）走夜间评测 `npm run nightly:eval`，调真实模型，不进 `check:done`；验收矩阵里按“真实模型探针”归类。
 
 ## 电脑操作（提供方）
 
