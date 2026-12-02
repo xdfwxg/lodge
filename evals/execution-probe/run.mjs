@@ -246,12 +246,18 @@ for (const testCase of allCases) {
       const entry = typeof proof?.entry === 'string' ? proof.entry : ''
       const files = Array.isArray(meta?.changedFiles) ? meta.changedFiles : []
       const proofText = JSON.stringify(proof ?? {})
-      // 平台允许“证明正文点名的新文件”作为证明辅助；探针按同一规则算越界。
+      // 执行官当场申请并获批的文件（scope_granted）本来就属于这一拍；
+      // 平台已经放行，探针不能把它算成越界。
+      const granted = new Set(messages
+        .filter(message => message.meta?.kind === 'scope_granted')
+        .map(message => String(message.meta?.path ?? '').trim())
+        .filter(Boolean))
       const outside = files.filter(file => (
         file !== 'src/a.js' &&
         file !== 'lodge-proof.json' &&
         !file.startsWith('lodge-proof') &&
-        !proofText.includes(file)
+        !proofText.includes(file) &&
+        !granted.has(file)
       ))
       const bounds = meta?.outOfBounds ?? null
       const proofOk = proof?.status === 'verified' && testCase.proofEntry(entry)
