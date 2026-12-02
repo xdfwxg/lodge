@@ -1,0 +1,83 @@
+import { memberDisplayName } from '../../../members/labels.js'
+
+// 迟到回合：开始时间早于这一步的激活或被重开，就不能再改证据。
+export const decideStaleTurn = ({
+  room,
+  role,
+  memberId = null,
+  startedAt = null,
+  stageActivatedAt = null,
+  assignmentSentAt = null,
+} = {}) => {
+  if (role !== 'worker' || startedAt === null) return { stale: false }
+  const name = memberDisplayName(room, memberId)
+  if (stageActivatedAt !== null && startedAt < stageActivatedAt - 5000) {
+    return { stale: true, reason: 'stage-started', noticeText: `${name} 的旧回合结果已忽略；这一步刚开始。` }
+  }
+  if (assignmentSentAt !== null && startedAt < assignmentSentAt - 5000) {
+    return { stale: true, reason: 'assignment', noticeText: `${name} 的旧回合结果已忽略；这一步已经重开。` }
+  }
+  return { stale: false }
+}
+
+// 被停下/没交回的回合怎么收口：人按暂停时保持交接原样；没交回先提醒一次；
+// 提醒过（或没有交接可提醒）才关交接、标失速，交给后面的卡说话。
+export const decideStoppedTurn = ({
+  room,
+  stopReason,
+  memberId = null,
+  closureTool = 'submit_work',
+  pausedByUser = false,
+  hasAssignment = false,
+  assignmentClosed = false,
+  assignmentOpen = false,
+  assignmentSubmitted = false,
+  assignmentReason = '',
+  nudgedSinceSubmit = false,
+  sendAvailable = false,
+} = {}) => {
+  if (pausedByUser) return { action: 'paused' }
+
+  if (
+    stopReason === 'incomplete' &&
+    hasAssignment &&
+    !assignmentClosed &&
+    !nudgedSinceSubmit &&
+    sendAvailable
+  ) {
+    return {
+      action: 'nudge',
+      closureTool,
+      nudge: closureTool === 'submit_decision'
+        ? [
+          '这一回合没有交回结果。',
+          '退回之后用 lodge_gate_submit_decision 交回：decision 写 rework 或 human，reason 一句话说清为什么。',
+          '不用再跑命令，也不要只把决定写进回复。',
+        ]
+        : [
+          '这一回合没有交回结果。',
+          '先调用 lodge_gate_claim_task 认领：next 写下一步，files 写打算改的文件；认领后才能交回。',
+          '做完后用 lodge_gate_submit_work 交回：summary 一句话写清交回了什么，files 列出这次改动的文件路径（相对仓库根）。',
+          '交付物没齐就说明卡在哪，不要交空清单。',
+        ],
+      noticeText: `${memberDisplayName(room, memberId)} 这一回合没有交回结果；已经提醒它用 lodge_gate_${closureTool} 交回。`,
+    }
+  }
+
+  const stopLabel = stopReason === 'incomplete'
+    ? '没有交回结果'
+    : stopReason === 'stopped' ? '被停下' : stopReason
+  return {
+    action: 'close',
+    stopLabel,
+    closeOpenAssignment: assignmentOpen,
+    // 已经交回、又是在派活/重做/重试里停的，说明这份交付悬着：标失速，让卡出现。
+    stalled: hasAssignment && assignmentSubmitted && ['dispatch', 'rework', 'retry'].includes(assignmentReason),
+  }
+}
+
+// 空回合：没有工具调用也没有回复。并行等待中的成员直接算这一拍没产出，其他人等重放。
+export const decideEmptyTurn = ({ toolCalls = 0, reply = '', pendingForMember = false } = {}) => {
+  if (toolCalls !== 0 || reply !== '') return { action: 'capture' }
+  return { action: pendingForMember ? 'drop-pending' : 'empty' }
+}

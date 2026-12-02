@@ -26,6 +26,7 @@ import { redactSecrets } from '../../../../../shared/secrets.js'
 import { beginWriteGuard, guardTurn, unreturnedReadOnlyViolations } from '../../../workspace/guard.js'
 import { foreignReadsOf } from '../acceptance/read-boundary.js'
 import { enforceWriteBoundary } from './result.js'
+import { decideEmptyTurn, decideStaleTurn, decideStoppedTurn } from '../plan/turn-capture-decision.js'
 
 export const createTurnCapture = ({
   store,
@@ -214,48 +215,37 @@ export const createTurnCapture = ({
     const stageActivatedAt = Number.isFinite(room?.stages?.[stageIndex]?.activatedAt)
       ? room.stages[stageIndex].activatedAt
       : null
-    if (
-      role === 'worker' &&
-      startedAt !== null &&
-      stageActivatedAt !== null &&
-      startedAt < stageActivatedAt - 5000
-    ) {
+    const stale = decideStaleTurn({
+      room,
+      role,
+      memberId,
+      startedAt,
+      stageActivatedAt,
+      assignmentSentAt: assignment !== null && Number.isFinite(assignment.sentAt) ? assignment.sentAt : null,
+    })
+    if (stale.stale) {
       state.capturedTurns.add(turnId)
-      writeTurn('stale', { startedAt, activatedAt: stageActivatedAt, reason: 'stage-started' })
-      store.appendEvent(roomId, 'turn.stale', {
-        turnId,
-        memberId,
-        stage: stageIndex,
-        startedAt,
-        activatedAt: stageActivatedAt,
-        reason: 'stage-started',
-      })
-      store.appendMessage(roomId, {
-        kind: 'system',
-        text: `${memberDisplayName(room, memberId)} 的旧回合结果已忽略；这一步刚开始。`,
-      })
-      return
-    }
-    if (
-      role === 'worker' &&
-      assignment !== null &&
-      startedAt !== null &&
-      Number.isFinite(assignment.sentAt) &&
-      startedAt < assignment.sentAt - 5000
-    ) {
-      state.capturedTurns.add(turnId)
-      writeTurn('stale', { startedAt, sentAt: assignment.sentAt })
-      store.appendEvent(roomId, 'turn.stale', {
-        turnId,
-        memberId,
-        stage: stageIndex,
-        startedAt,
-        sentAt: assignment.sentAt,
-      })
-      store.appendMessage(roomId, {
-        kind: 'system',
-        text: `${memberDisplayName(room, memberId)} 的旧回合结果已忽略；这一步已经重开。`,
-      })
+      if (stale.reason === 'stage-started') {
+        writeTurn('stale', { startedAt, activatedAt: stageActivatedAt, reason: 'stage-started' })
+        store.appendEvent(roomId, 'turn.stale', {
+          turnId,
+          memberId,
+          stage: stageIndex,
+          startedAt,
+          activatedAt: stageActivatedAt,
+          reason: 'stage-started',
+        })
+      } else {
+        writeTurn('stale', { startedAt, sentAt: assignment.sentAt })
+        store.appendEvent(roomId, 'turn.stale', {
+          turnId,
+          memberId,
+          stage: stageIndex,
+          startedAt,
+          sentAt: assignment.sentAt,
+        })
+      }
+      store.appendMessage(roomId, { kind: 'system', text: stale.noticeText })
       return
     }
 
@@ -268,7 +258,28 @@ export const createTurnCapture = ({
       // 人按了暂停：这不是失败，也不是“没交回”。交接留在原地，继续时按断点续上；
       // 标成 failed 会让 resume 以为这一步已经死了，房间就再也接不回来。
       const pausedRoom = store.readRoom(roomId)
-      if (pausedRoom?.state === ROOM_STATE.paused && pausedRoom?.pauseReason === PAUSE_REASON.user) {
+      const member = memberOf(room, memberId)
+      const stop = decideStoppedTurn({
+        room,
+        stopReason,
+        memberId,
+        // 提醒要照着这个角色的收口工具说：规划师交的是决定，不是工作结果。
+        closureTool: closureToolsOf(member?.roleKind ?? role)[0] ?? 'submit_work',
+        pausedByUser: pausedRoom?.state === ROOM_STATE.paused && pausedRoom?.pauseReason === PAUSE_REASON.user,
+        hasAssignment: assignment !== null,
+        assignmentClosed: assignment !== null && isClosedAssignment(assignment),
+        assignmentOpen: assignment !== null && isOpenAssignment(assignment),
+        assignmentSubmitted: assignment !== null && isSubmittedAssignment(assignment),
+        assignmentReason: assignment?.reason ?? '',
+        // “提醒过”读房间里已有的那条消息，不在交接上多记一个时间。
+        nudgedSinceSubmit: assignment !== null && store.readMessages(roomId).some(message => (
+          message.meta?.kind === 'turn_incomplete' &&
+          message.meta?.assignmentId === assignment.id &&
+          Number(message.ts ?? 0) >= Number(assignment.submittedAt ?? assignment.sentAt ?? 0)
+        )),
+        sendAvailable: typeof sendToMember === 'function',
+      })
+      if (stop.action === 'paused') {
         writeTurn('paused', { stopReason })
         store.appendEvent(roomId, 'turn.paused', { turnId, memberId, stage: stageIndex })
         // 暂停是房间的事实；交接保持 open，没有额外的 flag 要写。
@@ -279,46 +290,17 @@ export const createTurnCapture = ({
       store.appendEvent(roomId, 'turn.stopped', { turnId, memberId, stage: stageIndex, stopReason })
       // 没交回是一次可以马上纠正的事实：先提醒一次交点东西，不立刻判死。
       // 只提醒一次；还是不交，才按“没有交回”处理，房间亮出退回重做的卡。
-      // 提醒过一次就不再提醒；交回之后新的补交回合可以再提醒一次。
-      // “提醒过”读房间里已有的那条消息，不在交接上多记一个时间。
-      const nudgedSinceSubmit = assignment !== null && store.readMessages(roomId).some(message => (
-        message.meta?.kind === 'turn_incomplete' &&
-        message.meta?.assignmentId === assignment.id &&
-        Number(message.ts ?? 0) >= Number(assignment.submittedAt ?? assignment.sentAt ?? 0)
-      ))
-      if (
-        stopReason === 'incomplete' &&
-        assignment !== null &&
-        // reported 也要提醒：平台让执行官补交时，这一回合落在已经交回的交接上。
-        !isClosedAssignment(assignment) &&
-        !nudgedSinceSubmit &&
-        typeof sendToMember === 'function'
-      ) {
-        // 提醒要照着这个角色的收口工具说：规划师交的是决定，不是工作结果。
-        const member = memberOf(room, memberId)
-        const closureTool = closureToolsOf(member?.roleKind ?? role)[0] ?? 'submit_work'
-        const nudge = closureTool === 'submit_decision'
-          ? [
-            '这一回合没有交回结果。',
-            '退回之后用 lodge_gate_submit_decision 交回：decision 写 rework 或 human，reason 一句话说清为什么。',
-            '不用再跑命令，也不要只把决定写进回复。',
-          ]
-          : [
-            '这一回合没有交回结果。',
-            '先调用 lodge_gate_claim_task 认领：next 写下一步，files 写打算改的文件；认领后才能交回。',
-            '做完后用 lodge_gate_submit_work 交回：summary 一句话写清交回了什么，files 列出这次改动的文件路径（相对仓库根）。',
-            '交付物没齐就说明卡在哪，不要交空清单。',
-          ]
+      if (stop.action === 'nudge') {
         store.appendMessage(roomId, {
           kind: 'system',
-          text: `${memberDisplayName(room, memberId)} 这一回合没有交回结果；已经提醒它用 lodge_gate_${closureTool} 交回。`,
+          text: stop.noticeText,
           meta: { kind: 'turn_incomplete', turnId, assignmentId: assignment.id },
         })
-        void Promise.resolve(sendToMember(memberId, nudge.join('\n'))).catch(() => {})
+        void Promise.resolve(sendToMember(memberId, stop.nudge.join('\n'))).catch(() => {})
         emit?.('room', store.readRoom(roomId))
         return
       }
-      if (assignment !== null && isOpenAssignment(assignment)) {
+      if (stop.closeOpenAssignment) {
         closeAssignment(store, assignment.id, 'failed')
         const done = integrator.settle(memberId, turnId, true)
         if (done !== null) {
@@ -346,36 +328,30 @@ export const createTurnCapture = ({
         closeAssignment(store, item.id, 'failed')
       }
       // 没交回不是“没跑完”：它跑完了，但没有任何结构性提交，平台不拿文字当结果。
-      const stopLabel = stopReason === 'incomplete'
-        ? '没有交回结果'
-        : stopReason === 'stopped' ? '被停下' : stopReason
       store.appendMessage(roomId, {
         kind: 'system',
-        text: `${memberDisplayName(room, memberId)} 这一回合没有跑完（${stopLabel}）；这一步还没有交回。`,
+        text: `${memberDisplayName(room, memberId)} 这一回合没有跑完（${stop.stopLabel}）；这一步还没有交回。`,
         // 重启后基座会重放这一回合；带上 turnId，seed 认得它已经处理过。
         meta: {
           kind: 'turn_stopped',
           turnId,
-          ...(assignment !== null &&
-            isSubmittedAssignment(assignment) &&
-            ['dispatch', 'rework', 'retry'].includes(assignment.reason)
-            ? { stall: { stage: stageIndex } }
-            : {}),
+          ...(stop.stalled ? { stall: { stage: stageIndex } } : {}),
         },
       })
       // 验收员没跑完：这一拍复核当场作废，不让房间空等下一次超时。
       // 只报“谁、怎么停的”；收据由复核轮次在收口时统一交一张。
       review.fail?.({
         memberId,
-        reason: `${memberDisplayName(room, memberId)} 这一回合没有跑完（${stopLabel}）`,
+        reason: `${memberDisplayName(room, memberId)} 这一回合没有跑完（${stop.stopLabel}）`,
       })
       emit?.('room', store.readRoom(roomId))
       state.recordTurn(false)
       return
     }
-    if ((turn.toolCalls ?? 0) === 0 && (turn.reply ?? '') === '') {
+    const empty = decideEmptyTurn({ toolCalls: turn.toolCalls ?? 0, reply: turn.reply ?? '', pendingForMember })
+    if (empty.action !== 'capture') {
       writeTurn('empty')
-      if (pendingForMember) {
+      if (empty.action === 'drop-pending') {
         state.capturedTurns.add(turnId)
         if (assignment !== null) {
           closeAssignment(store, assignment.id, 'failed')
