@@ -1,6 +1,6 @@
 import { leadMemberOf, workerIds } from '../../../room-members.js'
 import { ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
-import { activeDispatchAssignments, closeReasonOf, isOpenAssignment, latestDispatchAssignment, transitionAssignment } from '../../../assignments.js'
+import { activeDispatchAssignments, closeAssignment, closeReasonOf, isOpenAssignment, latestDispatchAssignment } from '../../../assignments.js'
 import { writeGateContext } from '../acceptance/gate-context.js'
 import { dispatchOf } from '../../../assignment-projections.js'
 import { activeStageReadOnly, ASSIGNMENT_LEASE, PARALLEL_TIMEOUT } from '../runtime/turn-utils.js'
@@ -122,7 +122,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     }
     for (const assignment of activeDispatchAssignments(store, roomId, stageIndex)) {
       if (!dispatch.pending.includes(assignment.toMemberId)) continue
-      transitionAssignment(store, assignment.id, 'failed', {
+      closeAssignment(store, assignment.id, 'failed', {
         resultText: '这一步超时了，已停下。',
         flags: { ...(assignment.flags ?? {}), timedOut: true },
       })
@@ -153,7 +153,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       })
       return true
     }
-    transitionAssignment(store, assignment.id, 'failed', {
+    closeAssignment(store, assignment.id, 'failed', {
       resultText: '长时间没有进展，已停止。',
       flags: { ...(assignment.flags ?? {}), timedOut: true, leaseExpired: true },
     })

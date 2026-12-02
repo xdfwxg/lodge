@@ -1,5 +1,5 @@
 import { runCheck } from '../checks/runner.js'
-import { isOpenAssignment, transitionAssignment } from '../../../assignments.js'
+import { closeAssignment, isOpenAssignment } from '../../../assignments.js'
 import { createReviewSession } from './review/session.js'
 import { startReview } from './review/request.js'
 import { consumeVerdict } from './review/verdict.js'
@@ -55,7 +55,7 @@ export const createReviewCoordinator = ({
       if (round?.retried !== true) {
         if (pending.assignment?.id !== undefined && pending.assignment?.id !== null &&
           isOpenAssignment(pending.assignment) && pending.assignment.sentAt != null) {
-          transitionAssignment(store, pending.assignment.id, 'failed', { resultText: '复核回合没有跑完，平台重发一次' })
+          closeAssignment(store, pending.assignment.id, 'failed', { resultText: '复核回合没有跑完，平台重发一次' })
         }
         store.appendEvent(roomId, 'review.retried', { stage: pending.stage, verifier: memberId })
         store.appendMessage(roomId, { kind: 'system', text: '验收员这一回合没有跑完；平台再叫一次。' })

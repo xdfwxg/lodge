@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { closeReasonOf, createAssignment, transitionAssignment, updateAssignment } from '../../../assignments.js'
+import { closeReasonOf, createAssignment, markDeliveryFailed, markSent, updateAssignment } from '../../../assignments.js'
 import { armAssignmentLease } from '../plan/assignment-lease.js'
 import { ASSIGNMENT_STATUS } from '../../../../../shared/states.js'
 
@@ -159,7 +159,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         sendId: assignment.id,
         ...(privateRoom === true ? { privateRoom: true } : {}),
       })
-      const sent = transitionAssignment(store, assignment.id, 'sent', sentPatch())
+      const sent = markSent(store, assignment.id, sentPatch())
       armAssignmentLease({
         store,
         roomId,
@@ -171,10 +171,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
       return sent ?? assignment
     } catch (error) {
       const reasonText = String(error?.message ?? error)
-      transitionAssignment(store, assignment.id, 'failed', {
-        resultText: reasonText,
-        deliveryFailed: true,
-      })
+      markDeliveryFailed(store, assignment.id, { resultText: reasonText })
       throw error
     }
   }

@@ -4,8 +4,8 @@ import { hasLaterWorkStage } from '../acceptance/review-policy.js'
 import { isWorkStage } from './turn-utils.js'
 import {
   activeDispatchAssignments as activeDispatch,
+  closeAssignment,
   isOpenAssignment,
-  transitionAssignment,
   updateAssignment,
 } from '../../../assignments.js'
 import { dispatchOf } from '../../../assignment-projections.js'
@@ -110,7 +110,7 @@ export const createResume = ({
           }
           if (item.flags?.resumed === true) {
             // 零产出重启过一次还是没有产出：停下来交给人，不再无限重发。
-            transitionAssignment(store, item.id, 'failed', { resultText: '零产出重启后仍没有结果' })
+            closeAssignment(store, item.id, 'failed', { resultText: '零产出重启后仍没有结果' })
             systemNotice({ store, roomId, text: '这一步重启后仍然没有产出；待处理。' })
             continue
           }

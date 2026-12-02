@@ -6,7 +6,7 @@ import { memberDisplayName } from '../../../members/labels.js'
 import { systemNotice } from '../../../notices.js'
 import { BLOCKED_REASON, STAGE_STATE } from '../../../../../shared/states.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
-import { activeDispatchAssignments, transitionAssignment, updateAssignment } from '../../../assignments.js'
+import { activeDispatchAssignments, closeAssignment, updateAssignment } from '../../../assignments.js'
 import { dispatchOf } from '../../../assignment-projections.js'
 import { runProof } from './proof-runner.js'
 import { CONFLICT_REPAIR_LIMIT } from './conflict-repair.js'
@@ -32,7 +32,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
       .filter(item => item.toMemberId === member && ['dispatch', 'rework', 'retry'].includes(item.reason))
       .at(-1)
     if (assignment === undefined) return null
-    if (failed) transitionAssignment(store, assignment.id, 'failed', { turnId })
+    if (failed) closeAssignment(store, assignment.id, 'failed', { turnId })
     store.appendEvent(roomId, failed ? 'stage.member_failed' : 'stage.member_done', { stage: assignment.stageIndex, member, turnId })
     const dispatch = dispatchOf(store, roomId, assignment.stageIndex)
     if (dispatch === null || dispatch.pending.length > 0) return null

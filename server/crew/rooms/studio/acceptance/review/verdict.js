@@ -4,7 +4,7 @@ import { gateRefusalsOf, gateSubmissionOf } from '../../../../../../shared/gate.
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
 import { memberOf } from '../../../../room-members.js'
 import { memberDisplayName } from '../../../../members/labels.js'
-import { transitionAssignment } from '../../../../assignments.js'
+import { closeAssignment } from '../../../../assignments.js'
 import { lateReviewStillValid } from '../review-policy.js'
 import { verdictRetryPrompt } from '../review-prompts.js'
 import { REVIEW_CHECKS } from './checks/index.js'
@@ -231,7 +231,7 @@ export const consumeVerdict = async ({
     .filter(item => item.reason === 'review' && item.toMemberId === pending.verifier)
     .at(-1)
   if (reviewAssignment !== undefined) {
-    transitionAssignment(store, reviewAssignment.id, pass ? 'passed' : 'rejected', {
+    closeAssignment(store, reviewAssignment.id, pass ? 'passed' : 'rejected', {
       turnId,
       verdictIds: [...(reviewAssignment.verdictIds ?? []), verdictMessage.id],
     })

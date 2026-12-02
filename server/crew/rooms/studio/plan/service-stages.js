@@ -1,5 +1,5 @@
 import { evidenceView } from '../../../evidence.js'
-import { activeDispatchAssignments, transitionAssignment } from '../../../assignments.js'
+import { activeDispatchAssignments, closeAssignment } from '../../../assignments.js'
 import { compactRoom } from '../../../assignment-history.js'
 import { gateFor } from '../acceptance/gates.js'
 import { fail, ok } from '../../../result.js'
@@ -149,7 +149,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     expireCards(room.id, '这一步已经过了')
     if (next >= 0) appendMessage(room.id, stageConclusion(room, room.stages[index], index, next))
     for (const assignment of activeDispatchAssignments(store, room.id, index)) {
-      transitionAssignment(store, assignment.id, ASSIGNMENT_STATUS.passed)
+      closeAssignment(store, assignment.id, 'passed')
     }
     compactRoom(store, room.id)
     // 工作室的顶层房间也要收尾：最后一步通过就生成交付记录、写记忆；
@@ -234,7 +234,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     })
     if (updated === null) return fail('conflict', '这一步的状态变了，再试一次')
     for (const assignment of activeDispatchAssignments(store, room.id, index)) {
-      transitionAssignment(store, assignment.id, 'failed', { resultText: '人要求重做这一步' })
+      closeAssignment(store, assignment.id, 'failed', { resultText: '人要求重做这一步' })
     }
     emit('room', updated)
     expireCards(room.id, '这一步已经重做了')
@@ -295,7 +295,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     if (updated === null) return fail('conflict', '这一步的状态变了，再试一次')
     for (let at = index; at < updated.stages.length; at += 1) {
       for (const assignment of activeDispatchAssignments(store, room.id, at)) {
-        transitionAssignment(store, assignment.id, at === index ? 'failed' : 'cancelled', {
+        closeAssignment(store, assignment.id, at === index ? 'failed' : 'cancelled', {
           resultText: at === index ? '人要求退回这一步' : '前面重做了，这一步重新来',
         })
       }

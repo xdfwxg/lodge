@@ -4,7 +4,7 @@ import { evidenceStageOf, evidenceView } from '../../../evidence.js'
 import { createHash } from 'node:crypto'
 import { memberDisplayName } from '../../../members/labels.js'
 import { workSubmissionOf } from '../../../../../shared/gate.js'
-import { isOpenAssignment } from '../../../assignments.js'
+import { isOpenAssignment, markSubmitted } from '../../../assignments.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { dispatchOf } from '../../../assignment-projections.js'
@@ -163,7 +163,7 @@ export const captureWorkerResult = async (deps) => {
           },
         })
         if (assignment !== null) {
-          transitionAssignment(store, assignment.id, 'reported', {
+          markSubmitted(store, assignment.id, {
             turnId,
             evidenceIds: [stored.id],
             ...(candidate === null ? {} : { candidate }),
@@ -212,7 +212,7 @@ export const captureWorkerResult = async (deps) => {
 
     const storedEvidence = store.appendMessage(roomId, evidence)
     if (assignment !== null) {
-      transitionAssignment(store, assignment.id, 'reported', {
+      markSubmitted(store, assignment.id, {
         turnId,
         evidenceIds: [storedEvidence.id],
         // 交回成功就是新的一轮：补交回合如果再忘了 submit，值得再提醒一次。

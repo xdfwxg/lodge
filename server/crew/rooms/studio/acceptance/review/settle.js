@@ -4,7 +4,7 @@ import { handoffText } from '../../runtime/handoff-text.js'
 import { DECISION_JSON_HINT } from '../../../../../../shared/judgment.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
 import { leadMemberOf, workerIds } from '../../../../room-members.js'
-import { latestDispatchAssignment, transitionAssignment } from '../../../../assignments.js'
+import { closeAssignment, latestDispatchAssignment } from '../../../../assignments.js'
 import { memberDisplayName } from '../../../../members/labels.js'
 import { relayAfterVerdict } from '../../delivery/relay.js'
 import { reviewStateOf } from '../verifiers.js'
@@ -79,7 +79,7 @@ export const settleReview = ({
     // 这一轮已经不需要它的意见了：交接也要一起收口。
     // 只清定时器会把复核交接永远留在进行中，整轮到最后一格也结不了。
     if (remainingMember !== pending.verifier && request.assignment?.id !== undefined && request.assignment?.id !== null) {
-      transitionAssignment(store, request.assignment.id, ASSIGNMENT_STATUS.cancelled, {
+      closeAssignment(store, request.assignment.id, 'cancelled', {
         resultText: reachedQuorum ? '验收意见已经够了' : '验收意见不可能凑齐了',
       })
     }
@@ -443,7 +443,7 @@ export const settleReview = ({
       const deliveries = relay.targets.map(target => {
         const parent = latestDispatchAssignment(store, roomId, pending.stage, target)
         if (parent !== null) {
-          transitionAssignment(store, parent.id, 'failed', { resultText: '验收退回，执行官重做' })
+          closeAssignment(store, parent.id, 'failed', { resultText: '验收退回，执行官重做' })
         }
         return handoffTrigger({
           room,

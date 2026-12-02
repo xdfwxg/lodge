@@ -215,11 +215,15 @@ const emitAssignmentEvent = (store, updated, from, to) => {
 }
 
 // 新写点只记事实；status 由事实派生。返回 null 表示这一笔与已有事实冲突。
-export const recordFact = (store, id, fact = {}) => {
+export const recordFact = (store, id, fact = {}, patch = {}) => {
+  if (Object.prototype.hasOwnProperty.call(patch, 'status')) {
+    throw new Error('assignment status must not be written directly')
+  }
   let from = null
   let to = null
   const updated = store.updateAssignment(id, assignment => {
     from = assignment.status ?? null
+    Object.assign(assignment, patch)
     if (!applyFact(assignment, fact)) return false
     assignment.status = statusOfAssignmentFacts(assignment)
     to = assignment.status
@@ -228,6 +232,16 @@ export const recordFact = (store, id, fact = {}) => {
   emitAssignmentEvent(store, updated, from, to)
   return updated
 }
+
+// 写点的语义入口：发送、交回、关闭、送达失败各说各的事，不碰状态字符串。
+export const markSent = (store, id, patch = {}) => recordFact(store, id, { sentAt: patch.sentAt ?? now() }, patch)
+export const markSubmitted = (store, id, patch = {}) => recordFact(store, id, { submittedAt: now() }, patch)
+export const markDeliveryFailed = (store, id, patch = {}) => (
+  recordFact(store, id, { deliveryFailedAt: now() }, { ...patch, deliveryFailed: true })
+)
+export const closeAssignment = (store, id, closeReason, patch = {}) => (
+  recordFact(store, id, { closedAt: now(), closeReason }, patch)
+)
 
 // 旧写点的过渡适配：把状态翻译成事实。阶段 2 迁移完写点后删除。
 export const transitionAssignment = (store, id, status, patch = {}) => {
