@@ -6,7 +6,7 @@ import { memberDisplayName } from '../../../members/labels.js'
 import { systemNotice } from '../../../notices.js'
 import { BLOCKED_REASON, STAGE_STATE } from '../../../../../shared/states.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
-import { activeDispatchAssignments, closeAssignment, updateAssignment } from '../../../assignments.js'
+import { closeAssignment } from '../../../assignments.js'
 import { dispatchOf } from '../../../assignment-projections.js'
 import { runProof } from './proof-runner.js'
 import { CONFLICT_REPAIR_LIMIT } from './conflict-repair.js'
@@ -64,9 +64,6 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
     if (typeof head !== 'string' || head === '') {
       systemNotice({ store, roomId, text: '合并结果没有留下提交；待处理。' })
       return
-    }
-    for (const item of activeDispatchAssignments(store, roomId, stageIndex)) {
-      updateAssignment(store, item.id, { integratedAt: Date.now() })
     }
     // 回合采集已经送过审时不再写第二份证据，否则验收员会收到两次复核请求。
     // 同一个 head 已经有结果时也一样：单执行官的回合采集先落了结果，集成又跑了一遍，

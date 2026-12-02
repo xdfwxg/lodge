@@ -23,7 +23,6 @@ export const dispatchFrom = (assignments, stageIndex) => {
     base: first?.context?.base ?? null,
     startedAt: Math.min(...items.map(item => item.createdAt)),
     timedOut: items.some(item => item.timedOutAt != null),
-    integrated: items.every(item => item.integratedAt != null),
   }
 }
 
