@@ -263,7 +263,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         ? '没有可重跑的证明'
         : proofRun.status === 'invalid'
           ? '证明文件格式不对'
-          : command === '' ? '证明没跑绿' : command
+          : command === '' ? '证明没跑绿' : command.length > 120 ? `${command.slice(0, 120)}…` : command
       store.updateRound?.(roomId, current => {
         current.selfCheckRetries = {
           ...(current.selfCheckRetries ?? {}),
