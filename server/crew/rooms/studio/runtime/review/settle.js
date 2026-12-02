@@ -7,10 +7,9 @@ import { leadMemberOf, workerIds } from '../../../../room-members.js'
 import { closeAssignment, latestDispatchAssignment } from '../../../../assignments.js'
 import { memberDisplayName } from '../../../../members/labels.js'
 import { relayAfterVerdict } from '../../delivery/relay.js'
-import { reviewStateOf } from '../../acceptance/verifiers.js'
 import { ROOM_STATE } from '../../../../../../shared/states.js'
-import { hasLaterWorkStage } from '../../acceptance/review-policy.js'
 import { stopForReworkBudget } from './rework-budget.js'
+import { decideSettlement } from '../../plan/settlement-decision.js'
 import { rememberAcceptanceChecks } from '../suite.js'
 import { systemNotice } from '../../../../notices.js'
 import { amendAcceptancePrompt } from '../../acceptance/amend-prompt.js'
@@ -50,21 +49,10 @@ export const settleReview = ({
   handoffTrigger,
 }) => {
   const round = session.current()
-  const passed = round.passed ?? 0
-  const rejected = round.rejects ?? 0
-  const required = round.required ?? round.total
   const waiting = session.waiting()
   // 收口规则和发起复核用的是同一份（reviewStateOf）：够票就过，退票够多就不可能过。
-  const state = reviewStateOf({
-    total: round.total,
-    required,
-    passed,
-    rejected,
-    missing: waiting,
-  })
-  const reachedQuorum = state === 'pass'
-  const impossible = state === 'reject'
-  const settled = reachedQuorum || impossible || waiting.length === 0
+  const decision = decideSettlement({ round, waiting, room, stage: pending.stage })
+  const { passed, rejected, reachedQuorum, impossible, settled } = decision
 
   if (!settled) {
     store.appendMessage(roomId, {
@@ -102,12 +90,11 @@ export const settleReview = ({
         checks: pending.acceptance ?? [],
       })
     } catch {}
-    const later = hasLaterWorkStage(current, pending.stage)
+    const later = decision.later
     // 没有完成关：验收通过就是完成，不因为验收员“没测过”停一次等人签收。
     // 自动交付只看判定是否过了同一套检查：覆盖、证明、反例、diff 外风险；
     // 工具不可用时的文本判定走同一套检查，不再因为换了入口就降级。
-    const roundDelivers = current.autoDeliver === true || current.workRound?.autoDeliver === true
-    const autoDeliver = !later && roundDelivers
+    const autoDeliver = decision.autoDeliver
     // 验收通过就是完成：中间步骤、最后一步签收都由系统直接确认，不再让规划师多回一回合。
     // 规划师的租约要求闭环工具，只回文字的总结会被基座记成“没有交回”，
     // 房间明明验过了却永远落不了地；收口不该成为交付的关口。

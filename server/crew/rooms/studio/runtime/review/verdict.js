@@ -1,4 +1,4 @@
-import { judgmentAnchorOf, normalizeJudgment } from '../../../../../../shared/judgment.js'
+import { judgmentAnchorOf } from '../../../../../../shared/judgment.js'
 import { coverageClausesOf } from '../../acceptance/coverage.js'
 import { gateRefusalsOf, gateSubmissionOf } from '../../../../../../shared/gate.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
@@ -10,6 +10,7 @@ import { verdictRetryPrompt } from '../../acceptance/review-prompts.js'
 import { REVIEW_CHECKS } from './checks/index.js'
 import { OWNER, ownerOfFacts, rejectionFactsOf } from './owners.js'
 import { settleReview } from './settle.js'
+import { decideVerdict, decideVerdictCheck } from '../../plan/verdict-decision.js'
 
 const nearNumber = (value, expected, tolerance = 2) => (
   Number.isInteger(value) && Number.isInteger(expected) && Math.abs(value - expected) <= tolerance
@@ -74,46 +75,24 @@ export const consumeVerdict = async ({
   })
   const textAnchor = gate === null ? judgmentAnchorOf('verdict', turn.reply) : null
   const refusals = gate === null ? gateRefusalsOf(calls, { type: 'verdict' }) : []
-  // 判定工具拒了这次提交：模型以为交了，平台什么都没收到。把工具原话交回给它重交，
-  // 而不是让它落回文字通道——文字判定带不了覆盖表，再催一次只会被覆盖规则作废。
-  // 文字判的是“不通过”时照旧放行：退回不需要覆盖表，拒收后模型改判也算它自己的结论。
-  if (refusals.length > 0 && (textAnchor === null || textAnchor === 'pass')) {
-    const name = memberDisplayName(room, memberId)
-    const refused = Number(pending.gateRefusedNudges ?? 0)
-    if (refused < 2) {
-      pending.gateRefusedNudges = refused + 1
-      const clauses = coverageClausesOf({ room, stageIndex: pending.stage })
-      void session.deliver(pending, verdictRetryPrompt({ clauses, refusals })).catch(() => {})
-      return true
-    }
-    // 给房间的是事实，不给工具的字段原话：那几句是参数格式，人不需要看。
-    session.expire(pending, `${name} 交的判定被工具拒了，没有形成结论；这一轮仍未通过。`, 'invalid')
+  const decision = decideVerdict({ room, pending, memberId, gate, textAnchor, refusals, reply: turn.reply })
+  if (decision.action === 'nudge-refused') {
+    pending.gateRefusedNudges = decision.count
+    const clauses = coverageClausesOf({ room, stageIndex: pending.stage })
+    void session.deliver(pending, verdictRetryPrompt({ clauses, refusals: decision.refusals })).catch(() => {})
     return true
   }
-  // 判定走哪条通道由模型决定：工具调用，或首行 通过/不通过 + 文本 json。
-  // 平台不替它选，也不因为“工具挂着”就否掉文字判定——两条通道后面过的是同一组检查：
-  // 亲手验过的工具记录、覆盖表、反例、证明状态、受保护文件。只有两样都没有时才催。
-  if (gate === null && textAnchor === null) {
-    const name = memberDisplayName(room, memberId)
-    // 交不出判定是模型的问题，不是房间的问题：给它两次“只交判定”的机会，
-    // 每次都把工具名、参数形状和要覆盖的要求写全；两次都没有才停到人这里。
-    const nudges = Number(pending.verdictNudges ?? 0)
-    if (nudges < 2) {
-      pending.verdictNudges = nudges + 1
-      const clauses = coverageClausesOf({ room, stageIndex: pending.stage })
-      void session.deliver(pending, verdictRetryPrompt({ clauses })).catch(() => {})
-      return true
-    }
-    session.expire(pending, `${name} 没有提交验收判定，这一轮仍未通过。`, 'invalid')
+  if (decision.action === 'nudge-missing') {
+    pending.verdictNudges = decision.count
+    const clauses = coverageClausesOf({ room, stageIndex: pending.stage })
+    void session.deliver(pending, verdictRetryPrompt({ clauses })).catch(() => {})
     return true
   }
-  let judgment = gate ?? normalizeJudgment({
-    type: 'verdict',
-    text: turn.reply,
-    stage: pending.stage,
-    evidenceId: pending.evidenceId,
-    actorId: pending.verifier,
-  })
+  if (decision.action === 'expire') {
+    session.expire(pending, decision.text, decision.reason)
+    return true
+  }
+  let judgment = decision.judgment
   // 一次复核要过的规则都在 review/checks/：一条一个文件，按顺序跑。
   // 这里只负责把结果翻译成房间行为——催一次，或者作废这一拍。
   for (const check of REVIEW_CHECKS) {
@@ -125,23 +104,19 @@ export const consumeVerdict = async ({
       judgment = hit.replace
       continue
     }
-    // 平台自己没跑成：这一票不算数，但也不催模型改——催它改命令是冤枉人。
-    // 谁都不该修的事，只能由事实表说：platform-fault 的主人就是平台。
+    const next = decideVerdictCheck({ pending, hit })
+    if (next.action === 'nudge') {
+      pending[`${next.flag}Attempts`] = next.attempts
+      pending[next.flag] = true
+      void session.deliver(pending, next.nudge).catch(() => {})
+      return true
+    }
+    let reason = next.reason
     if (hit.platformFault !== undefined) {
       const owner = ownerOfFacts(rejectionFactsOf({ platformFault: true }))
-      session.expire(pending, hit.platformFault, owner === OWNER.platform ? 'platform' : 'invalid')
-      return true
+      reason = owner === OWNER.platform ? 'platform' : 'invalid'
     }
-    // 催两次再作废：弱一点的模型经常第一次只补了正文、没把覆盖表补全。
-    const attemptsKey = `${hit.flag}Attempts`
-    const attempts = Number(pending[attemptsKey] ?? 0) + 1
-    pending[attemptsKey] = attempts
-    if (attempts <= 2) {
-      pending[hit.flag] = true
-      void session.deliver(pending, hit.nudge).catch(() => {})
-      return true
-    }
-    session.expire(pending, hit.expire, 'invalid')
+    session.expire(pending, next.text, reason)
     return true
   }
   const round = session.current()
