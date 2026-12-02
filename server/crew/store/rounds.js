@@ -153,8 +153,6 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
         Object.assign(assignment, {
           closedAt: now,
           closeReason: 'cancelled',
-          resultText: reason,
-          finishedAt: now,
           updatedAt: now,
           lease: null,
         })

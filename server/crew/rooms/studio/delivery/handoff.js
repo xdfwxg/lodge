@@ -144,7 +144,6 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     const sentPatch = () => ({
       sentAt: Date.now(),
       lease: leaseOf(),
-      turnId: null,
     })
     try {
       await sendToMember(to, body, {
