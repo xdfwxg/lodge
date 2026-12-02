@@ -83,3 +83,21 @@ test('the webhook token never leaves the room, only whether it is on', () => {
   assert.equal(JSON.stringify(open).includes('a'.repeat(48)), false)
   assert.deepEqual(presentRoom({ id: 'room-wh2', state: 'active', roomType: 'chat' }, []).webhook, { enabled: false })
 })
+
+test('a studio room publishes one work state instead of making the caller infer it', () => {
+  const room = {
+    id: 'room-work',
+    state: 'active',
+    roomType: 'studio',
+    members: [{ id: 'worker' }],
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
+  }
+  const waiting = presentRoom(room, [], [{ id: 'as-1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch', sentAt: Date.now() }])
+  assert.equal(waiting.workState.phase, 'waiting')
+  assert.equal(waiting.workState.waitingOn.kind, 'worker')
+  const acting = presentRoom({ ...room, busyMembers: ['worker'] }, [], [])
+  assert.equal(acting.workState.phase, 'acting')
+  assert.equal(acting.workState.acting.memberId, 'worker')
+  const chat = presentRoom({ id: 'room-chat', state: 'active', roomType: 'chat', stages: [] }, [])
+  assert.equal(chat.workState.because, 'not-studio')
+})

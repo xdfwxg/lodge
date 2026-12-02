@@ -5,6 +5,7 @@ import { capabilitiesFor } from './rooms/kinds.js'
 import { roomPresentationOfRoom } from './rooms/kinds.js'
 import { stripAttachmentTags } from '../../shared/attachments.js'
 import { prDraftOf } from '../../shared/pr-draft.js'
+import { workStateOf } from './work-state.js'
 
 // 房间事件与状态查询共用同一份投影，UI 不再自己重算业务状态和独立性文案。
 const publicBody = body => {
@@ -41,6 +42,8 @@ export const presentRoom = (room, messages = [], assignments = []) => {
     assignments: Array.isArray(assignments) ? assignments : [],
   }
   const attention = roomAttention(view, messages)
+  // 「这一刻在等谁、有没有人动、算不算卡住」只给一个答案：界面、停因和事件都读它。
+  const workState = workStateOf({ room: view, assignments: view.assignments, messages })
   const baseDelivery = presentation?.deliveryOf?.(view, messages) ?? null
   const prDraft = baseDelivery === null ? null : prDraftOf(view, messages, baseDelivery)
   const delivery = baseDelivery === null ? null : { ...baseDelivery, prDraft }
@@ -51,6 +54,7 @@ export const presentRoom = (room, messages = [], assignments = []) => {
     revision: room.version ?? 1,
     attention,
     needsYou: attention[0] ?? null,
+    workState,
     modeCapabilities: capabilitiesFor(room.roomType),
     independenceLabel: independenceLabel(room),
     delivery,
