@@ -1,81 +1,44 @@
-import { join } from 'node:path'
-import { persistenceKind } from '../../../service-policy.js'
-import { ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
-import { closeAssignment, isClosedAssignment } from '../../../assignments.js'
+import { closeAssignment } from '../../../assignments.js'
+import { decideComplete, decideFinish } from '../plan/complete-decision.js'
 
+// 收口的执行器：判断在 plan/complete-decision.js，这里只把 effect 列表落到 store 和文件。
 export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
   const { readMessages, readAssignments, appendMessage, appendEvent } = store
 
   const completeRoom = room => {
-    const round = room.workRound ?? null
-    if (round?.status === ROUND_STATUS.completed) return room
-    if (round === null) {
-      appendMessage(room.id, { kind: 'system', text: '这一轮没有轮次记录，先停下了。' })
-      return room
-    }
-    const open = readAssignments(room.id, { limit: 500 })
-      .filter(assignment => !isClosedAssignment(assignment))
-    // 收尾交接只是请规划师说两句，不是交付的一部分；验收通过后它不该把整轮卡住。
-    for (const summary of open.filter(assignment => assignment.reason === 'summary')) {
-      closeAssignment(store, summary.id, 'passed')
-    }
-    // 阶段已经 passed，名下的交接就是历史：暂停、重启或重试留下的 open 状态不能卡住整轮。
-    const stagePassed = assignment => room.stages?.[assignment.stageIndex]?.state === STAGE_STATE.passed
-    for (const stale of open.filter(assignment => assignment.reason !== 'summary' && stagePassed(assignment))) {
-      closeAssignment(store, stale.id, 'passed')
-    }
-    if (open.some(assignment => assignment.reason !== 'summary' && !stagePassed(assignment))) {
-      appendMessage(room.id, { kind: 'system', text: '还有交接没有收口，这一轮先不能结束。' })
-      return room
-    }
-    // 收口可能被重试（启动补账、同一阶段再次确认）；同一轮的结论只写一次。
-    const startedAt = Number.isFinite(round.stages?.[0]?.activatedAt) ? round.stages[0].activatedAt : null
-    const alreadyConcluded = readMessages(room.id).some(message => (
-      message.kind === 'conclusion' &&
-      (message.meta?.roundId === round.id ||
-        (startedAt !== null && typeof message.ts === 'number' && message.ts >= startedAt))
-    ))
-    const conclusion = {
-      kind: 'conclusion',
-      authorId: 'system',
-      text: `已交付：${room.goal}`,
-      meta: {
-        stages: room.stages.length,
-        roundId: round.id,
-      },
-    }
-    if (room.demo === true) {
-      if (!alreadyConcluded) {
-        appendMessage(room.id, conclusion)
-        appendEvent(room.id, 'room.conclusion', {
-          stages: room.stages.length,
-        })
-      }
-      appendMessage(room.id, { kind: 'system', text: '示例房间 · 不写结论文件，也不生成版本记录' })
-      return room
-    }
-    roomFiles.writeConclusion(room)
-
+    const assignments = readAssignments(room.id, { limit: 500 })
+    const messages = readMessages(room.id)
     const roomWorkspace = workspace.provider(room)
     const capabilities = roomWorkspace.capabilities()
-    const delivered = readMessages(room.id).flatMap(message => [
-      ...(message.meta?.artifacts ?? []).map(artifact => artifact.path).filter(Boolean),
-      ...(message.meta?.changedFiles ?? []).map(file => join(roomFiles.roomRootOf(room), file)),
-    ])
-    // 长期工作室不在轮次结束时清理成员工作区；下一轮还要用同一套目录。
-    const persistence = persistenceKind(capabilities)
+    const decision = decideComplete({
+      room,
+      assignments,
+      messages,
+      capabilities,
+      roomRoot: typeof roomFiles.roomRootOf === 'function' ? roomFiles.roomRootOf(room) : '',
+      completedAt: Date.now(),
+    })
+
+    for (const item of decision.closeAssignments ?? []) {
+      closeAssignment(store, item.id, item.reason)
+    }
+    if (decision.action === 'return') return room
+    if (decision.action === 'blocked') {
+      for (const notice of decision.messages ?? []) appendMessage(room.id, notice)
+      return room
+    }
+    if (decision.action === 'demo') {
+      if (decision.conclusion !== null) appendMessage(room.id, decision.conclusion)
+      for (const event of decision.events ?? []) appendEvent(room.id, event.type, event.payload)
+      for (const notice of decision.messages ?? []) appendMessage(room.id, notice)
+      return room
+    }
+
+    roomFiles.writeConclusion(room)
+    let committed = false
     let commitHash = null
-    if (persistence !== 'commit') {
-      appendEvent(room.id, 'room.commit', {
-        status: persistence === 'archive' ? 'archive' : 'unavailable',
-        vcs: capabilities.vcs ?? 'none',
-      })
-    } else {
-      const committed = roomWorkspace.persistRoom({ room, files: delivered })
-      appendEvent(room.id, 'room.commit', { status: committed ? 'done' : 'failed', vcs: capabilities.vcs })
-      if (!committed) {
-        appendMessage(room.id, { kind: 'system', text: capabilities.vcs === 'git' ? '版本没能保存，详情在服务端日志' : '交付记录没能归档，详见服务端日志' })
-      }
+    if (decision.persistence === 'commit') {
+      committed = roomWorkspace.persistRoom({ room, files: decision.delivered }) === true
       if (committed && capabilities.commit === true) {
         try {
           commitHash = roomWorkspace.head({ path: roomFiles.roomRootOf(room) })
@@ -85,24 +48,13 @@ export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
       }
     }
 
-    const completedAt = Date.now()
-    const completion = {
-      goal: round.goal,
-      stages: (round.stages ?? []).map(stage => ({ title: stage.title, kind: stage.kind, state: stage.state })),
-      decisions: (round.decisions ?? []).map(item => item.chosen ?? item.answer ?? '').filter(Boolean),
-      constraints: (round.constraints ?? []).slice(0, 6),
-      completedAt,
-      completedCommit: commitHash,
-    }
+    const finish = decideFinish({ decision, capabilities, committed, commitHash })
+    for (const event of finish.events) appendEvent(room.id, event.type, event.payload)
+    for (const notice of finish.messages) appendMessage(room.id, notice)
     const finished = store.finishWorkRound?.({
+      ...finish.finish,
       roomId: room.id,
-      roundId: round.id,
-      status: ROUND_STATUS.completed,
-      patch: { completedAt, completedCommit: commitHash, completion },
-      eventType: 'round.completed',
-      eventPayload: { stages: room.stages.length },
-      idempotencyKey: `round-complete:${round.id}`,
-      message: alreadyConcluded ? null : conclusion,
+      message: finish.message,
     }) ?? null
     if (finished === null) {
       appendMessage(room.id, { kind: 'system', text: '这一轮没能收口，还停在原来这一步；待处理。' })
