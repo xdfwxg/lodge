@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { GATE_STEPS, MAC_ONLY, gateScripts, gatesFor } from './gates.mjs'
+import { BLOCKING_STEPS, GATE_STEPS, MAC_ONLY, gateScripts, gatesFor, isBlockingStep } from './gates.mjs'
 
 const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts ?? {}
 
@@ -27,4 +27,12 @@ test('the gate closure reaches the base tests and stops at unreferenced scripts'
   assert.ok(reached.has('check:base'))
   assert.ok(reached.has('base:rs:unit') && reached.has('base:rs:test'), 'check:base 会跑基座两套测试')
   assert.equal(reached.has('base:rs:soak'), false, '没人引用的脚本不算门禁覆盖')
+})
+
+test('only incident or irreversible checks block', () => {
+  assert.deepEqual([...BLOCKING_STEPS].sort(), ['check:base', 'check:sandbox', 'test'])
+  assert.equal(isBlockingStep('test'), true)
+  assert.equal(isBlockingStep('check:base'), true)
+  assert.equal(isBlockingStep('check:unused'), false)
+  assert.equal(isBlockingStep('test:ui'), false)
 })

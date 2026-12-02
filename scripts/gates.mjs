@@ -19,6 +19,16 @@ export const GATE_STEPS = Object.freeze([
   'eval:history-bench',
 ])
 
+// 拦截项只有两类：出过事的、出了事不可逆的。
+// 其余步骤照跑、照报告，但失败不拦合并；发版前用 `check:done --strict` 全拦。
+export const BLOCKING_STEPS = Object.freeze(new Set([
+  'test',
+  'check:base',
+  'check:sandbox',
+]))
+
+export const isBlockingStep = step => BLOCKING_STEPS.has(String(step ?? '').split(' ')[0])
+
 // 只在 macOS 上跑的步骤：CI 的 Linux job 跳过，macOS job 单独跑一遍。
 export const MAC_ONLY = Object.freeze(new Set(['smoke:electron']))
 
