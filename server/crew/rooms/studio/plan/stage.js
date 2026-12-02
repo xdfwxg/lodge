@@ -17,7 +17,7 @@ import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { humanLabelOf } from '../../../human-name.js'
 import { usageBudgetExceeded } from '../../../../../shared/usage.js'
 import { pauseForBudget } from '../../../rounds/budget.js'
-import { clauseIdsOf, packageOfWorker } from '../delivery/write-boundary.js'
+import { allowedFilesFor, clauseIdsOf, packageOfWorker } from '../delivery/write-boundary.js'
 import { PROOF_FILE, packageProofFile } from '../../../../../shared/proof.js'
 import { beginWriteGuard } from '../../../workspace/guard.js'
 
@@ -340,7 +340,10 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     for (const worker of assignees) {
       const memberPath = room.worktrees?.[worker]
       if (typeof memberPath !== 'string' || memberPath === '') continue
-      if (!writeGateContext({ path: memberPath, room, stageIndex: index })) {
+      const claim = {
+        files: allowedFilesFor({ room, stage, memberId: worker, root: memberPath }) ?? [],
+      }
+      if (!writeGateContext({ path: memberPath, room, stageIndex: index, claim })) {
         store.appendEvent(roomId, 'dispatch.context_unwritten', { stage: index, memberId: worker })
       }
     }

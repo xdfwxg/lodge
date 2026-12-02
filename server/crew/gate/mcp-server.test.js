@@ -19,7 +19,7 @@ test('the gate server speaks the minimal MCP handshake', () => {
 
 test('the gate server lists the judgment tools and the planner rewind tool', () => {
   const response = handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'submit_plan', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round', 'request_scope'])
+  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'claim_task', 'submit_plan', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round', 'request_scope'])
   assert.equal(GATE_TOOLS[0].inputSchema.required.includes('reason'), true)
 })
 
@@ -495,5 +495,47 @@ test('a scope request is taken as a shape; the platform decides who may have it'
       params: { name: 'request_scope', arguments: { path } },
     })
     assert.equal(refused.result.isError, true, path)
+  }
+})
+
+test('a dispatched executor must claim before submitting work', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-claim-'))
+  mkdirSync(join(dir, '.crew'), { recursive: true })
+  writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
+    stage: 0,
+    claim: { files: ['a.txt'] },
+    requirements: [],
+  }))
+  const previous = process.cwd()
+  process.chdir(dir)
+  try {
+    const refused = handleMessage({
+      jsonrpc: '2.0', id: 901, method: 'tools/call',
+      params: { name: 'submit_work', arguments: { summary: '交回', files: ['a.txt'] } },
+    })
+    assert.equal(refused.result.isError, true)
+    assert.match(refused.result.content[0].text, /claim_task/)
+
+    const outside = handleMessage({
+      jsonrpc: '2.0', id: 902, method: 'tools/call',
+      params: { name: 'claim_task', arguments: { next: '改 b', files: ['b.txt'] } },
+    })
+    assert.equal(outside.result.isError, true)
+    assert.match(outside.result.content[0].text, /不在这一步的范围内/)
+
+    const claimed = handleMessage({
+      jsonrpc: '2.0', id: 903, method: 'tools/call',
+      params: { name: 'claim_task', arguments: { next: '写 a.txt', files: ['a.txt'] } },
+    })
+    assert.equal(claimed.result.structuredContent.kind, 'claim')
+
+    const ok = handleMessage({
+      jsonrpc: '2.0', id: 904, method: 'tools/call',
+      params: { name: 'submit_work', arguments: { summary: '交回', files: ['a.txt'] } },
+    })
+    assert.equal(ok.result.structuredContent.kind, 'work')
+  } finally {
+    process.chdir(previous)
+    rmSync(dir, { recursive: true, force: true })
   }
 })

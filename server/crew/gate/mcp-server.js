@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
@@ -27,6 +27,16 @@ const gateContextOf = () => {
   }
 }
 
+
+const claimFileOf = () => join(process.cwd(), '.crew', 'claim.json')
+const normalizeClaimFile = value => String(value ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '')
+const readClaim = () => {
+  try {
+    return JSON.parse(readFileSync(claimFileOf(), 'utf8'))
+  } catch {
+    return null
+  }
+}
 
 // 契约要求里没被覆盖的那几条：id 对得上，或说的话对得上，都算覆盖。
 // 只要求覆盖“平台判不了”的那几条：判得了的要求不用验收员复述，平台自己的事实更强。
@@ -209,6 +219,24 @@ export const GATE_TOOLS = Object.freeze([
         },
       },
       required: ['summary', 'files'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'claim_task',
+    description: '开工前认领这一步：next 写你打算做的下一步，files 写你打算改的文件（只能在派发允许的范围内）。认领之后才能调用 submit_work；没有认领就交回会被当场拒绝。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        next: { type: 'string', minLength: 1, maxLength: 500 },
+        files: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 50,
+          items: { type: 'string', minLength: 1, maxLength: 400 },
+        },
+      },
+      required: ['next', 'files'],
       additionalProperties: false,
     },
   },
@@ -549,6 +577,40 @@ const callTool = (id, params) => {
     if (normalized.error !== undefined) return toolFailure(id, normalized.error)
     return toolOk(id, '方案和队伍已提交，等平台校验。', { ok: true, kind: 'plan' })
   }
+  if (name === 'claim_task') {
+    const context = gateContextOf()
+    if (context?.claim === undefined || context?.claim === null) {
+      return toolFailure(id, '这一步不需要认领：规划和验收直接交判定或结果。')
+    }
+    const next = String(args.next ?? '').trim()
+    if (next === '') return toolFailure(id, '缺少 next：写你打算做的下一步。')
+    const raw = Array.isArray(args.files) ? args.files : []
+    const files = [...new Set(raw.map(normalizeClaimFile)
+      .filter(file => file !== '' && !file.startsWith('/') && !file.split('/').includes('..')))]
+    if (files.length === 0) return toolFailure(id, '缺少 files：写你打算改的文件路径（相对仓库根）。')
+    const allowed = new Set((Array.isArray(context.claim.files) ? context.claim.files : []).map(normalizeClaimFile))
+    const outside = files.filter(file => !allowed.has(file))
+    if (outside.length > 0) {
+      return toolFailure(id, `这些文件不在这一步的范围内：${outside.join('、')}。先调用 lodge_gate_request_scope 申请，或改回允许的文件。`)
+    }
+    try {
+      mkdirSync(join(process.cwd(), '.crew'), { recursive: true })
+      writeFileSync(claimFileOf(), JSON.stringify({
+        stage: context.stage,
+        next: next.slice(0, 500),
+        files,
+        at: Date.now(),
+      }))
+    } catch (error) {
+      return toolFailure(id, `认领没能落盘：${String(error?.message ?? error).slice(0, 200)}`)
+    }
+    return toolOk(id, `已认领第 ${Number(context.stage) + 1} 步：${next.slice(0, 80)}`, {
+      ok: true,
+      kind: 'claim',
+      stage: context.stage,
+      files,
+    })
+  }
   if (name === 'submit_work') {
     const summary = String(args.summary ?? '').trim()
     if (summary === '') return toolFailure(id, '缺少 summary：一句话写清这一步交回了什么。')
@@ -562,6 +624,13 @@ const callTool = (id, params) => {
     const claimed = Array.isArray(args.outcomes) ? args.outcomes.filter(item => typeof item === 'string' && item.trim() !== '') : []
     if (Array.isArray(args.checks) && args.checks.length > 0) {
       return toolFailure(id, '不再单独提交 checks：把要跑的命令写进交付里的 lodge-proof.json——entry 是一条重跑命令，steps 里每条写 run，并用 outcomes 标出它证明的契约要求 id。平台会在交付副本里跑它们，并把结果映射到验收。')
+    }
+    const context = gateContextOf()
+    if (context?.claim !== undefined && context?.claim !== null) {
+      const claim = readClaim()
+      if (claim === null || Number(claim.stage) !== Number(context.stage)) {
+        return toolFailure(id, '先调用 lodge_gate_claim_task：next 写你打算做的下一步，files 写打算改的文件；认领之后才能 submit_work。')
+      }
     }
     return toolOk(id, `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}`, { ok: true, kind: 'work' })
   }

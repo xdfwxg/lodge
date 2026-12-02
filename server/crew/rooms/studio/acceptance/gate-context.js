@@ -2,7 +2,7 @@
 // 这一步要覆盖的契约要求、平台判不了的那几条、以及能亲眼看到的要求自带的例子。
 // 验收员用它核对覆盖表（写错 clauseId 当场退回）；执行官用它交回前先跑一遍契约例子，
 // 在还拿着代码的时候就把输出改对，而不是等复核判红、再把活推回规划师。
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { coverageClausesOf } from './coverage.js'
 import { needsVerifierOf } from './proofs.js'
@@ -16,11 +16,13 @@ const examplesOf = outcome => (
 )
 
 // acceptance 传进来时（复核那一刻的检查结果），才带“平台判不了、要验收员亲手看”的标记。
-export const gateContextOf = ({ room, stageIndex, acceptance = [] }) => {
+export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null }) => {
   const results = Array.isArray(acceptance) ? acceptance : []
   const byId = new Map(results.map(item => [item.id, item]))
   return {
     stage: stageIndex,
+    // 执行官的回合要读回：先认领下一步和打算改的文件，平台按这份清单校验。
+    ...(claim === null ? {} : { claim: { files: Array.isArray(claim.files) ? claim.files : [] } }),
     requirements: coverageClausesOf({ room, stageIndex }).map(outcome => {
       const examples = examplesOf(outcome)
       return {
@@ -34,12 +36,14 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [] }) => {
 }
 
 // 写不进去不拦派发/复核：返回 false 由调用方记一笔，别静默。
-export const writeGateContext = ({ path, room, stageIndex, acceptance = [] }) => {
+export const writeGateContext = ({ path, room, stageIndex, acceptance = [], claim = null }) => {
   if (typeof path !== 'string' || path === '') return false
   try {
     const dir = join(path, '.crew')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'gate-context.json'), JSON.stringify(gateContextOf({ room, stageIndex, acceptance })))
+    // 新的派发就是新的一拍：旧的认领不能沿用到下一次。
+    rmSync(join(dir, 'claim.json'), { force: true })
+    writeFileSync(join(dir, 'gate-context.json'), JSON.stringify(gateContextOf({ room, stageIndex, acceptance, claim })))
     return true
   } catch {
     return false
