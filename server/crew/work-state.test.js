@@ -47,6 +47,18 @@ test('a busy member is acting without a turn queue row', () => {
   assert.equal(state.acting.memberId, 'verifier')
 })
 
+test('a thinking-only turn stays claimed instead of being judged stuck', () => {
+  // 2026-12-02 两间失败房的事实形态：验收员回合只有 thinking、0 次工具调用。
+  // 没有新消息、进度也很久没动，但回合还在跑，这一步就是 acting，不是卡住。
+  const state = stateOf([], {
+    busyMembers: ['verifier'],
+    lastProgressAt: NOW - 10 * MINUTE,
+  }, [])
+  assert.equal(state.phase, WORK_PHASE.acting)
+  assert.equal(state.because, 'turn-running')
+  assert.equal(state.acting.memberId, 'verifier')
+})
+
 test('a dispatched handoff is waiting', () => {
   const state = stateOf([assignment()])
   assert.equal(state.phase, WORK_PHASE.waiting)

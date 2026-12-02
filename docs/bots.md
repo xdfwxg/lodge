@@ -424,9 +424,9 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 ### 门禁（测试，不靠自觉）
 
 1. **部分**：依赖门禁已锁 `crew` 不 import `base` / `engine` 适配器；`run-facts` 接口尚未存在，心跳目前由成员同步直接交给监督面。
-2. **未成门禁**：监督面之外仍有存活相关的定时器——规划师唤醒轮询（90s）、规划师缺决定的 settle（120s）；聊天等待单次回复还有 `waitMs` 和 `MAX_MISSES`。
+2. **部分**：心跳字段只由 `supervisor.js` 读，已由 `layer-boundaries.test.js` 锁住；但监督面之外仍有存活相关的定时器——规划师唤醒轮询（90s）、规划师缺决定的 settle（120s）、聊天回复的 `waitMs` / `MAX_MISSES`。
 3. **部分**：活动阶段与义务投影已不看时间；剩余的时间比较集中在 `runtime/`，还没有测试断言“只有监督面能判活”。
-4. **部分夹具**：stop 后 resume、心跳丢失 → 提醒一次 → 人卡、派工没有回合 → `dispatch-missing` 已有测试；thinking-only 保持 claimed、“停止不产生新 assignment”还没有命名夹具。
+4. **已覆盖**：thinking-only 回合保持 claimed（`work-state.test.js`）；停止不产生新 assignment、resume 仍是同一条交接（`live-turns.test.js`）；心跳丢失 → 提醒一次 → 人卡、派工没有回合 → `dispatch-missing`（`supervisor.test.js`）。
 5. **未测**：误杀率 = 被判卡但心跳未断 / 所有判卡；续跑率 = 被停后 resume 成功并交付 / 被停；重复派工率 = 同一义务产生多条 dispatch 的比例。最近一次真实评测 3/5（2026-12-02），两间失败房的事实形态（验收员 0 次工具调用、只有 thinking）仍需作为第一批夹具。
 
 验收 G 不看“感觉更自由”，看一件事：下一次 agent 思考五分钟，系统不杀它、能续跑、能交付；如果还失败，失败点必须落在模型或合同上，不再落在调度上。这就是“轻松协调”的可检验定义。

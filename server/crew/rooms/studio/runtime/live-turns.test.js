@@ -388,4 +388,9 @@ test('a worker turn the driver stopped is reported once, without a hidden re-dis
   assert.equal(workerSends(), 0)
   assert.ok(store.messages.some(message => message.meta?.kind === 'turn_stopped'))
   assert.equal(store.messages.some(message => message.meta?.kind === 'turn_retried'), false)
+
+  // 继续同一份活：不新开 assignment，也不偷偷重派；还是那条交接、那一条义务。
+  await turns.resume()
+  assert.deepEqual(store.readAssignments('room-1').map(item => item.id), ['a1'])
+  assert.equal(workerSends(), 0)
 })

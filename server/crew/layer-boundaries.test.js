@@ -126,6 +126,14 @@ test('studio decision layers stay pure: no timers, turn state, writes or sends',
   }
 })
 
+test('only the supervisor reads heartbeat fields', () => {
+  // 心跳是存活事实：房间和适配层只转发，不解读；判活只有监督面一处。
+  const readers = walk('.')
+    .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
+    .filter(file => /modelRequestOpen|toolRunning|lastOutputAt/.test(readFileSync(join(root, file), 'utf8')))
+  assert.deepEqual(readers, ['supervisor.js'], `心跳字段只允许 supervisor.js 读取：${readers.join('、')}`)
+})
+
 test('the chat host stays inside the chat room', () => {
   for (const file of walk('rooms/studio')) {
     if (!file.endsWith('.js') || file.endsWith('.test.js')) continue

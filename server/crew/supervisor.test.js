@@ -77,6 +77,20 @@ test('the budget fuse is a separate fact, not a liveness judgment', () => {
   assert.deepEqual(facts.map(fact => fact.kind), ['expired'])
 })
 
+test('a thinking-only turn is alive while its heartbeat reports a model request', () => {
+  // 只有思考、没有工具、没有输出：心跳说模型请求在飞，就不该催、不该停。
+  let clock = 10_000
+  const facts = []
+  const supervisor = createSupervisor({ now: () => clock, windowMs: 1_000, onFact: fact => facts.push(fact) })
+  supervisor.observe('room-1', {
+    turnId: 'turn-1',
+    heartbeat: heartbeat({ modelRequestOpen: true, lastOutputAt: 0, startedAt: clock }),
+  })
+  clock += 5_000
+  supervisor.sweep()
+  assert.deepEqual(facts, [])
+})
+
 test('a dispatch with no turn becomes one fact after a window', () => {
   let clock = 10_000
   const facts = []
