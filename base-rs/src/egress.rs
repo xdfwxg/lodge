@@ -189,6 +189,7 @@ pub async fn start(policy: Policy) -> std::io::Result<Egress> {
 }
 
 /// 没有回合身份的代理：模型出口代理和单测用它，白名单之外照旧拒绝。
+#[cfg(test)]
 pub async fn start_at(policy: Policy, port: u16) -> std::io::Result<Egress> {
     start_at_with(policy, port, None).await
 }

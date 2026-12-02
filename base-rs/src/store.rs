@@ -7,7 +7,6 @@ use std::sync::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
-use crate::model::{Lease, TurnUsage};
 
 /// 写失败必须能被调用方看见；读失败按空结果处理，写失败向上抛。
 pub type StoreResult<T> = Result<T, String>;
@@ -60,7 +59,10 @@ impl Store {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(
             r#"
-            CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            -- 旧数据直接清掉：这些表已经没有读写，不留兼容 shim。
+            DROP TABLE IF EXISTS usage;
+            DROP TABLE IF EXISTS meta;
+            DROP TABLE IF EXISTS leases;
             CREATE TABLE IF NOT EXISTS bots (
                 id TEXT PRIMARY KEY,
                 thread_id TEXT NOT NULL,
@@ -83,15 +85,6 @@ impl Store {
             -- 删入口时要问“还有没有别的 bot/群引用这条线程”，两个索引让这次级联查找走索引。
             CREATE INDEX IF NOT EXISTS bots_thread ON bots(thread_id);
             CREATE INDEX IF NOT EXISTS groups_thread ON groups(thread_id);
-            CREATE TABLE IF NOT EXISTS usage (
-                turn_id TEXT PRIMARY KEY,
-                thread_id TEXT NOT NULL,
-                bot_id TEXT NOT NULL,
-                input INTEGER NOT NULL,
-                output INTEGER NOT NULL,
-                cache_read INTEGER NOT NULL,
-                at INTEGER NOT NULL
-            );
             CREATE TABLE IF NOT EXISTS turns (
                 thread_id TEXT PRIMARY KEY,
                 bot_id TEXT NOT NULL,
@@ -109,10 +102,6 @@ impl Store {
                 lease_id TEXT,
                 payload TEXT NOT NULL,
                 created_at INTEGER NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS leases (
-                id TEXT PRIMARY KEY,
-                payload TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS skills (
                 name TEXT PRIMARY KEY,
@@ -160,7 +149,7 @@ impl Store {
         )?;
         // 启动时清一次孤儿线程：这一版之前删 bot/群不级联，旧库会留下整条线程的历史。
         // 之后每次删除都当场级联；真的删掉了才 VACUUM，把空页还给磁盘。
-        let swept: i64 = ["events", "usage", "turns", "cards", "sessions"]
+        let swept: i64 = ["events", "turns", "cards", "sessions"]
             .into_iter()
             .map(|table| {
                 conn.execute(
@@ -323,7 +312,7 @@ impl Store {
         if referenced {
             return Ok(());
         }
-        for table in ["events", "usage", "turns", "cards", "sessions"] {
+        for table in ["events", "turns", "cards", "sessions"] {
             db(conn.execute(
                 &format!("DELETE FROM {table} WHERE thread_id = ?1"),
                 params![thread_id],
@@ -591,32 +580,6 @@ impl Store {
         list
     }
 
-    // ---- usage ----
-
-    pub fn record_usage(
-        &self,
-        turn_id: &str,
-        thread_id: &str,
-        bot_id: &str,
-        usage: &TurnUsage,
-    ) -> StoreResult<()> {
-        let conn = self.conn();
-        db(conn.execute(
-            "INSERT OR REPLACE INTO usage (turn_id, thread_id, bot_id, input, output, cache_read, at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                turn_id,
-                thread_id,
-                bot_id,
-                usage.input as i64,
-                usage.output as i64,
-                usage.cache_read as i64,
-                now()
-            ],
-        ))?;
-        Ok(())
-    }
-
     // ---- cards ----
 
     pub fn save_card(&self, card: &CardRow) -> StoreResult<()> {
@@ -677,31 +640,6 @@ impl Store {
         let conn = self.conn();
         db(conn.execute("DELETE FROM cards WHERE turn_id = ?1", params![turn_id]))?;
         Ok(())
-    }
-
-    // ---- leases ----
-
-    pub fn save_lease(&self, lease: &Lease) -> StoreResult<()> {
-        let text = serde_json::to_string(lease).map_err(|error| error.to_string())?;
-        let conn = self.conn();
-        db(conn.execute(
-            "INSERT OR REPLACE INTO leases (id, payload) VALUES (?1, ?2)",
-            params![lease.id, text],
-        ))?;
-        Ok(())
-    }
-
-    pub fn lease(&self, id: &str) -> StoreResult<Option<Lease>> {
-        let conn = self.conn();
-        let row = db(conn
-            .query_row(
-                "SELECT payload FROM leases WHERE id = ?1",
-                params![id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional())?;
-        row.map(|text| serde_json::from_str::<Lease>(&text).map_err(|error| error.to_string()))
-            .transpose()
     }
 
     // ---- skills ----
@@ -965,7 +903,6 @@ mod tests {
             let turn_id = format!("turn-{thread}");
             store.append_event(&format!("m-{thread}"), thread, seq, 1, "message", &serde_json::json!({})).unwrap();
             store.start_turn(thread, bot_id, &turn_id).unwrap();
-            store.record_usage(&turn_id, thread, bot_id, &TurnUsage::default()).unwrap();
             store.put_session(thread, bot_id, "pi", "s", "").unwrap();
             store.save_card(&CardRow {
                 request_id: format!("r-{thread}"),
@@ -979,7 +916,7 @@ mod tests {
         }
         let rows = |thread: &str| {
             let conn = store.conn();
-            ["events", "turns", "usage", "cards", "sessions"].iter().map(|table| {
+            ["events", "turns", "cards", "sessions"].iter().map(|table| {
                 conn.query_row(
                     &format!("SELECT COUNT(*) FROM {table} WHERE thread_id = ?1"),
                     params![thread],
@@ -987,15 +924,15 @@ mod tests {
                 ).unwrap()
             }).sum::<i64>()
         };
-        assert_eq!(rows("t1"), 5);
+        assert_eq!(rows("t1"), 4);
         // 群还引用着 t1：删掉 bot 也不能动这个线程的历史。
         store.delete_bot("b1").unwrap();
-        assert_eq!(rows("t1"), 5);
+        assert_eq!(rows("t1"), 4);
         // 最后一个引用没了：整条线程一起走。
         store.delete_group("g1").unwrap();
         assert_eq!(rows("t1"), 0);
         // 别的线程一条不少。
-        assert_eq!(rows("t2"), 5);
+        assert_eq!(rows("t2"), 4);
         store.delete_bot("b2").unwrap();
         assert_eq!(rows("t2"), 0);
         cleanup(&path);

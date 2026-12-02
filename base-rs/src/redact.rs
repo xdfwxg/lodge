@@ -44,7 +44,8 @@ pub fn line(raw: &str) -> String {
     text
 }
 
-/// 一段引擎输出（stderr 尾部这类）：逐行脱敏后拼回去。
+/// 一段引擎输出（stderr 尾部这类）：逐行脱敏后拼回去。只给测试用。
+#[cfg(test)]
 pub fn text(raw: &str) -> String {
     raw.lines().map(line).collect::<Vec<_>>().join("\n")
 }

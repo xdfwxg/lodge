@@ -4,26 +4,16 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// 一次会话的权限范围。bot 设置只是默认值；子租约只能收窄（基座只校验子集，不解释角色）。
+/// 一次会话的身份：驱动只用它标记工具/审批属于哪份租约；范围本身由 settings 直接读。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Lease {
     pub id: String,
-    pub parent_id: Option<String>,
-    pub read: Vec<String>,
-    pub write: Vec<String>,
-    pub exec: bool,
-    pub network: Vec<String>,
 }
 
 impl Lease {
     pub fn deny_all() -> Self {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
-            parent_id: None,
-            read: Vec::new(),
-            write: Vec::new(),
-            exec: false,
-            network: Vec::new(),
         }
     }
 
@@ -37,38 +27,13 @@ impl Lease {
         if declared.is_null() {
             return Self::deny_all();
         }
-        let read = string_list(declared.get("read"));
-        let write = string_list(declared.get("write"));
-        let network = string_list(declared.get("network"));
-        let exec = declared.get("exec").and_then(Value::as_bool).unwrap_or(false)
-            || read.iter().any(|item| item == "exec");
-        let parent_id = declared
-            .get("parentId")
-            .and_then(Value::as_str)
-            .map(str::to_string);
         Self {
             id: declared
                 .get("id")
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-            parent_id,
-            read,
-            write,
-            exec,
-            network,
         }
-    }
-
-    /// 子租约不能比父租约宽；基座只做集合校验。
-    pub fn covers(&self, parent: &Lease) -> bool {
-        let subset = |child: &[String], parent: &[String]| {
-            child.iter().all(|item| parent.iter().any(|allowed| allowed == item))
-        };
-        subset(&self.read, &parent.read)
-            && subset(&self.write, &parent.write)
-            && subset(&self.network, &parent.network)
-            && (!self.exec || parent.exec)
     }
 }
 
@@ -278,11 +243,6 @@ fn valid_selector(selector: &str) -> bool {
     false
 }
 
-/// 这一回合要盯的目录：产品在开跑前声明，基座只报这些目录里的 git 改动。
-pub fn declared_watch(settings: &Value) -> Vec<String> {
-    string_list(settings.get("watch"))
-}
-
 pub fn lease_network(settings: &Value) -> Option<&str> {
     lease_of(settings).get("network").and_then(Value::as_str)
 }
@@ -406,11 +366,9 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_missing_lease_means_deny() {
+    fn a_missing_lease_still_gets_an_identity() {
         let lease = Lease::from_settings(&json!({}));
-        assert!(lease.read.is_empty());
-        assert!(lease.write.is_empty());
-        assert!(!lease.exec);
+        assert!(!lease.id.is_empty());
     }
 
     #[test]
@@ -507,25 +465,6 @@ mod tests {
         assert!(exclude_tools_of(&json!({})).is_empty());
     }
 
-    #[test]
-    fn a_child_lease_cannot_widen_its_parent() {
-        let parent = Lease {
-            id: "p".into(),
-            parent_id: None,
-            read: vec!["/repo".into()],
-            write: vec![],
-            exec: false,
-            network: vec![],
-        };
-        let mut child = parent.clone();
-        child.id = "c".into();
-        assert!(child.covers(&parent));
-        child.exec = true;
-        assert!(!child.covers(&parent));
-        child.exec = false;
-        child.read.push("/etc".into());
-        assert!(!child.covers(&parent));
-    }
 }
 
 #[cfg(test)]

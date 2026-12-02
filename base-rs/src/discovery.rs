@@ -350,17 +350,12 @@ async fn probe_one(spec: &DriverSpec, binary: &Path, fingerprint: &str, store: &
     fact
 }
 
-/// 引擎是基座自己的事实，记在 modelSelection.instanceId；settings.engine 是旧入口。
+/// 引擎是基座自己的事实，记在 modelSelection.instanceId。
 /// 读错这一处，lastTurn 永远记不下来，自检缓存也就永远不热（真房：每次开会都重跑自检）。
 fn engine_kind_of(bot: &Value) -> &str {
     bot.get("modelSelection")
         .and_then(|selection| selection.get("instanceId"))
         .and_then(Value::as_str)
-        .or_else(|| {
-            bot.get("settings")
-                .and_then(|settings| settings.get("engine"))
-                .and_then(Value::as_str)
-        })
         .unwrap_or("")
 }
 
@@ -612,10 +607,9 @@ mod tests {
     #[test]
     fn a_bot_declares_its_engine_in_the_base_selection() {
         // 真房教训：引擎只读 settings.engine 时永远读不到，lastTurn 记不下来，自检缓存不热。
+        // 真房教训：lastTurn 靠 modelSelection 记；读错这一处，自检缓存永远不热。
         let bot = json!({ "modelSelection": { "instanceId": "pi" }, "settings": {} });
         assert_eq!(engine_kind_of(&bot), "pi");
-        let legacy = json!({ "settings": { "engine": "codex" } });
-        assert_eq!(engine_kind_of(&legacy), "codex");
         assert_eq!(engine_kind_of(&json!({})), "");
     }
 

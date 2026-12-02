@@ -708,7 +708,6 @@ fn finish(
             "stopReason": outcome.as_str(),
         }),
     ));
-    log_store("记录用量", store.record_usage(turn_id, thread_id, bot_id, usage));
     log_store("结束回合", store.end_turn(thread_id, turn_id, outcome.as_str()));
     log_store("清理审批卡", store.delete_cards_for_turn(turn_id));
     clear_group_busy(store, events, thread_id, turn_id);

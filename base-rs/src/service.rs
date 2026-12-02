@@ -116,18 +116,6 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         return Err(StartError::BadRequest(problem));
     }
     let lease = Lease::from_settings(&settings);
-    if let Some(parent_id) = lease.parent_id.clone() {
-        match app.store.lease(&parent_id).map_err(StartError::Internal)? {
-            Some(parent) if lease.covers(&parent) => {}
-            Some(_) => return Err(StartError::BadRequest("租约不能比父租约更宽".to_string())),
-            None => return Err(StartError::BadRequest("父租约不存在".to_string())),
-        }
-    }
-    app.store.save_lease(&lease).map_err(StartError::Internal)?;
-
-    // 要盯的目录是这一回合的声明：不在声明根里、不是 git 工作区就拒绝开跑，不假装在盯。
-    let watch_roots = crate::work_watch::declared_roots(&crate::model::declared_watch(&settings))
-        .map_err(StartError::BadRequest)?;
 
     let turn_id = Uuid::new_v4().to_string();
     let cancel = CancelToken::new();
@@ -173,9 +161,6 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         eprintln!("lodge-base-slice: 记录群忙碌失败: {error}");
     }
     app.events.emit(group_frame(busy));
-
-    // 回合活了才开始报目录改动；回合结束（含失败收口）看门自己停。
-    crate::work_watch::spawn(&app, thread_id.clone(), bot_id.clone(), turn_id.clone(), watch_roots);
 
     let model = bot
         .get("modelSelection")

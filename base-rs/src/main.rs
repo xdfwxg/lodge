@@ -23,7 +23,6 @@ mod state;
 mod store;
 mod text;
 mod turns;
-mod work_watch;
 
 use std::path::PathBuf;
 #[cfg(unix)]
