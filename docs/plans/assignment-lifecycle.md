@@ -185,7 +185,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 **退出条件**：所有状态字面量生产读者迁完；`stop.js`、`resume.js`、`members/remove`、UI 读投影；定向测试全绿（全量门禁留到全部阶段完成后）；真实房间 `verify-catch` 走到补交并收口。
 
-**真实验证（2026-12-02）**：`eval:rooms --case verify-catch` 通过两次（PASS，280.8s / 270.7s，均 rework 0）。这一次执行官第一版就满足目标规则，补交路径没有被真实触发；补交本身仍由单测覆盖，真实触发留到下一次失败返工的房间。
+**真实验证（2026-12-02）**：`eval:rooms --case verify-catch` 通过三次（PASS，280.8s / 270.7s / 212.1s，均 rework 0）。第三次带着自检回灌循环，执行官第一版证明就是绿的，回灌路径没有被真实触发；它由 5 条 result 单测覆盖。这一次执行官第一版就满足目标规则，补交路径没有被真实触发；补交本身仍由单测覆盖，真实触发留到下一次失败返工的房间。
 
 ### 阶段 3：回合中心（进行中）
 
