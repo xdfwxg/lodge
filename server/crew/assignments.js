@@ -1,6 +1,6 @@
 import * as log from './log.js'
 import { randomUUID } from 'node:crypto'
-import { ASSIGNMENT_STATUS, ASSIGNMENT_STATUSES, ASSIGNMENT_TERMINAL, ASSIGNMENT_TRANSITIONS } from '../../shared/states.js'
+import { ASSIGNMENT_STATUS, ASSIGNMENT_STATUSES, ASSIGNMENT_TRANSITIONS } from '../../shared/states.js'
 
 // Assignment 是房间内的一次交接：谁把什么交给谁，交付证据是什么。
 // Member 是长期身份；Assignment 只引用 memberId 或子房 id，不复制成员属性。
@@ -81,6 +81,10 @@ export const createAssignment = ({
     flags: {},
     createdAt: at,
     sentAt: null,
+    submittedAt: null,
+    closedAt: null,
+    closeReason: null,
+    deliveryFailedAt: null,
     finishedAt: null,
     updatedAt: at,
   })
@@ -134,37 +138,109 @@ export const updateAssignment = (store, id, patch) => {
   })
 }
 
-// 状态只从这里改：校验和写入在同一个事务里，非法跃迁返回 null。
-// 状态落库后补一条审计事件；事件写失败不回滚业务状态。
-export const transitionAssignment = (store, id, status, patch = {}) => {
-  if (!ASSIGNMENT_STATUSES.has(status)) return null
-  const from = typeof store.readAssignment === 'function' ? (store.readAssignment(id)?.status ?? null) : null
+// 事实是真相：发送、交回、关闭各自只写一次；submittedAt 是“最近一次交回”，
+// 关闭后不再接受新事实。status 暂时由事实派生，供旧读者过渡；阶段 2 结尾删除。
+export const statusOfAssignmentFacts = assignment => {
+  if (assignment?.closedAt) return assignment.closeReason ?? ASSIGNMENT_STATUS.failed
+  if (assignment?.submittedAt) return ASSIGNMENT_STATUS.reported
+  if (assignment?.sentAt) return ASSIGNMENT_STATUS.sent
+  if (assignment?.deliveryFailedAt) return ASSIGNMENT_STATUS.failed
+  return ASSIGNMENT_STATUS.created
+}
+
+const applyFact = (assignment, fact = {}) => {
+  if (fact.sentAt !== undefined) {
+    if (assignment.closedAt) return false
+    if (!assignment.sentAt) assignment.sentAt = fact.sentAt
+    // 重发成功就是重新开始等这一拍：上次的送达失败和收口时间不再成立。
+    assignment.finishedAt = null
+    assignment.deliveryFailed = false
+  }
+  if (fact.deliveryFailedAt !== undefined) {
+    if (!assignment.deliveryFailedAt) assignment.deliveryFailedAt = fact.deliveryFailedAt
+  }
+  if (fact.submittedAt !== undefined) {
+    if (assignment.closedAt) return false
+    assignment.submittedAt = fact.submittedAt
+    assignment.lease = null
+  }
+  if (fact.closedAt !== undefined) {
+    if (assignment.closedAt) {
+      // 旧的 rejected → failed 只是给关闭原因改名，不重开这一拍。
+      if (assignment.closeReason === ASSIGNMENT_STATUS.rejected && fact.closeReason === ASSIGNMENT_STATUS.failed) {
+        assignment.closeReason = ASSIGNMENT_STATUS.failed
+        return true
+      }
+      return assignment.closedAt === fact.closedAt
+    }
+    assignment.closedAt = fact.closedAt
+    assignment.closeReason = fact.closeReason ?? ASSIGNMENT_STATUS.failed
+    assignment.finishedAt = fact.closedAt
+    assignment.lease = null
+  }
+  return true
+}
+
+const emitAssignmentEvent = (store, updated, from, to) => {
+  if (updated === null || to === null || typeof store.appendEvent !== 'function') return
+  try {
+    store.appendEvent(updated.roomId, `assignment.${to}`, {
+      assignmentId: updated.id,
+      roundId: updated.workRoundId ?? null,
+      stage: updated.stageIndex ?? 0,
+      from,
+      to,
+      ...(updated.toMemberId === undefined ? {} : { memberId: updated.toMemberId }),
+      ...(updated.reason === undefined ? {} : { reason: updated.reason }),
+      ...(updated.turnId === undefined ? {} : { turnId: updated.turnId }),
+      ...(updated.messageId === undefined ? {} : { messageId: updated.messageId }),
+    })
+  } catch (error) {
+    log.warn(`[lodge] assignment event failed: ${error?.message ?? error}`)
+  }
+}
+
+// 新写点只记事实；status 由事实派生。返回 null 表示这一笔与已有事实冲突。
+export const recordFact = (store, id, fact = {}) => {
+  let from = null
+  let to = null
   const updated = store.updateAssignment(id, assignment => {
-    if (!canTransition(assignment.status, status)) return false
-    // failed → sent 只属于“送达失败”的那一拍；工作失败不能借这个口子回到进行中。
-    if (assignment.status === ASSIGNMENT_STATUS.failed && status === ASSIGNMENT_STATUS.sent && assignment.deliveryFailed !== true) return false
-    Object.assign(assignment, patch, { status })
-    if (status === ASSIGNMENT_STATUS.sent && assignment.sentAt === null) assignment.sentAt = now()
-    if (status === ASSIGNMENT_STATUS.reported || ASSIGNMENT_TERMINAL.has(status)) assignment.lease = null
-    if (ASSIGNMENT_TERMINAL.has(status) && assignment.finishedAt === null) assignment.finishedAt = now()
+    from = assignment.status ?? null
+    if (!applyFact(assignment, fact)) return false
+    assignment.status = statusOfAssignmentFacts(assignment)
+    to = assignment.status
     return true
   })
-  if (updated !== null && typeof store.appendEvent === 'function') {
-    try {
-      store.appendEvent(updated.roomId, `assignment.${status}`, {
-        assignmentId: id,
-        roundId: updated.workRoundId ?? null,
-        stage: updated.stageIndex ?? 0,
-        from,
-        to: status,
-        ...(updated.toMemberId === undefined ? {} : { memberId: updated.toMemberId }),
-        ...(updated.reason === undefined ? {} : { reason: updated.reason }),
-        ...(updated.turnId === undefined ? {} : { turnId: updated.turnId }),
-        ...(updated.messageId === undefined ? {} : { messageId: updated.messageId }),
-      })
-    } catch (error) {
-      log.warn(`[lodge] assignment event failed: ${error?.message ?? error}`)
-    }
-  }
+  emitAssignmentEvent(store, updated, from, to)
+  return updated
+}
+
+// 旧写点的过渡适配：把状态翻译成事实。阶段 2 迁移完写点后删除。
+export const transitionAssignment = (store, id, status, patch = {}) => {
+  if (!ASSIGNMENT_STATUSES.has(status)) return null
+  const at = now()
+  let from = null
+  let to = null
+  const updated = store.updateAssignment(id, assignment => {
+    from = assignment.status ?? null
+    if (!canTransition(from, status)) return false
+    // failed → sent 只属于“送达失败”的那一拍；工作失败不能借这个口子回到进行中。
+    if (from === ASSIGNMENT_STATUS.failed && status === ASSIGNMENT_STATUS.sent && assignment.deliveryFailed !== true) return false
+    Object.assign(assignment, patch)
+    const fact = status === ASSIGNMENT_STATUS.sent
+      ? { sentAt: patch.sentAt ?? at }
+      : status === ASSIGNMENT_STATUS.reported
+        ? { submittedAt: at }
+        : status === ASSIGNMENT_STATUS.failed && patch.deliveryFailed === true
+          ? { deliveryFailedAt: at }
+          : status === ASSIGNMENT_STATUS.working || status === ASSIGNMENT_STATUS.reviewing
+            ? null
+            : { closedAt: at, closeReason: status }
+    if (fact !== null && !applyFact(assignment, fact)) return false
+    assignment.status = fact === null ? status : statusOfAssignmentFacts(assignment)
+    to = assignment.status
+    return true
+  })
+  emitAssignmentEvent(store, updated, from, to)
   return updated
 }

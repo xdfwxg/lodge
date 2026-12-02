@@ -131,7 +131,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 ## 推荐路径与排期
 
-按一天一个阶段估算；每阶段单独提交、单独验证，不把下一阶段的改动混进来。
+按一天一个阶段估算；每阶段单独提交，只跑定向测试，**不跑全量门禁**；全部重构完成后再跑一次 `check:done`。
 
 ### 阶段 0：现状（已完成）
 
@@ -164,7 +164,9 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 **完成**：`server/crew/work-state.js` + 15 条真值表测试；`state-guard` 与 `reconcile` 改读同一投影；`REVIEW_START_TIMEOUT` 归投影所有。`npm test` 2,237 条通过。`stop.js` 的整体停因迁移留给阶段 2。
 
-### 阶段 2：B+ 事实行（1 天）
+### 阶段 2：B+ 事实行（进行中）
+
+**已完成的第一片**：assignment 增加 `sentAt/submittedAt/closedAt/closeReason/deliveryFailedAt`；`recordFact` 按一次性规则写入；旧的 `transitionAssignment` 适配成同样的事实；`status` 暂时由事实派生，旧读者不动。下一步：写点改 `recordFact`、读者改投影、删 `status`。
 
 **目标**：删掉状态机，交接行只记事实；补交/重试都开新行。
 
@@ -175,7 +177,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 - 删除 `closureNudge`/`stalled`/`timedOut`/`paused`/`integrated` flag。
 - 数据重置：`SCHEMA_VERSION` 加一，旧数据 `npm run data:reset`，不留 shim。
 
-**退出条件**：所有状态字面量生产读者迁完；`stop.js`、`resume.js`、`members/remove`、UI 读投影；全量 `check:done`；真实房间 `verify-catch` 走到补交并收口。
+**退出条件**：所有状态字面量生产读者迁完；`stop.js`、`resume.js`、`members/remove`、UI 读投影；定向测试全绿（全量门禁留到全部阶段完成后）；真实房间 `verify-catch` 走到补交并收口。
 
 ### 阶段 3：回合中心（1 天）
 
@@ -219,7 +221,8 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 ## 验收
 
-- 阶段级：定向单测 + `npm run check:done`（重大改动跑全量）。
+- 阶段级：只跑定向单测；不跑全量门禁。
+- 全部重构完成后：跑一次 `npm run check:done`（含全部阶段），再跑一道真实房间。
 - 端到端：真实房间 `verify-catch` 至少一次走到“交回 → 补交 → 交回”并收口；失败时 `--keep` 留现场。
 - 重启：派发中断、回合未交回、复核未开始三条恢复路径。
 - 性能：投影在房间快照上计算，单阶段交接数 < 100，不做额外索引。
