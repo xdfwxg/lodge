@@ -24,7 +24,7 @@ export const createSupervisorRunner = ({
     worker.on('message', message => {
       if (message?.type === 'fact') {
         onFact(message.fact)
-        if (message.fact?.kind === 'nudge' || message.fact?.kind === 'pause') {
+        if (message.fact?.kind === 'nudge' || message.fact?.kind === 'pause' || message.fact?.kind === 'dispatch-missing') {
           Promise.resolve(onAction(message.fact)).catch(error => onError(error))
         }
       } else if (message?.type === 'alive') onAlive(message.roomId, message)
@@ -43,6 +43,7 @@ export const createSupervisorRunner = ({
 
   return {
     observe: (roomId, event) => post({ type: 'observe', roomId, event }),
+    expect: expectation => post({ type: 'expect', expectation }),
     forget: roomId => {
       if (worker === null) return
       post({ type: 'forget', roomId })

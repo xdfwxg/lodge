@@ -92,7 +92,7 @@ export const createMemberSync = ({ store, engine, projector, onHeartbeat = null 
           return
         }
         if (event.type === 'heartbeat') {
-          onHeartbeat?.(entry, event)
+          onHeartbeat?.(entry, event, memberId)
           return
         }
         // 成员线程也会推流式增量和连接错误：这些不是消息，不能按 message 读。

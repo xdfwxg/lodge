@@ -23,6 +23,10 @@ parentPort.on('message', message => {
     }
     return
   }
+  if (message?.type === 'expect') {
+    supervisor.expectDispatch(message.expectation)
+    return
+  }
   if (message?.type === 'forget') {
     supervisor.forget(message.roomId)
     return

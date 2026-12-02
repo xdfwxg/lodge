@@ -77,6 +77,67 @@ test('the budget fuse is a separate fact, not a liveness judgment', () => {
   assert.deepEqual(facts.map(fact => fact.kind), ['expired'])
 })
 
+test('a dispatch with no turn becomes one fact after a window', () => {
+  let clock = 10_000
+  const facts = []
+  const supervisor = createSupervisor({ now: () => clock, windowMs: 1_000, onFact: fact => facts.push(fact) })
+  supervisor.expectDispatch({ roomId: 'room-1', memberId: 'worker', assignmentId: 'a-1' })
+  assert.equal(supervisor.pendingExpectations(), 1)
+
+  clock += 999
+  supervisor.sweep()
+  assert.deepEqual(facts, [])
+
+  clock += 1
+  supervisor.sweep()
+  assert.equal(facts.length, 1)
+  assert.equal(facts[0].kind, 'dispatch-missing')
+  assert.equal(facts[0].roomId, 'room-1')
+  assert.equal(facts[0].memberId, 'worker')
+  assert.equal(facts[0].assignmentId, 'a-1')
+
+  clock += 5_000
+  supervisor.sweep()
+  assert.equal(facts.length, 1, 'one dispatch is reported once')
+})
+
+test('a turn that starts after the dispatch settles the expectation', () => {
+  let clock = 10_000
+  const facts = []
+  const supervisor = createSupervisor({ now: () => clock, windowMs: 1_000, onFact: fact => facts.push(fact) })
+  supervisor.expectDispatch({ roomId: 'room-1', memberId: 'worker', assignmentId: 'a-1' })
+  clock += 500
+  supervisor.observe('room-1', {
+    turnId: 'turn-1',
+    memberId: 'worker',
+    heartbeat: heartbeat({ startedAt: 10_400 }),
+  })
+  assert.equal(supervisor.pendingExpectations(), 0)
+  clock += 2_000
+  supervisor.sweep()
+  assert.equal(facts.some(fact => fact.kind === 'dispatch-missing'), false)
+})
+
+test('a heartbeat from a turn that started before the dispatch does not settle it', () => {
+  let clock = 10_000
+  const supervisor = createSupervisor({ now: () => clock, windowMs: 1_000 })
+  supervisor.expectDispatch({ roomId: 'room-1', memberId: 'worker', assignmentId: 'a-1', sentAt: 10_000 })
+  supervisor.observe('room-1', {
+    turnId: 'old-turn',
+    memberId: 'worker',
+    heartbeat: heartbeat({ startedAt: 1_000 }),
+  })
+  assert.equal(supervisor.pendingExpectations(), 1)
+})
+
+test('forgetting a room drops its expectations too', () => {
+  const supervisor = createSupervisor({ windowMs: 1_000 })
+  supervisor.expectDispatch({ roomId: 'room-1', memberId: 'worker' })
+  supervisor.expectDispatch({ roomId: 'room-2', memberId: 'worker' })
+  supervisor.forget('room-1')
+  assert.equal(supervisor.pendingExpectations(), 1)
+})
+
 test('forgetting a room drops its run facts', () => {
   const supervisor = createSupervisor({ windowMs: 1_000 })
   supervisor.observe('room-1', { turnId: 'turn-1', heartbeat: heartbeat() })

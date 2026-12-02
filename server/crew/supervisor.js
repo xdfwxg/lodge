@@ -6,6 +6,7 @@
 export const SUPERVISOR_WINDOW_MS = 120_000
 
 const keyOf = (roomId, turnId) => `${roomId}:${turnId}`
+const expectKeyOf = (roomId, memberId) => `${roomId}:expect:${memberId}`
 
 // 心跳是不是“活着”：模型请求在飞、工具在跑、最近有输出，任一成立。
 export const heartbeatAlive = (heartbeat, at = Date.now(), windowMs = SUPERVISOR_WINDOW_MS) => {
@@ -25,6 +26,8 @@ export const createSupervisor = ({
   onFact = () => {},
 } = {}) => {
   const runs = new Map()
+  // 派出去的活如果基座根本没起回合，就没有心跳可看：单独记一笔“等这一位开工”。
+  const expectations = new Map()
   let timer = null
 
   const emit = (kind, run, extra = {}) => {
@@ -37,11 +40,35 @@ export const createSupervisor = ({
     })
   }
 
+  // 一次派工送出后，预期这一位会起一个回合；真起了就销账，没起就由 sweep 交出来。
+  const expectDispatch = ({ roomId, memberId, assignmentId = '', sentAt = now() } = {}) => {
+    if (typeof roomId !== 'string' || roomId === '' || typeof memberId !== 'string' || memberId === '') return
+    expectations.set(expectKeyOf(roomId, memberId), {
+      roomId,
+      memberId,
+      assignmentId,
+      sentAt: Number(sentAt) || now(),
+      firedAt: null,
+    })
+  }
+
   const observe = (roomId, event) => {
     const heartbeat = event?.heartbeat ?? event
     if (heartbeat === null || typeof heartbeat !== 'object') return
     const turnId = String(event?.turnId ?? heartbeat.turnId ?? '')
     if (roomId === '' || turnId === '') return
+    const memberId = typeof event?.memberId === 'string' ? event.memberId : ''
+    if (memberId !== '') {
+      const expectedKey = expectKeyOf(roomId, memberId)
+      const expected = expectations.get(expectedKey)
+      if (expected !== undefined) {
+        const startedAt = Number(heartbeat.startedAt ?? 0)
+        // 旧回合的心跳不能替新派工销账：只有派工之后开跑的回合才算。
+        if (!Number.isFinite(startedAt) || startedAt === 0 || startedAt + 5000 >= expected.sentAt) {
+          expectations.delete(expectedKey)
+        }
+      }
+    }
     const key = keyOf(roomId, turnId)
     const prior = runs.get(key)
     const at = now()
@@ -90,6 +117,18 @@ export const createSupervisor = ({
         emit('pause', run, { idleFor, nudgedAt: run.nudgedAt })
       }
     }
+    // 派工没有回合：没有心跳可以等，等满一个窗口就交出一条事实。
+    for (const expectation of expectations.values()) {
+      if (expectation.firedAt !== null) continue
+      const idleFor = at - expectation.sentAt
+      if (idleFor < windowMs) continue
+      expectation.firedAt = at
+      emit('dispatch-missing', { roomId: expectation.roomId, turnId: '' }, {
+        idleFor,
+        memberId: expectation.memberId,
+        assignmentId: expectation.assignmentId,
+      })
+    }
   }
 
   const start = () => {
@@ -108,7 +147,19 @@ export const createSupervisor = ({
     for (const [key, run] of runs) {
       if (run.roomId === roomId) runs.delete(key)
     }
+    for (const [key, expected] of expectations) {
+      if (expected.roomId === roomId) expectations.delete(key)
+    }
   }
 
-  return { observe, sweep, start, stop, forget, size: () => runs.size }
+  return {
+    observe,
+    expectDispatch,
+    sweep,
+    start,
+    stop,
+    forget,
+    size: () => runs.size,
+    pendingExpectations: () => expectations.size,
+  }
 }

@@ -85,6 +85,7 @@ export const createLiveRooms = ({
     onAction: fact => {
       if (fact.kind === 'nudge') return resumeForSupervisor(fact.roomId)
       if (fact.kind === 'pause') return pauseForSupervisor(fact.roomId)
+      if (fact.kind === 'dispatch-missing') return pauseForMissingDispatch(fact)
     },
     onError: error => log.warn(`[lodge] 监督面 worker：${String(error?.message ?? error)}`),
   })
@@ -112,6 +113,19 @@ export const createLiveRooms = ({
       log.warn(`supervisor pause cancel failed: ${roomId} ${error?.message ?? error}`)
     }
   }
+
+  // 派工送出去了，基座却一直没起回合：没有心跳可看，监督面只在窗口过去后交回这条事实。
+  // 不自动重派；先把房间停在这里，人接回时走已有的 resume。
+  const pauseForMissingDispatch = async fact => {
+    const room = store.readRoom(fact.roomId)
+    if (room === null || room.state !== ROOM_STATE.active) return
+    store.appendMessage?.(fact.roomId, {
+      kind: 'system',
+      text: `这一步派出去以后，${memberDisplayName(room, fact.memberId)}一直没有开工；先把房间停在这里，接回会重新叫它。`,
+      meta: { kind: 'dispatch_missing', memberId: fact.memberId },
+    })
+    await pauseForSupervisor(fact.roomId)
+  }
   const approvals = createLiveApprovals({
     store,
     engine,
@@ -123,7 +137,8 @@ export const createLiveRooms = ({
     store,
     engine,
     projector,
-    onHeartbeat: (entry, event) => supervisor.observe(entry.roomId, event),
+    // 成员线程的心跳自带成员身份：派工预期就靠它销账。
+    onHeartbeat: (entry, event, memberId) => supervisor.observe(entry.roomId, { ...event, memberId }),
   })
   const refreshRoom = refresher.refresh
   const strategies = [
@@ -141,6 +156,13 @@ export const createLiveRooms = ({
       rewindStage: (roomId, request) => rewindStage?.(roomId, request),
       stopRound: (roomId, request) => stopRound?.(roomId, request),
       resumeRound: roomId => resumeRound?.(roomId),
+      // 每一次送出都预期这一位会起回合；监督面按成员销账，超窗就交回“派工没有回合”。
+      onSendTurn: ({ roomId, memberId, sendId }) => supervisor.expect({
+        roomId,
+        memberId,
+        assignmentId: sendId,
+        sentAt: Date.now(),
+      }),
     }),
   ]
   const strategyFor = room => {

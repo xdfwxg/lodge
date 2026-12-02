@@ -21,6 +21,7 @@ export const createStudioRuntime = ({
   rewindStage = null,
   stopRound = null,
   resumeRound = null,
+  onSendTurn = null,
 }) => {
   const sendMember = async (roomId, room, memberId, text, options = {}) => {
     // 等卡期间只有规划师在基座群聊里；第一次派活给其他成员时再把全员放回来。
@@ -35,7 +36,7 @@ export const createStudioRuntime = ({
     ) {
       await setMembers(roomId, ids)
     }
-    return deliverToMember({
+    const delivered = await deliverToMember({
       engine,
       store,
       roomId,
@@ -44,6 +45,15 @@ export const createStudioRuntime = ({
       text,
       ...options,
     })
+    // 送出即预期一个回合：没有心跳时监督面才能发现“派工没有回合”。
+    if (typeof onSendTurn === 'function') {
+      onSendTurn({
+        roomId,
+        memberId,
+        sendId: typeof options?.sendId === 'string' ? options.sendId : '',
+      })
+    }
+    return delivered
   }
 
   return {
