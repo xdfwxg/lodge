@@ -61,12 +61,6 @@ export const createResume = ({
 
     if (dispatch?.stage === stageIndex) {
       if (dispatch.stalled === true) return
-      if (dispatch.timedOut === true) {
-        for (const item of activeDispatch(store, roomId, stageIndex)) {
-          if (item.timedOutAt == null) continue
-          updateAssignment(store, item.id, { timedOutAt: null })
-        }
-      }
       const reported = new Set(
         evidence.filter(message => message.meta?.kind === 'turn').map(message => message.authorId),
       )

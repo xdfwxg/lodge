@@ -2,7 +2,7 @@ import { evidenceView } from '../../../evidence.js'
 // 工作室这一步下一步该谁做：先人的决定，再这一步的证据，最后复核。
 // 「停没停」的总规则在 crew/stop.js；这里只回答“工作室的阶段此刻缺什么”。
 import { memberDisplayName } from '../../../members/labels.js'
-import { dispatchFrom, stalledAtOf } from '../../../assignment-projections.js'
+import { dispatchFrom, stalledAtOf, timedOutAtOf } from '../../../assignment-projections.js'
 import { closeReasonOf } from '../../../assignments.js'
 import { latestReviewTimeout, reviewState, reworkFloor, verifierIds } from '../acceptance/verifiers.js'
 import { WORK_PHASE, workStateOf } from '../../../work-state.js'
@@ -103,6 +103,10 @@ export const studioStop = (room, messages = []) => {
   if (stage.spine === true) return null
   const dispatch = dispatchFrom(room.assignments ?? [], index)
   const stalled = dispatch !== null && stalledAtOf(messages, index, dispatch.startedAt) !== null
+  const timedOut = dispatch !== null && (
+    timedOutAtOf(messages, index, dispatch.startedAt) !== null ||
+    (room.blocked?.stage === index && room.blocked?.reason === 'timeout')
+  )
   if (room.mergeConflict?.stage === index || (dispatch?.stage === index && dispatch?.conflict !== undefined && dispatch?.conflict !== null)) {
     return { kind: 'merge', stage: index, label: '合并冲突' }
   }
@@ -115,7 +119,7 @@ export const studioStop = (room, messages = []) => {
       detail: '再试一次，或者退回重做这一步。',
     }
   }
-  if (dispatch?.stage === index && dispatch?.timedOut === true) {
+  if (dispatch?.stage === index && timedOut) {
     const names = (dispatch.pending ?? []).map(id => memberDisplayName(room, id)).join('、')
     return {
       kind: 'parallel',

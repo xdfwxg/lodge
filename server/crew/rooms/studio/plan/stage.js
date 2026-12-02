@@ -122,9 +122,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     }
     for (const assignment of activeDispatchAssignments(store, roomId, stageIndex)) {
       if (!dispatch.pending.includes(assignment.toMemberId)) continue
-      closeAssignment(store, assignment.id, 'failed', {
-        timedOutAt: Date.now(),
-      })
+      closeAssignment(store, assignment.id, 'failed')
     }
     return settleTimedOutStage(stageIndex, dispatch, { source: 'stage' })
   }
@@ -152,9 +150,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       })
       return true
     }
-    closeAssignment(store, assignment.id, 'failed', {
-      timedOutAt: Date.now(),
-    })
+    closeAssignment(store, assignment.id, 'failed')
     interrupt?.(assignment.toMemberId)
     store.appendEvent(roomId, 'assignment.timed_out', {
       stage: assignment.stageIndex,
@@ -164,6 +160,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     store.appendMessage(roomId, {
       kind: 'system',
       text: `${memberDisplayName(room, assignment.toMemberId)} 长时间没有进展，已停下。`,
+      meta: { timeout: { stage: assignment.stageIndex, memberId: assignment.toMemberId } },
     })
     const after = dispatchOf(store, roomId, assignment.stageIndex)
     if (after !== null && after.pending.length > 0) {

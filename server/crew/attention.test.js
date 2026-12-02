@@ -24,7 +24,6 @@ const dispatchAssignment = flags => ({
   toMemberId: 'worker',
   reason: 'dispatch',
   context: { parallel: true },
-  ...(flags?.timedOut === true ? { timedOutAt: 1 } : {}),
 })
 
 const evidence = (seq = 10) => ({ id: 'e-10', kind: 'evidence', seq, meta: { stage: 1, kind: 'result' } })
@@ -194,8 +193,9 @@ test('recent activity does not hide a planner handoff', () => {
 })
 
 test('a timed-out or stalled parallel assignment asks the human', () => {
-  const timedOut = room({ assignments: [dispatchAssignment({ timedOut: true })] })
-  assert.deepEqual(roomNeedsYou(timedOut, []), {
+  const at = Date.now()
+  const timedOut = room({ assignments: [{ ...dispatchAssignment({}), createdAt: at, sentAt: at }] })
+  assert.deepEqual(roomNeedsYou(timedOut, [{ kind: 'system', ts: at, meta: { timeout: { stage: 1 } } }]), {
     kind: 'parallel',
     stage: 1,
     label: '执行官超时了',

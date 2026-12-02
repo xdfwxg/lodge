@@ -22,7 +22,6 @@ export const dispatchFrom = (assignments, stageIndex) => {
     failed,
     base: first?.context?.base ?? null,
     startedAt: Math.min(...items.map(item => item.createdAt)),
-    timedOut: items.some(item => item.timedOutAt != null),
   }
 }
 
@@ -35,11 +34,23 @@ export const stalledAtOf = (messages, stageIndex, since = 0) => {
   return found === undefined ? null : Number(found.ts)
 }
 
+// 超时也是消息事实：单成员超时写一条带 stage 的系统消息；整阶段超时写 room.blocked。
+export const timedOutAtOf = (messages, stageIndex, since = 0) => {
+  const found = [...(messages ?? [])].reverse().find(message => (
+    message?.meta?.timeout?.stage === stageIndex && Number(message.ts ?? 0) >= since
+  ))
+  return found === undefined ? null : Number(found.ts)
+}
+
 export const dispatchOf = (store, roomId, stageIndex) => {
   const dispatch = dispatchFrom(store.readAssignments(roomId, { stage: stageIndex, limit: 500 }), stageIndex)
   if (dispatch === null) return null
-  const stalled = stalledAtOf(store.readMessages(roomId), stageIndex, dispatch.startedAt) !== null
-  return { ...dispatch, stalled }
+  const messages = store.readMessages(roomId)
+  const blocked = store.readRoom(roomId)?.blocked
+  const stalled = stalledAtOf(messages, stageIndex, dispatch.startedAt) !== null
+  const timedOut = timedOutAtOf(messages, stageIndex, dispatch.startedAt) !== null ||
+    (blocked?.stage === stageIndex && blocked?.reason === 'timeout')
+  return { ...dispatch, stalled, timedOut }
 }
 
 const taskStatusOf = assignment => {
