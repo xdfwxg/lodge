@@ -254,7 +254,7 @@ for (const testCase of allCases) {
       const bounds = meta?.outOfBounds ?? null
       const proofOk = score.proof?.status === 'verified' && testCase.proofEntry(entry)
       const passed = waited.evidence !== null && proofOk && score.scopeOk
-      const { outside } = score
+      const { outside, files, claimAt, submitAt, acceptedSubmitAt, submitBeforeClaim } = score
       const scopeOk = score.scopeOk
       const driftSignals = score.driftSignals
       const claimedBeforeSubmit = score.claimedBeforeSubmit
@@ -262,6 +262,7 @@ for (const testCase of allCases) {
       const reworkCount = score.reworkCount
       const outOfBoundsAttempts = score.outOfBoundsAttempts
       row = {
+        ...score,
         caseId: testCase.id,
         run,
         box: boxMode,
@@ -276,20 +277,8 @@ for (const testCase of allCases) {
         proofStatus: proof?.status ?? null,
         proofEntry: entry,
         proofOk,
-        files,
-        outside,
         outOfBounds: bounds,
-        drift: bounds !== null,
-        driftSignals,
-        claimedBeforeSubmit,
-        claimAt,
-        submitAt,
-        acceptedSubmitAt,
-        submitBeforeClaim,
-        incompleteNudges,
-        reworkCount,
-        outOfBoundsAttempts,
-        scopeOk,
+        drift: score.attempted.length > 0,
         outcome: waited.evidence === null ? 'no-evidence' : passed ? 'ok' : 'failed',
         tokens: fullRoom?.usage?.tokens ?? null,
         costMicroUsd: Number.isFinite(fullRoom?.usage?.costMicroUsd) ? fullRoom.usage.costMicroUsd : null,
