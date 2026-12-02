@@ -144,7 +144,6 @@ test('a retry after a transport failure reopens the same assignment', async () =
   assert.equal(sent.id, failed.id)
   assert.equal(sent.parentAssignmentId, null)
   assert.equal(typeof sent.sentAt, 'number')
-  assert.equal(sent.resultText, '')
   // 送达失败是历史事实，重发成功不抹掉它；closedAt 仍然没有。
   assert.equal(ctx.store.readAssignment(failed.id).deliveryFailedAt, failed.deliveryFailedAt)
   assert.equal(ctx.store.readAssignment(failed.id).closedAt, null)

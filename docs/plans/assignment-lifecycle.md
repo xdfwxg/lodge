@@ -189,7 +189,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 ### 阶段 3：回合中心（进行中）
 
-**已完成（2026-12-02）**：assignment 不再存 `turnId`，也不再存 `nudgedAt`（“提醒过没有”读 `turn_incomplete` 消息上的 `assignmentId`），也不再存 `stalledAt`（卡住落在带 `meta.stall.stage` 的系统消息上，只认这次派发之后的那条）。回合身份只留在回执、证据消息（`meta.turnId` + `meta.workItemId`）和事件里；迟到回合按“派发时间 ≤ 回合开始时间 ≤ 收口时间”归因，不再在交接上记第二份。
+**已完成（2026-12-02）**：assignment 不再存 `turnId`，也不再存 `nudgedAt`（“提醒过没有”读 `turn_incomplete` 消息上的 `assignmentId`），也不再存 `stalledAt`（卡住落在带 `meta.stall.stage` 的系统消息上，只认这次派发之后的那条）；`attempt`、`candidate`、`resultText` 这类没有读者的字段也删了。回合身份只留在回执、证据消息（`meta.turnId` + `meta.workItemId`）和事件里；迟到回合按“派发时间 ≤ 回合开始时间 ≤ 收口时间”归因，不再在交接上记第二份。
 
 **目标**：执行真相回给基座回合，assignment 只剩 dispatch 意图。
 

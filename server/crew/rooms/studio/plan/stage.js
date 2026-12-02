@@ -123,7 +123,6 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     for (const assignment of activeDispatchAssignments(store, roomId, stageIndex)) {
       if (!dispatch.pending.includes(assignment.toMemberId)) continue
       closeAssignment(store, assignment.id, 'failed', {
-        resultText: '这一步超时了，已停下。',
         timedOutAt: Date.now(),
       })
     }
@@ -154,7 +153,6 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       return true
     }
     closeAssignment(store, assignment.id, 'failed', {
-      resultText: '长时间没有进展，已停止。',
       timedOutAt: Date.now(),
     })
     interrupt?.(assignment.toMemberId)

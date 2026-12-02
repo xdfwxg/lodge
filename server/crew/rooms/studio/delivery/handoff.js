@@ -144,7 +144,6 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     const sentPatch = () => ({
       sentAt: Date.now(),
       lease: leaseOf(),
-      resultText: '',
       turnId: null,
     })
     try {
@@ -165,8 +164,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
       })
       return sent ?? assignment
     } catch (error) {
-      const reasonText = String(error?.message ?? error)
-      markDeliveryFailed(store, assignment.id, { resultText: reasonText })
+      markDeliveryFailed(store, assignment.id)
       throw error
     }
   }

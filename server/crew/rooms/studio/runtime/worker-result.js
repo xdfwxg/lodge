@@ -162,10 +162,7 @@ export const captureWorkerResult = async (deps) => {
           },
         })
         if (assignment !== null) {
-          markSubmitted(store, assignment.id, {
-            evidenceIds: [stored.id],
-            ...(candidate === null ? {} : { candidate }),
-          })
+          markSubmitted(store, assignment.id, { evidenceIds: [stored.id] })
           cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
         }
         writeTurn('evidence', {

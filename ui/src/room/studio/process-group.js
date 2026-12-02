@@ -34,8 +34,13 @@ const diffStatOf = diff => {
 export function ProcessGroup({ room, activities, member, isLatest = false, onForgetMemory = null }) {
   const metricsOf = isLatest ? runMetricsOf(room) : null
   const last = activities[activities.length - 1] ?? null
-  const open = isLatest && (Array.isArray(room?.assignments) ? room.assignments : [])
-    .some(item => item?.sentAt != null && item?.submittedAt == null && item?.closedAt == null && item.toMemberId === last?.authorId)
+  // 这位成员此刻还在不在做，只问服务端的投影；卡住、交回、丢掉的派工都不算在跑，
+  // 否则上一次工具活动会把计时器永远留着。
+  const work = room?.workState
+  const workingMemberId = work?.phase === 'acting'
+    ? work.acting?.memberId
+    : work?.phase === 'waiting' ? work.waitingOn?.memberId : null
+  const open = isLatest && typeof workingMemberId === 'string' && workingMemberId === last?.authorId
   const live = isLatest && room?.state === 'active' && room?.needsYou == null && (open || Date.now() - (last?.ts ?? 0) < 5 * 60_000)
   const [now, setNow] = useState(Date.now())
   useEffect(() => {

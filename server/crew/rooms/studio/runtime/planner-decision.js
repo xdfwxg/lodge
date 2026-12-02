@@ -67,7 +67,7 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
         return { events: [] }
       })
       for (const item of activeDispatch(store, roomId, stageIndex)) {
-        closeAssignment(store, item.id, 'rejected', { resultText: '规划师没有提交决定，已交给人' })
+        closeAssignment(store, item.id, 'rejected')
       }
       store.appendEvent(roomId, 'handoff.human', {
         stage: stageIndex,
@@ -146,9 +146,7 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
     if (judgment.rejectTo !== 'worker') {
       // 交给人是这一步的当前收口：执行交接不再挂着，等人的决定。
       for (const item of activeDispatch(store, roomId, stageIndex)) {
-        closeAssignment(store, item.id, 'rejected', {
-          resultText: judgment.reason === '' ? '规划师把这一步交给人' : `交给人：${judgment.reason}`,
-        })
+        closeAssignment(store, item.id, 'rejected')
       }
       store.appendEvent(roomId, 'handoff.human', {
         stage: stageIndex,
@@ -176,7 +174,7 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
     for (const target of targets) {
       const parent = latestDispatchAssignment(store, roomId, stageIndex, target)
       parents.set(target, parent)
-      if (parent !== null) closeAssignment(store, parent.id, 'failed', { resultText: '验收退回，规划师安排重做' })
+      if (parent !== null) closeAssignment(store, parent.id, 'failed')
     }
     const parallel = targets.length > 1
     const note = judgment.reason

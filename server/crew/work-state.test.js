@@ -152,3 +152,32 @@ test('a non-studio room has no work state to report', () => {
 test('the assignment list must be explicit', () => {
   assert.throws(() => workStateOf({ room: room({}) }), /明确的交接列表/)
 })
+
+test('a stopped or closed room has no live work', () => {
+  const stopped = stateOf([], { state: 'stopped' })
+  assert.equal(stopped.phase, WORK_PHASE.closed)
+  assert.equal(stopped.because, 'room-stopped')
+  const idle = stateOf([], { stages: [{ kind: 'deliverable', state: 'passed' }] })
+  assert.equal(idle.phase, WORK_PHASE.idle)
+  assert.equal(idle.because, 'no-active-stage')
+})
+
+test('a question or a planner handoff nobody picked up is traced to its owner', () => {
+  const question = stateOf([], { openQuestion: '要 A 还是 B？' })
+  assert.equal(question.waitingOn.kind, 'human')
+  assert.equal(question.waitingOn.reason, 'question')
+
+  const asked = stateOf([
+    assignment({ id: 'd-1', reason: 'decision', toMemberId: 'planner', sentAt: NOW - 3 * MINUTE, createdAt: NOW - 3 * MINUTE }),
+  ])
+  assert.equal(asked.phase, WORK_PHASE.stuck)
+  assert.equal(asked.because, 'lost-handoff')
+  assert.equal(asked.waitingOn.memberId, 'planner')
+})
+
+test('recent activity keeps a stage that has not dispatched yet out of the stall window', () => {
+  const state = stateOf([], {}, [{ kind: 'activity', authorId: 'executor', ts: NOW - 1000 }])
+  assert.equal(state.phase, WORK_PHASE.waiting)
+  assert.equal(state.because, 'stage-starting')
+  assert.equal(state.stuck, false)
+})

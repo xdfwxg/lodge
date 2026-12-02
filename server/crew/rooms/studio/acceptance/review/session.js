@@ -26,7 +26,7 @@ export const createReviewSession = ({ store, roomId, deliver }) => {
     // 超时也是这一拍复核的终态；否则它会一直挂在 sent，最后挡住交付。
     if (request.assignment !== null && request.assignment !== undefined &&
       isOpenAssignment(request.assignment) && request.assignment.sentAt != null) {
-      closeAssignment(store, request.assignment.id, 'failed', { resultText: '复核超时，没有收到验收结论' })
+      closeAssignment(store, request.assignment.id, 'failed')
     }
     store.appendEvent(roomId, 'review.timeout', { stage: request.stage, verifier: request.verifier })
     // 一次停下只留一张收据：每位验收员的经过先记在轮次里，等整轮收口时随收据一起交；

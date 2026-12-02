@@ -20,7 +20,7 @@ const makeStore = (room, messages = []) => {
   return { store, messages, writes }
 }
 
-test('each new handoff to the same member is a new attempt', () => {
+test('each new handoff to the same member is its own row', () => {
   const room = {
     id: 'room-1',
     members: [{ id: 'lead' }, { id: 'worker' }],
@@ -29,8 +29,9 @@ test('each new handoff to the same member is a new attempt', () => {
   const { store } = makeStore(room)
   const first = createAssignment({ store, roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker' })
   const second = createAssignment({ store, roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker', reason: 'rework' })
-  assert.equal(first.attempt, 1)
-  assert.equal(second.attempt, 2)
+  assert.notEqual(first.id, second.id)
+  assert.equal(first.reason, 'dispatch')
+  assert.equal(second.reason, 'rework')
 })
 
 test('a work failure closes the attempt; a delivery failure can be resent', () => {
@@ -42,11 +43,11 @@ test('a work failure closes the attempt; a delivery failure can be resent', () =
   const { store } = makeStore(room)
   const worked = createAssignment({ store, roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker' })
   markSent(store, worked.id)
-  closeAssignment(store, worked.id, 'failed', { resultText: '没有产出' })
+  closeAssignment(store, worked.id, 'failed')
   assert.equal(markSent(store, worked.id), null)
 
   const undelivered = createAssignment({ store, roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker', reason: 'rework' })
-  markDeliveryFailed(store, undelivered.id, { resultText: '送不到' })
+  markDeliveryFailed(store, undelivered.id)
   assert.equal(typeof markSent(store, undelivered.id)?.sentAt, 'number')
 })
 

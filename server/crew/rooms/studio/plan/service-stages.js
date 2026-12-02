@@ -234,7 +234,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     })
     if (updated === null) return fail('conflict', '这一步的状态变了，再试一次')
     for (const assignment of activeDispatchAssignments(store, room.id, index)) {
-      closeAssignment(store, assignment.id, 'failed', { resultText: '人要求重做这一步' })
+      closeAssignment(store, assignment.id, 'failed')
     }
     emit('room', updated)
     expireCards(room.id, '这一步已经重做了')
@@ -295,9 +295,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     if (updated === null) return fail('conflict', '这一步的状态变了，再试一次')
     for (let at = index; at < updated.stages.length; at += 1) {
       for (const assignment of activeDispatchAssignments(store, room.id, at)) {
-        closeAssignment(store, assignment.id, at === index ? 'failed' : 'cancelled', {
-          resultText: at === index ? '人要求退回这一步' : '前面重做了，这一步重新来',
-        })
+        closeAssignment(store, assignment.id, at === index ? 'failed' : 'cancelled')
       }
     }
     appendMessage(room.id, {

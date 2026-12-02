@@ -319,9 +319,7 @@ export const createTurnCapture = ({
         return
       }
       if (assignment !== null && isOpenAssignment(assignment)) {
-        closeAssignment(store, assignment.id, 'failed', {
-          resultText: stopReason === 'stopped' ? '回合被停下' : '回合没有跑完',
-        })
+        closeAssignment(store, assignment.id, 'failed')
         cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
         const done = integrator.settle(memberId, turnId, true)
         if (done !== null) {
@@ -405,7 +403,7 @@ export const createTurnCapture = ({
         if (item.toMemberId !== memberId) continue
         if (!isOpenAssignment(item)) continue
         if (assignment !== null && item.id === assignment.id) continue
-        closeAssignment(store, item.id, 'failed', { resultText: '回合没有跑完' })
+        closeAssignment(store, item.id, 'failed')
         cancelAssignmentLease({ store, roomId, assignmentId: item.id })
       }
       // 没交回不是“没跑完”：它跑完了，但没有任何结构性提交，平台不拿文字当结果。
@@ -450,7 +448,7 @@ export const createTurnCapture = ({
       if (pendingForMember) {
         state.capturedTurns.add(turnId)
         if (assignment !== null) {
-          closeAssignment(store, assignment.id, 'failed', { resultText: '没有产出' })
+          closeAssignment(store, assignment.id, 'failed')
           cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
         }
         store.appendMessage(roomId, {

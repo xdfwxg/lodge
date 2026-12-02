@@ -32,13 +32,6 @@ const assertTarget = ({ store, roomId, toMemberId, toRoomId }) => {
   }
 }
 
-const nextAttempt = (store, roomId, stageIndex, toMemberId) => {
-  if (typeof toMemberId !== 'string' || toMemberId === '') return 1
-  const prior = assignmentsForStage(store, roomId, stageIndex)
-    .filter(item => isWorkAssignment(item) && item.toMemberId === toMemberId)
-  return prior.reduce((max, item) => Math.max(max, Number(item.attempt) || 0), 0) + 1
-}
-
 export const createAssignment = ({
   store,
   roomId,
@@ -52,7 +45,6 @@ export const createAssignment = ({
   context = {},
   evidenceIds = [],
   id = null,
-  attempt = null,
 }) => {
   // 同一个 id 永远对应同一次交接：存在就返回原记录，不覆盖证据和结果。
   if (id !== null) {
@@ -72,11 +64,8 @@ export const createAssignment = ({
     toMemberId,
     toRoomId,
     reason,
-    attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : nextAttempt(store, roomId, stageIndex, toMemberId),
     brief,
     evidenceIds: Array.isArray(evidenceIds) ? evidenceIds : [],
-    candidate: null,
-    resultText: '',
     parentAssignmentId,
     context,
     lease: null,
