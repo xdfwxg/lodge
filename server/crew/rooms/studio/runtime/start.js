@@ -8,7 +8,7 @@ import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { appendHandoffProjection } from '../runtime/projection.js'
 import { handoffText } from '../runtime/handoff-text.js'
 import { historyBriefOf } from '../delivery/history-brief.js'
-import { STAGE_STATE } from '../../../../../shared/states.js'
+import { decideStart } from '../plan/start-decision.js'
 
 // 工作室建房后的第一次派发：先对齐，或直接交给主成员/执行官。
 export const startInitialStage = async ({
@@ -27,13 +27,15 @@ export const startInitialStage = async ({
 }) => {
   // 建房记录里的阶段状态可能还是旧的；以落库后的房间为准再决定从哪一步开始。
   room = store.readRoom(room.id) ?? room
-  const activeStage = room.stages.findIndex(stage => stage.state === STAGE_STATE.active)
-  if (plan !== null) {
-    if (activeStage >= 0) await live.startStage(room, activeStage)
-  } else if (!align && workers.length > 1) {
-    if (activeStage >= 0) await live.startStage(room, activeStage)
-  } else {
-    const targetMember = align ? lead : worker
+  const decision = decideStart({ room, plan, align, workers, lead, worker })
+  if (decision.action === 'start-stage') {
+    await live.startStage(room, decision.stageIndex)
+    return room
+  }
+  if (decision.action === 'none') return room
+  {
+    const targetMemberId = decision.targetMemberId
+    align = decision.align
     // 项目套件先跑一遍：规划师看到的是这些检查在当前版本上的真实结果，不是一张清单。
     let savedChecks = []
     if (align) {
@@ -52,16 +54,16 @@ export const startInitialStage = async ({
         before: room.workRound?.startedAt ?? Date.now(),
       })
       : { text: '', messageIds: [] }
-    const context = buildMemberHandoff({ room, messages: store.readMessages(room.id), memberId: targetMember.id })
+    const context = buildMemberHandoff({ room, messages: store.readMessages(room.id), memberId: targetMemberId })
     const sent = await live.sendToMember(
       room.id,
-      targetMember.id,
+      targetMemberId,
       `${opening}${history.text === '' ? '' : `\n\n${history.text}`}\n\n${context}\n${INTERNAL_PROMPT_MARKER}`,
-      { intent: align ? 'align' : 'handoff', from: 'Lodge' },
+      { intent: decision.intent, from: 'Lodge' },
     )
     // 直接派发也要有群里的一条 @：模型只写名字、不写 @，系统的投影不能省。
     // 这条 @ 是领队说的话，按成员消息渲染，不做居中小字。
-    const stageIndex = activeStage >= 0 ? activeStage : 0
+    const stageIndex = decision.stageIndex
     if (history.messageIds.length > 0) {
       store.appendEvent(room.id, 'history.brief', { stage: stageIndex, messageIds: history.messageIds })
     }
@@ -74,12 +76,12 @@ export const startInitialStage = async ({
         roomId: room.id,
         room,
         from: senderId,
-        targets: [targetMember.id],
+        targets: [targetMemberId],
         message: to => handoffText.dispatch({ names: to.map(id => memberDisplayName(room, id)).join('、@'), stage: stageIndex + 1, title: stageTitle }),
         meta: {
           stage: stageIndex,
           reason: 'dispatch',
-          dedupeKey: `start:${room.activeRoundId ?? room.workRound?.id ?? ''}:${stageIndex}:${targetMember.id}`,
+          dedupeKey: `start:${room.activeRoundId ?? room.workRound?.id ?? ''}:${stageIndex}:${targetMemberId}`,
         },
       })
     }

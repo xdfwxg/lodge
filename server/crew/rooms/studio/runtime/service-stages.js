@@ -1,7 +1,6 @@
 import { evidenceView } from '../../../evidence.js'
 import { activeDispatchAssignments, closeAssignment } from '../../../assignments.js'
 import { compactRoom } from '../../../assignment-history.js'
-import { gateFor } from '../acceptance/gates.js'
 import { fail, ok } from '../../../result.js'
 import { reworkFloor } from '../acceptance/verifiers.js'
 import { memberDisplayName } from '../../../members/labels.js'
@@ -9,9 +8,9 @@ import { systemNotice } from '../../../notices.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { isWorkStage } from '../runtime/turn-utils.js'
 import { appendHumanContext } from '../../../human-context.js'
-import { ROOM_STATE, ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
+import { ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 import { passStage, rewindTo } from '../plan/stage-transitions.js'
-import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
+import { decideAccept, decideRetry, decideRework, decideRewind } from '../plan/stage-commands.js'
 
 export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles, workspace = null }) => {
   const { readMessages, readEvidence, updateRound, appendMessage } = store
@@ -85,39 +84,24 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
   }
 
   const accept = (room, body) => {
-    const index = Number(body.stage)
-    const by = body?.by === 'system' ? 'system' : 'you'
-    const auto = body?.auto === true
-    // 只有人在这里明确放行时才允许越过退回；系统自动签收永远按验收结果走。
-    const allowHumanRelease = body?.humanRelease === true && body?.by !== 'system'
-    const target = room.stages?.[index]
-    // 卡片的注意力会有一瞬间的旧快照：这一步已经过了就当确认成功，别再报错。
-    // 但如果所有阶段都过了、整轮还开着，这就是没落地的收口：补一次完成，不把房间留在 active。
-    if (target !== undefined && target.state === STAGE_STATE.passed) {
-      const allPassed = room.stages.length > 0 && room.stages.every(stage => stage.state === STAGE_STATE.passed)
-      const roundOpen = room.workRound?.status === ROUND_STATUS.active
-      if (allPassed && roundOpen) {
-        const completed = completeRoom(room) ?? room
-        emit('room', completed)
-        return ok({ room: completed })
-      }
-      return ok({ room })
-    }
-    const refusal = commandRefusal({
-      command: 'accept',
+    const decision = decideAccept({
       room,
-      by: body?.by === 'system' ? COMMAND_BY.SYSTEM : COMMAND_BY.YOU,
-      stageIndex: index,
+      body,
+      messages: readMessages(room.id),
+      evidence: readEvidence?.(room.id),
     })
-    if (refusal !== null) return fail(refusal.code, refusal.text)
-    let gate = null
+    if (decision.ok !== true) return fail(decision.code, decision.text)
+    if (decision.action === 'complete') {
+      const completed = completeRoom(room) ?? room
+      emit('room', completed)
+      return ok({ room: completed })
+    }
+    if (decision.action === 'return') return ok({ room })
+    const { index, by, auto, gate } = decision
     let next = -1
     let mergedFinal = -1
     let transitionError = null
-    const messages = readMessages(room.id)
     const updated = updateRound(room.id, current => {
-      gate = gateFor(current, index, readMessages(room.id), readEvidence?.(room.id), { allowHumanRelease })
-      if (!gate.ok) return null
       // 阶段怎么往前走只有 stage-transitions.js 一处说了算。
       const moved = passStage(current, index, { by })
       if (moved === null) {
@@ -129,7 +113,6 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       mergedFinal = moved.mergedFinal
       return { events: moved.events }
     })
-    if (gate !== null && gate.ok === false) return fail(gate.reason, gate.error)
     if (transitionError !== null) return fail('conflict', transitionError)
     if (updated === null) return fail('not_found', '没有这个房间')
     if (gate?.released === true) {
@@ -175,27 +158,15 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
   // 重试是重做的一种：不要求人再写一段原因，直接按当前目标再跑一次。
   // 带 memberId 时只重开这条并行分支，兄弟分支的证据和结果保留。
   const retry = (room, body) => {
-    const note = typeof body?.note === 'string' && body.note.trim() !== ''
-      ? body.note.trim().slice(0, 2000)
-      : '按当前目标再试一次。'
-    const memberId = typeof body?.memberId === 'string' ? body.memberId.trim() : ''
-    if (memberId === '') return rework(room, { ...body, note })
     const index = Number(body?.stage)
-    const refusal = commandRefusal({ command: 'retry', room, by: COMMAND_BY.YOU, stageIndex: index })
-    if (refusal !== null) return fail(refusal.code, refusal.text)
-    if ((room.busyMembers ?? []).length > 0) return fail('conflict', '房间还有回合在跑；先等这一回合结束')
-    if (activeDispatchAssignments(store, room.id, index).every(item => item.toMemberId !== memberId)) {
-      return fail('invalid', '这个成员没有这一步的分支')
-    }
-    const message = appendMessage(room.id, {
-      kind: 'rework',
-      authorId: 'you',
-      text: note,
-      meta: { stage: index, source: 'retry', memberId, requestedAt: Date.now() },
-    })
-    appendHumanContext({ store, roomId: room.id, stage: index, text: note, source: 'retry' })
+    const branchMemberIds = activeDispatchAssignments(store, room.id, index).map(item => item.toMemberId)
+    const decision = decideRetry({ room, body, branchMemberIds, at: Date.now() })
+    if (decision.ok !== true) return fail(decision.code, decision.text)
+    if (decision.action === 'rework') return rework(room, { ...body, note: decision.note })
+    const message = appendMessage(room.id, decision.message)
+    appendHumanContext({ store, roomId: room.id, ...decision.context })
     if (room.live === true && typeof live.retryMember === 'function') {
-      void live.retryMember(room, index, memberId, note).catch(error => {
+      void live.retryMember(room, decision.index, decision.memberId, decision.note).catch(error => {
         systemNotice({ store, roomId: room.id, text: '这一分支没能重试；待处理。', error })
       })
     } else {
@@ -205,23 +176,14 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
   }
 
   const rework = (room, body) => {
-    const index = Number(body?.stage)
-    const note = typeof body?.note === 'string' ? body.note.trim().slice(0, 2000) : ''
-    // 状态和身份只问命令目录：这里不再各写一份判断。
-    const refusal = commandRefusal({ command: 'rework', room, by: COMMAND_BY.YOU, stageIndex: index })
-    if (refusal !== null) return fail(refusal.code, refusal.text)
-    if ((room.busyMembers ?? []).length > 0) return fail('conflict', '房间还有回合在跑；先等这一回合结束')
-    if (room.live === true && typeof live.busyReview === 'function' && live.busyReview(room.id)) {
-      return fail('conflict', '验收员还在看，等结论出来再继续')
-    }
-    const auto = note === ''
-    const message = appendMessage(room.id, {
-      kind: 'rework',
-      authorId: 'you',
-      text: auto ? '你让这一步重新做了一遍。' : note,
-      meta: { stage: index, source: 'human', requestedAt: Date.now(), ...(auto ? { auto: true } : {}) },
-    })
-    appendHumanContext({ store, roomId: room.id, stage: index, text: note, source: 'rework' })
+    const reviewBusy = room.live === true && typeof live.busyReview === 'function'
+      ? live.busyReview(room.id) === true
+      : false
+    const decision = decideRework({ room, body, reviewBusy, at: Date.now() })
+    if (decision.ok !== true) return fail(decision.code, decision.text)
+    const { index, note } = decision
+    const message = appendMessage(room.id, decision.message)
+    appendHumanContext({ store, roomId: room.id, ...decision.context })
     const updated = updateRound(room.id, current => {
       const target = current.stages?.[index]
       if (target === undefined || target.state !== STAGE_STATE.active) return null
@@ -252,19 +214,14 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
   // 人工关口的“补一句再跑”也走这里——目标是当前步骤时，效果就是带上下文重跑一次。
   const rewind = (room, body, { allowBusy = false } = {}) => {
     const index = Number(body?.stage)
-    const note = typeof body?.note === 'string' ? body.note.trim().slice(0, 4000) : ''
-    const refusal = commandRefusal({ command: 'rewind', room, by: COMMAND_BY.YOU, stageIndex: index })
-    if (refusal !== null) return fail(refusal.code, refusal.text)
-    if (allowBusy !== true && (room.busyMembers ?? []).length > 0) {
-      return fail('conflict', '房间还有回合在跑；先等这一回合结束')
-    }
-    if (room.live === true && typeof live.busyReview === 'function' && live.busyReview(room.id)) {
-      return fail('conflict', '验收员还在看，等结论出来再继续')
-    }
-    if (note === '') return fail('invalid', '写一句要补的上下文，或要改什么')
+    const reviewBusy = room.live === true && typeof live.busyReview === 'function'
+      ? live.busyReview(room.id) === true
+      : false
+    const decision = decideRewind({ room, body, allowBusy, reviewBusy, at: Date.now() })
+    if (decision.ok !== true) return fail(decision.code, decision.text)
+    const { note, wasDelivered } = decision
     // 已交付的房间被退回：先把这一轮重开（终态轮次只有这一条主动重开的路），
     // 完成时间和完成快照一起撤掉；交付记录照常留着，再按普通退回走同一套阶段转移。
-    const wasDelivered = room.state === ROOM_STATE.idle
     if (wasDelivered && typeof store.reopenWorkRound === 'function' && typeof room.workRound?.id === 'string') {
       const reopened = store.reopenWorkRound({ roomId: room.id, roundId: room.workRound.id })
       if (reopened === null) return fail('conflict', '这一轮状态变了，再试一次')
@@ -298,21 +255,9 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
         closeAssignment(store, assignment.id, at === index ? 'failed' : 'cancelled')
       }
     }
-    appendMessage(room.id, {
-      kind: 'rework',
-      authorId: 'you',
-      text: note,
-      meta: { stage: index, source: 'rewind', requestedAt: Date.now() },
-    })
-    appendHumanContext({ store, roomId: room.id, stage: index, text: note, source: 'rewind' })
-    for (let at = index + 1; at < updated.stages.length; at += 1) {
-      appendMessage(room.id, {
-        kind: 'rework',
-        authorId: 'system',
-        text: '前面重做了，这一步要重新来。',
-        meta: { stage: at, source: 'rewind' },
-      })
-    }
+    appendMessage(room.id, decision.message)
+    appendHumanContext({ store, roomId: room.id, ...decision.context })
+    for (const notice of decision.laterMessages) appendMessage(room.id, notice)
     emit('room', updated)
     expireCards(room.id, '这一步已经重做了')
     if (room.live === true && typeof live.reworkStage === 'function') {
