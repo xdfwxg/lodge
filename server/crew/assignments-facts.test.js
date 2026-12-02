@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createAssignment, recordFact, statusOfAssignmentFacts, transitionAssignment } from './assignments.js'
+import { closeAssignment, createAssignment, markSent, markSubmitted, recordFact, statusOfAssignmentFacts } from './assignments.js'
 import { withAssignments } from './testing/room.js'
 
 const makeStore = () => withAssignments({
@@ -72,18 +72,18 @@ test('a delivery failure is not a close; resending returns it to sent', () => {
   assert.equal(store.readAssignment(assignment.id).finishedAt, null)
 })
 
-test('the legacy transition adapter records the same facts', () => {
+test('the semantic write helpers record the same facts', () => {
   const store = makeStore()
   const assignment = create(store)
-  transitionAssignment(store, assignment.id, 'sent')
+  markSent(store, assignment.id)
   assert.equal(store.readAssignment(assignment.id).status, 'sent')
   assert.equal(typeof store.readAssignment(assignment.id).sentAt, 'number')
 
-  transitionAssignment(store, assignment.id, 'reported', { turnId: 't-1', evidenceIds: ['e-1'] })
+  markSubmitted(store, assignment.id, { turnId: 't-1', evidenceIds: ['e-1'] })
   assert.equal(store.readAssignment(assignment.id).status, 'reported')
   assert.equal(store.readAssignment(assignment.id).turnId, 't-1')
 
-  transitionAssignment(store, assignment.id, 'passed', { verdictIds: ['v-1'] })
+  closeAssignment(store, assignment.id, 'passed', { verdictIds: ['v-1'] })
   assert.equal(store.readAssignment(assignment.id).status, 'passed')
   assert.equal(store.readAssignment(assignment.id).closeReason, 'passed')
   assert.equal(typeof store.readAssignment(assignment.id).closedAt, 'number')

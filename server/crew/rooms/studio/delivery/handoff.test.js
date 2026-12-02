@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHandoff } from './handoff.js'
-import { transitionAssignment } from '../../../assignments.js'
+import { closeAssignment } from '../../../assignments.js'
 import { withAssignments } from '../../../testing/room.js'
 
 const room = (over = {}) => ({
@@ -166,8 +166,7 @@ test('a work failure re-dispatches as a new beat, not a delivery retry', async (
     prompt: '阶段 1「实现」已确认。',
   }
   const first = await ctx.handoff.trigger(params)
-  transitionAssignment(ctx.store, first.id, 'working')
-  transitionAssignment(ctx.store, first.id, 'failed', { resultText: '没有产出' })
+  closeAssignment(ctx.store, first.id, 'failed', { resultText: '没有产出' })
   const second = await ctx.handoff.trigger(params)
   const rows = ctx.store.readAssignments('room-1')
   assert.equal(rows.length, 2)

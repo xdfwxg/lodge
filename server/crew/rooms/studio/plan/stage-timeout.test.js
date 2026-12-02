@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createStore } from '../../../store.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'
-import { createAssignment, recordFact, transitionAssignment } from '../../../assignments.js'
+import { createAssignment, markSubmitted, recordFact } from '../../../assignments.js'
 import { createStageStarter } from './stage.js'
 
 const setup = () => {
@@ -259,7 +259,7 @@ test('an expired assignment still integrates the members that did report', async
   const ctx = setup()
   try {
     const reported = dispatch(ctx.store, 'worker')
-    transitionAssignment(ctx.store, reported.id, 'reported')
+    markSubmitted(ctx.store, reported.id)
     const stalled = dispatch(ctx.store, 'worker-2')
     const integrated = []
     const starter = createStageStarter({
@@ -284,7 +284,7 @@ test('a timed-out stage integrates the members that did report', async () => {
   const ctx = setup()
   try {
     const done = dispatch(ctx.store, 'worker')
-    transitionAssignment(ctx.store, done.id, 'reported')
+    markSubmitted(ctx.store, done.id)
     dispatch(ctx.store, 'worker-2')
     const integrated = []
     const starter = createStageStarter({

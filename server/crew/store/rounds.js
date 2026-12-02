@@ -1,4 +1,4 @@
-import { ASSIGNMENT_TERMINAL, ROOM_STATE, ROUND_STATUS, TERMINAL_ROUND_STATUSES, WORK_ITEM_STATUS } from '../../../shared/states.js'
+import { ROOM_STATE, ROUND_STATUS, TERMINAL_ROUND_STATUSES, WORK_ITEM_STATUS } from '../../../shared/states.js'
 import { ROUND_FIELDS } from '../../../shared/work-round.js'
 
 // work_round 的持久读写：一轮的目标、阶段、决策、费用和终态。
@@ -146,7 +146,7 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
     const assignmentEvents = []
     if (reason !== null) {
       const rows = db.prepare(
-        `SELECT id, payload FROM assignment WHERE room_id = ? AND work_round_id = ? AND status NOT IN (${[...ASSIGNMENT_TERMINAL].map(status => `'${status}'`).join(', ')})`,
+        "SELECT id, payload FROM assignment WHERE room_id = ? AND work_round_id = ? AND json_extract(payload, '$.closedAt') IS NULL",
       ).all(roomId, roundId)
       for (const row of rows) {
         const assignment = JSON.parse(row.payload)

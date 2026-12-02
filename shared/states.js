@@ -82,40 +82,6 @@ export const STAGE_STATUS = Object.freeze({
   waiting: 'waiting',
 })
 
-export const ASSIGNMENT_STATUS = Object.freeze({
-  created: 'created',
-  sent: 'sent',
-  working: 'working',
-  reported: 'reported',
-  reviewing: 'reviewing',
-  passed: 'passed',
-  rejected: 'rejected',
-  failed: 'failed',
-  cancelled: 'cancelled',
-})
-
-export const ASSIGNMENT_STATUSES = new Set(Object.values(ASSIGNMENT_STATUS))
-
-export const ASSIGNMENT_TERMINAL = new Set([
-  ASSIGNMENT_STATUS.passed,
-  ASSIGNMENT_STATUS.rejected,
-  ASSIGNMENT_STATUS.failed,
-  ASSIGNMENT_STATUS.cancelled,
-])
-
-export const ASSIGNMENT_TRANSITIONS = Object.freeze({
-  [ASSIGNMENT_STATUS.created]: [ASSIGNMENT_STATUS.sent, ASSIGNMENT_STATUS.failed, ASSIGNMENT_STATUS.cancelled],
-  [ASSIGNMENT_STATUS.sent]: [ASSIGNMENT_STATUS.working, ASSIGNMENT_STATUS.reported, ASSIGNMENT_STATUS.passed, ASSIGNMENT_STATUS.rejected, ASSIGNMENT_STATUS.failed, ASSIGNMENT_STATUS.cancelled],
-  [ASSIGNMENT_STATUS.working]: [ASSIGNMENT_STATUS.reported, ASSIGNMENT_STATUS.passed, ASSIGNMENT_STATUS.rejected, ASSIGNMENT_STATUS.failed, ASSIGNMENT_STATUS.cancelled],
-  [ASSIGNMENT_STATUS.reported]: [ASSIGNMENT_STATUS.reviewing, ASSIGNMENT_STATUS.passed, ASSIGNMENT_STATUS.rejected, ASSIGNMENT_STATUS.failed, ASSIGNMENT_STATUS.cancelled],
-  [ASSIGNMENT_STATUS.reviewing]: [ASSIGNMENT_STATUS.passed, ASSIGNMENT_STATUS.rejected, ASSIGNMENT_STATUS.failed, ASSIGNMENT_STATUS.cancelled],
-  [ASSIGNMENT_STATUS.passed]: [],
-  [ASSIGNMENT_STATUS.rejected]: [ASSIGNMENT_STATUS.failed],
-  // 送达失败不是工作的终态：同一拍可以重新投递，成功后回到 sent。
-  [ASSIGNMENT_STATUS.failed]: [ASSIGNMENT_STATUS.sent],
-  [ASSIGNMENT_STATUS.cancelled]: [],
-})
-
 export const CHAT_PHASE = Object.freeze({
   discussing: 'discussing',
   summarizing: 'summarizing',
@@ -230,7 +196,6 @@ export const STATE_GROUPS = Object.freeze({
   roundEvent: ROUND_EVENT,
   stageState: STAGE_STATE,
   stageStatus: STAGE_STATUS,
-  assignmentStatus: ASSIGNMENT_STATUS,
   chatPhase: CHAT_PHASE,
   chatEvent: CHAT_EVENT,
   chatStatus: CHAT_STATUS,

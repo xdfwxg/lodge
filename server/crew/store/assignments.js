@@ -1,5 +1,3 @@
-import { ASSIGNMENT_TERMINAL } from '../../../shared/states.js'
-
 // Assignment 是房间内的一次交接；存储按轮次隔离，正文留在 payload。
 export const createAssignmentStore = ({ db, readRoom, roundIdForRead }) => {
   const readAssignment = (id, roomId = null) => {
@@ -30,7 +28,7 @@ export const createAssignmentStore = ({ db, readRoom, roundIdForRead }) => {
 
   const pruneAssignments = (roomId, { keep = 2000 } = {}) => {
     const size = Math.max(0, Number(keep) || 0)
-    const terminal = `status IN (${[...ASSIGNMENT_TERMINAL].map(status => `'${status}'`).join(', ')})`
+    const terminal = "json_extract(payload, '$.closedAt') IS NOT NULL"
     return Number(db.prepare(`DELETE FROM assignment WHERE id IN (SELECT id FROM assignment WHERE room_id = ? AND ${terminal} ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?)`)
       .run(roomId, size).changes)
   }

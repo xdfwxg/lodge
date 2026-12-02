@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assignmentForTurn, createAssignment, transitionAssignment } from './assignments.js'
+import { assignmentForTurn, closeAssignment, createAssignment, markDeliveryFailed, markSent, markSubmitted } from './assignments.js'
 import { dispatchFrom, tasksFrom } from './assignment-projections.js'
 import { compactRoom, pageAssignments } from './assignment-history.js'
 import { withAssignments } from './testing/room.js'
@@ -33,7 +33,7 @@ test('each new handoff to the same member is a new attempt', () => {
   assert.equal(second.attempt, 2)
 })
 
-test('only a delivery failure can reopen failed as sent', () => {
+test('a work failure closes the attempt; a delivery failure can be resent', () => {
   const room = {
     id: 'room-1',
     members: [{ id: 'lead' }, { id: 'worker' }],
@@ -41,14 +41,13 @@ test('only a delivery failure can reopen failed as sent', () => {
   }
   const { store } = makeStore(room)
   const worked = createAssignment({ store, roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker' })
-  transitionAssignment(store, worked.id, 'sent')
-  transitionAssignment(store, worked.id, 'working')
-  transitionAssignment(store, worked.id, 'failed', { resultText: '没有产出' })
-  assert.equal(transitionAssignment(store, worked.id, 'sent'), null)
+  markSent(store, worked.id)
+  closeAssignment(store, worked.id, 'failed', { resultText: '没有产出' })
+  assert.equal(markSent(store, worked.id), null)
 
   const undelivered = createAssignment({ store, roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker', reason: 'rework' })
-  transitionAssignment(store, undelivered.id, 'failed', { deliveryFailed: true, resultText: '送不到' })
-  assert.equal(transitionAssignment(store, undelivered.id, 'sent')?.status, 'sent')
+  markDeliveryFailed(store, undelivered.id, { resultText: '送不到' })
+  assert.equal(markSent(store, undelivered.id)?.status, 'sent')
 })
 
 test('an assignment id cannot be reused by another room', () => {
@@ -75,9 +74,9 @@ test('a sent branch carries a lease and releases it when it reports', () => {
   const assignment = createAssignment({ store, roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker' })
   assert.equal(assignment.lease, null)
   const lease = { token: 'lease-1', at: 10, expiresAt: 20 }
-  transitionAssignment(store, assignment.id, 'sent', { lease })
+  markSent(store, assignment.id, { lease })
   assert.equal(store.readAssignment(assignment.id).lease.token, 'lease-1')
-  transitionAssignment(store, assignment.id, 'reported')
+  markSubmitted(store, assignment.id)
   assert.equal(store.readAssignment(assignment.id).lease, null)
 })
 
@@ -132,23 +131,13 @@ const seed = (store, over) => store.writeAssignment({
   ...over,
 })
 
-test('assignment status only moves along the declared transitions', () => {
-  const { store } = makeStore({ id: 'room-1', stages: [] })
-  seed(store)
-  assert.equal(transitionAssignment(store, 'as-1', 'reported').status, 'reported')
-  assert.equal(transitionAssignment(store, 'as-1', 'passed').status, 'passed')
-  assert.equal(transitionAssignment(store, 'as-1', 'sent'), null)
-  assert.equal(store.readAssignment('as-1').status, 'passed')
-  assert.equal(transitionAssignment(store, 'missing', 'sent'), null)
-})
-
-test('every assignment transition leaves one audit event', () => {
+test('every recorded fact leaves one audit event', () => {
   const { store } = makeStore({ id: 'room-1', stages: [] })
   seed(store)
   const events = []
   store.appendEvent = (roomId, type, payload) => events.push({ roomId, type, payload })
-  transitionAssignment(store, 'as-1', 'reported')
-  transitionAssignment(store, 'as-1', 'passed')
+  markSubmitted(store, 'as-1')
+  closeAssignment(store, 'as-1', 'passed')
   assert.deepEqual(events.map(item => item.type), ['assignment.reported', 'assignment.passed'])
   assert.deepEqual(events.map(item => item.payload.from), ['sent', 'reported'])
   assert.equal(events[0].payload.memberId, 'worker')

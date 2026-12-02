@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { closeReasonOf, createAssignment, markDeliveryFailed, markSent, updateAssignment } from '../../../assignments.js'
 import { armAssignmentLease } from '../plan/assignment-lease.js'
-import { ASSIGNMENT_STATUS } from '../../../../../shared/states.js'
 
 // 一拍交接的身份：同一拍重投仍幂等，新一拍（新一轮重做、换了父任务）必须生成新 Assignment。
 // 键里只放账本上的事实，不放调用方随手写的字符串——真房里被吞掉的几次交接，
@@ -121,7 +120,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         context: nextContext,
         evidenceIds: evidence?.id === undefined ? [] : [evidence.id],
         parentAssignmentId: existing === null ? parentAssignmentId : existing.id,
-        status: ASSIGNMENT_STATUS.created,
+        status: 'created',
       })
       : existing
     if (deliveryRetry) {

@@ -1,6 +1,6 @@
 // 只读重放：从 room_event 重建一轮的阶段和交接状态，用来和当前状态对账。
 // 事件不是写路径的真相；这里不改任何状态，发现差异只报告。
-import { ASSIGNMENT_STATUS, ROUND_EVENT, ROUND_STATUS, STAGE_STATE, roundTargetOf } from '../../../shared/states.js'
+import { ROUND_EVENT, ROUND_STATUS, STAGE_STATE, roundTargetOf } from '../../../shared/states.js'
 
 // 事件名是记录层的词，终态来自唯一的转移表；这里只翻译名字，不另存一份状态。
 const TERMINAL_ROUND_EVENTS = Object.freeze(Object.fromEntries(
@@ -89,7 +89,7 @@ export const replayRound = (events = [], roundId = '') => {
       continue
     }
     if (event?.type === 'assignment.created') {
-      const item = assignmentOf(payload, ASSIGNMENT_STATUS.created)
+      const item = assignmentOf(payload, 'created')
       if (typeof item.id !== 'string' || item.id === '') continue
       assignmentById.set(item.id, item)
       const stage = stageOf(stages, item.stage)

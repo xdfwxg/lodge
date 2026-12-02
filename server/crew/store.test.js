@@ -261,6 +261,8 @@ test('assignments page by cursor and prune only terminal rows', () => {
         roomId: 'r1',
         stageIndex: 0,
         status: 'passed',
+        closedAt: at,
+        closeReason: 'passed',
         createdAt: at,
         updatedAt: at,
       })
