@@ -22,15 +22,26 @@ export const dispatchFrom = (assignments, stageIndex) => {
     failed,
     base: first?.context?.base ?? null,
     startedAt: Math.min(...items.map(item => item.createdAt)),
-    stalled: items.some(item => item.stalledAt != null),
     timedOut: items.some(item => item.timedOutAt != null),
     integrated: items.every(item => item.integratedAt != null),
   }
 }
 
-export const dispatchOf = (store, roomId, stageIndex) => (
-  dispatchFrom(store.readAssignments(roomId, { stage: stageIndex, limit: 500 }), stageIndex)
-)
+// “这一步卡住了”落在消息上：回合没交回/没产出后系统写的那条消息带着 stage。
+// 只认这次派发之后的消息；返工派了新活，旧的卡住消息就过期。
+export const stalledAtOf = (messages, stageIndex, since = 0) => {
+  const found = [...(messages ?? [])].reverse().find(message => (
+    message?.meta?.stall?.stage === stageIndex && Number(message.ts ?? 0) >= since
+  ))
+  return found === undefined ? null : Number(found.ts)
+}
+
+export const dispatchOf = (store, roomId, stageIndex) => {
+  const dispatch = dispatchFrom(store.readAssignments(roomId, { stage: stageIndex, limit: 500 }), stageIndex)
+  if (dispatch === null) return null
+  const stalled = stalledAtOf(store.readMessages(roomId), stageIndex, dispatch.startedAt) !== null
+  return { ...dispatch, stalled }
+}
 
 const taskStatusOf = assignment => {
   if (isClosedAssignment(assignment)) return ['failed', 'cancelled'].includes(closeReasonOf(assignment)) ? 'failed' : 'reported'

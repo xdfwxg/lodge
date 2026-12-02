@@ -25,7 +25,7 @@ export const roomBusy = room => {
     const phase = room.workState.phase
     const waiting = room.workState.waitingOn?.kind
     if (phase === 'acting') return true
-    if (phase === 'waiting' && (waiting === 'worker' || waiting === 'verifier')) return true
+    if (phase === 'waiting' && (waiting === 'worker' || (waiting === 'verifier' && room.workState.waitingOn?.reason === 'review-requested'))) return true
     return (Array.isArray(room?.turnQueue) ? room.turnQueue : []).some(item => item?.state === 'queued')
   }
   if (Array.isArray(room?.busyMembers) && room.busyMembers.length > 0) return true

@@ -2,7 +2,7 @@ import { evidenceView } from '../../../evidence.js'
 // 工作室这一步下一步该谁做：先人的决定，再这一步的证据，最后复核。
 // 「停没停」的总规则在 crew/stop.js；这里只回答“工作室的阶段此刻缺什么”。
 import { memberDisplayName } from '../../../members/labels.js'
-import { dispatchFrom } from '../../../assignment-projections.js'
+import { dispatchFrom, stalledAtOf } from '../../../assignment-projections.js'
 import { closeReasonOf } from '../../../assignments.js'
 import { latestReviewTimeout, reviewState, reworkFloor, verifierIds } from '../acceptance/verifiers.js'
 import { WORK_PHASE, workStateOf } from '../../../work-state.js'
@@ -102,10 +102,11 @@ export const studioStop = (room, messages = []) => {
   // 目标对齐和验收与结论是脊柱阶段，系统会自己推进；它们 active 时不是人要做决定。
   if (stage.spine === true) return null
   const dispatch = dispatchFrom(room.assignments ?? [], index)
+  const stalled = dispatch !== null && stalledAtOf(messages, index, dispatch.startedAt) !== null
   if (room.mergeConflict?.stage === index || (dispatch?.stage === index && dispatch?.conflict !== undefined && dispatch?.conflict !== null)) {
     return { kind: 'merge', stage: index, label: '合并冲突' }
   }
-  if (dispatch?.stage === index && dispatch?.stalled === true) {
+  if (dispatch?.stage === index && stalled) {
     const names = (dispatch.pending ?? []).map(id => memberDisplayName(room, id)).join('、')
     return {
       kind: 'parallel',

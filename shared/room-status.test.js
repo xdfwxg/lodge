@@ -72,7 +72,9 @@ test('a studio room is busy only while the projection says someone is on it', ()
   })
   assert.equal(roomBusy(studio({ phase: 'acting', acting: { memberId: 'worker' } })), true)
   assert.equal(roomBusy(studio({ phase: 'waiting', waitingOn: { kind: 'worker', memberId: 'worker' } })), true)
-  assert.equal(roomBusy(studio({ phase: 'waiting', waitingOn: { kind: 'verifier' } })), true)
+  assert.equal(roomBusy(studio({ phase: 'waiting', waitingOn: { kind: 'verifier', reason: 'review-requested' } })), true)
+  // 结果已交、复核还没派出：旧行为也是不动，别把这一小段画成在跑。
+  assert.equal(roomBusy(studio({ phase: 'waiting', waitingOn: { kind: 'verifier', reason: 'review-pending' } })), false)
   // 等人、卡住、丢掉的派工都不该让岛一直转。
   assert.equal(roomBusy(studio({ phase: 'waiting', waitingOn: { kind: 'human', reason: 'decision' } })), false)
   assert.equal(roomBusy(studio({ phase: 'stuck', stuck: true })), false)

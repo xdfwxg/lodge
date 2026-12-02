@@ -25,7 +25,6 @@ const dispatchAssignment = flags => ({
   reason: 'dispatch',
   context: { parallel: true },
   ...(flags?.timedOut === true ? { timedOutAt: 1 } : {}),
-  ...(flags?.stalled === true ? { stalledAt: 1 } : {}),
 })
 
 const evidence = (seq = 10) => ({ id: 'e-10', kind: 'evidence', seq, meta: { stage: 1, kind: 'result' } })
@@ -202,8 +201,10 @@ test('a timed-out or stalled parallel assignment asks the human', () => {
     label: '执行官超时了',
     detail: '再试一次，或者退回重做这一步。',
   })
-  const stalled = room({ assignments: [dispatchAssignment({ stalled: true })] })
-  assert.deepEqual(roomNeedsYou(stalled, []), {
+  const now = Date.now()
+  const stalled = room({ assignments: [{ ...dispatchAssignment({}), createdAt: now, sentAt: now }] })
+  const stallMessage = { kind: 'system', ts: now, meta: { stall: { stage: 1 } } }
+  assert.deepEqual(roomNeedsYou(stalled, [stallMessage]), {
     kind: 'parallel',
     stage: 1,
     label: '执行官没有产出',

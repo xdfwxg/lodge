@@ -327,12 +327,13 @@ export const createTurnCapture = ({
         if (done !== null) {
           const remaining = done.workers.filter(worker => !done.failed.includes(worker))
           if (remaining.length === 0) {
-            systemNotice({ store, roomId, text: '这一步没有交回结果；待处理。' })
-            // 被停下也要给出去处：和“没有产出”一样把这一步标成卡住，
-            // 房间才会亮出「退回重做」的卡，而不是留一句待处理让人干等。
-            for (const item of activeDispatch(store, roomId, done.stageIndex)) {
-              updateAssignment(store, item.id, { stalledAt: Date.now() })
-            }
+            // 卡住是这一步的事实，落在消息上；交接行不再记时间。
+            systemNotice({
+              store,
+              roomId,
+              text: '这一步没有交回结果；待处理。',
+              meta: { stall: { stage: done.stageIndex } },
+            })
             emit?.('room', store.readRoom(roomId))
           } else {
             void integrator.enqueue(() => integrator.integrate({ ...done, workers: remaining, turnId }))
@@ -415,16 +416,23 @@ export const createTurnCapture = ({
         kind: 'system',
         text: `${memberDisplayName(room, memberId)} 这一回合没有跑完（${stopLabel}）；这一步还没有交回。`,
         // 重启后基座会重放这一回合；带上 turnId，seed 认得它已经处理过。
-        meta: { kind: 'turn_stopped', turnId },
+        meta: {
+          kind: 'turn_stopped',
+          turnId,
+          ...(assignment !== null &&
+            isSubmittedAssignment(assignment) &&
+            ['dispatch', 'rework', 'retry'].includes(assignment.reason)
+            ? { stall: { stage: stageIndex } }
+            : {}),
+        },
       })
       // 补交回合落在已经交回的交接上：交付本身还在，但这一步已经没人推了。
-      // 标成 stalled，房间才会亮出重做卡；不要把已经交回的交付判死。
+      // 卡住落在上面的消息里，房间才会亮出重做卡；不要把已经交回的交付判死。
       if (
         assignment !== null &&
         isSubmittedAssignment(assignment) &&
         ['dispatch', 'rework', 'retry'].includes(assignment.reason)
       ) {
-        updateAssignment(store, assignment.id, { stalledAt: Date.now() })
         cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
       }
       // 验收员没跑完：这一拍复核当场作废，不让房间空等下一次超时。
@@ -453,10 +461,12 @@ export const createTurnCapture = ({
         if (done !== null) {
           const remaining = done.workers.filter(worker => !done.failed.includes(worker))
           if (remaining.length === 0) {
-            systemNotice({ store, roomId, text: '这一步没有产出；待处理。' })
-            for (const item of activeDispatch(store, roomId, done.stageIndex)) {
-              updateAssignment(store, item.id, { stalledAt: Date.now() })
-            }
+            systemNotice({
+              store,
+              roomId,
+              text: '这一步没有产出；待处理。',
+              meta: { stall: { stage: done.stageIndex } },
+            })
             emit?.('room', store.readRoom(roomId))
           } else {
             void integrator.enqueue(() => integrator.integrate({ ...done, workers: remaining, turnId }))

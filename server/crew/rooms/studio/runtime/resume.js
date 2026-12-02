@@ -139,10 +139,12 @@ export const createResume = ({
       ])]
       const workers = (dispatch.workers ?? []).filter(worker => reported.has(worker) && !failed.includes(worker))
       if (workers.length === 0) {
-        for (const item of activeDispatch(store, roomId, stageIndex)) {
-          updateAssignment(store, item.id, { stalledAt: Date.now() })
-        }
-        systemNotice({ store, roomId, text: '上次没做完的这一步仍然没有产出；待处理。' })
+        systemNotice({
+          store,
+          roomId,
+          text: '上次没做完的这一步仍然没有产出；待处理。',
+          meta: { stall: { stage: stageIndex } },
+        })
         emit?.('room', store.readRoom(roomId))
         return
       }
