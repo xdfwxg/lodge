@@ -139,7 +139,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 - 提交门禁提速：去掉重复的 `PreToolUse`，`run-gates` 默认摘要；开发期自动门禁关闭。
 - 已有可用件：`room_event` 的 `assignment.*` 审计、`rounds/replay.js` 诊断、基座回合回执（closure/receipt/stopReason）。
 
-### 阶段 1：一个投影（0.5–1 天，当前）
+### 阶段 1：一个投影（已完成 2026-12-02）
 
 **目标**：所有“谁在动/卡没卡”的问题只读一个函数，先止血，不动存储。
 
@@ -161,6 +161,8 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 - 门禁：先加一条测试，禁止在 `work-state.js` 之外新增 `stalled`/`timedOut` 读取（存量读者列白名单，逐阶段缩小）。
 
 **退出条件**：补交场景的单测绿；`reported` 且无复核超时会被判卡；定向测试 + `check:done`。
+
+**完成**：`server/crew/work-state.js` + 15 条真值表测试；`state-guard` 与 `reconcile` 改读同一投影；`REVIEW_START_TIMEOUT` 归投影所有。`npm test` 2,237 条通过。`stop.js` 的整体停因迁移留给阶段 2。
 
 ### 阶段 2：B+ 事实行（1 天）
 

@@ -5,7 +5,7 @@ import { memberDisplayName } from '../../../members/labels.js'
 import { dispatchFrom } from '../../../assignment-projections.js'
 import { lostAssignmentOf, platformBusy, recentlyActive } from '../../../in-flight.js'
 import { latestReviewTimeout, reviewState, reworkFloor, verifierIds } from '../acceptance/verifiers.js'
-import { REVIEW_START_TIMEOUT } from './turn-utils.js'
+import { REVIEW_START_TIMEOUT } from '../../../work-state.js'
 import { DECISION_STATUS } from '../../../../../shared/decision.js'
 import { PLANNER_DECISION_KIND, REVIEW_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 

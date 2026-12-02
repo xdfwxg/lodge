@@ -82,10 +82,25 @@ test('an active stage with nothing in flight is reported as stuck', () => {
   }
   assert.equal(stuckDeliverableStage(base, { now }), 0)
   // 有交接在跑、有卡在等人、被挡住、刚有进展，都不算卡住。
-  assert.equal(stuckDeliverableStage({ ...base, assignments: [{ stageIndex: 0, status: 'working' }] }, { now }), null)
+  assert.equal(stuckDeliverableStage({ ...base, assignments: [{ stageIndex: 0, reason: 'dispatch', status: 'working' }] }, { now }), null)
   assert.equal(stuckDeliverableStage({ ...base, approvals: [{ state: 'pending' }] }, { now }), null)
   assert.equal(stuckDeliverableStage({ ...base, blocked: { stage: 0 } }, { now }), null)
   assert.equal(stuckDeliverableStage({ ...base, lastProgressAt: now - 1000 }, { now }), null)
-  // 已经交回、等整合的也算在跑。
-  assert.equal(stuckDeliverableStage({ ...base, assignments: [{ stageIndex: 0, status: 'reported' }] }, { now }), null)
+  // 交回了、复核还没开始：复核启动窗口内不算卡，超窗才算（真房静默空等的那类）。
+  assert.equal(stuckDeliverableStage({
+    ...base,
+    assignments: [{ stageIndex: 0, reason: 'dispatch', status: 'reported', updatedAt: now - 10_000 }],
+  }, { now }), null)
+  assert.equal(stuckDeliverableStage({
+    ...base,
+    assignments: [{ stageIndex: 0, reason: 'dispatch', status: 'reported', updatedAt: now - 2 * 60_000 }],
+  }, { now }), 0)
+  // 复核交接已经发出、验收员还没接手：同样按复核启动窗口判断。
+  assert.equal(stuckDeliverableStage({
+    ...base,
+    assignments: [
+      { stageIndex: 0, reason: 'dispatch', status: 'reported', updatedAt: now - 10 * 60_000 },
+      { stageIndex: 0, reason: 'review', status: 'sent', sentAt: now - 5000, createdAt: now - 5000 },
+    ],
+  }, { now }), null)
 })

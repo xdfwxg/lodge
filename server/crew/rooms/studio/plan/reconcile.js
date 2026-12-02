@@ -50,7 +50,7 @@ export const reconcileRoom = ({
       .map(([memberId, path]) => ({ memberId, path, state: probe(room, path) }))
       .filter(item => item.state === 'missing' || item.state === 'broken'),
     stalledStage: lost === null
-      ? stuckDeliverableStage({ ...room, assignments: live }, { now, idleMs })
+      ? stuckDeliverableStage({ ...room, assignments: live }, { now, idleMs, messages })
       : null,
   }
 }
