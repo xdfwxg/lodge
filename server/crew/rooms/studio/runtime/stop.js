@@ -71,18 +71,6 @@ export const studioStop = (room, messages = []) => {
       }
     }
   }
-  // 交接发出去两分钟，那位成员既没在忙、也没有任何动静：这不是“在做”，是丢了。
-  // 投影已经把「丢没丢」算完，这里只说人话。
-  if (work.because === 'lost-handoff') {
-    const memberId = work.waitingOn?.memberId
-    const name = typeof memberId === 'string' ? memberDisplayName(room, memberId) : ''
-    return {
-      kind: 'stalled',
-      stage: index,
-      label: '这一步停住了',
-      detail: name === '' ? '派出去的活两分钟没有动静；点“继续”，我再派一次。' : `${name}那边没有接上；点“继续”，我再派一次。`,
-    }
-  }
   // 有人真的在跑时，这一步没有轮到人来决定。
   if (work.acting !== null) return null
   // 规划师把这一步交给人以后，下一步是人拍板，不再显示“待重做”。
@@ -162,22 +150,8 @@ export const studioStop = (room, messages = []) => {
   } else if (outcome.state === 'pass') {
     return { kind: 'signoff', stage: index, label: '', actionable: false }
   } else if (outcome.state === REVIEW_STATE.pending) {
-    // 复核在等，或者刚有人动过、还没到该判“没开始”的时刻：交给人是多余的决定。
-    if (!work.stuck) return null
-    // 投影已经判过：既没有人跑，也没有一份还开着的复核交接——这不是“验收员在看”，
-    // 是“复核没开始”。说成前者会让人一直等一个不会发生的结论（真房：第 3 步停了半小时）。
-    return { kind: 'review-timeout', stage: index, label: '我没能把这步验收完', detail: '再试一次，或者交给你看看。' }
+    // 复核在等：不按时间判“没开始”，也不催人。回合活不活由监督面回答。
+    return null
   }
-  // 兜底：这一步还开着，平台手上没有活，也没有别的待办——这就是停住了。
-  // 以前这里返回 null，界面什么都不显示，人只能干等（真房两次半小时）。
-  // 房间的不变量：要么有人在跑，要么有一件要人处理的事；第三种状态不该存在。
-  // 但回合刚落地、平台还在收结果（写边界、候选、检查）的那几秒不算停住：
-  // 最近的工具活动说明这一步刚有人动过，给它一个安静期。
-  if (!work.stuck) return null
-  return {
-    kind: 'stalled',
-    stage: index,
-    label: '这一步停住了',
-    detail: '点“继续”，我再派一次。',
-  }
+  return null
 }

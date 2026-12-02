@@ -240,7 +240,7 @@ export const createLiveRooms = ({
       if (resume) await strategy.resume(entry)
       markConnected(room.id)
       const current = store.readRoom(room.id) ?? room
-      await strategy.resumeIfRunning(entry, current)
+      await strategy.resumeIfRunning?.(entry, current)
       emit('room', current)
       log.info(`live room attached: ${current.name} ${room.id}`)
       return entry
@@ -604,20 +604,11 @@ export const createLiveRooms = ({
       await expireApprovals(event.roomId, '确认超时', { approvalId: event.payload?.approvalId ?? null })
       return true
     }
-    if (event.kind === 'stage.deadline') {
-      const entry = entries.get(event.roomId)
-      if (entry === undefined) return true
-      const room = store.readRoom(event.roomId)
-      if (room === null) return true
-      if (event.roundId !== null && room.workRound?.id !== event.roundId) return true
-      entry.strategy.expireStage?.(entry, event.payload?.stage)
-      return true
-    }
     if (event.kind === 'chat.resend') return await resendPending(event)
     if (event.kind === 'member.resend') return await resendToMember(event)
     const entry = entries.get(event.roomId)
     // 房间还没连上时，租约和聊天轮次都不算失败；attach 会接着续跑。
-    if (entry === undefined) return event.kind === 'assignment.lease' || event.kind === 'chat.round'
+    if (entry === undefined) return event.kind === 'chat.round'
     const handled = await entry.strategy?.handleWork?.(entry, event)
     return handled === true
   }

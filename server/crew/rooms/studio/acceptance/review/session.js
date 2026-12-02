@@ -13,7 +13,6 @@ export const createReviewSession = ({ store, roomId, deliver }) => {
   const clearTimers = request => {
     clearTimeout(request.timer)
     clearTimeout(request.reminder)
-    clearTimeout(request.noProgress)
   }
 
   // 一拍复核的终态：到时间，或者验收员交了无效判定。

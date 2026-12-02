@@ -75,12 +75,12 @@ test('a studio room is busy only while the projection says someone is on it', ()
   assert.equal(roomBusy(studio({ phase: 'waiting', waitingOn: { kind: 'verifier', reason: 'review-requested' } })), true)
   // 结果已交、复核还没派出：旧行为也是不动，别把这一小段画成在跑。
   assert.equal(roomBusy(studio({ phase: 'waiting', waitingOn: { kind: 'verifier', reason: 'review-pending' } })), false)
-  // 等人、卡住、丢掉的派工都不该让岛一直转。
+  // 等人、停住、没有活跃阶段都不该让岛一直转。
   assert.equal(roomBusy(studio({ phase: 'waiting', waitingOn: { kind: 'human', reason: 'decision' } })), false)
-  assert.equal(roomBusy(studio({ phase: 'stuck', stuck: true })), false)
+  assert.equal(roomBusy(studio({ phase: 'idle' })), false)
   assert.equal(roomBusy(studio({ phase: 'blocked' })), false)
   // 排队还没起的回合仍然算在动。
-  assert.equal(roomBusy(studio({ phase: 'stuck' }, { turnQueue: [{ state: 'queued' }] })), true)
+  assert.equal(roomBusy(studio({ phase: 'idle' }, { turnQueue: [{ state: 'queued' }] })), true)
   // 暂停的房间哪怕信号没清也不算在动。
   assert.equal(roomBusy(studio({ phase: 'acting' }, { state: 'paused' })), false)
 })

@@ -32,7 +32,6 @@ const stateOf = (assignments, overrides = {}, messages = []) => workStateOf({
   room: room({ assignments, ...overrides }),
   assignments,
   messages,
-  now: NOW,
 })
 
 test('a running turn is acting, even when nothing else is open', () => {
@@ -40,7 +39,6 @@ test('a running turn is acting, even when nothing else is open', () => {
   assert.equal(state.phase, WORK_PHASE.acting)
   assert.equal(state.because, 'turn-running')
   assert.equal(state.acting.memberId, 'executor')
-  assert.equal(state.stuck, false)
 })
 
 test('a busy member is acting without a turn queue row', () => {
@@ -49,38 +47,35 @@ test('a busy member is acting without a turn queue row', () => {
   assert.equal(state.acting.memberId, 'verifier')
 })
 
-test('a dispatched handoff is waiting, not stuck, while the member still has time', () => {
+test('a dispatched handoff is waiting', () => {
   const state = stateOf([assignment()])
   assert.equal(state.phase, WORK_PHASE.waiting)
   assert.equal(state.waitingOn.kind, 'worker')
   assert.equal(state.waitingOn.memberId, null)
-  assert.equal(state.stuck, false)
+  assert.equal(state.because, 'awaiting-worker')
 })
 
-test('a dispatched handoff with no turn or sign of life is stuck after the lost window', () => {
-  const state = stateOf([assignment({ sentAt: NOW - 3 * MINUTE, createdAt: NOW - 3 * MINUTE })])
-  assert.equal(state.phase, WORK_PHASE.stuck)
-  assert.equal(state.because, 'lost-handoff')
-  assert.equal(state.stuck, true)
+test('a handoff that has waited a long time is still waiting, not stuck', () => {
+  const state = stateOf([assignment({ toMemberId: 'worker', sentAt: NOW - 3 * MINUTE, createdAt: NOW - 3 * MINUTE })])
+  assert.equal(state.phase, WORK_PHASE.waiting)
+  assert.equal(state.because, 'awaiting-worker')
+  assert.equal(state.waitingOn.memberId, 'worker')
 })
 
-test('a report with no review yet is waiting inside the review-start window', () => {
+test('a report with no review yet is waiting on the verifier', () => {
   const state = stateOf([assignment({ submittedAt: NOW - 10_000, updatedAt: NOW - 10_000 })])
   assert.equal(state.phase, WORK_PHASE.waiting)
   assert.equal(state.waitingOn.kind, 'verifier')
   assert.equal(state.because, 'review-pending')
-  assert.equal(state.stuck, false)
 })
 
-test('a report with no review after the review-start window is stuck', () => {
-  // 真房：平台把结果交回后没有复核交接，房间静默空等。
+test('a report that has waited a long time is still review-pending', () => {
   const state = stateOf([assignment({ submittedAt: NOW - 2 * MINUTE, updatedAt: NOW - 2 * MINUTE })])
-  assert.equal(state.phase, WORK_PHASE.stuck)
-  assert.equal(state.because, 'review-not-started')
-  assert.equal(state.stuck, true)
+  assert.equal(state.phase, WORK_PHASE.waiting)
+  assert.equal(state.because, 'review-pending')
 })
 
-test('a review handoff that just went out is waiting on the verifier', () => {
+test('a review handoff is waiting on the verifier', () => {
   const state = stateOf([
     assignment({ submittedAt: NOW - 10 * MINUTE, updatedAt: NOW - 10 * MINUTE }),
     assignment({ id: 'r-1', reason: 'review', toMemberId: 'verifier', sentAt: NOW - 5000, createdAt: NOW - 5000 }),
@@ -91,42 +86,40 @@ test('a review handoff that just went out is waiting on the verifier', () => {
   assert.equal(state.because, 'review-requested')
 })
 
-test('a review handoff nobody picked up is stuck', () => {
+test('a review handoff nobody has picked up yet is still waiting', () => {
   const state = stateOf([
     assignment({ submittedAt: NOW - 10 * MINUTE, updatedAt: NOW - 10 * MINUTE }),
     assignment({ id: 'r-1', reason: 'review', toMemberId: 'verifier', sentAt: NOW - 2 * MINUTE, createdAt: NOW - 2 * MINUTE }),
   ])
-  assert.equal(state.phase, WORK_PHASE.stuck)
-  assert.equal(state.because, 'review-not-running')
+  assert.equal(state.phase, WORK_PHASE.waiting)
+  assert.equal(state.because, 'review-requested')
 })
 
-test('a decision or approval waiting on a person is never a stall', () => {
+test('a decision or approval waiting on a person is waiting', () => {
   const decision = stateOf([], { pendingDecision: { status: 'open', stage: 0, question: '选哪条？' } })
   assert.equal(decision.phase, WORK_PHASE.waiting)
   assert.equal(decision.waitingOn.kind, 'human')
-  assert.equal(decision.stuck, false)
 
   const approval = stateOf([], { approvals: [{ state: 'pending' }] })
   assert.equal(approval.waitingOn.kind, 'human')
-  assert.equal(approval.stuck, false)
 })
 
-test('a blocked or merging stage is not reported as a stall', () => {
+test('a blocked or merging stage is blocked', () => {
   assert.equal(stateOf([], { blocked: { stage: 0 } }).phase, WORK_PHASE.blocked)
   assert.equal(stateOf([], { mergeConflict: { stage: 0 } }).phase, WORK_PHASE.blocked)
 })
 
-test('an active stage with no assignment is stuck once progress goes quiet', () => {
+test('an active stage with no assignment owes the platform a start', () => {
   const quiet = stateOf([], { lastProgressAt: NOW - 10 * MINUTE })
-  assert.equal(quiet.phase, WORK_PHASE.stuck)
-  assert.equal(quiet.because, 'no-assignment')
+  assert.equal(quiet.phase, WORK_PHASE.waiting)
+  assert.equal(quiet.because, 'stage-starting')
 
   const fresh = stateOf([], { lastProgressAt: NOW - 1000 })
   assert.equal(fresh.phase, WORK_PHASE.waiting)
-  assert.equal(fresh.stuck, false)
+  assert.equal(fresh.because, 'stage-starting')
 })
 
-test('a verdict after the report hands the stage to the planner, not a stall', () => {
+test('a verdict after the report hands the stage to the planner', () => {
   const state = stateOf(
     [assignment({ submittedAt: NOW - 10 * MINUTE, updatedAt: NOW - 10 * MINUTE })],
     {},
@@ -137,10 +130,9 @@ test('a verdict after the report hands the stage to the planner, not a stall', (
   assert.equal(state.because, 'review-finished')
 })
 
-test('a paused room is not a stall', () => {
+test('a paused room is paused', () => {
   const state = stateOf([], { state: 'paused' })
   assert.equal(state.phase, WORK_PHASE.paused)
-  assert.equal(state.stuck, false)
 })
 
 test('a non-studio room has no work state to report', () => {
@@ -162,7 +154,7 @@ test('a stopped or closed room has no live work', () => {
   assert.equal(idle.because, 'no-active-stage')
 })
 
-test('a question or a planner handoff nobody picked up is traced to its owner', () => {
+test('a question or a planner handoff is traced to its owner', () => {
   const question = stateOf([], { openQuestion: '要 A 还是 B？' })
   assert.equal(question.waitingOn.kind, 'human')
   assert.equal(question.waitingOn.reason, 'question')
@@ -170,14 +162,13 @@ test('a question or a planner handoff nobody picked up is traced to its owner', 
   const asked = stateOf([
     assignment({ id: 'd-1', reason: 'decision', toMemberId: 'planner', sentAt: NOW - 3 * MINUTE, createdAt: NOW - 3 * MINUTE }),
   ])
-  assert.equal(asked.phase, WORK_PHASE.stuck)
-  assert.equal(asked.because, 'lost-handoff')
+  assert.equal(asked.phase, WORK_PHASE.waiting)
+  assert.equal(asked.because, 'awaiting-worker')
   assert.equal(asked.waitingOn.memberId, 'planner')
 })
 
-test('recent activity keeps a stage that has not dispatched yet out of the stall window', () => {
+test('recent activity is display context, not a stall window', () => {
   const state = stateOf([], {}, [{ kind: 'activity', authorId: 'executor', ts: NOW - 1000 }])
   assert.equal(state.phase, WORK_PHASE.waiting)
   assert.equal(state.because, 'stage-starting')
-  assert.equal(state.stuck, false)
 })

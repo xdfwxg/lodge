@@ -7,7 +7,6 @@ import { closureToolsOf, receiptIssueOf } from '../../../../../shared/turn-recei
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { OPEN_ROUND_STATUSES, PAUSE_REASON, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 import { assignmentPhaseOf, closeAssignment, isClosedAssignment, isOpenAssignment, isSubmittedAssignment } from '../../../assignments.js'
-import { engineNoteOf } from '../../../blocked.js'
 import { askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
 import {
   activeDispatchAssignments as activeDispatch,
@@ -23,7 +22,6 @@ import { systemNotice } from '../../../notices.js'
 import { handlePlannerTurn } from './planner-turn.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { hasLaterWorkStage } from '../acceptance/review-policy.js'
-import { cancelAssignmentLease } from '../plan/assignment-lease.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
 import { beginWriteGuard, guardTurn, unreturnedReadOnlyViolations } from '../../../workspace/guard.js'
 import { foreignReadsOf } from '../acceptance/read-boundary.js'
@@ -49,7 +47,6 @@ export const createTurnCapture = ({
   sendToMember = null,
   planNudges = null,
   amendAcceptance = null,
-  retryStage = null,
 }) => {
   const captureTurnBody = async (turn, authorRef) => {
     const turnId = turn?.turnId
@@ -321,7 +318,6 @@ export const createTurnCapture = ({
       }
       if (assignment !== null && isOpenAssignment(assignment)) {
         closeAssignment(store, assignment.id, 'failed')
-        cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
         const done = integrator.settle(memberId, turnId, true)
         if (done !== null) {
           const remaining = done.workers.filter(worker => !done.failed.includes(worker))
@@ -339,65 +335,6 @@ export const createTurnCapture = ({
           }
         }
       }
-      // 派活失败先由平台自己补一次：一次抖动不该变成一张要人点的卡。
-      // 只补单人的派活；并行阶段交给整合器，不在这里各派一次。
-      const stageAssignees = Array.isArray(room?.stages?.[stageIndex]?.assignees)
-        ? room.stages[stageIndex].assignees
-        : []
-      const retryable = assignment !== null &&
-        ['dispatch', 'rework', 'retry'].includes(assignment.reason) &&
-        typeof retryStage === 'function' &&
-        stageAssignees.length <= 1 &&
-        room?.orchestration !== 'parallel' &&
-        (room?.dispatchRetries?.[stageIndex] ?? 0) < 1
-      if (retryable) {
-        store.updateRound(roomId, current => {
-          current.dispatchRetries = {
-            ...(current.dispatchRetries ?? {}),
-            [stageIndex]: (current.dispatchRetries?.[stageIndex] ?? 0) + 1,
-          }
-          return { events: [{ type: 'stage.retried', payload: { stage: stageIndex, memberId } }] }
-        })
-        store.appendMessage(roomId, {
-          kind: 'system',
-          text: `${memberDisplayName(room, memberId)} 这一回合没有跑完；平台再派一次。`,
-          meta: { kind: 'turn_retried', turnId },
-        })
-        try {
-          const before = new Set((store.readAssignments(roomId, { stage: stageIndex, limit: 500 }) ?? []).map(item => item.id))
-          // 被约束停下的人，重派时要看到“发生了什么、怎么改”：只说“再派一次”，它下一回合会照做一遍。
-          // 哪句话由停因表统一给（blocked.js 的 engine），这里只管把它交给这一回合。
-          const current = store.readRoom(roomId)
-          const retryNote = engineNoteOf({ blocked: current?.blocked, room: current, memberId })
-          // 派出去再结束这一拍：房间看到的“在跑”和基座真的收到的是同一刻。
-          await retryStage(store.readRoom(roomId), stageIndex, {
-            only: [memberId],
-            rework: assignment.reason === 'rework',
-            note: retryNote,
-            // 每次重派都是一个新交接：补派次数是房间账本上的事实，同一拍重放仍然去重。
-            beat: { attempt: Math.max(1, Number(store.readRoom(roomId)?.dispatchRetries?.[stageIndex] ?? 0) || 1) },
-          })
-          // 重派必须真的落地：这一拍之后必须有一份**新的**交接。原来的判据看“有没有活的交接”，
-          // 被去重退回旧那份（状态还是 reported）时也算“有”，房间于是干等 20 分钟。
-          const after = store.readAssignments(roomId, { stage: stageIndex, limit: 500 }) ?? []
-          const fresh = after.some(item => !before.has(item.id) &&
-            !isClosedAssignment(item))
-          if (!fresh) {
-            store.appendEvent(roomId, 'stage.retry_lost', { stage: stageIndex, memberId })
-            store.appendMessage(roomId, {
-              kind: 'system',
-              text: '平台重派没有落地；这一步停住了，点“继续”我再派一次。',
-              meta: { kind: 'stalled', stage: stageIndex },
-            })
-            emit?.('room', store.readRoom(roomId))
-          }
-        } catch (error) {
-          systemNotice({ store, roomId, text: '平台重派也没成功；这一步等你处理。', error })
-        }
-        emit?.('room', store.readRoom(roomId))
-        state.recordTurn(false)
-        return
-      }
       // 回合已经结束，这个人的交接不能继续挂着：界面会一直显示“正在安排”，
       // 房间也不会再有人推它。没收口的一律标成失败，交给后面的卡和审计说话。
       for (const item of activeDispatch(store, roomId, stageIndex)) {
@@ -405,7 +342,6 @@ export const createTurnCapture = ({
         if (!isOpenAssignment(item)) continue
         if (assignment !== null && item.id === assignment.id) continue
         closeAssignment(store, item.id, 'failed')
-        cancelAssignmentLease({ store, roomId, assignmentId: item.id })
       }
       // 没交回不是“没跑完”：它跑完了，但没有任何结构性提交，平台不拿文字当结果。
       const stopLabel = stopReason === 'incomplete'
@@ -425,15 +361,6 @@ export const createTurnCapture = ({
             : {}),
         },
       })
-      // 补交回合落在已经交回的交接上：交付本身还在，但这一步已经没人推了。
-      // 卡住落在上面的消息里，房间才会亮出重做卡；不要把已经交回的交付判死。
-      if (
-        assignment !== null &&
-        isSubmittedAssignment(assignment) &&
-        ['dispatch', 'rework', 'retry'].includes(assignment.reason)
-      ) {
-        cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
-      }
       // 验收员没跑完：这一拍复核当场作废，不让房间空等下一次超时。
       // 只报“谁、怎么停的”；收据由复核轮次在收口时统一交一张。
       review.fail?.({
@@ -450,7 +377,6 @@ export const createTurnCapture = ({
         state.capturedTurns.add(turnId)
         if (assignment !== null) {
           closeAssignment(store, assignment.id, 'failed')
-          cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
         }
         store.appendMessage(roomId, {
           kind: 'system',

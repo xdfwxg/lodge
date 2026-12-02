@@ -34,12 +34,7 @@ export const tail = (text, limit) => {
   return value.length > limit ? `…\n${value.slice(-limit)}` : value
 }
 
-// 三个窗口都量沉默，不量墙上时间：成员还在屋里动（工具活动、说话）就按最后一次动静重新起算，
-// 真静满一个窗口才算没有进展。单个成员先到期，阶段截止仍留作整步兜底；两者不能反过来。
-export const PARALLEL_TIMEOUT = 15 * 60_000
-export const ASSIGNMENT_LEASE = 8 * 60_000
-export const REVIEW_TIMEOUT = 10 * 60_000
-// REVIEW_START_TIMEOUT 由生命周期投影拥有（server/crew/work-state.js），这里不再定义第二份。
+// 复核提醒：验收员还没有结论时，在它自己的线程里催一次；只催，不判停、不判死。
 export const REVIEW_REMINDER = 2 * 60_000
 
 // 结果和边界都从这个回合真正干活的成员副本里取，不能拿房间的集成目录顶替。

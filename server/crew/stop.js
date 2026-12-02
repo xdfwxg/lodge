@@ -7,7 +7,7 @@
 //    越界读不在其中——平台停的是那一位成员，接着用其余人的结果走，不是等人。
 // 3. 房间级的暂停：连接、确认超时、额度、成员出错、用户自己停的。
 // 4. 房型的待办：工作室的复核/返工/签署，聊天室的成员出错。房型只回答“这一步缺什么”，
-//    「平台还有没有活」这份事实在 in-flight.js，两边共用。
+//    「这一步在等谁」这份事实在 work-state.js，两边共用。
 import { failureLabel, failureNextStep } from '../../shared/failure.js'
 import { pendingApprovals } from './external-actions.js'
 import { roomPresentationOfRoom } from './rooms/kinds.js'

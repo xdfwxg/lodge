@@ -132,7 +132,8 @@ test('a budget pause names the round budget', () => {
 test('multiple verifiers report progress and require all PASS', () => {
   const r = room()
   r.members = [...r.members.filter(item => item.roleKind !== 'verifier'), member('v1', '验收一', 'verifier', 'verifier'), member('v2', '验收二', 'verifier', 'verifier')]
-  assert.deepEqual(roomNeedsYou(r, [evidence(), verdict(true, 11, 'v1')]), { kind: 'review-timeout', stage: 1, label: '我没能把这步验收完', detail: '再试一次，或者交给你看看。' })
+  // 只到了一票：还在等另一位，不按时间判“没验收完”。
+  assert.equal(roomNeedsYou(r, [evidence(), verdict(true, 11, 'v1')]), null)
   assert.equal(roomNeedsYou(r, [evidence(), verdict(true, 11, 'v1'), verdict(true, 12, 'v2')]).kind, 'signoff')
   assert.equal(roomNeedsYou(r, [evidence(), verdict(true, 11, 'v1'), verdict(false, 12, 'v2')]).kind, 'rework')
 })
@@ -159,13 +160,12 @@ test('a planner handoff asks the human instead of showing rework', () => {
   assert.match(needs.detail, /版本号/)
 })
 
-test('result evidence with no review out says the review never started', () => {
-  // 有结果、没有判定、也没有复核交接在外面：说“验收员在看”就是骗人。
-  assert.equal(roomNeedsYou(room(), [evidence()]).kind, 'review-timeout')
-  assert.equal(roomNeedsYou(room(), [evidence()]).label, '我没能把这步验收完')
+test('result evidence with no review out is waiting, not a time-based card', () => {
+  // 有结果、没有判定、复核还没派：这一步在等复核；活不活由监督面回答。
+  assert.equal(roomNeedsYou(room(), [evidence()]), null)
 })
 
-test('recent executor activity hides a stale review status', () => {
+test('activity age does not create or hide a review card', () => {
   const activity = { kind: 'activity', authorId: 'worker', ts: Date.now() }
   assert.equal(roomNeedsYou(room(), [evidence(), activity]), null)
   assert.equal(
@@ -173,7 +173,7 @@ test('recent executor activity hides a stale review status', () => {
     null,
   )
   const old = { ...activity, ts: Date.now() - 3 * 60_000 }
-  assert.equal(roomNeedsYou(room(), [evidence(), old]).kind, 'review-timeout')
+  assert.equal(roomNeedsYou(room(), [evidence(), old]), null)
 })
 
 test('recent activity does not hide a planner handoff', () => {
@@ -237,10 +237,8 @@ test('an idle pause asks the human to speak', () => {
   assert.equal(roomNeedsYou(room({ state: 'paused', idle: false }), []), null)
 })
 
-test('the inbox holds only this room', () => {
-  const items = roomAttention(room(), [evidence()])
-  assert.equal(items.length, 1)
-  assert.deepEqual(items[0], { kind: 'review-timeout', stage: 1, label: '我没能把这步验收完', detail: '再试一次，或者交给你看看。' })
+test('a waiting review is not an inbox item', () => {
+  assert.deepEqual(roomAttention(room(), [evidence()]), [])
 })
 
 test('a question card from an earlier stage no longer asks', () => {

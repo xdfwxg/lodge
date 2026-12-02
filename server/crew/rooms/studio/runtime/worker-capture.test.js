@@ -369,75 +369,6 @@ test('turn state resets progress', async () => {
   assert.ok(room.lastProgressAt > 0)
 })
 
-test('the first activity cancels the member clock before evidence arrives', async () => {
-  const room = makeRoom({})
-  const store = fakeStore(room)
-  const cancelled = []
-  store.cancelWork = id => cancelled.push(id)
-  // 租约是一族队列项：取消靠 readWork 找到它们，不靠猜那一个 id。
-  store.readWork = () => [{ id: 'assignment-lease:room-1:as-live', status: 'pending' }]
-  store.writeAssignment({
-    id: 'as-live', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, sentAt: 1, context: {}, })
-  const turns = createLiveTurns({
-    store,
-    roomId: 'room-1',
-    emit: () => {},
-    sendToMember: async () => ({ messageId: null }),
-    commands: { run: async () => ({}) },
-    files: { exists: () => false, read: () => Buffer.from('') },
-  })
-  turns.trackTool({
-    kind: 'activity',
-    authorRef: 'bot-exec',
-    turnId: 't-long',
-    ts: Date.now(),
-    tool: { id: 'call-1' },
-  })
-  assert.ok(cancelled.includes('assignment-lease:room-1:as-live'))
-})
-
-test('a worker turn cancels the member clock before its 8-minute expiry', async () => {
-  mock.timers.enable({ apis: ['Date'], now: 0 })
-  try {
-    const room = makeRoom({})
-    const store = fakeStore(room)
-    const enqueued = []
-    const work = []
-    const cancelled = []
-    store.enqueueWork = item => {
-      enqueued.push(item)
-      const index = work.findIndex(current => current.id === item.id)
-      if (index >= 0) work[index] = item
-      else work.push(item)
-      return item
-    }
-    store.cancelWork = id => cancelled.push(id)
-    // 假队列要说自己的状态：真队列里的项都有 pending/leased/done。
-    store.readWork = () => work.map(item => ({ status: 'pending', ...item }))
-    store.writeAssignment({
-      id: 'as-live', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-      brief: {}, sentAt: 1, context: {}, })
-    const turns = createLiveTurns({
-      store,
-      roomId: 'room-1',
-      emit: () => {},
-      sendToMember: async () => ({ messageId: null }),
-      commands: { run: async () => ({}) },
-      files: { exists: () => false, read: () => Buffer.from('') },
-    })
-    // 模拟交接时落下的 8 分钟租约；7 分钟时成员交回证据，租约还没到期。
-    store.enqueueWork({ id: 'assignment-lease:room-1:as-live', roomId: 'room-1', kind: 'assignment.lease', availableAt: 8 * 60_000 })
-    enqueued.length = 0
-    mock.timers.tick(7 * 60_000)
-    await turns.captureTurn({ turnId: 't-live', reply: '实现完成，测试通过。', toolCalls: 0 }, 'bot-exec')
-    assert.equal(enqueued.filter(item => item.id === 'assignment-lease:room-1:as-live').length, 0)
-    assert.ok(cancelled.includes('assignment-lease:room-1:as-live'))
-  } finally {
-    mock.timers.reset()
-  }
-})
-
 test('a worker turn without an assignment leaves an unattributed diagnostic', async () => {
   const room = makeRoom({})
   const store = fakeStore(room)
@@ -583,7 +514,6 @@ test('a supplement turn that still does not submit marks the delivery stalled', 
     ],
     workers: ['executor'],
     // 真房：这一阶段已经重派过一次，补交回合再没交回时不能再靠重派。
-    dispatchRetries: { 0: 1 },
   })
   const store = fakeStore(room)
   store.writeAssignment({

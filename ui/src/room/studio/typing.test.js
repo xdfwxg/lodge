@@ -146,14 +146,6 @@ test('a just-sent user message says the planner is handling it', () => {
   assert.match(line.detail, /正在处理 · 第 1 步「高清化」/)
 })
 
-test('a lost handoff does not keep showing someone as typing', () => {
-  const line = studioTyping(room({
-    workState: { phase: 'stuck', stuck: true, waitingOn: { kind: 'worker', memberId: 'worker', reason: 'lost-handoff' } },
-    stages: [{ title: '实现', state: 'active' }],
-  }), members)
-  assert.equal(line, null)
-})
-
 test('waiting for the user never shows a fake typing line', () => {
   assert.equal(studioTyping(room({
     needsYou: { kind: 'approval' },

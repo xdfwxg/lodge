@@ -30,7 +30,6 @@ export const ROUND_FIELDS = Object.freeze([
   // 合并冲突的自动修复次数：写在轮次上，界面和投影要读得到。
   'stageRepairs',
   // 派活回合没跑完时平台自己补派的次数：一步只补一次，之后才交给人。
-  'dispatchRetries',
   'stageDiagnostics',
   'frictions',
   // 每个回合花了多久、是谁花的：收盘时算「这一步慢在哪」的唯一事实来源。

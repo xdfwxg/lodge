@@ -4,7 +4,6 @@ import { evidenceView } from '../../../evidence.js'
 // 现在是影子模式（只记诊断，不拦）；影子一段都干净后，再把 strict 打开。
 
 import { ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
-import { workStateOf } from '../../../work-state.js'
 
 // stopped 不算终态：停下的一轮可以接回来，进行中的阶段就是接回来的位置。
 // 把它当终态会让「停下 → 继续」这条正常路在影子里报一条假告警。
@@ -14,13 +13,6 @@ const TERMINAL = new Set([
   ROUND_STATUS.failed,
   ROUND_STATUS.superseded,
 ])
-
-// 卡住只有一个答案：work-state 的投影。这里只把“可交付阶段”这一层过滤出来。
-export const stuckDeliverableStage = (room, { now = Date.now(), idleMs = 120_000, messages = [] } = {}) => {
-  const state = workStateOf({ room, assignments: room?.assignments, messages, now, idleMs })
-  if (state.stuck !== true || state.stage === null) return null
-  return room?.stages?.[state.stage]?.kind === 'deliverable' ? state.stage : null
-}
 
 // 结构不变量：任何写者、任何入口写进来的房间都必须满足。
 export const invariantViolations = room => {

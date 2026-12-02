@@ -330,7 +330,7 @@ test('a turn replayed after the round closed changes nothing instead of crashing
   assert.equal(events.some(item => item.kind === 'turn.after_round_closed' && item.payload.turnId === 'turn-old'), true)
 })
 
-test('a worker turn the driver stopped is dispatched once more before asking the human', async () => {
+test('a worker turn the driver stopped is reported once, without a hidden re-dispatch', async () => {
   const sent = []
   const room = {
     id: 'room-1',
@@ -384,12 +384,8 @@ test('a worker turn the driver stopped is dispatched once more before asking the
   })
   const workerSends = () => sent.filter(member => member === 'worker').length
   await turns.captureTurn({ reply: '', turnId: 't-worker-1', toolCalls: 1, stopReason: 'stopped', startedAt: 1000 }, 'bot-worker')
-  // 第一次没跑完：平台自己补派一次，房间不亮卡。
-  assert.equal(workerSends(), 1)
-  assert.ok(store.messages.some(message => message.meta?.kind === 'turn_retried'))
-
-  // 补派的那一回合也没跑完：不再自己重试，如实收口交给人。
-  await turns.captureTurn({ reply: '', turnId: 't-worker-2', toolCalls: 1, stopReason: 'stopped', startedAt: 1000 }, 'bot-worker')
-  assert.equal(workerSends(), 1)
+  // 没跑完就如实收口：不默认新开一拍，房间交给下一步的事件或人。
+  assert.equal(workerSends(), 0)
   assert.ok(store.messages.some(message => message.meta?.kind === 'turn_stopped'))
+  assert.equal(store.messages.some(message => message.meta?.kind === 'turn_retried'), false)
 })

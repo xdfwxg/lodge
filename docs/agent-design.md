@@ -76,7 +76,7 @@
 | 退回必须挂到一条会失败的检查；没有 check 的 blocker/major 降为 minor | `shared/judgment.js`、`gate/mcp-server.js`、`review-prompts.js` | `judgment.test.js`、`mcp-server.test.js` |
 | PASS 要带 diff 外风险；自动交付只认结构化判定 | `gate/mcp-server.js`、`rooms/studio/acceptance/review/verdict.js`、`review/settle.js` | `mcp-server.test.js`、`planner-flow.test.js`、`review-flow.test.js`、`worker-capture.test.js`、`integration-flow.test.js` |
 | 判定缺失先催一次，再交给人 | `rooms/studio/acceptance/review/verdict.js` | `planner-flow.test.js`、`review-flow.test.js`、`worker-capture.test.js`、`integration-flow.test.js` |
-| 返工、预算、截止有上限 | `relay.js`、`rooms/studio/plan/stage.js` | `relay.test.js`、`stage-timeout.test.js` |
+| 返工、预算有上限 | `relay.js`、`rooms/studio/plan/stage.js` | `relay.test.js`、`server/crew/work-state.test.js` |
 | 引擎隔离、依赖方向、禁止编排框架 | `negative-list.test.js`、`layer-boundaries.test.js` | 同名测试 |
 | 状态词和用户文案不漂 | `shared/states.js` 静态扫描、`shared/product-copy.js` | `shared/states.test.js`、`ui/src/copy.test.js`、`server/crew/copy.test.js` |
 

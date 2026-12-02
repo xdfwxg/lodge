@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { invariantViolations, projectionDrift, stuckDeliverableStage, studioFindings } from './state-guard.js'
+import { invariantViolations, projectionDrift, studioFindings } from './state-guard.js'
 
 const room = (over = {}) => ({
   roomType: 'studio',
@@ -68,39 +68,4 @@ test('a stopped round is resumable, so its active stage is not a violation', () 
   assert.deepEqual(invariantViolations(room), [])
   // 真正结束的轮次仍不能挂着进行中的阶段。
   assert.ok(invariantViolations({ ...room, status: 'completed' }).length > 0)
-})
-
-test('an active stage with nothing in flight is reported as stuck', () => {
-  const now = 10_000_000
-  const base = {
-    roomType: 'studio',
-    state: 'active',
-    lastProgressAt: now - 10 * 60_000,
-    stages: [{ title: '实现', kind: 'deliverable', state: 'active' }, { title: '验收', kind: 'decision', state: 'pending' }],
-    assignments: [],
-    approvals: [],
-  }
-  assert.equal(stuckDeliverableStage(base, { now }), 0)
-  // 有交接在跑、有卡在等人、被挡住、刚有进展，都不算卡住。
-  assert.equal(stuckDeliverableStage({ ...base, assignments: [{ stageIndex: 0, reason: 'dispatch', sentAt: now - 1000 }] }, { now }), null)
-  assert.equal(stuckDeliverableStage({ ...base, approvals: [{ state: 'pending' }] }, { now }), null)
-  assert.equal(stuckDeliverableStage({ ...base, blocked: { stage: 0 } }, { now }), null)
-  assert.equal(stuckDeliverableStage({ ...base, lastProgressAt: now - 1000 }, { now }), null)
-  // 交回了、复核还没开始：复核启动窗口内不算卡，超窗才算（真房静默空等的那类）。
-  assert.equal(stuckDeliverableStage({
-    ...base,
-    assignments: [{ stageIndex: 0, reason: 'dispatch', submittedAt: now - 10_000, updatedAt: now - 10_000 }],
-  }, { now }), null)
-  assert.equal(stuckDeliverableStage({
-    ...base,
-    assignments: [{ stageIndex: 0, reason: 'dispatch', submittedAt: now - 2 * 60_000, updatedAt: now - 2 * 60_000 }],
-  }, { now }), 0)
-  // 复核交接已经发出、验收员还没接手：同样按复核启动窗口判断。
-  assert.equal(stuckDeliverableStage({
-    ...base,
-    assignments: [
-      { stageIndex: 0, reason: 'dispatch', submittedAt: now - 10 * 60_000, updatedAt: now - 10 * 60_000 },
-      { stageIndex: 0, reason: 'review', sentAt: now - 5000, createdAt: now - 5000 },
-    ],
-  }, { now }), null)
 })

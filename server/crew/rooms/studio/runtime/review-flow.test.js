@@ -9,7 +9,7 @@ import { createHandoff } from '../delivery/handoff.js'
 import { createStageIntegrator } from '../delivery/integration.js'
 import { createReviewCoordinator } from '../acceptance/review.js'
 import { createLiveTurns } from './turns.js'
-import { REVIEW_TIMEOUT, deliverableStageIndex, parsePlannerDecision } from './turn-utils.js'
+import { deliverableStageIndex, parsePlannerDecision } from './turn-utils.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'
 
 test('live turn helpers keep stage and verdict semantics', async () => {
@@ -379,53 +379,19 @@ test('a review does not time out on its own; it only nudges a silent verifier', 
   }
 })
 
-test('a verifier that shows no activity for 90 seconds is interrupted, not waited on', async () => {
-  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
-  try {
-    const room = makeRoom({ verifiers: ['verifier'] })
-    const store = fakeStore(room)
-    store.appendMessage('room-1', {
-      kind: 'evidence',
-      meta: { stage: 0, kind: 'result', resultText: '', diff: '' },
-    })
-    const interrupted = []
-    const review = createReviewCoordinator({
-      runCommand: () => ({ status: 'passed' }),
-      store,
-      roomId: 'room-1',
-      emit: () => {},
-      sendToMember: async () => ({ messageId: 'm1' }),
-      updateTasks: () => {},
-      interrupt: async memberId => { interrupted.push(memberId) },
-    })
-    await review.request(0)
-    mock.timers.tick(90_000)
-    assert.deepEqual(interrupted, ['verifier'])
-    assert.ok(!store.messages.some(message => message.meta?.kind === 'review_timeout'), '打断而不是判超时')
-  } finally {
-    mock.timers.reset()
-  }
-})
-test('a verifier that goes quiet after some work is left to the turn budget, not the review', async () => {
-  // 真房：验收员想了两分钟才回到工具，复核的 90 秒“没动静”把它停下，白跑两轮。
-  // 回合自己的时限（基座的空闲 / 工具 / 整回合）会收口；“思考的间隔”不算没进展。
+test('review does not interrupt a quiet verifier; the supervisor owns liveness', async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   try {
     const room = makeRoom({ verifiers: ['verifier'] })
     const store = fakeStore(room)
     store.appendMessage('room-1', { kind: 'evidence', meta: { stage: 0, kind: 'result', resultText: '', diff: '' } })
-    const interrupted = []
     const review = createReviewCoordinator({
       runCommand: () => ({ status: 'passed' }), store, roomId: 'room-1', emit: () => {},
       sendToMember: async () => ({ messageId: 'm1' }), updateTasks: () => {},
-      interrupt: async memberId => { interrupted.push(memberId) },
     })
     await review.request(0)
-    store.appendMessage('room-1', { kind: 'activity', authorId: 'verifier', text: 'bash', ts: Date.now() + 60_000 })
-    mock.timers.tick(90_000)
-    assert.deepEqual(interrupted, [], '有动静就不打断')
-    mock.timers.tick(90_000)
-    assert.deepEqual(interrupted, [], '安静更久也不打断：收口交给回合自己的时限')
+    mock.timers.tick(3 * 60_000)
+    assert.ok(!store.messages.some(message => message.meta?.kind === 'review_timeout'), '复核自己不再判停')
   } finally {
     mock.timers.reset()
   }

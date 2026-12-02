@@ -162,7 +162,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 **退出条件**：补交场景的单测绿；`reported` 且无复核超时会被判卡；定向测试 + `check:done`。
 
-**完成**：`server/crew/work-state.js` + 15 条真值表测试；`state-guard` 与 `reconcile` 改读同一投影；`REVIEW_START_TIMEOUT` 归投影所有。`npm test` 2,237 条通过。`stop.js` 的整体停因迁移留给阶段 2。
+**完成**：`server/crew/work-state.js` + 15 条真值表测试；`state-guard` 与 `reconcile` 改读同一投影；`REVIEW_START_TIMEOUT` 归投影所有（后随阶段截止一起删除）。`npm test` 2,237 条通过。`stop.js` 的整体停因迁移留给阶段 2。
 
 ### 阶段 2：B+ 事实行（已完成 2026-12-02）
 
@@ -206,7 +206,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 **触发条件**：B+/回合中心之后仍出现停住类 bug，或阶段开始接入非回合 actor（定时、webhook、外部服务、更多人工闸门）。触发条件目前还没有出现；先做了不改变行为的最小投影。
 
-**已完成**：`server/crew/obligations.js` 把“谁、什么动作、什么时候到期、被谁认领”收成一份纯投影；`workStateOf` 只负责把人/回合/义务映射成 phase。人等待的义务没有 `dueAt`；只有回合（在跑的 turn、忙碌成员）能认领。`REVIEW_START_TIMEOUT` 仍是政策常数，drop 交窗口仍由 `lostAssignmentOf` 判定。6 条义务测试 + 原 18 条真值表全过，行为不变。
+**已完成**：`server/crew/obligations.js` 把“谁、什么动作、从什么时候开始、被谁认领”收成一份纯投影；`workStateOf` 只负责把人/回合/义务映射成 phase。所有义务都没有 `dueAt`；只有回合（在跑的 turn、忙碌成员）能认领。复核启动窗口、丢交窗口和阶段截止已随 G+ 阶段 1 删除；存活由监督面按心跳判断。6 条义务测试 + 原 18 条真值表全过。
 
 **已完成（2026-12-02）**：开工前执行官必须 `claim_task`（下一步 + 打算改的文件，按派发范围校验），否则 `submit_work` 被拒；交回后平台先跑自己的证明；红/缺/格式错直接交回同一位执行官一次（带命令、退出码、输出尾部），不进入复核；预算用完才按原路复核。
 

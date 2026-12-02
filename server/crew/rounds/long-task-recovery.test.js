@@ -50,7 +50,7 @@ test('stopping a round leaves no due work item behind', async () => {
   try {
     seed(store, repo)
     start(store, 1)
-    store.enqueueWork({ roomId: ROOM, roundId: 'round-1', kind: 'stage.deadline', payload: { stage: 0 } })
+    store.enqueueWork({ roomId: ROOM, roundId: 'round-1', kind: 'chat.round', payload: {} })
     store.enqueueWork({ roomId: ROOM, kind: 'approval', dedupeKey: 'room-card', payload: {} })
 
     const stopped = await stopRound({

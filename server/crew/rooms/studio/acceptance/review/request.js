@@ -4,7 +4,6 @@ import { appendHandoffProjection } from '../../runtime/projection.js'
 import { handoffText } from '../../runtime/handoff-text.js'
 import { reject } from '../../../../result.js'
 import { REVIEW_REMINDER } from '../../runtime/turn-utils.js'
-import { TIME_WINDOWS } from '../../../../../../shared/time-windows.js'
 import { JUDGMENT_VERSION, LIMITS, validateJudgment, verdictPassed } from '../../../../../../shared/judgment.js'
 import { beginWriteGuard } from '../../../../workspace/guard.js'
 import { applyProbePatch } from '../../delivery/probe-patch.js'
@@ -43,7 +42,7 @@ export const reviewBeatOf = ({ evidenceId, verifier, retried = false, amendedAt 
   { evidence: `review:${evidenceId}:${verifier}:${retried ? 'retry' : 'first'}${amendedAt > 0 ? `:a${amendedAt}` : ''}` }
 )
 
-export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, attempts = [], advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null, interrupt = null }) => {
+export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, attempts = [], advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null }) => {
   const room = store.readRoom(roomId)
   // 谁能发起、阶段和房间在什么状态，只有命令目录说了算。
   const refusal = commandRefusal({ command: 'verify', room: { ...room, state: roomStatusOf(room) }, by: COMMAND_BY.YOU, stageIndex })
@@ -514,32 +513,12 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       privateRoom: blind,
       requestedAt: Date.now(),
       reminder: null,
-      noProgress: null,
     }
     nextRound.requests.set(verifier, request)
     request.reminder = setTimeout(() => {
       if (!session.isCurrent(nextRound) || session.requestOf(verifier) !== request) return
       void session.deliver(request, REVIEW_REMINDER_PROMPT).catch(() => {})
     }, REVIEW_REMINDER).unref()
-    const lastSignOfLife = () => {
-      const latest = [...store.readMessages(roomId)].reverse().find(message => (
-        message.authorId === verifier &&
-        (message.meta?.authorKind !== 'system') &&
-        typeof message.ts === 'number' &&
-        message.ts >= request.requestedAt
-      ))
-      return latest?.ts ?? 0
-    }
-    // 复核不按时间收口：判定只来自它自己启动的回合，外层唯一保险丝是阶段截止。
-    // 只做一件计时的事——90 秒里验收员一次动静都没有，就停下这个回合让复核重试。
-    // 只要这一轮有过动静，就不再按“安静”打断：模型思考的间隔不是没进展，
-    // 回合自己的预算（基座的空闲 / 工具 / 整回合时限）会收口（真房：验收员想了两分钟被判没进展）。
-    request.noProgress = setTimeout(() => {
-      if (!session.isCurrent(nextRound) || session.requestOf(verifier) !== request) return
-      if (lastSignOfLife() > 0) return
-      if (typeof interrupt === 'function') void Promise.resolve(interrupt(verifier)).catch(() => {})
-    }, TIME_WINDOWS.review.noProgressMs)
-    request.noProgress.unref?.()
     const source = evidenceView(messages).forStage(stageIndex, { kind: 'turn' })?.authorId
     const parent = activeDispatchAssignments(store, roomId, stageIndex)
       .filter(item => item.toMemberId === (source ?? evidence.authorId))

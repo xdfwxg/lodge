@@ -6,7 +6,6 @@ import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { systemNotice } from '../../../notices.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { foreignReadsOf } from '../acceptance/read-boundary.js'
-import { STAGE_STATE } from '../../../../../shared/states.js'
 
 // 工作室上下文运行时：阶段派发、执行、验收、重做和确认都走群聊 @，没有讨论轮次。
 export const createStudioRuntime = ({
@@ -164,11 +163,6 @@ export const createStudioRuntime = ({
       await entry.turns.resume(options)
     },
 
-    resumeIfRunning: async (entry, room) => {
-      const index = (room?.stages ?? []).findIndex(stage => stage.state === STAGE_STATE.active)
-      if (index >= 0) entry.turns.watchStageTimeout(index)
-    },
-
     start: async () => { throw new Error('工作室没有讨论流程') },
     continue: async () => { throw new Error('工作室没有继续讨论') },
     cancel: () => {},
@@ -177,16 +171,6 @@ export const createStudioRuntime = ({
     requestReview: async (entry, stage) => entry.turns.requestReview(stage),
     resolveMerged: async (entry, stage) => entry.turns.resolveMerged(stage),
     startStage: async (entry, room, index, options = {}) => entry.turns.startStage(room, index, options),
-    expireStage: (entry, index) => entry.turns.expireStage(index),
-    handleWork: (entry, event) => {
-      if (event.kind !== 'assignment.lease') return false
-      const room = store.readRoom(entry.roomId)
-      if (room === null) return true
-      if (event.roundId !== null && room.workRound?.id !== event.roundId) return true
-      // 迟到的租约项是正常空操作，不让调度器当成失败重试。
-      entry.turns.expireAssignment?.(event.payload?.assignmentId)
-      return true
-    },
     sendToMember: (entry, room, memberId, text, options = {}) => sendMember(room.id, room, memberId, text, options),
   }
 }

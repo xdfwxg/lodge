@@ -4,7 +4,6 @@ import { createHandoff } from '../delivery/handoff.js'
 import { createStageStarter } from '../plan/stage.js'
 import { createTurnState } from '../plan/turn-state.js'
 import { activeDispatchAssignments, isOpenAssignment } from '../../../assignments.js'
-import { cancelAssignmentLease } from '../plan/assignment-lease.js'
 import { deliverableStageIndex, memberForRef, repoPathOf } from './turn-utils.js'
 import { createResultMarker } from './result.js'
 import { createPlannerRouting } from './planner-decision.js'
@@ -39,7 +38,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     if (ids.length > 0 && typeof setMembers === 'function') void setMembers(roomId, ids)
   }
   syncDecisionMembers()
-  // 第一个活动就说明成员已经在做活；成员级计时到此为止，后面的长回合交给阶段截止。
+  // 第一个活动就说明成员已经在做活；后续存活由监督面按心跳回答。
   const trackTool = message => {
     // 回合回执随终态一起到：先把提交换成完整入参，再让后面的捕获读这份。
     if (message?.kind === 'turn' && message.turn?.receipt !== undefined) {
@@ -55,10 +54,6 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     boundaryWatch.watch(memberId)
     const request = scopeRequestOf(message)
     if (request !== null) grantScope(memberId, request)
-    const stageIndex = deliverableStageIndex(room)
-    const active = activeDispatchAssignments(store, roomId, stageIndex)
-      .filter(item => item.toMemberId === memberId && isOpenAssignment(item) && item.sentAt != null)
-    if (active.length === 1) cancelAssignmentLease({ store, roomId, assignmentId: active[0].id })
   }
   // 超时停人：状态判了“已停止”，进程也要真的停；找不到运行中的回合就当已经停了。
   const interruptMember = memberId => {
@@ -171,7 +166,6 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     emit,
     sendToMember,
     handoff,
-    interrupt: interruptMember,
     previews: screenshots,
     attachments,
     // 中间步骤验收通过就自动收口；最后一步仍走人的确认。
@@ -252,7 +246,6 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     askPlanner,
     integrate: integrator.integrate,
     enqueue: integrator.enqueue,
-    interrupt: interruptMember,
   })
   const result = createResultMarker({
     store,
@@ -324,7 +317,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     return maybeStop()
   }
 
-  const capture = createTurnCapture({ store, roomId, emit, files, state, integrator, review, routePlannerDecision, markResultReady: result.markResultReady, confirmStage, applyPlan, rewindStage, adviseStop, resumeRound, writeDiagnostic, setMembers, sendToMember, planNudges, amendAcceptance, retryStage: stageStarter.startStage })
+  const capture = createTurnCapture({ store, roomId, emit, files, state, integrator, review, routePlannerDecision, markResultReady: result.markResultReady, confirmStage, applyPlan, rewindStage, adviseStop, resumeRound, writeDiagnostic, setMembers, sendToMember, planNudges, amendAcceptance })
 
   // 每个回合结束后都看一眼：建议停下的那一轮，等最后一位在跑的成员交回后再停。
   const captureTurn = (...args) => {
@@ -359,7 +352,6 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
 
   const dispose = () => {
     boundaryWatch.dispose()
-    stageStarter.dispose?.()
     for (const timer of pendingTimers) clearTimeout(timer)
     pendingTimers.clear()
     plannerNudges.clear()
@@ -376,9 +368,6 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     requestReview: review.request,
     resolveMerged: integrator.resolve,
     startStage: stageStarter.startStage,
-    watchStageTimeout: stageStarter.watchStageTimeout,
-    expireStage: stageStarter.timeoutStage,
-    expireAssignment: stageStarter.expireAssignment,
     busyReview: review.isBusy,
     dispose,
   }

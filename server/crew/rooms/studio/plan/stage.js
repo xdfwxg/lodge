@@ -1,10 +1,8 @@
 import { leadMemberOf, workerIds } from '../../../room-members.js'
-import { ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
-import { activeDispatchAssignments, closeAssignment, closeReasonOf, isOpenAssignment, latestDispatchAssignment } from '../../../assignments.js'
+import { activeDispatchAssignments, closeReasonOf, latestDispatchAssignment } from '../../../assignments.js'
 import { writeGateContext } from '../acceptance/gate-context.js'
 import { dispatchOf } from '../../../assignment-projections.js'
-import { activeStageReadOnly, ASSIGNMENT_LEASE, PARALLEL_TIMEOUT } from '../runtime/turn-utils.js'
-import { renewAssignmentLease } from './assignment-lease.js'
+import { activeStageReadOnly } from '../runtime/turn-utils.js'
 import { planDispatch } from '../../../orchestration/index.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { workspaceOf } from '../runtime/workspace.js'
@@ -33,170 +31,8 @@ const reworkBeatOf = (store, roomId, stageIndex) => {
   return ''
 }
 
-export const createStageStarter = ({ store, roomId, emit, handoff = null, sendToMember = null, askPlanner = null, integrate, enqueue, interrupt = null, timeoutMs = PARALLEL_TIMEOUT, leaseMs = ASSIGNMENT_LEASE }) => {
+export const createStageStarter = ({ store, roomId, emit, handoff = null, sendToMember = null, askPlanner = null, integrate, enqueue }) => {
   const handoffTrigger = handoff?.trigger ?? (async ({ to, prompt }) => sendToMember?.(to, prompt))
-  const timeoutTimers = new Map()
-  let deadlineSeq = 0
-
-  const deadlineIdOf = stageIndex => {
-    const room = store.readRoom(roomId)
-    return `stage-deadline:${roomId}:${room?.workRound?.id ?? 'none'}:${stageIndex}`
-  }
-
-  // 截止项是一族 id：续期会换新 id（调度器把处理完的那条标成 done，同 id 回不到 pending）。
-  const cancelStageDeadline = stageIndex => {
-    const prefix = deadlineIdOf(stageIndex)
-    for (const item of store.readWork?.(roomId) ?? []) {
-      if (typeof item.id !== 'string' || !item.id.startsWith(prefix)) continue
-      if (item.status === 'pending') store.cancelWork?.(item.id)
-    }
-  }
-
-  // 超时量的是沉默，不是干活：成员还在屋里动（工具活动、说话），就按最后一次动静重新起算。
-  // 基线是这一拍开工/交接发出的时间，上一拍留下的消息不算。回合本身另有基座预算上限。
-  const lastSignOfLife = (members, since) => {
-    const alive = new Set(members)
-    const messages = store.readMessages(roomId)
-    for (let at = messages.length - 1; at >= 0; at -= 1) {
-      const message = messages[at]
-      if (!alive.has(message.authorId)) continue
-      if (message.meta?.authorKind === 'system') continue
-      if (typeof message.ts !== 'number' || message.ts < since) return 0
-      return message.ts
-    }
-    return 0
-  }
-
-  // 阶段级收口：成员级租约和阶段截止共用这一段，避免两套“停下以后怎么办”。
-  const settleTimedOutStage = (stageIndex, dispatch, { source = 'stage' } = {}) => {
-    cancelStageDeadline(stageIndex)
-    const room = store.readRoom(roomId)
-    if (room === null) return false
-    const pending = dispatch?.pending ?? []
-    const completed = (dispatch?.workers ?? []).filter(worker => !pending.includes(worker))
-    const waiting = pending.map(worker => memberDisplayName(room, worker)).join('、')
-    // 超时不只是改状态：成员还在跑就把它的回合停掉，不能“判了超时、进程还在烧”。
-    for (const memberId of pending) interrupt?.(memberId)
-    store.appendEvent(roomId, 'stage.dispatch_timeout', { stage: stageIndex, workers: pending, source })
-    store.appendMessage(roomId, {
-      kind: 'system',
-      text: completed.length > 0
-        ? `这一步超时了：${waiting} 已停下；已完成的部分继续合并。`
-        : `这一步超时了：${waiting} 已停下；这一步请退回重做。`,
-    })
-    const updated = store.updateRound(roomId, current => {
-      current.blocked = {
-        stage: stageIndex,
-        reason: 'timeout',
-        source,
-        workers: pending,
-        at: Date.now(),
-      }
-      return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: 'timeout', source, workers: pending } }] }
-    })
-    if (updated !== null) emit?.('room', updated)
-    if (completed.length > 0) {
-      void enqueue(() => integrate({
-        stageIndex,
-        workers: completed,
-        base: dispatch?.base,
-        failed: pending,
-        turnId: '',
-      }))
-    }
-    return true
-  }
-
-  const timeoutStage = stageIndex => {
-    timeoutTimers.delete(stageIndex)
-    const dispatch = dispatchOf(store, roomId, stageIndex)
-    if (dispatch === null || dispatch.pending.length === 0) return false
-    const room = store.readRoom(roomId)
-    if (room === null || room.stages?.[stageIndex]?.state !== STAGE_STATE.active) return false
-    // 有成员刚动过：不是超时，只是慢。按最后一次动静重新起算。
-    const since = Number(room.stages?.[stageIndex]?.activatedAt) || 0
-    const latest = lastSignOfLife(dispatch.pending, since)
-    if (latest > 0 && Date.now() - latest < timeoutMs) {
-      watchStageTimeout(stageIndex, { delay: Math.max(250, timeoutMs - (Date.now() - latest)), renew: true })
-      return false
-    }
-    for (const assignment of activeDispatchAssignments(store, roomId, stageIndex)) {
-      if (!dispatch.pending.includes(assignment.toMemberId)) continue
-      closeAssignment(store, assignment.id, 'failed')
-    }
-    return settleTimedOutStage(stageIndex, dispatch, { source: 'stage' })
-  }
-
-  // 单个成员到期：只停这一位；还有别人在跑就继续等，最后一位停下才收口。
-  const expireAssignment = assignmentId => {
-    const assignment = store.readAssignment(assignmentId)
-    if (assignment === null || !isOpenAssignment(assignment) || assignment.sentAt == null) return false
-    const room = store.readRoom(roomId)
-    if (room === null || room.state !== ROOM_STATE.active || room.stages?.[assignment.stageIndex]?.state !== STAGE_STATE.active) return false
-    const before = dispatchOf(store, roomId, assignment.stageIndex)
-    if (before === null || !before.pending.includes(assignment.toMemberId)) return false
-    // 同一个道理：这位成员还在动就续租，真静了这么久才算没有进展。
-    const since = Number(assignment.sentAt ?? assignment.createdAt) || 0
-    const latest = lastSignOfLife([assignment.toMemberId], since)
-    if (latest > 0 && Date.now() - latest < leaseMs) {
-      renewAssignmentLease({
-        store,
-        roomId,
-        assignmentId: assignment.id,
-        stage: assignment.stageIndex,
-        memberId: assignment.toMemberId,
-        roundId: room.workRound?.id ?? null,
-        leaseMs: Math.max(250, leaseMs - (Date.now() - latest)),
-      })
-      return true
-    }
-    closeAssignment(store, assignment.id, 'failed')
-    interrupt?.(assignment.toMemberId)
-    store.appendEvent(roomId, 'assignment.timed_out', {
-      stage: assignment.stageIndex,
-      assignmentId: assignment.id,
-      memberId: assignment.toMemberId,
-    })
-    store.appendMessage(roomId, {
-      kind: 'system',
-      text: `${memberDisplayName(room, assignment.toMemberId)} 长时间没有进展，已停下。`,
-      meta: { timeout: { stage: assignment.stageIndex, memberId: assignment.toMemberId } },
-    })
-    const after = dispatchOf(store, roomId, assignment.stageIndex)
-    if (after !== null && after.pending.length > 0) {
-      watchStageTimeout(assignment.stageIndex)
-      return true
-    }
-    // 用失败前的投影收口：completed 只算已交回的成员，已停下的不混进合并。
-    return settleTimedOutStage(assignment.stageIndex, before, { source: 'lease' })
-  }
-
-  const watchStageTimeout = (stageIndex, { delay = timeoutMs, renew = false } = {}) => {
-    const dispatch = dispatchOf(store, roomId, stageIndex)
-    if (dispatch === null || dispatch.pending.length === 0) return false
-    const prior = timeoutTimers.get(stageIndex)
-    if (prior !== undefined) clearTimeout(prior)
-    const timer = setTimeout(() => timeoutStage(stageIndex), delay)
-    timer.unref?.()
-    timeoutTimers.set(stageIndex, timer)
-    // 内存计时器只负责准时；落一条截止时间，进程重启后仍由持久队列接上。
-    // 续期换新 id：这一条处理完会被标成 done，同 id 投不回 pending。
-    store.enqueueWork?.({
-      id: renew ? `${deadlineIdOf(stageIndex)}:${deadlineSeq += 1}` : deadlineIdOf(stageIndex),
-      roomId,
-      roundId: store.readRoom(roomId)?.workRound?.id ?? null,
-      kind: 'stage.deadline',
-      payload: { stage: stageIndex },
-      availableAt: Date.now() + delay,
-    })
-    return true
-  }
-
-  const dispose = () => {
-    for (const stageIndex of timeoutTimers.keys()) cancelStageDeadline(stageIndex)
-    for (const timer of timeoutTimers.values()) clearTimeout(timer)
-    timeoutTimers.clear()
-  }
   const startStage = async (room, index, { note = '', rework = false, only = null, beat = null } = {}) => {
     const stage = room.stages[index]
     if (stage?.kind !== 'deliverable') return
@@ -376,11 +212,9 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
           dedupeKey: `dispatch:${room.activeRoundId ?? room.workRound?.id ?? ''}:${index}:${worker}:${beatKey || 'dispatch'}`,
         },
       })
-      watchStageTimeout(index)
       return
     }
 
-    const startedAt = Date.now()
     store.updateRound(roomId, current => {
       current.mergeConflict = null
       return { events: [{ type: 'stage.dispatch', payload: { stage: index, workers: assignees, orchestration: dispatchPlan.strategy.id } }] }
@@ -466,9 +300,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         }
       }
     }
-
-    watchStageTimeout(index)
   }
 
-  return { startStage, watchStageTimeout, timeoutStage, expireAssignment, dispose }
+  return { startStage }
 }

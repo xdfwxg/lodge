@@ -70,17 +70,14 @@ test('a rework the platform already dispatched is not a card for the user', () =
     { id: 'v1-r', kind: 'verdict', authorId: 'v1', seq: 4, ts: 1300, meta: { stage: 0, pass: false, evidenceId: 'e2' } },
   ]
   assert.equal(stopOf(room, messages), null)
-  // 返工账落了但派工不在（handoff 没发出去、回合没起来）：不能装作“还在做”，
-  // 如实说停住了，给人一条“继续”的出路。
-  assert.equal(stopOf({ ...room, assignments: [] }, messages)?.kind, 'stalled')
+  // 返工账落了但派工不在：房间不再按时间判停；等下一次事件，卡由监督面开。
+  assert.equal(stopOf({ ...room, assignments: [] }, messages), null)
   // 退回之后返工账没落下（路由没走通），才是需要人处理的“待重做”。
   const unrouted = messages.filter(message => message.kind !== 'rework')
   assert.equal(stopOf({ ...room, assignments: [] }, unrouted)?.kind, 'rework')
 })
 
-test('a handoff nobody picked up stops counting as work in progress', () => {
-  // 真房：重派被去重吞掉，交接停在 sent；房间以“进行中”晾了十五分钟才等到租约超时。
-  // “在做”是一份有到期时间的声明：两分钟没人接、没有动静，就不是在做。
+test('a handoff nobody picked up stays waiting; the room does not judge it by time', () => {
   const now = Date.now()
   const room = {
     state: 'active',
@@ -98,22 +95,11 @@ test('a handoff nobody picked up stops counting as work in progress', () => {
     id: 'a1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch',
     sentAt: now - 5 * 60_000, createdAt: now - 5 * 60_000,
   }
-  assert.equal(stopOf({ ...room, assignments: [sent] }, [])?.kind, 'stalled')
-  // 刚派出去的两分钟内不算：派活本身要几秒到几十秒。
-  assert.equal(stopOf({ ...room, assignments: [{ ...sent, sentAt: now - 10_000, createdAt: now - 10_000 }] }, []), null)
-  // 这位成员在忙，或者一分钟前还有动静：是真在做，不是丢了。
+  // 交接还开着，就只是“在等这位成员”；活不活由监督面按心跳回答。
+  assert.equal(stopOf({ ...room, assignments: [sent] }, []), null)
   assert.equal(stopOf({ ...room, busyMembers: ['worker'], assignments: [sent] }, []), null)
-  assert.equal(stopOf({ ...room, assignments: [sent] }, [
-    { id: 'm1', kind: 'activity', authorId: 'worker', ts: now - 60_000, meta: {} },
-  ]), null)
-  // 回过一句、然后四分钟没动静：沉默从最后一次动静算起，这一拍同样算丢了。
-  // 只按“派出去之后出现过没有”算的话，一次回复就能把这一拍永久算成在做（真房：规划师回了一句没交回，房间晾住）。
-  assert.equal(stopOf({ ...room, assignments: [sent] }, [
-    { id: 'm1', kind: 'chat', authorId: 'worker', ts: now - 4 * 60_000, meta: {} },
-  ])?.kind, 'stalled')
-  // 问规划师的那一拍没人接（真房晾了十八分钟）：同样当场说出来。
   const asked = { id: 'd1', stageIndex: 0, toMemberId: 'planner', reason: 'decision', sentAt: now - 4 * 60_000 }
-  assert.equal(stopOf({ ...room, assignments: [asked] }, [])?.kind, 'stalled')
+  assert.equal(stopOf({ ...room, assignments: [asked] }, []), null)
 })
 
 test('a repeated review timeout names the verifier once', () => {
@@ -258,17 +244,14 @@ test('a review that never started says so instead of "the verifier is looking"',
     assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', submittedAt: 1000, reason: 'dispatch' }],
   }
   const evidence = { id: 'e1', kind: 'evidence', seq: 1, ts: 1000, meta: { stage: 0, kind: 'result' } }
-  // 有结果、没有判定、也没有任何复核交接在外面：这不是“在看”，是“没开始”。
-  const need = stopOf(room, [evidence])
-  assert.equal(need?.kind, 'review-timeout')
-  assert.equal(need?.label, '我没能把这步验收完')
+  // 有结果、没有判定、复核还没派：这一步在等复核；不按时间判“没开始”。
+  assert.equal(stopOf(room, [evidence]), null)
 
-  // 复核真的派出去了才算“在看”。
+  // 复核真的派出去了：同样在等，不是一张卡。
   const reviewing = {
     ...room,
     assignments: [...room.assignments, { id: 'a2', stageIndex: 0, toMemberId: 'v1', sentAt: Date.now(), reason: 'review' }],
   }
-  // 复核真的在跑时不是一张卡：平台手上还有活。
   assert.equal(stopOf(reviewing, [evidence]), null)
 })
 
@@ -282,14 +265,13 @@ test('a result that just landed does not flash "review never started"', () => {
     assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', submittedAt: Date.now(), reason: 'dispatch' }],
   }
   const fresh = { id: 'e1', kind: 'evidence', seq: 1, ts: Date.now(), meta: { stage: 0, kind: 'result' } }
-  // 刚落地：等待复核启动的宽限期内不制造假停（从结果证据推，不靠标记）。
+  // 刚落地和过了很久都一样：这一步在等复核，不按时间制造假停。
   assert.equal(stopOf(room, [fresh]), null)
-  // 超过等待上限还是一次复核尝试都没有：如实说“复核没开始”。
   const old = {
     ...room,
     assignments: room.assignments.map(item => ({ ...item, submittedAt: Date.now() - 90_000 })),
   }
-  assert.equal(stopOf(old, [{ ...fresh, ts: Date.now() - 90_000 }])?.label, '我没能把这步验收完')
+  assert.equal(stopOf(old, [{ ...fresh, ts: Date.now() - 90_000 }]), null)
   // 复核交接已经发出去（哪怕还没回报）：平台手上有活，不是待办。
   const sent = {
     ...room,
@@ -298,9 +280,8 @@ test('a result that just landed does not flash "review never started"', () => {
   assert.equal(stopOf(sent, [fresh]), null)
 })
 
-test('an active step with nobody working and nothing waiting is a visible stall, not silence', () => {
-  // 房间的不变量：要么有人/派工在跑，要么有一件要人处理的事。
-  // 以前这里返回 null，界面什么都不显示，人只能干等（真房两次半小时）。
+test('an active step with nothing in flight is not a clock-based stall', () => {
+  // 房间不再按时间判停；没有任何跑着的回合时，卡由监督面或人处理。
   const room = {
     state: 'active',
     assignments: [],
@@ -308,17 +289,12 @@ test('an active step with nobody working and nothing waiting is a visible stall,
     members: [{ id: 'verifier', name: '验收员', role: 'verifier' }],
     verifiers: ['verifier'],
   }
-  const need = stopOf(room, [])
-  assert.equal(need.kind, 'stalled')
-  assert.equal(need.stage, 0)
-  assert.match(need.detail, /继续/)
-
-  // 有人在跑就不算停住。
+  assert.equal(stopOf(room, []), null)
   assert.equal(stopOf({ ...room, busyMembers: ['worker'] }, []), null)
   assert.equal(stopOf({ ...room, assignments: [{ stageIndex: 0, reason: 'dispatch', toMemberId: 'worker' }] }, []), null)
 })
 
-test('a turn that just ended is not called stalled while the platform folds its result', () => {
+test('a turn that just ended and an old activity are both not stalls', () => {
   const room = {
     state: 'active',
     assignments: [],
@@ -328,6 +304,5 @@ test('a turn that just ended is not called stalled while the platform folds its 
   }
   const activity = { id: 'a1', kind: 'activity', authorId: 'worker', seq: 1, ts: Date.now(), meta: {} }
   assert.equal(stopOf(room, [activity]), null)
-  // 活动是两分钟以前的：安静期过了，如实说停住。
-  assert.equal(stopOf(room, [{ ...activity, ts: Date.now() - 3 * 60_000 }])?.kind, 'stalled')
+  assert.equal(stopOf(room, [{ ...activity, ts: Date.now() - 3 * 60_000 }]), null)
 })

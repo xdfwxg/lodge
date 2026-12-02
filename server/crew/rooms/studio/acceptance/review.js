@@ -19,7 +19,6 @@ export const createReviewCoordinator = ({
   advanceStage = null,
   runCommand = runCheck,
   emit = null,
-  interrupt = null,
 }) => {
   const handoffTrigger = handoff?.trigger ?? (async ({ to, prompt, privateRoom }) => sendToMember(
     to,
@@ -38,7 +37,6 @@ export const createReviewCoordinator = ({
 
   return {
     request: (stageIndex, options = {}) => startReview({
-      interrupt,
       ...options,
       store, roomId, session, stageIndex, handoffTrigger, previews, attachments, advanceStage, sendToMember, runCommand, emit,
     }),
@@ -64,7 +62,6 @@ export const createReviewCoordinator = ({
           store,
           roomId,
           session,
-          interrupt,
           stageIndex: pending.stage,
           handoffTrigger,
           previews,

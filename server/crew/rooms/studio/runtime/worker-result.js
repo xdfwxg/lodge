@@ -11,7 +11,6 @@ import { dispatchOf } from '../../../assignment-projections.js'
 import { isWorkStage } from './turn-utils.js'
 import { vcsOf, workspaceOf } from './workspace.js'
 import { systemNotice } from '../../../notices.js'
-import { cancelAssignmentLease } from '../plan/assignment-lease.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
 import { parkPackageProof } from '../delivery/proof-assembly.js'
 import { enforceWriteBoundary } from './result.js'
@@ -44,7 +43,6 @@ export const captureWorkerResult = async (deps) => {
 
     // 成员交回第一个新的证据回合就算有进展：停掉成员自己的计时，后面的长回合交给阶段截止兜底。
     if (assignment !== null && isOpenAssignment(assignment) && assignment.sentAt != null) {
-      cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
     }
 
     const artifacts = []
@@ -163,7 +161,6 @@ export const captureWorkerResult = async (deps) => {
         })
         if (assignment !== null) {
           markSubmitted(store, assignment.id, { evidenceIds: [stored.id] })
-          cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
         }
         writeTurn('evidence', {
           evidenceIds: [stored.id],
@@ -206,7 +203,6 @@ export const captureWorkerResult = async (deps) => {
     const storedEvidence = store.appendMessage(roomId, evidence)
     if (assignment !== null) {
       markSubmitted(store, assignment.id, { evidenceIds: [storedEvidence.id] })
-      cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
       writeTurn('evidence', {
         evidenceIds: [storedEvidence.id],
         assignmentId: assignment.id,
