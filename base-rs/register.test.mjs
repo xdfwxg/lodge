@@ -12,6 +12,7 @@ const bin = process.env.LODGE_BASE_RS_BIN ?? join(dir, 'target', 'debug', proces
 const fakeAgent = join(dir, 'fake-unknown-agent.mjs')
 const fakeMcpAgent = join(dir, 'fake-mcp-agent.mjs')
 const fakeAcpAgent = join(dir, 'fake-acp-agent.mjs')
+const fakePi = join(dir, process.platform === 'win32' ? 'fake-pi.cmd' : 'fake-pi.mjs')
 const fakeSilent = join(dir, 'fake-silent-agent.mjs')
 const fakeEnv = join(dir, 'fake-env-agent.mjs')
 const port = 20500 + Math.floor(Math.random() * 300)
@@ -34,7 +35,13 @@ const child = spawn(
   {
     stdio: ['ignore', 'inherit', 'inherit'],
     // 故意带一个宿主变量：注册冒烟要把它挡在外面，和真实回合同一套边界。
-    env: { ...process.env, HOME: homeDir, LODGE_SMOKE_LEAK: 'host-secret' },
+    env: {
+      ...process.env,
+      HOME: homeDir,
+      LODGE_PI_BIN: fakePi,
+      LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off',
+      LODGE_SMOKE_LEAK: 'host-secret',
+    },
   },
 )
 
