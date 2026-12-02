@@ -12,7 +12,7 @@
 mod engine_home;
 mod plan;
 pub(crate) mod win_plan;
-#[cfg(target_os = "macos")]
+// 规则渲染是纯字符串，任何平台都能编译和测试；只有真正包命令的地方按平台启用。
 mod seatbelt;
 #[cfg(feature = "mxc-sandbox")]
 pub(crate) mod mxc;
