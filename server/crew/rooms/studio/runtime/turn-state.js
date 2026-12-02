@@ -1,4 +1,4 @@
-import { advanceProgress, NO_PROGRESS_LIMIT } from './progress.js'
+import { advanceProgress, NO_PROGRESS_LIMIT } from '../plan/progress.js'
 
 // 基座活动里的 input 是给界面看的预览，长方案会被截成「[additional data omitted]」。
 // 完整的提交在回合回执里：基座记下判定工具交出的 submissionId 和这次的全量入参。

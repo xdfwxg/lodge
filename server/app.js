@@ -29,10 +29,10 @@ import { readBaseCursor, rememberBaseCursor } from './crew/base-cursor.js'
 import { chooseDirectory } from './system-dialog.js'
 import { recoverMessages } from './crew/recovery.js'
 import { pruneBackups, snapshotDatabase, snapshotMemory } from './crew/data-recovery.js'
-import { createStudioAutoAcceptor } from './crew/rooms/studio/plan/auto-accept.js'
+import { createStudioAutoAcceptor } from './crew/rooms/studio/runtime/auto-accept.js'
 import { createListenerWatch, rebuildOnce } from './listener-watch.js'
 import { captureListenerReport } from './listener-report.js'
-import { createReconciler } from './crew/rooms/studio/plan/reconcile.js'
+import { createReconciler } from './crew/rooms/studio/runtime/reconcile.js'
 
 // 唯一的装配点：配置、存储、引擎、房间和 HTTP 都从这里注入。
 // 进程入口只负责 listen、信号和退出，不再自己读状态或创建 Agent。

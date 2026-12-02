@@ -2,14 +2,14 @@ import { leadMemberOf, workerIds } from '../../../room-members.js'
 import { activeDispatchAssignments, closeReasonOf, latestDispatchAssignment } from '../../../assignments.js'
 import { writeGateContext } from '../acceptance/gate-context.js'
 import { dispatchOf } from '../../../assignment-projections.js'
-import { activeStageReadOnly } from '../runtime/turn-utils.js'
+import { activeStageReadOnly } from './turn-utils.js'
 import { planDispatch } from '../../../orchestration/index.js'
 import { memberDisplayName } from '../../../members/labels.js'
-import { workspaceOf } from '../runtime/workspace.js'
-import { studioWorkerPrompt } from '../runtime/prompts.js'
+import { workspaceOf } from './workspace.js'
+import { studioWorkerPrompt } from './prompts.js'
 import { systemNotice } from '../../../notices.js'
-import { appendHandoffProjection } from '../runtime/projection.js'
-import { handoffText } from '../runtime/handoff-text.js'
+import { appendHandoffProjection } from './projection.js'
+import { handoffText } from './handoff-text.js'
 import { historyBriefOf } from '../delivery/history-brief.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { humanLabelOf } from '../../../human-name.js'
@@ -173,14 +173,21 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
 
     // 执行官的工作副本里也放一份门禁上下文：交回时 gate 会按契约例子先自查，
     // 在还拿着代码的时候就能把输出改对，而不是等复核判红、再把活推回规划师。
-    for (const worker of assignees) {
+    // 上下文必须在交接写完之后、真正送出之前落盘：claim id 就是这一拍交接的 id。
+    const writeContext = (worker, assignment) => {
       const memberPath = room.worktrees?.[worker]
-      if (typeof memberPath !== 'string' || memberPath === '') continue
+      if (typeof memberPath !== 'string' || memberPath === '') return
       const claim = {
         files: allowedFilesFor({ room, stage, memberId: worker, root: memberPath }) ?? [],
+        dispatchId: assignment.id,
       }
       if (!writeGateContext({ path: memberPath, room, stageIndex: index, claim })) {
-        store.appendEvent(roomId, 'dispatch.context_unwritten', { stage: index, memberId: worker })
+        store.appendEvent(roomId, 'dispatch.context_unwritten', {
+          stage: index,
+          memberId: worker,
+          assignmentId: assignment.id,
+        })
+        throw new Error(`gate context could not be written for ${worker}`)
       }
     }
 
@@ -198,6 +205,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         parentAssignmentId: parentAssignment?.id ?? null,
         beat: handoffBeat,
         context: { clauseIds: clausesFor(worker) },
+        beforeSend: assignment => writeContext(worker, assignment),
       })
       appendHandoffProjection({
         store,
@@ -258,6 +266,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       beat: handoffBeat,
       context: { base: stageBase, parallel: true, clauseIds: clausesFor(worker) },
       privateRoom: true,
+      beforeSend: assignment => writeContext(worker, assignment),
     })))
     // 只 @ 真正收到任务的人：先送，再投影。
     const delivered = assignees.filter((worker, at) => settled[at].status === 'fulfilled')

@@ -91,7 +91,7 @@ test('derived fields cannot be written back onto the fact row', () => {
   assert.equal(store.readAssignment(assignment.id).status, undefined)
 })
 
-test('a late turn stays with the assignment that was active when it started', () => {
+test('a turn stays with the assignment whose claim id it carries', () => {
   const room = {
     id: 'room-1',
     members: [{ id: 'lead' }, { id: 'worker' }],
@@ -107,8 +107,13 @@ test('a late turn stays with the assignment that was active when it started', ()
     id: 'as-new', roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker',
     reason: 'rework', sentAt: 300, createdAt: 2, context: {},
   })
-  assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', 150).id, 'as-old')
-  assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', 350).id, 'as-new')
+  // 迟到回合靠自己的 claim id 归因，不靠开始时间的窗口。
+  assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', 'as-old').id, 'as-old')
+  assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', 'as-new').id, 'as-new')
+  // claim 指向别的成员或阶段：不认。
+  assert.equal(assignmentForTurn(store, 'room-1', 0, 'other', 'as-old'), null)
+  assert.equal(assignmentForTurn(store, 'room-1', 1, 'worker', 'as-old'), null)
+  // 没认领：只有唯一一条未收口交接时才归给它。
   assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', null).id, 'as-new')
 })
 

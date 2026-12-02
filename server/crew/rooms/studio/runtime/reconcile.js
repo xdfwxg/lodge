@@ -1,6 +1,6 @@
 import * as log from '../../../log.js'
 import { ROOM_STATE } from '../../../../../shared/states.js'
-import { workspaceOf } from '../runtime/workspace.js'
+import { workspaceOf } from './workspace.js'
 import { copyHealth, restoreCopy } from '../../../workspace/copies.js'
 
 // 对账器：只对结构事实——工作副本还在不在、能不能打开。

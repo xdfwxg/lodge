@@ -16,13 +16,19 @@ const examplesOf = outcome => (
 )
 
 // acceptance 传进来时（复核那一刻的检查结果），才带“平台判不了、要验收员亲手看”的标记。
-export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null }) => {
+export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null, review = false }) => {
   const results = Array.isArray(acceptance) ? acceptance : []
   const byId = new Map(results.map(item => [item.id, item]))
   return {
     stage: stageIndex,
+    ...(review === true ? { review: true } : {}),
     // 执行官的回合要读回：先认领下一步和打算改的文件，平台按这份清单校验。
-    ...(claim === null ? {} : { claim: { files: Array.isArray(claim.files) ? claim.files : [] } }),
+    ...(claim === null ? {} : {
+      claim: {
+        files: Array.isArray(claim.files) ? claim.files : [],
+        ...(typeof claim.dispatchId === 'string' && claim.dispatchId !== '' ? { dispatchId: claim.dispatchId } : {}),
+      },
+    }),
     requirements: coverageClausesOf({ room, stageIndex }).map(outcome => {
       const examples = examplesOf(outcome)
       return {
@@ -36,14 +42,14 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null 
 }
 
 // 写不进去不拦派发/复核：返回 false 由调用方记一笔，别静默。
-export const writeGateContext = ({ path, room, stageIndex, acceptance = [], claim = null }) => {
+export const writeGateContext = ({ path, room, stageIndex, acceptance = [], claim = null, review = false }) => {
   if (typeof path !== 'string' || path === '') return false
   try {
     const dir = join(path, '.crew')
     mkdirSync(dir, { recursive: true })
     // 新的派发就是新的一拍：旧的认领不能沿用到下一次。
     rmSync(join(dir, 'claim.json'), { force: true })
-    writeFileSync(join(dir, 'gate-context.json'), JSON.stringify(gateContextOf({ room, stageIndex, acceptance, claim })))
+    writeFileSync(join(dir, 'gate-context.json'), JSON.stringify(gateContextOf({ room, stageIndex, acceptance, claim, review })))
     return true
   } catch {
     return false

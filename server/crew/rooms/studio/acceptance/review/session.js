@@ -10,10 +10,6 @@ export const createReviewSession = ({ store, roomId, deliver }) => {
   const waiting = () => [...(round?.requests.values() ?? [])].filter(request => request.expired !== true)
   const isCurrent = target => round !== null && round === target
   const requestOf = memberId => round?.requests.get(memberId)
-  const clearTimers = request => {
-    clearTimeout(request.timer)
-    clearTimeout(request.reminder)
-  }
 
   // 一拍复核的终态：到时间，或者验收员交了无效判定。
   // 每位验收员各自收尾；最后一位收尾时把整轮为什么结束说清楚。
@@ -21,8 +17,7 @@ export const createReviewSession = ({ store, roomId, deliver }) => {
     if (request === undefined || request === null || request.expired === true) return false
     if (requestOf(request.verifier) !== request) return false
     request.expired = true
-    clearTimers(request)
-    // 超时也是这一拍复核的终态；否则它会一直挂在 sent，最后挡住交付。
+    // 收口也是这一拍复核的终态；否则它会一直挂在 sent，最后挡住交付。
     if (request.assignment !== null && request.assignment !== undefined &&
       isOpenAssignment(request.assignment) && request.assignment.sentAt != null) {
       closeAssignment(store, request.assignment.id, 'failed')
@@ -71,14 +66,12 @@ export const createReviewSession = ({ store, roomId, deliver }) => {
     isBusy: () => waiting().length > 0,
     begin: next => { round = next },
     end: () => { round = null },
-    clearTimers,
     expire,
     deliver: (request, text) => deliver(request, text),
     // 证据换了、或房间重新发起：旧回合的结论不再算数，连交接一起放下。
     dropRound: () => {
       if (round === null) return
-      for (const [memberId, request] of round.requests) {
-        clearTimers(request)
+      for (const memberId of round.requests.keys()) {
         stale.add(memberId)
       }
       round = null

@@ -9,6 +9,7 @@ export const GATE_SERVER_NAME = 'lodge_gate'
 export const GATE_TOOL_NAMES = Object.freeze({
   submit_verdict: 'verdict',
   submit_work: 'work',
+  claim_task: 'claim',
   submit_decision: 'planner',
   submit_plan: 'plan',
   ask_decision: 'ask',
@@ -162,9 +163,29 @@ export const workSubmissionOf = calls => {
       checks.push({ outcomeId, command })
       if (checks.length >= 50) break
     }
-    return { summary, files, outcomes, checks }
+    const claimId = String(input.claimId ?? '').trim()
+    return {
+      summary,
+      files,
+      outcomes,
+      checks,
+      ...(claimId === '' ? {} : { claimId }),
+    }
   }
   return null
+}
+
+// 认领的 claim id 是这一次派发的结构身份；回合里最先出现的那次认领就是归属。
+export const claimIdOf = calls => {
+  if (!Array.isArray(calls)) return ''
+  for (const call of calls) {
+    if (toolKind(call?.name) !== 'claim' || refused(call)) continue
+    const input = parseInput(call?.input)
+    if (input === null) continue
+    const claimId = String(input.claimId ?? '').trim()
+    if (claimId !== '') return claimId
+  }
+  return ''
 }
 
 // 规划师提交方案和队伍：保留最后一次 plan 调用的归一化结果和错误，平台再校验策略。

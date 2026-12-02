@@ -37,8 +37,8 @@ const applicationFiles = [
   'rooms/studio/runtime/result.js',
   'rooms/studio/delivery/integration.js',
   'rooms/studio/acceptance/review.js',
-  'rooms/studio/plan/stage.js',
-  'rooms/studio/plan/turn-state.js',
+  'rooms/studio/runtime/stage.js',
+  'rooms/studio/runtime/turn-state.js',
   'rooms/studio/runtime/workspace.js',
   'rooms/studio/delivery/delivery.js',
   'rooms/studio/acceptance/gates.js',
@@ -112,6 +112,17 @@ test('application modules depend on ports, not concrete adapters', () => {
   }
 })
 
+test('studio decision layers do not own timers or turn state', () => {
+  for (const dir of ['rooms/studio/plan', 'rooms/studio/acceptance']) {
+    for (const file of walk(dir)) {
+      if (!file.endsWith('.js') || file.endsWith('.test.js')) continue
+      const text = readFileSync(join(root, file), 'utf8')
+      assert.doesNotMatch(text, /\bsetTimeout\s*\(|\bsetInterval\s*\(/, `${file} owns a timer`)
+      assert.doesNotMatch(text, /createLiveTurns|createTurnState|entry\.turns/, `${file} owns turn state`)
+    }
+  }
+})
+
 test('the chat host stays inside the chat room', () => {
   for (const file of walk('rooms/studio')) {
     if (!file.endsWith('.js') || file.endsWith('.test.js')) continue
@@ -129,7 +140,7 @@ test('business files never resolve base names or addresses', () => {
     'rooms/studio/runtime/prompts.js',
     'rooms/studio/plan/start.js',
     'rooms/studio/acceptance/review.js',
-    'rooms/studio/plan/stage.js',
+    'rooms/studio/runtime/stage.js',
     'rooms/studio/runtime/turns.js',
     'rooms/chat/scheduler.js',
   ]

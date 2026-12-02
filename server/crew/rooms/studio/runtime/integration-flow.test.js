@@ -3,7 +3,7 @@ import test from 'node:test'
 import { rejectMeta, makeRoom, fakeStore } from './live-turn-fixtures.test.js'
 import { createHandoff } from '../delivery/handoff.js'
 import { createStageIntegrator } from '../delivery/integration.js'
-import { createStageStarter } from '../plan/stage.js'
+import { createStageStarter } from './stage.js'
 import { createLiveTurns } from './turns.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'
 

@@ -82,7 +82,6 @@ export const consumeVerdict = async ({
     const refused = Number(pending.gateRefusedNudges ?? 0)
     if (refused < 2) {
       pending.gateRefusedNudges = refused + 1
-      clearTimeout(pending.reminder)
       const clauses = coverageClausesOf({ room, stageIndex: pending.stage })
       void session.deliver(pending, verdictRetryPrompt({ clauses, refusals })).catch(() => {})
       return true
@@ -101,7 +100,6 @@ export const consumeVerdict = async ({
     const nudges = Number(pending.verdictNudges ?? 0)
     if (nudges < 2) {
       pending.verdictNudges = nudges + 1
-      clearTimeout(pending.reminder)
       const clauses = coverageClausesOf({ room, stageIndex: pending.stage })
       void session.deliver(pending, verdictRetryPrompt({ clauses })).catch(() => {})
       return true
@@ -140,7 +138,6 @@ export const consumeVerdict = async ({
     pending[attemptsKey] = attempts
     if (attempts <= 2) {
       pending[hit.flag] = true
-      clearTimeout(pending.reminder)
       void session.deliver(pending, hit.nudge).catch(() => {})
       return true
     }
@@ -149,7 +146,6 @@ export const consumeVerdict = async ({
   }
   const round = session.current()
   round.requests.delete(memberId)
-  session.clearTimers(pending)
   // 平台给过渲染图，就必须引用像素检查；看不到可以写 seen:false，但不能装作没这回事。
   const current = store.readRoom(roomId)
   const expected = (current?.previews ?? [])

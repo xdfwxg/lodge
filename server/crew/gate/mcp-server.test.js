@@ -427,12 +427,36 @@ test('ask_question carries exactly one question and refuses an empty one', () =>
   assert.equal(bad.result.isError, true)
 })
 
+test('a verdict submitted outside a review turn is refused', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-verdict-order-'))
+  mkdirSync(join(dir, '.crew'), { recursive: true })
+  writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
+    stage: 0,
+    claim: { files: ['a.txt'], dispatchId: 'as-1' },
+    requirements: [],
+  }))
+  const previous = process.cwd()
+  process.chdir(dir)
+  try {
+    const refused = handleMessage({
+      jsonrpc: '2.0', id: 89, method: 'tools/call',
+      params: { name: 'submit_verdict', arguments: { decision: '通过', reason: '看过了' } },
+    })
+    assert.equal(refused.result.isError, true)
+    assert.match(refused.result.content[0].text, /不是验收回合/)
+  } finally {
+    process.chdir(previous)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a PASS that misses a contract requirement is refused in the same turn', () => {
   // 复核上下文写在验收员自己的副本里；gate 当场核对，模型在同一个回合里补齐。
   const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-context-'))
   mkdirSync(join(dir, '.crew'), { recursive: true })
   writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
     stage: 0,
+    review: true,
     requirements: [{ id: 'space-to-dash', statement: '空格变成 -' }],
   }))
   const previous = process.cwd()
@@ -498,12 +522,12 @@ test('a scope request is taken as a shape; the platform decides who may have it'
   }
 })
 
-test('a dispatched executor must claim before submitting work', () => {
+test('a dispatched executor must claim with the dispatch claim id before submitting work', () => {
   const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-claim-'))
   mkdirSync(join(dir, '.crew'), { recursive: true })
   writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
     stage: 0,
-    claim: { files: ['a.txt'] },
+    claim: { files: ['a.txt'], dispatchId: 'as-1' },
     requirements: [],
   }))
   const previous = process.cwd()
@@ -518,20 +542,35 @@ test('a dispatched executor must claim before submitting work', () => {
 
     const outside = handleMessage({
       jsonrpc: '2.0', id: 902, method: 'tools/call',
-      params: { name: 'claim_task', arguments: { next: '改 b', files: ['b.txt'] } },
+      params: { name: 'claim_task', arguments: { next: '改 b', files: ['b.txt'], claimId: 'as-1' } },
     })
     assert.equal(outside.result.isError, true)
     assert.match(outside.result.content[0].text, /不在这一步的范围内/)
 
-    const claimed = handleMessage({
+    const wrong = handleMessage({
       jsonrpc: '2.0', id: 903, method: 'tools/call',
-      params: { name: 'claim_task', arguments: { next: '写 a.txt', files: ['a.txt'] } },
+      params: { name: 'claim_task', arguments: { next: '写 a.txt', files: ['a.txt'], claimId: 'as-other' } },
+    })
+    assert.equal(wrong.result.isError, true)
+    assert.match(wrong.result.content[0].text, /claimId 对不上/)
+
+    const claimed = handleMessage({
+      jsonrpc: '2.0', id: 904, method: 'tools/call',
+      params: { name: 'claim_task', arguments: { next: '写 a.txt', files: ['a.txt'], claimId: 'as-1' } },
     })
     assert.equal(claimed.result.structuredContent.kind, 'claim')
+    assert.equal(claimed.result.structuredContent.claimId, 'as-1')
+
+    const missing = handleMessage({
+      jsonrpc: '2.0', id: 905, method: 'tools/call',
+      params: { name: 'submit_work', arguments: { summary: '交回', files: ['a.txt'] } },
+    })
+    assert.equal(missing.result.isError, true)
+    assert.match(missing.result.content[0].text, /claimId/)
 
     const ok = handleMessage({
-      jsonrpc: '2.0', id: 904, method: 'tools/call',
-      params: { name: 'submit_work', arguments: { summary: '交回', files: ['a.txt'] } },
+      jsonrpc: '2.0', id: 906, method: 'tools/call',
+      params: { name: 'submit_work', arguments: { summary: '交回', files: ['a.txt'], claimId: 'as-1' } },
     })
     assert.equal(ok.result.structuredContent.kind, 'work')
   } finally {

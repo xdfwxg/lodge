@@ -7,7 +7,7 @@ import { rejectMeta, proofCall, makeRoom, fakeStore } from './live-turn-fixtures
 import { createHandoff } from '../delivery/handoff.js'
 import { createStageIntegrator } from '../delivery/integration.js'
 import { createReviewCoordinator } from '../acceptance/review.js'
-import { createStageStarter } from '../plan/stage.js'
+import { createStageStarter } from './stage.js'
 import { createLiveTurns } from './turns.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'
 import { DEFAULT_HUMAN_NAME } from '../../../../../shared/human-profile.js'

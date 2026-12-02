@@ -217,6 +217,12 @@ export const GATE_TOOLS = Object.freeze([
           items: { type: 'string', minLength: 1, maxLength: 40 },
           description: '这一步的契约要求 id 里，你这次做到的几条（工作包上写的 clauseIds）。',
         },
+        claimId: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 200,
+          description: '这一步的 claim id：用 lodge_gate_claim_task 返回的 claimId，或 .crew/gate-context.json 里的 claim.dispatchId。没有它，平台无法把结果绑到这次派发。',
+        },
       },
       required: ['summary', 'files'],
       additionalProperties: false,
@@ -224,7 +230,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'claim_task',
-    description: '开工前认领这一步：next 写你打算做的下一步，files 写你打算改的文件（只能在派发允许的范围内）。认领之后才能调用 submit_work；没有认领就交回会被当场拒绝。',
+    description: '开工前认领这一步：next 写你打算做的下一步，files 写你打算改的文件（只能在派发允许的范围内），claimId 用 .crew/gate-context.json 里的 claim.dispatchId。认领之后才能调用 submit_work；没有认领或 claimId 对不上会被当场拒绝。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -235,8 +241,14 @@ export const GATE_TOOLS = Object.freeze([
           maxItems: 50,
           items: { type: 'string', minLength: 1, maxLength: 400 },
         },
+        claimId: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 200,
+          description: '这一步的 claim id：.crew/gate-context.json 里的 claim.dispatchId。',
+        },
       },
-      required: ['next', 'files'],
+      required: ['next', 'files', 'claimId'],
       additionalProperties: false,
     },
   },
@@ -582,6 +594,11 @@ const callTool = (id, params) => {
     if (context?.claim === undefined || context?.claim === null) {
       return toolFailure(id, '这一步不需要认领：规划和验收直接交判定或结果。')
     }
+    const dispatchId = typeof context.claim.dispatchId === 'string' ? context.claim.dispatchId.trim() : ''
+    const claimId = String(args.claimId ?? '').trim()
+    if (dispatchId !== '' && claimId !== dispatchId) {
+      return toolFailure(id, `claimId 对不上这一次派发；用 .crew/gate-context.json 里的 claim.dispatchId：${dispatchId}`)
+    }
     const next = String(args.next ?? '').trim()
     if (next === '') return toolFailure(id, '缺少 next：写你打算做的下一步。')
     const raw = Array.isArray(args.files) ? args.files : []
@@ -596,6 +613,8 @@ const callTool = (id, params) => {
     try {
       mkdirSync(join(process.cwd(), '.crew'), { recursive: true })
       writeFileSync(claimFileOf(), JSON.stringify({
+        claimId: claimId === '' ? dispatchId : claimId,
+        dispatchId: dispatchId === '' ? null : dispatchId,
         stage: context.stage,
         next: next.slice(0, 500),
         files,
@@ -607,6 +626,7 @@ const callTool = (id, params) => {
     return toolOk(id, `已认领第 ${Number(context.stage) + 1} 步：${next.slice(0, 80)}`, {
       ok: true,
       kind: 'claim',
+      claimId: claimId === '' ? dispatchId : claimId,
       stage: context.stage,
       files,
     })
@@ -631,8 +651,17 @@ const callTool = (id, params) => {
       if (claim === null || Number(claim.stage) !== Number(context.stage)) {
         return toolFailure(id, '先调用 lodge_gate_claim_task：next 写你打算做的下一步，files 写打算改的文件；认领之后才能 submit_work。')
       }
+      const dispatchId = typeof context.claim.dispatchId === 'string' ? context.claim.dispatchId.trim() : ''
+      const claimId = String(args.claimId ?? '').trim()
+      if (dispatchId !== '' && (claimId === '' || claimId !== dispatchId || claim.claimId !== dispatchId)) {
+        return toolFailure(id, `submit_work 要带上这一次派发的 claimId：${dispatchId}`)
+      }
     }
-    return toolOk(id, `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}`, { ok: true, kind: 'work' })
+    return toolOk(id, `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}`, {
+      ok: true,
+      kind: 'work',
+      claimId: String(args.claimId ?? '').trim() || null,
+    })
   }
   // 扩包申请：只收形状；放不放行由平台看“是不是别人的包”再定。
   if (name === 'request_scope') {
@@ -645,6 +674,10 @@ const callTool = (id, params) => {
   const reason = String(args.reason ?? args.note ?? '').trim()
   if (reason === '') return toolFailure(id, '缺少 reason：请用一句话说明判定依据。')
   if (name === 'submit_verdict') {
+    const reviewContext = gateContextOf()
+    if (reviewContext !== null && reviewContext.review !== true) {
+      return toolFailure(id, '这一步不是验收回合；判定只能在复核里提交。')
+    }
     // 判定规则只有一份（shared/judgment.js）：工具收下的，业务也一定收下。
     // 这里只多做一件工具特有的事：按 .crew/gate-context.json 核对契约要求有没有被覆盖。
     const error = verdictInputError(args)

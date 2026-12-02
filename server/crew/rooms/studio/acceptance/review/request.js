@@ -3,7 +3,6 @@ import * as log from '../../../../log.js'
 import { appendHandoffProjection } from '../../runtime/projection.js'
 import { handoffText } from '../../runtime/handoff-text.js'
 import { reject } from '../../../../result.js'
-import { REVIEW_REMINDER } from '../../runtime/turn-utils.js'
 import { JUDGMENT_VERSION, LIMITS, validateJudgment, verdictPassed } from '../../../../../../shared/judgment.js'
 import { beginWriteGuard } from '../../../../workspace/guard.js'
 import { applyProbePatch } from '../../delivery/probe-patch.js'
@@ -28,7 +27,7 @@ import { activeDispatchAssignments } from '../../../../assignments.js'
 import { memberDisplayName } from '../../../../members/labels.js'
 import { REVIEW_STATE } from '../../../../../../shared/states.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../../shared/studio-commands.js'
-import { REVIEW_REMINDER_PROMPT, verifierPromptOf } from '../review-prompts.js'
+import { verifierPromptOf } from '../review-prompts.js'
 import { systemNotice } from '../../../../notices.js'
 import { claimsOf } from '../claims.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
@@ -431,7 +430,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     try {
       const copyRoot = room.worktrees?.[verifier] ?? room.repoPath
       // 每条要求都带上“平台判得了吗”：判得了的不用验收员逐条复述，判不了的才要他写。
-      if (!writeGateContext({ path: copyRoot, room, stageIndex, acceptance })) {
+      if (!writeGateContext({ path: copyRoot, room, stageIndex, acceptance, review: true })) {
         throw new Error('gate-context 写不进去')
       }
     } catch (error) {
@@ -512,13 +511,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       acceptance,
       privateRoom: blind,
       requestedAt: Date.now(),
-      reminder: null,
     }
     nextRound.requests.set(verifier, request)
-    request.reminder = setTimeout(() => {
-      if (!session.isCurrent(nextRound) || session.requestOf(verifier) !== request) return
-      void session.deliver(request, REVIEW_REMINDER_PROMPT).catch(() => {})
-    }, REVIEW_REMINDER).unref()
     const source = evidenceView(messages).forStage(stageIndex, { kind: 'turn' })?.authorId
     const parent = activeDispatchAssignments(store, roomId, stageIndex)
       .filter(item => item.toMemberId === (source ?? evidence.authorId))
@@ -544,7 +538,6 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         beat: reviewBeatOf({ evidenceId: evidence.id, verifier, retried: alreadyRetried, amendedAt: Number(room?.contractAmendedAt ?? 0) }),
       })
     } catch (error) {
-      session.clearTimers(request)
       nextRound.requests.delete(verifier)
       failures.push(`${verifierName}: ${error?.message ?? error}`)
       store.appendMessage(roomId, {

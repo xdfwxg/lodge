@@ -86,19 +86,18 @@ export const activeDispatchAssignments = (store, roomId, stageIndex) => (
   assignmentsForStage(store, roomId, stageIndex).filter(isWorkAssignment)
 )
 
-export const assignmentForTurn = (store, roomId, stageIndex, memberId, startedAt = null) => {
+export const assignmentForTurn = (store, roomId, stageIndex, memberId, claimId = null) => {
   const list = activeDispatchAssignments(store, roomId, stageIndex)
     .filter(item => item.toMemberId === memberId)
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
-  // 回合归属只看时间窗：回执和证据里已经有 turnId，交接不再记第二份。
-  // 迟到回合按“开始时哪次交接在场”归因；拿不到开始时间才退回唯一一条未收口交接。
-  if (Number.isFinite(startedAt)) {
-    const active = list
-      .filter(item => Number.isFinite(item.sentAt) && item.sentAt <= startedAt)
-      .filter(item => !Number.isFinite(item.closedAt) || startedAt <= item.closedAt)
-      .sort((a, b) => (b.sentAt ?? 0) - (a.sentAt ?? 0))
-    if (active.length > 0) return active[0]
+  // 归属只看这一次回合自己认领的 claim id；迟到回合也认它，不再按时间窗猜。
+  if (typeof claimId === 'string' && claimId !== '') {
+    const claimed = store.readAssignment(claimId, roomId)
+    if (claimed === null || !isWorkAssignment(claimed)) return null
+    if (Number(claimed.stageIndex) !== Number(stageIndex) || claimed.toMemberId !== memberId) return null
+    return claimed
   }
+  // 没认领就交回的回合没有结构身份；只有唯一一条未收口交接时才归给它。
   const open = list.filter(item => isOpenAssignment(item) && item.sentAt != null)
   return open.length === 1 ? open[0] : null
 }

@@ -34,8 +34,6 @@ export const tail = (text, limit) => {
   return value.length > limit ? `…\n${value.slice(-limit)}` : value
 }
 
-// 复核提醒：验收员还没有结论时，在它自己的线程里催一次；只催，不判停、不判死。
-export const REVIEW_REMINDER = 2 * 60_000
 
 // 结果和边界都从这个回合真正干活的成员副本里取，不能拿房间的集成目录顶替。
 // 写边界（交回时）和看门人（回合中）读同一份，避免两处各写一个“谁在哪”。

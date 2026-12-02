@@ -3,8 +3,18 @@ import test, { mock } from 'node:test'
 import { proofCall, makeRoom, fakeStore } from './live-turn-fixtures.test.js'
 import { createReviewCoordinator } from '../acceptance/review.js'
 import { createLiveTurns } from './turns.js'
-import { createTurnState } from '../plan/turn-state.js'
+import { createTurnState } from './turn-state.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'
+
+const claim = (turns, turnId, claimId) => turns.trackTool({
+  kind: 'activity',
+  turnId,
+  tool: {
+    id: `claim-${turnId}`,
+    name: 'mcp__lodge_gate__claim_task',
+    input: JSON.stringify({ claimId, next: '下一步', files: ['a.txt'] }),
+  },
+})
 
 test('a plan that never lands leaves the room waiting visibly, not "running"', async () => {
   const room = makeRoom({
@@ -402,6 +412,7 @@ test('a turn that lands on a closed assignment leaves a late-terminal diagnostic
     commands: { run: async () => ({}) },
     files: { exists: () => false, read: () => Buffer.from('') },
   })
+  claim(turns, 't-old', 'as-done')
   await turns.captureTurn({ turnId: 't-old', at: 1500, durationMs: 1000, reply: '旧回合结果', toolCalls: 0 }, 'bot-exec')
   assert.ok(store.events.some(event => (
     event.type === 'turn.late_terminal' &&
@@ -500,6 +511,7 @@ test('a supplement turn on a delivered assignment gets its own reminder', async 
     commands: { run: async () => ({}) },
     files: { exists: () => false, read: () => Buffer.from('') },
   })
+  claim(turns, 't-sup-1', 'as-1')
   await turns.captureTurn({ reply: '补了证明，忘了交', turnId: 't-sup-1', toolCalls: 9, stopReason: 'incomplete', at: Date.now(), durationMs: 1000 }, 'bot-exec')
   assert.equal(typeof store.readAssignment('as-1').submittedAt, 'number')
   assert.ok(sent.some(item => item.memberId === 'executor' && /submit_work/.test(item.prompt)))
@@ -533,6 +545,7 @@ test('a supplement turn that still does not submit marks the delivery stalled', 
     commands: { run: async () => ({}) },
     files: { exists: () => false, read: () => Buffer.from('') },
   })
+  claim(turns, 't-sup-2', 'as-1')
   await turns.captureTurn({ reply: '还是没交', turnId: 't-sup-2', toolCalls: 9, stopReason: 'incomplete', at: Date.now(), durationMs: 1000 }, 'bot-exec')
   // 交付还在，不能把它判死；但这一步已经没人推，要亮卡。
   assert.equal(typeof store.readAssignment('as-1').submittedAt, 'number')

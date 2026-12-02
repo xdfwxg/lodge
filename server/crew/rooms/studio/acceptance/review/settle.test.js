@@ -17,7 +17,6 @@ const room = overrides => makeRoom({
 const sessionOf = round => ({
   current: () => round,
   waiting: () => [],
-  clearTimers: () => {},
   end: () => {},
 })
 

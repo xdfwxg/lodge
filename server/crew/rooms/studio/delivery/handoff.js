@@ -57,6 +57,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     parentAssignmentId = null,
     privateRoom = false,
     beat = null,
+    beforeSend = null,
   }) => {
     const current = store.readRoom(roomId) ?? room
     const body = String(prompt ?? '').trim()
@@ -135,6 +136,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         reason,
       })
     }
+    if (typeof beforeSend === 'function') await beforeSend(assignment)
     try {
       await sendToMember(to, body, {
         intent: reason === 'review' ? 'review' : 'handoff',

@@ -16,9 +16,9 @@ const SPEND_POINT = /\blive\.(send|sendToMember|startChat|continueChat|startStag
 const SPEND = new Map([
   ['server/crew/actions/room/round.js', { boundary: true, gate: 'server/crew/actions/room/round.js', reason: '用户发消息、拍板' }],
   ['server/crew/rooms/chat/service.js', { boundary: true, gate: 'server/crew/rooms/chat/service.js', reason: '聊天室开下一轮、恢复' }],
-  ['server/crew/rooms/studio/plan/start.js', { boundary: true, gate: 'server/crew/rooms/studio/plan/stage.js', reason: '开阶段' }],
-  ['server/crew/rooms/studio/plan/service-stages.js', { boundary: true, gate: 'server/crew/rooms/studio/plan/stage.js', reason: '开下一阶段、重试、重做' }],
-  ['server/crew/rooms/studio/plan/apply-plan.js', { boundary: true, gate: 'server/crew/rooms/studio/plan/stage.js', reason: '方案落地后开第一步' }],
+  ['server/crew/rooms/studio/plan/start.js', { boundary: true, gate: 'server/crew/rooms/studio/runtime/stage.js', reason: '开阶段' }],
+  ['server/crew/rooms/studio/plan/service-stages.js', { boundary: true, gate: 'server/crew/rooms/studio/runtime/stage.js', reason: '开下一阶段、重试、重做' }],
+  ['server/crew/rooms/studio/plan/apply-plan.js', { boundary: true, gate: 'server/crew/rooms/studio/runtime/stage.js', reason: '方案落地后开第一步' }],
   ['server/crew/rooms/chat/kind.js', { boundary: false, reason: '建房的第一轮：额度是新的' }],
   ['server/crew/rooms/chat/scheduler.js', { boundary: false, reason: '一轮内的主持和发言者：开轮时已经拦过' }],
   ['server/crew/actions/room/run.js', { boundary: false, reason: '确认、回答卡片是接回已经计费的回合；复核是收尾' }],

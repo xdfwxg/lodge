@@ -379,7 +379,7 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 
 ### 目标态
 
-- 房间是纯 reducer：`事实 → 状态 + 要发的消息`，由事实事件触发；没有定时器，没有回合对象。
+- 房间的读取是纯投影：`事实 → 状态 + 要发的消息`；回合状态、计时器和发送动作在 `runtime/` 适配层。`plan/`、`acceptance/` 不再持有回合对象或定时器。
 - 存活判断全系统一个时钟：监督者的“心跳断了没有”；其余全部事件驱动。资源预算另算，不参与判活。
 - 协议只有四种核心动作：`dispatch / claim / submit / verdict`（`submit` 含 plan 与 work）；非法顺序在门禁被拒，不靠房间兜。`request_scope / ask_decision / amend_acceptance` 是边界与合同修订，不在运行序列。
 - assignment 表不再承担调度；claim 就是工作记录。
@@ -403,12 +403,12 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 - `stop.js` 只回答“业务上该不该停”；存活与终止归监督面。
 - `state-guard` 的 stuck 判定已删；结构不变量保留。
 
-**阶段 2：收成 reducer（1–2 周）**
+**阶段 2：收成 reducer（2026-12-03 完成）**
 
-- 按「目标态」落地：房间收成纯 reducer，动作声明式，执行在薄适配层。
-- 协议收窄成四种核心动作；边界与合同修订不进运行序列；非法顺序在门禁拒绝。
-- `claim_task` 的上下文带 `dispatch` / 义务 id；`submit_work` 绑定 claim id，归属不再用时间窗。
-- 删 assignment 表的调度语义（lease、回合时间窗、重派）；表本身之后单独一期再评估删除。
+- 房间侧只留投影和策略：`work-state` / `obligations` 是纯读法；回合状态、计时器和发送动作在 `runtime/` 适配层。`stage`、`reconcile`、`auto-accept`、`turn-state` 已移入 `runtime/`。
+- 协议收窄：执行官先 `claim_task` 再 `submit_work`，`submit_verdict` 只在带 `review: true` 的复核上下文里可用；`request_scope` / `ask_decision` / `amend_acceptance` 是边界与合同修订，不进运行序列。
+- `claim_task` 的上下文带 `dispatchId`（就是这一拍 Assignment id）；`submit_work` 必须带同一个 claim id。回合归属只认 claim id，不再用开始时间窗。
+- assignment 表只剩交接事实（谁、哪一步、什么时候发/交/关）；租约、回合时间窗和重派都已删除。表本身之后单独一期再评估删除。
 
 ### 要删 / 要留
 

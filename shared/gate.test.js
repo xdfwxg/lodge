@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { amendAcceptanceOf, gateRefusalsOf, gateSubmissionOf, isGateToolName, rewindRequestOf, resumeRequestOf, stopRequestOf, workSubmissionOf } from './gate.js'
+import { amendAcceptanceOf, claimIdOf, gateRefusalsOf, gateSubmissionOf, isGateToolName, rewindRequestOf, resumeRequestOf, stopRequestOf, workSubmissionOf } from './gate.js'
 import { judgmentFromGate } from './judgment.js'
 
 const verdict = overrides => ({
@@ -35,6 +35,22 @@ test('a work submission is the last valid submit_work call, and only that', () =
   assert.equal(workSubmissionOf([{ name: 'mcp__lodge_gate__submit_work', input: '{"summary":"x","files":[]}' }]), null)
   assert.equal(workSubmissionOf([{ name: 'mcp__lodge_gate__submit_work', input: '{"summary":"  ","files":["a"]}' }]), null)
   assert.equal(workSubmissionOf([]), null)
+})
+
+test('the claim id travels with the claim and the work submission', () => {
+  const claim = {
+    name: 'mcp__lodge_gate__claim_task',
+    input: '{"claimId":"as-1","next":"写文件","files":["a.txt"]}',
+  }
+  const work = {
+    name: 'mcp__lodge_gate__submit_work',
+    input: '{"claimId":"as-1","summary":"交了","files":["a.txt"]}',
+  }
+  assert.equal(claimIdOf([claim]), 'as-1')
+  assert.equal(workSubmissionOf([work]).claimId, 'as-1')
+  // 认领没带 id、或被拒：没有归属身份。
+  assert.equal(claimIdOf([{ name: 'mcp__lodge_gate__claim_task', input: '{"next":"x","files":["a"]}' }]), '')
+  assert.equal(claimIdOf([{ ...claim, ok: false }]), '')
 })
 
 test('a long check command is stored exactly as submitted, not cut', () => {

@@ -7,7 +7,7 @@ import { closureToolsOf, receiptIssueOf } from '../../../../../shared/turn-recei
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { OPEN_ROUND_STATUSES, PAUSE_REASON, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 import { assignmentPhaseOf, closeAssignment, isClosedAssignment, isOpenAssignment, isSubmittedAssignment } from '../../../assignments.js'
-import { askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
+import { askDecisionOf, askQuestionOf, claimIdOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf, workSubmissionOf } from '../../../../../shared/gate.js'
 import {
   activeDispatchAssignments as activeDispatch,
   assignmentForTurn,
@@ -167,9 +167,11 @@ export const createTurnCapture = ({
     const startedAt = Number.isFinite(turn?.at) && Number.isFinite(turn?.durationMs)
       ? turn.at - turn.durationMs
       : null
+    // 归属认这一回合自己写下的 claim id：先看认领，再看交回；迟到回合也不会串到新一拍。
+    const claimId = claimIdOf(calls) || workSubmissionOf(calls)?.claimId || ''
     const assignment = memberId === null || room === null
       ? null
-      : assignmentForTurn(store, roomId, stageIndex, memberId, startedAt)
+      : assignmentForTurn(store, roomId, stageIndex, memberId, claimId)
     // 归因失败和迟到回合都只留诊断，不改变实际归属。
     if (role === 'worker' && assignment === null) {
       store.appendEvent(roomId, 'turn.unattributed', {

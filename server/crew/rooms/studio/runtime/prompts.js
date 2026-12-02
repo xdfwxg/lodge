@@ -86,7 +86,7 @@ export const studioWorkerPrompt = ({
     ...(packageClauses.length === 0
       ? []
       : [`你这个包负责的契约要求：${packageClauses.map(id => `[${sanitizeUntrusted(id, 40)}]`).join('、')}。这些要求由验收员逐条核，你只需要把东西做出来、并给出能重跑的检查。`]),
-    '动手前先调用 lodge_gate_claim_task 认领这一步：next 写你打算做的下一步，files 写打算改的文件（只能在派的包里）；没有认领，submit_work 会被拒。',
+    '开工前先读工作区里的 .crew/gate-context.json：claim.dispatchId 就是这一拍的 claimId。调用 lodge_gate_claim_task 时带上 claimId，next 写你打算做的下一步，files 写打算改的文件（只能在派的包里）；交回时 lodge_gate_submit_work 也带上同一个 claimId。没有认领或 claimId 对不上，submit_work 会被拒。',
     `交付时写 \`${proofFile}\`：\`{"entry":"一条能重跑的命令"}\`，需要的话再给 \`"steps":["另外几条命令"]\`。平台会在干净副本里原样执行；跑绿就算可重跑，跑红就不算。证明只说明交付能重跑，不负责对账契约要求。辅助脚本必须放进交付的仓库（例如 tools/），不要用 .lodge/、临时目录或工作区外的文件——干净副本里没有它们。`,
     preserve
       ? '这一步要保持原有行为：证明在改动前后都应该通过，不能为了让它变红而改坏旧行为。'

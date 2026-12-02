@@ -75,7 +75,6 @@ export const settleReview = ({
   }
 
   for (const [remainingMember, request] of round.requests) {
-    session.clearTimers(request)
     // 这一轮已经不需要它的意见了：交接也要一起收口。
     // 只清定时器会把复核交接永远留在进行中，整轮到最后一格也结不了。
     if (remainingMember !== pending.verifier && request.assignment?.id !== undefined && request.assignment?.id !== null) {

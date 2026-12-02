@@ -25,7 +25,7 @@ test('studio modules do not read room.chat', () => {
   for (const file of [
     'rooms/studio/runtime/runtime.js',
     'rooms/studio/runtime/prompts.js',
-    'rooms/studio/plan/stage.js',
+    'rooms/studio/runtime/stage.js',
     'rooms/studio/acceptance/review.js',
     'rooms/studio/runtime/turns.js',
     'rooms/studio/delivery/delivery.js',
@@ -89,7 +89,7 @@ test('static discipline lives in member souls, not per-turn prompts', () => {
   for (const file of [
     'rooms/studio/runtime/prompts.js',
     'rooms/studio/acceptance/review.js',
-    'rooms/studio/plan/stage.js',
+    'rooms/studio/runtime/stage.js',
     'rooms/create/input.js',
   ]) {
     assert.doesNotMatch(read(file), /workContract|modeGuidance/, `${file} repeats static discipline`)
