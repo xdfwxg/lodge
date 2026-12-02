@@ -155,7 +155,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     }
     closeAssignment(store, assignment.id, 'failed', {
       resultText: '长时间没有进展，已停止。',
-      flags: { ...(assignment.flags ?? {}), timedOut: true, leaseExpired: true },
+      flags: { ...(assignment.flags ?? {}), timedOut: true },
     })
     interrupt?.(assignment.toMemberId)
     store.appendEvent(roomId, 'assignment.timed_out', {

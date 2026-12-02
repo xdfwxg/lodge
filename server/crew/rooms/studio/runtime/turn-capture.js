@@ -272,9 +272,7 @@ export const createTurnCapture = ({
       if (pausedRoom?.state === ROOM_STATE.paused && pausedRoom?.pauseReason === PAUSE_REASON.user) {
         writeTurn('paused', { stopReason })
         store.appendEvent(roomId, 'turn.paused', { turnId, memberId, stage: stageIndex })
-        if (assignment !== null && isOpenAssignment(assignment)) {
-          updateAssignment(store, assignment.id, { flags: { ...(assignment.flags ?? {}), paused: true } })
-        }
+        // 暂停是房间的事实；交接保持 open，没有额外的 flag 要写。
         emit?.('room', pausedRoom)
         return
       }
