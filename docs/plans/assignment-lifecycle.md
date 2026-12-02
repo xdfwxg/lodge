@@ -206,7 +206,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 **已完成**：`server/crew/obligations.js` 把“谁、什么动作、什么时候到期、被谁认领”收成一份纯投影；`workStateOf` 只负责把人/回合/义务映射成 phase。人等待的义务没有 `dueAt`；只有回合（在跑的 turn、忙碌成员）能认领。`REVIEW_START_TIMEOUT` 仍是政策常数，drop 交窗口仍由 `lostAssignmentOf` 判定。6 条义务测试 + 原 18 条真值表全过，行为不变。
 
-**已完成（2026-12-02）**：借 Claude Code / Codex 的循环，执行官交回后平台先跑自己的证明；红/缺/格式错直接交回同一位执行官一次（带命令、退出码、输出尾部），不进入复核；预算用完才按原路复核。
+**已完成（2026-12-02）**：开工前执行官必须 `claim_task`（下一步 + 打算改的文件，按派发范围校验），否则 `submit_work` 被拒；交回后平台先跑自己的证明；红/缺/格式错直接交回同一位执行官一次（带命令、退出码、输出尾部），不进入复核；预算用完才按原路复核。
 
 **还没做**：obligation 表、`closeAndOpen` 同事务不变量、非回合 actor 的认领方式。
 
