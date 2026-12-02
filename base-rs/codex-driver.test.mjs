@@ -191,7 +191,12 @@ try {
   await waitSince(from, list => list.some(message => message.kind === 'text' && String(message.text).startsWith('args:')), 'command shape')
   const args = JSON.parse(String((await messages()).slice(from).find(message => String(message.text ?? '').startsWith('args:')).text).slice(5))
   assert.equal(args.model, 'deepseek-chat')
-  assert.equal(args.sandbox, 'danger-full-access', 'the base sandbox is the boundary; codex must not nest its own')
+  // 基座有沙箱时它才是边界，codex 不再套自己的；没有基座沙箱（如 Linux CI）时，codex 用自己的只读档。
+  assert.equal(
+    args.sandbox,
+    process.platform === 'darwin' ? 'danger-full-access' : 'read-only',
+    'codex nests its own sandbox only when the base provides none',
+  )
 
   assert.equal(args.json, true, 'events are JSONL')
   assert.equal(args.skipGitRepoCheck, true)
