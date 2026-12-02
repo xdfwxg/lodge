@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  decideAlignAutoConfirm,
+  decideBootstrap,
+  decideControlAction,
+  decideExampleRequestion,
+  decidePlannerIntent,
+  decideSignoffAutoConfirm,
+} from './planner-command-decision.js'
+
+const call = (name, input = {}) => ({ name: `mcp__lodge_gate__${name}`, input: JSON.stringify(input) })
+const noCall = null
+
+test('a lead control call runs before anything else and only when wired', () => {
+  const resume = call('resume_round')
+  assert.deepEqual(decideControlAction({ leadTurn: true, calls: [resume], available: { resume: true } }).action, 'resume')
+  assert.equal(decideControlAction({ leadTurn: true, calls: [resume], available: {} }).action, 'none')
+  assert.equal(decideControlAction({ leadTurn: false, calls: [resume], available: { resume: true } }).action, 'none')
+
+  const stop = call('stop_round', { reason: '不值得继续' })
+  assert.equal(decideControlAction({ leadTurn: true, calls: [stop], available: { stop: true } }).action, 'stop')
+
+  const rewind = call('rewind_stage', { stage: 2, note: '重做第二步' })
+  const decision = decideControlAction({ leadTurn: true, calls: [rewind], available: { rewind: true } })
+  assert.equal(decision.action, 'rewind')
+  assert.deepEqual(decision.request, { stage: 1, note: '重做第二步' })
+})
+
+test('planner intents follow the priority order and stop on a closed round', () => {
+  assert.equal(decidePlannerIntent({ roundOpen: false }).action, 'closed')
+  assert.equal(decidePlannerIntent({ role: 'worker', isLead: false }).action, 'none')
+
+  const amend = decidePlannerIntent({
+    role: 'lead',
+    isLead: true,
+    calls: [call('amend_acceptance', { outcomeId: 'o1', kind: 'judgment', why: '人看' })],
+    amendAvailable: true,
+    planAvailable: true,
+  })
+  assert.equal(amend.action, 'amend')
+
+  const plan = decidePlannerIntent({
+    role: 'lead',
+    isLead: true,
+    calls: [{ name: 'mcp__lodge_gate__submit_plan', input: '{' }],
+    planAvailable: true,
+  })
+  assert.equal(plan.action, 'plan')
+
+  const question = decidePlannerIntent({
+    role: 'lead',
+    isLead: true,
+    calls: [call('ask_question', { question: '用哪个字体？' })],
+    decisionContext: { at: 1 },
+  })
+  assert.equal(question.action, 'question')
+  assert.equal(question.question.text, '用哪个字体？')
+})
+
+test('bootstrap nags once, then settles; an open question or an executor stops it', () => {
+  const room = overrides => ({
+    members: [{ id: 'planner', role: 'lead' }],
+    workRound: { plan: null },
+    openQuestion: null,
+    pendingDecision: null,
+    ...overrides,
+  })
+  assert.deepEqual(decideBootstrap({ room: room(), isLead: true }), { action: 'nudge' })
+  assert.deepEqual(decideBootstrap({ room: room(), isLead: true, notified: true }), { action: 'settle' })
+  assert.deepEqual(decideBootstrap({ room: room({ members: [{ id: 'planner', role: 'lead' }, { id: 'w', role: 'executor' }] }), isLead: true }), { action: 'none' })
+  assert.deepEqual(decideBootstrap({ room: room({ openQuestion: '选哪个？' }), isLead: true }), { action: 'none' })
+  assert.deepEqual(decideBootstrap({ room: room(), isLead: false }), { action: 'none' })
+})
+
+test('alignment auto-confirms only for a spoken planner with a crew', () => {
+  const room = overrides => ({
+    stages: [{ kind: 'decision', spine: true, title: '目标对齐', state: 'active' }],
+    members: [{ id: 'planner', role: 'lead' }, { id: 'w', role: 'executor' }],
+    workRound: { status: 'active' },
+    openQuestion: null,
+    ...overrides,
+  })
+  assert.equal(decideAlignAutoConfirm({ room: room(), isLead: true, turn: { reply: '对齐完了' } }), true)
+  assert.equal(decideAlignAutoConfirm({ room: room(), isLead: true, turn: { reply: '  ' } }), false)
+  assert.equal(decideAlignAutoConfirm({ room: room({ openQuestion: '还在问' }), isLead: true, turn: { reply: '好' } }), false)
+  assert.equal(decideAlignAutoConfirm({ room: room(), isLead: false, turn: { reply: '对齐完了' } }), false)
+})
+
+test('signoff auto-confirms only after a passed verdict with no later work stage', () => {
+  const room = overrides => ({
+    stages: [{ title: '实现', state: 'active' }],
+    ...overrides,
+  })
+  const passed = [{ seq: 5, kind: 'verdict', meta: { stage: 0, pass: true } }]
+  const rejected = [{ seq: 5, kind: 'verdict', meta: { stage: 0, pass: false } }]
+  assert.equal(decideSignoffAutoConfirm({ room: room(), isLead: true, messages: passed, stageIndex: 0 }), true)
+  assert.equal(decideSignoffAutoConfirm({ room: room(), isLead: true, messages: rejected, stageIndex: 0 }), false)
+  assert.equal(decideSignoffAutoConfirm({ room: room(), isLead: false, messages: passed, stageIndex: 0 }), false)
+  assert.equal(decideSignoffAutoConfirm({
+    room: room({ stages: [{ title: '实现', state: 'active' }, { title: '收尾', state: 'pending' }] }),
+    isLead: true,
+    messages: passed,
+    stageIndex: 0,
+  }), false)
+})
+
+test('a planner asking for output the platform already routed is re-asked once', () => {
+  const routed = { seq: 1, meta: { kind: 'example_routed', stage: 0 } }
+  assert.deepEqual(decideExampleRequestion({ messages: [routed], stageIndex: 0 }), { requestion: true })
+  assert.deepEqual(decideExampleRequestion({
+    messages: [routed, { seq: 2, meta: { kind: 'example_requestioned', stage: 0 } }],
+    stageIndex: 0,
+  }), { requestion: false })
+  assert.deepEqual(decideExampleRequestion({ messages: [], stageIndex: 0 }), { requestion: false })
+  assert.deepEqual(decideExampleRequestion({ messages: [routed], stageIndex: 1 }), { requestion: false })
+})

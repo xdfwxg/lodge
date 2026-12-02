@@ -9,7 +9,12 @@ import { redactSecrets } from '../../../../../shared/secrets.js'
 import { closeAssignment } from '../../../assignments.js'
 import { dispatchOf } from '../../../assignment-projections.js'
 import { runProof } from './proof-runner.js'
-import { CONFLICT_REPAIR_LIMIT } from './conflict-repair.js'
+import {
+  decideAcceptHead,
+  decideConflictOutcome,
+  decideIntegrateStart,
+  decideSettleWorker,
+} from '../plan/integration-decision.js'
 
 export const createStageIntegrator = ({ store, roomId, emit, markProgress, requestReview, repair = null }) => {
   let chain = Promise.resolve()
@@ -34,14 +39,10 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
     if (assignment === undefined) return null
     if (failed) closeAssignment(store, assignment.id, 'failed')
     store.appendEvent(roomId, failed ? 'stage.member_failed' : 'stage.member_done', { stage: assignment.stageIndex, member, turnId })
-    const dispatch = dispatchOf(store, roomId, assignment.stageIndex)
-    if (dispatch === null || dispatch.pending.length > 0) return null
-    return {
-      stageIndex: assignment.stageIndex,
-      workers: [...dispatch.workers],
-      base: dispatch.base,
-      failed: [...dispatch.failed],
-    }
+    return decideSettleWorker({
+      assignment,
+      dispatch: dispatchOf(store, roomId, assignment.stageIndex),
+    })
   }
 
   const clearBlocked = stageIndex => {
@@ -61,10 +62,6 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
   const acceptHead = async ({ room, stageIndex, head, workers, base, merged = [], turnId = '', alreadyReviewed = false }) => {
     const integration = room.repoPath
     const stage = room.stages?.[stageIndex]
-    if (typeof head !== 'string' || head === '') {
-      systemNotice({ store, roomId, text: '合并结果没有留下提交；待处理。' })
-      return
-    }
     // 回合采集已经送过审时不再写第二份证据，否则验收员会收到两次复核请求。
     // 同一个 head 已经有结果时也一样：单执行官的回合采集先落了结果，集成又跑了一遍，
     // 房间里就会出现两条一模一样的“结果好了，请复核”。
@@ -75,7 +72,17 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
       message.meta?.head === head &&
       message.meta?.reviewRequested === true
     ))
-    if (alreadyReviewed || alreadyAtHead) {
+    const accepted = decideAcceptHead({
+      head,
+      alreadyReviewed,
+      alreadyAtHead,
+      hasVerifier: verifierIds(room).length > 0,
+    })
+    if (accepted.action === 'missing') {
+      systemNotice({ store, roomId, text: '合并结果没有留下提交；待处理。' })
+      return
+    }
+    if (accepted.action === 'skip') {
       clearBlocked(stageIndex)
       markProgress()
       return
@@ -113,7 +120,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
     store.appendEvent(roomId, 'room.integration', { stage: stageIndex, head, workers, merged })
     clearBlocked(stageIndex)
     markProgress()
-    if (verifierIds(room).length === 0) return
+    if (!accepted.review) return
     try {
       await requestReview(stageIndex)
     } catch (error) {
@@ -132,18 +139,27 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
     const room = store.readRoom(roomId)
     if (room === null) return
     const stage = room.stages[stageIndex]
-    if (stage === undefined || !isWorkStage(stage) || stage.state !== STAGE_STATE.active) return
     // 冲突已经挂出来了：等人在重做里拍板，不能让后续回合把冲突自动重试掉。
-    if (room.mergeConflict?.stage === stageIndex) return
+    const start = decideIntegrateStart({
+      workStage: stage !== undefined && isWorkStage(stage),
+      stageState: stage?.state,
+      stageIndex,
+      mergeConflictStage: room.mergeConflict?.stage ?? null,
+      repoPath: room.repoPath,
+      mergeCapable: workspaceOf(room).capabilities().merge === true,
+    })
+    if (start.action === 'silent') return
+    if (start.action === 'skip') {
+      systemNotice({
+        store,
+        roomId,
+        text: start.reason === 'no-repo'
+          ? '改动没能合到一起；待处理。'
+          : '这个文件夹没法合并多人改动；检查没有执行。',
+      })
+      return
+    }
     const integration = room.repoPath
-    if (typeof integration !== 'string' || integration === '') {
-      systemNotice({ store, roomId, text: '改动没能合到一起；待处理。' })
-      return
-    }
-    if (workspaceOf(room).capabilities().merge !== true) {
-      systemNotice({ store, roomId, text: '这个文件夹没法合并多人改动；检查没有执行。' })
-      return
-    }
 
     const merged = []
     for (const worker of workers) {
@@ -167,13 +183,14 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
         const files = result.files.length > 0 ? result.files.join('、') : '未知文件'
         const filesList = Array.isArray(result.files) ? result.files : []
         const attempts = Number(room.stageRepairs?.[stageIndex]?.attempts) || 0
-        store.appendEvent(roomId, 'stage.merge_conflict', { stage: stageIndex, worker, branch: branch ?? '', files: filesList, attempts: attempts + 1 })
+        const outcome = decideConflictOutcome({ attempts, repairAvailable: repair !== null })
+        store.appendEvent(roomId, 'stage.merge_conflict', { stage: stageIndex, worker, branch: branch ?? '', files: filesList, attempts: outcome.attempt })
         // 还有次数：派给负责这一包的执行官自己修，平台把集成分支交给他，冲突现场不落回人手里。
-        if (repair !== null && attempts < CONFLICT_REPAIR_LIMIT) {
+        if (outcome.action === 'repair') {
           const updated = store.updateRound(roomId, current => {
             current.stageRepairs = {
               ...(current.stageRepairs ?? {}),
-              [stageIndex]: { attempts: attempts + 1, at: Date.now(), worker, files: filesList },
+              [stageIndex]: { attempts: outcome.attempt, at: Date.now(), worker, files: filesList },
             }
             delete current.mergeConflict
             if (current.blocked?.stage === stageIndex) current.blocked = null
@@ -182,7 +199,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
           if (updated === null) return
           store.appendMessage(roomId, {
             kind: 'system',
-            text: `第 ${stageIndex + 1} 步合并时 ${name} 的改动和房间里撞了（${files}）；正在让 ${name} 在自己的副本里解决（第 ${attempts + 1} 次）。`,
+            text: `第 ${stageIndex + 1} 步合并时 ${name} 的改动和房间里撞了（${files}）；正在让 ${name} 在自己的副本里解决（第 ${outcome.attempt} 次）。`,
           })
           emit?.('room', updated)
           try {
@@ -191,7 +208,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
               stage,
               stageIndex,
               worker,
-              conflict: { files: filesList, versions: Array.isArray(result.versions) ? result.versions : [], attempts: attempts + 1 },
+              conflict: { files: filesList, versions: Array.isArray(result.versions) ? result.versions : [], attempts: outcome.attempt },
             })
           } catch (error) {
             store.appendMessage(roomId, { kind: 'system', text: `没能把冲突交给 ${name} 处理；待处理。` })
