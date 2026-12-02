@@ -3,7 +3,7 @@ import { createReviewCoordinator } from '../acceptance/review.js'
 import { createHandoff } from '../delivery/handoff.js'
 import { createStageStarter } from '../plan/stage.js'
 import { createTurnState } from '../plan/turn-state.js'
-import { activeDispatchAssignments } from '../../../assignments.js'
+import { activeDispatchAssignments, isOpenAssignment } from '../../../assignments.js'
 import { cancelAssignmentLease } from '../plan/assignment-lease.js'
 import { deliverableStageIndex, memberForRef, repoPathOf } from './turn-utils.js'
 import { createResultMarker } from './result.js'
@@ -57,7 +57,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     if (request !== null) grantScope(memberId, request)
     const stageIndex = deliverableStageIndex(room)
     const active = activeDispatchAssignments(store, roomId, stageIndex)
-      .filter(item => item.toMemberId === memberId && ['sent', 'working'].includes(item.status))
+      .filter(item => item.toMemberId === memberId && isOpenAssignment(item) && item.sentAt != null)
     if (active.length === 1) cancelAssignmentLease({ store, roomId, assignmentId: active[0].id })
   }
   // 超时停人：状态判了“已停止”，进程也要真的停；找不到运行中的回合就当已经停了。
@@ -81,7 +81,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     const provider = workspaceOf(room)
     if (provider.capabilities().vcs !== 'git' || typeof provider.changes !== 'function') return null
     const working = activeDispatchAssignments(store, roomId, stageIndex)
-      .some(item => item.toMemberId === memberId && ['sent', 'working'].includes(item.status))
+      .some(item => item.toMemberId === memberId && isOpenAssignment(item) && item.sentAt != null)
     if (!working) return null
     const allowed = withGrants(
       allowedFilesFor({ room, stage, memberId, root }),
@@ -118,7 +118,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     interruptMember(memberId)
     const updated = store.readRoom(roomId)
     for (const item of activeDispatchAssignments(store, roomId, stageIndex)) {
-      if (item.toMemberId === memberId && ['sent', 'working'].includes(item.status)) {
+      if (item.toMemberId === memberId && isOpenAssignment(item) && item.sentAt != null) {
         cancelAssignmentLease({ store, roomId, assignmentId: item.id })
       }
     }

@@ -35,7 +35,7 @@ export function ProcessGroup({ room, activities, member, isLatest = false, onFor
   const metricsOf = isLatest ? runMetricsOf(room) : null
   const last = activities[activities.length - 1] ?? null
   const open = isLatest && (Array.isArray(room?.assignments) ? room.assignments : [])
-    .some(item => (item?.status === 'sent' || item?.status === 'working') && item.toMemberId === last?.authorId)
+    .some(item => item?.sentAt != null && item?.submittedAt == null && item?.closedAt == null && item.toMemberId === last?.authorId)
   const live = isLatest && room?.state === 'active' && room?.needsYou == null && (open || Date.now() - (last?.ts ?? 0) < 5 * 60_000)
   const [now, setNow] = useState(Date.now())
   useEffect(() => {

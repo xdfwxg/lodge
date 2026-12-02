@@ -5,7 +5,8 @@ import { createTurnDiagnostics } from './diagnostics.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { closureToolsOf, receiptIssueOf } from '../../../../../shared/turn-receipt.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
-import { ASSIGNMENT_TERMINAL, OPEN_ROUND_STATUSES, PAUSE_REASON, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
+import { OPEN_ROUND_STATUSES, PAUSE_REASON, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
+import { isClosedAssignment, isOpenAssignment, isSubmittedAssignment } from '../../../assignments.js'
 import { engineNoteOf } from '../../../blocked.js'
 import { askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
 import {
@@ -182,7 +183,7 @@ export const createTurnCapture = ({
         startedAt,
       })
     }
-    if (assignment !== null && ASSIGNMENT_TERMINAL.has(assignment.status)) {
+    if (assignment !== null && isClosedAssignment(assignment)) {
       store.appendEvent(roomId, 'turn.late_terminal', {
         turnId,
         memberId,
@@ -210,7 +211,7 @@ export const createTurnCapture = ({
     }
     const pendingForMember = role === 'worker' &&
       assignment !== null &&
-      ['created', 'sent', 'working'].includes(assignment.status) &&
+      isOpenAssignment(assignment) &&
       assignment.context?.parallel === true
     const stageActivatedAt = Number.isFinite(room?.stages?.[stageIndex]?.activatedAt)
       ? room.stages[stageIndex].activatedAt
@@ -272,7 +273,7 @@ export const createTurnCapture = ({
       if (pausedRoom?.state === ROOM_STATE.paused && pausedRoom?.pauseReason === PAUSE_REASON.user) {
         writeTurn('paused', { stopReason })
         store.appendEvent(roomId, 'turn.paused', { turnId, memberId, stage: stageIndex })
-        if (assignment !== null && ['created', 'sent', 'working'].includes(assignment.status)) {
+        if (assignment !== null && isOpenAssignment(assignment)) {
           updateAssignment(store, assignment.id, { flags: { ...(assignment.flags ?? {}), paused: true } })
         }
         emit?.('room', pausedRoom)
@@ -286,7 +287,7 @@ export const createTurnCapture = ({
         stopReason === 'incomplete' &&
         assignment !== null &&
         // reported 也要提醒：平台让执行官补交时，这一回合落在已经交回的交接上。
-        ['created', 'sent', 'working', 'reported'].includes(assignment.status) &&
+        !isClosedAssignment(assignment) &&
         assignment.flags?.closureNudge !== true &&
         typeof sendToMember === 'function'
       ) {
@@ -316,7 +317,7 @@ export const createTurnCapture = ({
         emit?.('room', store.readRoom(roomId))
         return
       }
-      if (assignment !== null && ['created', 'sent', 'working'].includes(assignment.status)) {
+      if (assignment !== null && isOpenAssignment(assignment)) {
         transitionAssignment(store, assignment.id, 'failed', {
           resultText: stopReason === 'stopped' ? '回合被停下' : '回合没有跑完',
         })
@@ -379,7 +380,7 @@ export const createTurnCapture = ({
           // 被去重退回旧那份（状态还是 reported）时也算“有”，房间于是干等 20 分钟。
           const after = store.readAssignments(roomId, { stage: stageIndex, limit: 500 }) ?? []
           const fresh = after.some(item => !before.has(item.id) &&
-            ['created', 'sent', 'working', 'reported'].includes(item.status))
+            !isClosedAssignment(item))
           if (!fresh) {
             store.appendEvent(roomId, 'stage.retry_lost', { stage: stageIndex, memberId })
             store.appendMessage(roomId, {
@@ -400,7 +401,7 @@ export const createTurnCapture = ({
       // 房间也不会再有人推它。没收口的一律标成失败，交给后面的卡和审计说话。
       for (const item of activeDispatch(store, roomId, stageIndex)) {
         if (item.toMemberId !== memberId) continue
-        if (!['created', 'sent', 'working'].includes(item.status)) continue
+        if (!isOpenAssignment(item)) continue
         if (assignment !== null && item.id === assignment.id) continue
         transitionAssignment(store, item.id, 'failed', { resultText: '回合没有跑完' })
         cancelAssignmentLease({ store, roomId, assignmentId: item.id })
@@ -419,7 +420,7 @@ export const createTurnCapture = ({
       // 标成 stalled，房间才会亮出重做卡；不要把已经交回的交付判死。
       if (
         assignment !== null &&
-        assignment.status === 'reported' &&
+        isSubmittedAssignment(assignment) &&
         ['dispatch', 'rework', 'retry'].includes(assignment.reason)
       ) {
         updateAssignment(store, assignment.id, {

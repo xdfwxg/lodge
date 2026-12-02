@@ -23,7 +23,9 @@ export const roomBusy = room => {
   if (roomStatusOf(room) !== ROOM_STATUS.active) return false
   if (Array.isArray(room?.busyMembers) && room.busyMembers.length > 0) return true
   if ((Array.isArray(room?.turnQueue) ? room.turnQueue : []).some(item => item?.state === 'queued')) return true
-  if ((Array.isArray(room?.assignments) ? room.assignments : []).some(item => item?.status === 'sent' || item?.status === 'working')) return true
+  if ((Array.isArray(room?.assignments) ? room.assignments : []).some(item => (
+    item?.sentAt != null && item?.submittedAt == null && item?.closedAt == null
+  ))) return true
   return ['selecting', 'running', 'summarizing', 'thinking'].includes(chatStatusOf(room))
 }
 

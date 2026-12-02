@@ -4,6 +4,7 @@ import { evidenceView } from '../../../evidence.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { dispatchFrom } from '../../../assignment-projections.js'
 import { lostAssignmentOf, platformBusy, recentlyActive } from '../../../in-flight.js'
+import { closeReasonOf, isOpenAssignment } from '../../../assignments.js'
 import { latestReviewTimeout, reviewState, reworkFloor, verifierIds } from '../acceptance/verifiers.js'
 import { REVIEW_START_TIMEOUT } from '../../../work-state.js'
 import { DECISION_STATUS } from '../../../../../shared/decision.js'
@@ -126,7 +127,7 @@ export const studioStop = (room, messages = []) => {
     .filter(item => item.stageIndex === index && ['dispatch', 'rework', 'retry'].includes(item.reason))
     .at(-1)
   const hasResult = evidenceView(messages).forStage(index, { after: floor }) !== undefined
-  if (lastHandoff?.status === 'failed' && !hasResult) {
+  if (closeReasonOf(lastHandoff) === 'failed' && !hasResult) {
     const name = memberDisplayName(room, lastHandoff.toMemberId)
     return {
       kind: 'blocked',
@@ -172,7 +173,7 @@ export const studioStop = (room, messages = []) => {
     const reviewing = (room.assignments ?? []).some(item => (
       item.stageIndex === index &&
       item.reason === 'review' &&
-      ['created', 'sent', 'working'].includes(item.status)
+      isOpenAssignment(item)
     ))
     return reviewing
       ? { kind: 'review', stage: index, label: '验收员在看', detail: '验收员还在核对结果。', actionable: false }

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createStore } from '../../../store.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'
-import { createAssignment, transitionAssignment } from '../../../assignments.js'
+import { createAssignment, recordFact, transitionAssignment } from '../../../assignments.js'
 import { createStageStarter } from './stage.js'
 
 const setup = () => {
@@ -33,15 +33,24 @@ const setup = () => {
   return { dataDir, repo, store }
 }
 
-const dispatch = (store, toMemberId, status = 'sent') => createAssignment({
-  store,
-  roomId: 'room-1',
-  stageIndex: 0,
-  fromMemberId: 'lead',
-  toMemberId,
-  reason: 'dispatch',
-  status,
-})
+const dispatch = (store, toMemberId, status = 'sent') => {
+  const created = createAssignment({
+    store,
+    roomId: 'room-1',
+    stageIndex: 0,
+    fromMemberId: 'lead',
+    toMemberId,
+    reason: 'dispatch',
+    status,
+  })
+  if (status === 'sent') return recordFact(store, created.id, { sentAt: 1 }) ?? created
+  if (status === 'reported') {
+    recordFact(store, created.id, { sentAt: 1 })
+    return recordFact(store, created.id, { submittedAt: 1 }) ?? created
+  }
+  if (status === 'failed') return recordFact(store, created.id, { closedAt: 1, closeReason: 'failed' }) ?? created
+  return created
+}
 
 const waitFor = async (check, label, tries = 100) => {
   for (let at = 0; at < tries; at += 1) {

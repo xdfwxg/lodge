@@ -27,7 +27,7 @@ test('a rejected stage routes the planner decision to the executor or the human'
   store.writeAssignment({
     id: 'as-old', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
     roomType: 'studio',
-    brief: {}, status: 'reported', context: {}, flags: {},
+    brief: {}, status: 'reported', submittedAt: 1, context: {}, flags: {},
   })
   store.appendMessage('room-1', {
     kind: 'verdict', authorId: 'verifier', text: 'REJECT', meta: rejectMeta(0),
@@ -72,7 +72,7 @@ test('a rejected stage routes the planner decision to the executor or the human'
   humanStore.writeAssignment({
     id: 'as-human', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
     roomType: 'studio',
-    brief: {}, status: 'reported', context: {}, flags: {},
+    brief: {}, status: 'reported', submittedAt: 1, context: {}, flags: {},
   })
   humanStore.appendMessage('room-1', {
     kind: 'verdict', authorId: 'verifier', text: 'REJECT', meta: rejectMeta(0),
@@ -153,11 +153,11 @@ test('a planner answer closes the decision handoff that carried it', async () =>
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-decision', roomId: 'room-1', stageIndex: 0, fromMemberId: 'system', toMemberId: 'planner',
-    reason: 'decision', roomType: 'studio', brief: {}, status: 'sent', context: {}, flags: {},
+    reason: 'decision', roomType: 'studio', brief: {}, status: 'sent', sentAt: 1, context: {}, flags: {},
   })
   store.writeAssignment({
     id: 'as-dispatch', roomId: 'room-1', stageIndex: 0, fromMemberId: 'planner', toMemberId: 'executor',
-    reason: 'dispatch', roomType: 'studio', brief: {}, status: 'sent', context: {}, flags: {},
+    reason: 'dispatch', roomType: 'studio', brief: {}, status: 'sent', sentAt: 1, context: {}, flags: {},
   })
   closeDecisionHandoff({ store, roomId: 'room-1', stageIndex: 0, memberId: 'planner', turnId: 't-amend' })
   assert.equal(store.readAssignment('as-decision').status, 'reported')
@@ -401,7 +401,7 @@ test('a stop advice waits for an in-flight assignment instead of cutting it off'
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-live', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'sent', context: {}, flags: {},
+    brief: {}, status: 'sent', sentAt: 1, context: {}, flags: {},
   })
   const stopped = []
   const turns = createLiveTurns({
@@ -424,7 +424,7 @@ test('a stop advice waits for an in-flight assignment instead of cutting it off'
   store.writeAssignment({
     id: 'as-live', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
     roomType: 'studio',
-    brief: {}, status: 'reported', context: {}, flags: {},
+    brief: {}, status: 'reported', submittedAt: 1, context: {}, flags: {},
   })
   await turns.maybeStop()
   assert.deepEqual(stopped, [['room-1', { reason: '不值得继续' }]])
@@ -1012,7 +1012,7 @@ test('a stopped turn is not a delivery: it fails the assignment and never reache
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-1', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'sent', context: {}, flags: {}, sentAt: Date.now() - 60_000,
+    brief: {}, status: 'sent', sentAt: 1, context: {}, flags: {}, sentAt: Date.now() - 60_000,
   })
   const sent = []
   const turns = createLiveTurns({

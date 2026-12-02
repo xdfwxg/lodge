@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { createAssignment, transitionAssignment, updateAssignment } from '../../../assignments.js'
+import { closeReasonOf, createAssignment, transitionAssignment, updateAssignment } from '../../../assignments.js'
 import { armAssignmentLease } from '../plan/assignment-lease.js'
 import { ASSIGNMENT_STATUS } from '../../../../../shared/states.js'
 
@@ -72,7 +72,10 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     const deliveryKey = `a-${assignmentDigest({ roomId, index, from, to, reason, evidence, candidate, rework, parentAssignmentId, beat: beatToken })}`
     const existing = store.readAssignment(deliveryKey, roomId)
     // 已经交回或正在做的交接不再重复唤醒；同一次交接只发一次。
-    if (existing !== null && ['sent', 'working', 'reported', 'passed', 'rejected', 'cancelled'].includes(existing.status)) {
+    if (existing !== null && (
+      (existing.closedAt == null && (existing.sentAt != null || existing.submittedAt != null)) ||
+      (existing.closedAt != null && closeReasonOf(existing) !== 'failed')
+    )) {
       // 被去重吞掉的一次接力必须留痕：真房两次「再派一次」之后什么都没有，
       // 正是没有这条记录，只能靠十五分钟超时猜。
       store.appendEvent(roomId, 'handoff.deduped', {
@@ -87,9 +90,10 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     }
     // 只有“送达失败”的那条能重开；工作失败（超时、没产出、退回）是另一拍。
     const deliveryRetry = existing !== null &&
-      existing.status === ASSIGNMENT_STATUS.failed &&
-      existing.deliveryFailed === true
-    const created = existing === null || (existing.status === ASSIGNMENT_STATUS.failed && !deliveryRetry)
+      existing.deliveryFailed === true &&
+      existing.closedAt == null &&
+      existing.sentAt == null
+    const created = existing === null || (closeReasonOf(existing) === 'failed' && !deliveryRetry)
     const brief = {
       stageTitle: stage?.title ?? '',
       kind: stage?.kind ?? '',

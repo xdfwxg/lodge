@@ -55,7 +55,7 @@ export const studioTyping = (room, members = []) => {
   // 房间自己的信号优先：未结束的交接（sent/working）和基座报的忙碌合并成同一份心跳。
   const open = Array.isArray(room.assignments) ? room.assignments : []
   const openMembers = open
-    .filter(item => item?.status === 'sent' || item?.status === 'working')
+    .filter(item => item?.sentAt != null && item?.submittedAt == null && item?.closedAt == null)
     .map(item => item.toMemberId)
     .filter(id => typeof id === 'string' && id !== '')
   const busy = Array.isArray(room.busyMembers) ? room.busyMembers : []

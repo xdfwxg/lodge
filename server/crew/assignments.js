@@ -126,7 +126,8 @@ export const assignmentForTurn = (store, roomId, stageIndex, memberId, turnId, s
     if (active.length > 0) return active[0]
   }
   const open = list.filter(item => (
-    [ASSIGNMENT_STATUS.sent, ASSIGNMENT_STATUS.working].includes(item.status) &&
+    isOpenAssignment(item) &&
+    item.sentAt != null &&
     (item.turnId === undefined || item.turnId === null)
   ))
   return open.length === 1 ? open[0] : null

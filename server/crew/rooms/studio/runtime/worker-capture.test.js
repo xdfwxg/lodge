@@ -380,7 +380,7 @@ test('the first activity cancels the member clock before evidence arrives', asyn
   store.readWork = () => [{ id: 'assignment-lease:room-1:as-live', status: 'pending' }]
   store.writeAssignment({
     id: 'as-live', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'sent', context: {}, flags: {},
+    brief: {}, status: 'sent', sentAt: 1, context: {}, flags: {},
   })
   const turns = createLiveTurns({
     store,
@@ -420,7 +420,7 @@ test('a worker turn cancels the member clock before its 8-minute expiry', async 
     store.readWork = () => work.map(item => ({ status: 'pending', ...item }))
     store.writeAssignment({
       id: 'as-live', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-      brief: {}, status: 'sent', context: {}, flags: {},
+      brief: {}, status: 'sent', sentAt: 1, context: {}, flags: {},
     })
     const turns = createLiveTurns({
       store,
@@ -466,7 +466,7 @@ test('a turn that lands on a closed assignment leaves a late-terminal diagnostic
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-done', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'passed', turnId: 't-old', context: {}, flags: {},
+    brief: {}, status: 'passed', closedAt: 1, closeReason: 'passed', turnId: 't-old', context: {}, flags: {},
   })
   const turns = createLiveTurns({
     store,
@@ -489,7 +489,7 @@ test('restart wakes an assignment that never reported', async () => {
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-open', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'sent', context: {}, flags: {},
+    brief: {}, status: 'sent', sentAt: 1, context: {}, flags: {},
   })
   const sent = []
   const turns = createLiveTurns({
@@ -519,7 +519,7 @@ test('an incomplete turn gets one reminder and keeps the assignment open', async
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-1', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'sent', context: {}, flags: {}, sentAt: Date.now() - 60_000,
+    brief: {}, status: 'sent', sentAt: 1, context: {}, flags: {}, sentAt: Date.now() - 60_000,
   })
   const sent = []
   const turns = createLiveTurns({
@@ -563,7 +563,7 @@ test('a supplement turn on a delivered assignment gets its own reminder', async 
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-1', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'reported', context: {}, flags: { closureNudge: false }, sentAt: Date.now() - 60_000,
+    brief: {}, status: 'reported', submittedAt: Date.now() - 60_000, context: {}, flags: { closureNudge: false }, sentAt: Date.now() - 60_000,
   })
   const sent = []
   const turns = createLiveTurns({
@@ -597,7 +597,7 @@ test('a supplement turn that still does not submit marks the delivery stalled', 
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-1', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'reported', context: {}, flags: { closureNudge: true }, sentAt: Date.now() - 60_000,
+    brief: {}, status: 'reported', submittedAt: Date.now() - 60_000, context: {}, flags: { closureNudge: true }, sentAt: Date.now() - 60_000,
   })
   const turns = createLiveTurns({
     store,

@@ -4,6 +4,7 @@ import { evidenceStageOf, evidenceView } from '../../../evidence.js'
 import { createHash } from 'node:crypto'
 import { memberDisplayName } from '../../../members/labels.js'
 import { workSubmissionOf } from '../../../../../shared/gate.js'
+import { isOpenAssignment } from '../../../assignments.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { dispatchOf } from '../../../assignment-projections.js'
@@ -43,7 +44,7 @@ export const captureWorkerResult = async (deps) => {
     }
 
     // 成员交回第一个新的证据回合就算有进展：停掉成员自己的计时，后面的长回合交给阶段截止兜底。
-    if (assignment !== null && ['sent', 'working'].includes(assignment.status)) {
+    if (assignment !== null && isOpenAssignment(assignment) && assignment.sentAt != null) {
       cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
     }
 

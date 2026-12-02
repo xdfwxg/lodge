@@ -4,6 +4,7 @@ import { hasLaterWorkStage } from '../acceptance/review-policy.js'
 import { isWorkStage } from './turn-utils.js'
 import {
   activeDispatchAssignments as activeDispatch,
+  isOpenAssignment,
   transitionAssignment,
   updateAssignment,
 } from '../../../assignments.js'
@@ -71,7 +72,7 @@ export const createResume = ({
       )
       // 只补叫醒还没交回回合的交接；已经交回的成员不再收到第二次唤醒。
       const openDispatch = activeDispatch(store, roomId, stageIndex)
-        .filter(item => ['created', 'sent', 'working'].includes(item.status))
+        .filter(isOpenAssignment)
       const missing = openDispatch.filter(item => !reported.has(item.toMemberId))
       if (missing.length > 0) {
         // 重启后按“有没有产生副作用”决定续接方式：动过工具就只续接，不要再从头跑一遍。

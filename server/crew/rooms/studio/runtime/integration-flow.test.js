@@ -245,7 +245,7 @@ test('parallel dispatch wakes every assignee and tracks pending seats', async ()
   assert.match(prompts[1].prompt, /自己的 worktree/)
   const assignments = store.readAssignments('room-1')
   assert.deepEqual(assignments.map(assignment => assignment.toMemberId), ['executor', 'executor-2'])
-  assert.deepEqual(assignments.filter(assignment => assignment.status === 'sent').map(assignment => assignment.toMemberId), ['executor', 'executor-2'])
+  assert.deepEqual(assignments.filter(assignment => assignment.sentAt != null && assignment.submittedAt == null && assignment.closedAt == null).map(assignment => assignment.toMemberId), ['executor', 'executor-2'])
   assert.equal(assignments[0].context.base, 'base')
   assert.equal(room.stageDispatch, undefined)
 })
@@ -269,11 +269,11 @@ test('retrying one branch revives the cancelled sibling on the same stage', asyn
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-a', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'failed', context: { parallel: true }, flags: {},
+    brief: {}, status: 'failed', closedAt: 1, closeReason: 'failed', context: { parallel: true }, flags: {},
   })
   store.writeAssignment({
     id: 'as-b', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor-2', reason: 'dispatch',
-    brief: {}, status: 'cancelled', context: { parallel: true }, flags: {},
+    brief: {}, status: 'cancelled', closedAt: 1, closeReason: 'cancelled', context: { parallel: true }, flags: {},
   })
   const prompts = []
   const sendToMember = async (memberId, prompt, options = {}) => {

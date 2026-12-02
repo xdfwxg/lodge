@@ -8,6 +8,7 @@ import { verdictPassed } from '../../../../../shared/judgment.js'
 import { OPEN_ROUND_STATUSES, STAGE_STATE } from '../../../../../shared/states.js'
 import { amendAcceptanceOf, askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
 import { dispatchOf } from '../../../assignment-projections.js'
+import { isOpenAssignment } from '../../../assignments.js'
 import { hasLaterWorkStage } from '../acceptance/review-policy.js'
 import { systemNotice } from '../../../notices.js'
 import { deliverableStageIndex } from './turn-utils.js'
@@ -21,7 +22,7 @@ export const closeDecisionHandoff = ({ store, roomId, stageIndex, memberId, turn
     .filter(item => (
       item.reason === 'decision' &&
       item.toMemberId === memberId &&
-      ['created', 'sent', 'working'].includes(item.status)
+      isOpenAssignment(item)
     ))
     .at(-1)
   if (pending !== undefined) {
