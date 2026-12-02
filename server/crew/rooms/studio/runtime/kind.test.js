@@ -285,7 +285,11 @@ test('a result that just landed does not flash "review never started"', () => {
   // 刚落地：等待复核启动的宽限期内不制造假停（从结果证据推，不靠标记）。
   assert.equal(stopOf(room, [fresh]), null)
   // 超过等待上限还是一次复核尝试都没有：如实说“复核没开始”。
-  assert.equal(stopOf(room, [{ ...fresh, ts: Date.now() - 90_000 }])?.label, '我没能把这步验收完')
+  const old = {
+    ...room,
+    assignments: room.assignments.map(item => ({ ...item, submittedAt: Date.now() - 90_000 })),
+  }
+  assert.equal(stopOf(old, [{ ...fresh, ts: Date.now() - 90_000 }])?.label, '我没能把这步验收完')
   // 复核交接已经发出去（哪怕还没回报）：平台手上有活，不是待办。
   const sent = {
     ...room,

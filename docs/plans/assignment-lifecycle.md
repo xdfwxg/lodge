@@ -168,7 +168,9 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 **已完成（2026-12-02）**：assignment 只记事实（`sentAt/submittedAt/closedAt/closeReason/deliveryFailedAt/integratedAt/timedOutAt/stalledAt/resumedAt/nudgedAt`）；`status` 列、payload 字段、枚举、状态机和粘性 flag 全部删除；写点改走 `markSent/markSubmitted/markDeliveryFailed/closeAssignment`；事件与 replay 按事实命名；`presentRoom` 发布 `room.workState`；`SCHEMA_VERSION = 9`，旧库直接要求 `data:reset`。`npm test` 2,236 条通过。
 
-**还没做**：`stop.js` 的停因文案仍自己组合事实（决策/问题/复核超时/丢交接），只在超时上限上读投影；UI 的 busy/typing 仍读 `busyMembers` 与交接事实。
+**已完成（2026-12-02）**：`stop.js` 的“有没有人动、丢没丢、复核开没开始、算不算停住”全部改读 `workState`；它只保留把投影翻译成停因文案（决策/问题/超时/合并/并行）的那一层。
+
+**还没做**：UI 的 busy/typing 仍读 `busyMembers` 与交接事实。
 
 **目标**：删掉状态机，交接行只记事实；补交/重试都开新行。
 

@@ -30,7 +30,7 @@ const memberOf = item => (
   typeof item === 'string' ? item : item?.memberId ?? item?.id ?? null
 )
 const latest = list => [...list].sort((a, b) => (Number(a?.updatedAt ?? a?.createdAt ?? 0) - Number(b?.updatedAt ?? b?.createdAt ?? 0))).at(-1) ?? null
-const timeOf = item => Number(item?.updatedAt ?? item?.sentAt ?? item?.createdAt ?? 0)
+const timeOf = item => Number(item?.submittedAt ?? item?.updatedAt ?? item?.sentAt ?? item?.createdAt ?? 0)
 
 const state = (room, stage, extra = {}) => ({
   stage,
@@ -65,8 +65,19 @@ export const workStateOf = ({
   const index = stages.findIndex(stage => stage?.state === STAGE_STATE.active)
   if (index < 0) return state(room, null)
 
-  const lastProgress = Number(room?.lastProgressAt ?? room?.workRound?.updatedAt ?? 0)
-  const sinceProgress = lastProgress > 0 ? lastProgress : now
+  // 进步来自三处事实：记下的进度、这一轮的开始、最近的工具活动。
+  // 都没有时才用房间自己的创建时间——不能拿“此刻”当起点，否则一步从来没动过的房间永远不算卡住。
+  const lastActivity = messages.reduce((latest, message) => (
+    message?.kind === 'activity' && Number.isFinite(message.ts) ? Math.max(latest, Number(message.ts)) : latest
+  ), 0)
+  const lastProgress = Math.max(
+    Number(room?.lastProgressAt ?? 0),
+    Number(room?.workRound?.updatedAt ?? 0),
+    lastActivity,
+  )
+  const sinceProgress = lastProgress > 0
+    ? lastProgress
+    : Number(room?.workRound?.createdAt ?? room?.createdAt ?? 0)
 
   if (room?.blocked?.stage === index) {
     return state(room, index, { phase: WORK_PHASE.blocked, because: 'blocked', since: sinceProgress })
@@ -118,17 +129,23 @@ export const workStateOf = ({
   const openReview = inStage.filter(item => item?.reason === 'review' && isOpenAssignment(item))
   const reported = latest(work.filter(isSubmittedAssignment))
 
+  // 丢交给不只发生在执行派工上：问规划师的那一拍同样会没人接，也同样是卡住。
+  // 复核交接由复核会话自己收口，lostAssignmentOf 会跳过验收员。
+  const lost = lostAssignmentOf({
+    ...room,
+    assignments: inStage.filter(item => isOpenAssignment(item) && item.reason !== 'review'),
+  }, messages, now)
+  if (lost !== null) {
+    return state(room, index, {
+      phase: WORK_PHASE.stuck,
+      stuck: true,
+      waitingOn: { kind: 'worker', memberId: lost.toMemberId ?? null, reason: 'lost-handoff' },
+      because: 'lost-handoff',
+      since: Number(lost.sentAt ?? lost.createdAt ?? sinceProgress),
+    })
+  }
+
   if (openWork.length > 0) {
-    const lost = lostAssignmentOf({ ...room, assignments: openWork }, messages, now)
-    if (lost !== null) {
-      return state(room, index, {
-        phase: WORK_PHASE.stuck,
-        stuck: true,
-        waitingOn: { kind: 'worker', memberId: lost.toMemberId ?? null, reason: 'lost-handoff' },
-        because: 'lost-handoff',
-        since: Number(lost.sentAt ?? lost.createdAt ?? sinceProgress),
-      })
-    }
     const first = openWork[0]
     return state(room, index, {
       phase: WORK_PHASE.waiting,
