@@ -31,6 +31,18 @@ const changedSinceManifest = (before, current) => {
 
 // 写边界的唯一入口：回合结束后把工作包之外的改动退回去，并留下一条房间消息。
 // 单人和并行都用这一份——并行经理以前漏掉了这一步，两个执行官各自写出了整份交付。
+const proofTextOf = ({ repoPath, filePort }) => {
+  const texts = []
+  try { texts.push(String(filePort.read(join(repoPath, PROOF_FILE)))) } catch {}
+  try {
+    for (const name of filePort.list(join(repoPath, PROOF_DIR))) {
+      if (!String(name).endsWith('.json')) continue
+      try { texts.push(String(filePort.read(join(repoPath, PROOF_DIR, name)))) } catch {}
+    }
+  } catch {}
+  return texts.join('\n')
+}
+
 export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort, scope = [] }) => {
   if (repoPath === null || repoPath === undefined || repoPath === '') return null
   // 执行官在回合里当场申请过的文件，和包一样算数：放行只有一份，记在轮次上。
@@ -43,15 +55,7 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
   const reserved = reservedFilesFor({ room, stage, memberId, root: repoPath, scope })
   // 证明可能写在根目录，也可能按包写在 lodge-proof/<n>.json；两种都要读，
   // 否则并行阶段的辅助脚本会被当成包外改动退掉。
-  const proofTexts = []
-  try { proofTexts.push(String(filePort.read(join(repoPath, PROOF_FILE)))) } catch {}
-  try {
-    for (const name of filePort.list(join(repoPath, PROOF_DIR))) {
-      if (!String(name).endsWith('.json')) continue
-      try { proofTexts.push(String(filePort.read(join(repoPath, PROOF_DIR, name)))) } catch {}
-    }
-  } catch {}
-  const proofText = proofTexts.join('\n')
+  const proofText = proofTextOf({ repoPath, filePort })
   if (provider.capabilities().vcs === 'git' && typeof provider.revertPaths === 'function') {
     let dirty = { files: [], status: '' }
     try {
@@ -203,6 +207,29 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     const acceptedRef = candidate ?? head
     const baseline = room.stageBases?.[stageIndex] ?? room.startHead ?? null
     const { files, diff, status } = await collect(room, repoPath, stageIndex, candidate, head, baseline)
+    // 执行官自己 commit 过时，工作区是干净的；写边界只看脏文件会被绕开。
+    // 这里按“候选/HEAD 对基线”的改动再核一次，包外的照样记成事实，交给验收拦。
+    let committedOutOfBounds = null
+    const allowedCommitted = withGrants(
+      allowedFilesFor({ room, stage, memberId, root: repoPath, scope }),
+      grantsOf({ room, stageIndex, memberId }),
+    )
+    if (allowedCommitted !== null && files.length > 0) {
+      const outsideCommitted = filesOutsidePackage({
+        files,
+        allowed: allowedCommitted,
+        added: addedFilesOf(status),
+        proofText: proofTextOf({ repoPath, filePort }),
+        reserved: reservedFilesFor({ room, stage, memberId, root: repoPath, scope }),
+      })
+      if (outsideCommitted.length > 0) {
+        committedOutOfBounds = { files: outsideCommitted.slice(0, 50), reverted: [] }
+        store.appendMessage(roomId, {
+          kind: 'system',
+          text: `提交里包含工作包之外的改动：${outsideCommitted.slice(0, 5).join('、')}；先把它们退回，再交回。`,
+        })
+      }
+    }
     const missingSubmittedFiles = missingSubmittedFilesOf({ submitted: worked?.files, checks: worked?.checks, files })
     // 复现包要能核对“交回来的就是这份内容”：每个交付文件一个内容指纹。
     // 读不到、太大或超过上限都要记下来，不能悄悄少一个——否则复现包假装自己齐全。
@@ -348,7 +375,14 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         // 检查来自交付里的证明清单（平台读、平台跑），不是执行官的提交；复核与未覆盖判断都读这一份。
         ...(Array.isArray(proofRun.outcomeChecks) && proofRun.outcomeChecks.length > 0 ? { checks: proofRun.outcomeChecks } : {}),
         ...(missingSubmittedFiles.length === 0 ? {} : { missingSubmittedFiles }),
-        ...(outOfBounds === null ? {} : { outOfBounds }),
+        ...(outOfBounds === null && committedOutOfBounds === null
+          ? {}
+          : {
+            outOfBounds: {
+              files: [...new Set([...(outOfBounds?.files ?? []), ...(committedOutOfBounds?.files ?? [])])].slice(0, 50),
+              reverted: Array.isArray(outOfBounds?.reverted) ? outOfBounds.reverted.slice(0, 50) : [],
+            },
+          }),
         ...(typeof resultText === 'string' && resultText.trim() !== '' ? { resultText: resultText.slice(0, 4000) } : {}),
         repoPath,
         simulated: false,

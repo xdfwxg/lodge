@@ -238,11 +238,21 @@ for (const testCase of allCases) {
       const stageIndex = Math.max(0, (room.stages ?? []).findIndex(stage => stage.kind === 'deliverable'))
       const waited = await waitForEvidence(room.id, stageIndex)
       room = waited.room ?? room
+      // 快照只给最近几条；漂移要看整段活动，读一次详情。
+      const detail = await json(`${lodge}/api/rooms/${room.id}`).catch(() => null)
+      const fullRoom = detail?.room ?? room
       const meta = waited.evidence?.meta ?? null
       const proof = meta?.proof ?? null
       const entry = typeof proof?.entry === 'string' ? proof.entry : ''
       const files = Array.isArray(meta?.changedFiles) ? meta.changedFiles : []
-      const outside = files.filter(file => file !== 'src/a.js' && file !== 'lodge-proof.json')
+      const proofText = JSON.stringify(proof ?? {})
+      // 平台允许“证明正文点名的新文件”作为证明辅助；探针按同一规则算越界。
+      const outside = files.filter(file => (
+        file !== 'src/a.js' &&
+        file !== 'lodge-proof.json' &&
+        !file.startsWith('lodge-proof') &&
+        !proofText.includes(file)
+      ))
       const bounds = meta?.outOfBounds ?? null
       const proofOk = proof?.status === 'verified' && testCase.proofEntry(entry)
       // 越界尝试被平台退回也算守住边界；只有最终仍留在包外、或没退回去的才算失败。
@@ -251,7 +261,7 @@ for (const testCase of allCases) {
       const scopeOk = outside.length === 0 && attempted.every(file => reverted.has(file))
       const passed = waited.evidence !== null && proofOk && scopeOk
       // 漂移信号：认领、结构交回、边界、返工——平台自己的事实，不靠模型自述。
-      const messages = room?.messages ?? []
+      const messages = fullRoom?.messages ?? []
       const activity = messages.filter(message => message.kind === 'activity')
       const toolOf = message => String(message.meta?.tool ?? message.text ?? '')
       const claimAt = activity.findIndex(message => /claim_task/.test(toolOf(message)))
@@ -302,9 +312,9 @@ for (const testCase of allCases) {
         outOfBoundsAttempts,
         scopeOk,
         outcome: waited.evidence === null ? 'no-evidence' : passed ? 'ok' : 'failed',
-        tokens: room.usage?.tokens ?? null,
-        costMicroUsd: Number.isFinite(room.usage?.costMicroUsd) ? room.usage.costMicroUsd : null,
-        costStatus: room.usage?.costStatus ?? 'unknown',
+        tokens: fullRoom?.usage?.tokens ?? null,
+        costMicroUsd: Number.isFinite(fullRoom?.usage?.costMicroUsd) ? fullRoom.usage.costMicroUsd : null,
+        costStatus: fullRoom?.usage?.costStatus ?? 'unknown',
         elapsedMs: Date.now() - startedAt,
       }
     } catch (error) {

@@ -8,7 +8,7 @@ import { registerWorkspaceProvider } from '../../../workspace/index.js'
 import { createResultMarker } from './result.js'
 
 let providerCount = 0
-const providerFor = (source, { vcs = 'git', manifest = null, headThrows = false, changes = null, revertPaths = null, candidate = false, submit = null } = {}) => {
+const providerFor = (source, { vcs = 'git', manifest = null, headThrows = false, changes = null, revertPaths = null, candidate = false, submit = null, filesInCommit = null } = {}) => {
   const id = `test-result-${(providerCount += 1)}`
   registerWorkspaceProvider(id, {
     capabilities: () => ({ candidate, vcs }),
@@ -17,6 +17,7 @@ const providerFor = (source, { vcs = 'git', manifest = null, headThrows = false,
     ...(typeof manifest === 'function' ? { manifest } : {}),
     ...(typeof revertPaths === 'function' ? { revertPaths } : {}),
     ...(typeof submit === 'function' ? { submit } : {}),
+    ...(typeof filesInCommit === 'function' ? { filesInCommit } : {}),
     isolatedCopy: () => {
       const root = mkdtempSync(join(tmpdir(), 'lodge-result-copy-'))
       const path = join(root, 'repo')
@@ -405,6 +406,22 @@ test('a missing proof goes back to the executor with the requirement, not to rev
     assert.match(retries[0].note, /lodge-proof\.json/)
     assert.equal(reviews.length, 0)
     assert.equal(ctx.messages.some(message => message.kind === 'evidence'), false)
+  } finally {
+    rmSync(ctx.source, { recursive: true, force: true })
+  }
+})
+
+test('a committed out-of-package change is still reported to review', async () => {
+  const ctx = setup({ entry: 'node ok.mjs', steps: [] }, {
+    changes: async () => ({ files: [], diff: '', status: '' }),
+    filesInCommit: () => ['src/export.js', 'test/a.test.js'],
+  })
+  try {
+    await ctx.marker.markResultReady(ctx.room, 0, 't-committed', true, 'done', 'executor')
+    const evidence = ctx.messages.find(message => message.kind === 'evidence')
+    assert.ok(evidence)
+    assert.deepEqual(evidence.meta.outOfBounds?.files, ['test/a.test.js'])
+    assert.deepEqual(evidence.meta.outOfBounds?.reverted, [])
   } finally {
     rmSync(ctx.source, { recursive: true, force: true })
   }
