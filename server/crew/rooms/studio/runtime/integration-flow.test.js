@@ -181,6 +181,7 @@ test('the integrator settles the last worker and turns queue failures into room 
       reason: 'dispatch',
       brief: {},
       status: 'reported',
+      submittedAt: 1,
       context: { base: 'base' },
       flags: {},
       createdAt: 1,
@@ -195,9 +196,9 @@ test('the integrator settles the last worker and turns queue failures into room 
     requestReview: async () => {},
     run: async () => ({ exit: 0 }),
   })
-  store.updateAssignment('as-b', assignment => { assignment.status = 'sent'; return true })
+  store.updateAssignment('as-b', assignment => { assignment.status = 'sent'; assignment.submittedAt = null; assignment.sentAt = 1; return true })
   assert.equal(integrator.settle('a', 't1', false), null)
-  store.updateAssignment('as-b', assignment => { assignment.status = 'reported'; return true })
+  store.updateAssignment('as-b', assignment => { assignment.status = 'reported'; assignment.submittedAt = 2; return true })
   const done = integrator.settle('b', 't2', false)
   assert.deepEqual(done.workers, ['a', 'b'])
   assert.equal(done.base, 'base')

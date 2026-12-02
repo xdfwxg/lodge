@@ -12,6 +12,19 @@ const canTransition = (from, to) => (
 
 export const isWorkAssignment = assignment => WORK_REASONS.includes(assignment?.reason)
 
+// 交接的阶段从事实推：没发/发了没交 → open；交了没判 → submitted；判了 → closed。
+export const assignmentPhaseOf = assignment => {
+  if (assignment?.closedAt) return 'closed'
+  if (assignment?.submittedAt) return 'submitted'
+  return 'open'
+}
+export const isOpenAssignment = assignment => assignmentPhaseOf(assignment) === 'open'
+export const isSubmittedAssignment = assignment => assignmentPhaseOf(assignment) === 'submitted'
+export const isClosedAssignment = assignment => assignmentPhaseOf(assignment) === 'closed'
+export const closeReasonOf = assignment => (
+  assignment?.closedAt ? (assignment.closeReason ?? ASSIGNMENT_STATUS.failed) : null
+)
+
 const now = () => Date.now()
 
 const assertTarget = ({ store, roomId, toMemberId, toRoomId }) => {

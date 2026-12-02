@@ -1,8 +1,9 @@
 // 「这一步此刻在等谁、有没有人动、算不算卡住」只有一个答案。
 // 输入是显式的事实：交接、消息、正在跑的回合、人的待办；不在这里读时间或环境。
 // 交接状态只是历史的一部分——reported 本身不代表有人在动，动没动看回合和复核。
-import { APPROVAL_STATE, ASSIGNMENT_STATUS, ROOM_STATE, STAGE_STATE } from '../../shared/states.js'
+import { APPROVAL_STATE, ROOM_STATE, STAGE_STATE } from '../../shared/states.js'
 import { DECISION_STATUS } from '../../shared/decision.js'
+import { isOpenAssignment, isSubmittedAssignment } from './assignments.js'
 import { lostAssignmentOf } from './in-flight.js'
 
 // 结果交回到复核真正开始之间的等待上限：超过它才算“复核没有开始”。
@@ -19,7 +20,6 @@ export const WORK_PHASE = Object.freeze({
   closed: 'closed',
 })
 
-const OPEN = new Set([ASSIGNMENT_STATUS.created, ASSIGNMENT_STATUS.sent, ASSIGNMENT_STATUS.working])
 const WORK_REASONS = new Set(['dispatch', 'rework', 'retry'])
 
 const stageOf = assignment => (
@@ -114,9 +114,9 @@ export const workStateOf = ({
 
   const inStage = assignments.filter(item => stageOf(item) === index)
   const work = inStage.filter(isWork)
-  const openWork = work.filter(item => OPEN.has(item?.status))
-  const openReview = inStage.filter(item => item?.reason === 'review' && OPEN.has(item?.status))
-  const reported = latest(work.filter(item => item?.status === ASSIGNMENT_STATUS.reported))
+  const openWork = work.filter(isOpenAssignment)
+  const openReview = inStage.filter(item => item?.reason === 'review' && isOpenAssignment(item))
+  const reported = latest(work.filter(isSubmittedAssignment))
 
   if (openWork.length > 0) {
     const lost = lostAssignmentOf({ ...room, assignments: openWork }, messages, now)

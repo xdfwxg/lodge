@@ -212,6 +212,8 @@ test('a stage whose handoff failed hands the room back instead of sitting on 待
       toMemberId: 'executor',
       reason: 'dispatch',
       status: 'failed',
+      closedAt: 1001,
+      closeReason: 'failed',
       createdAt: 1000,
     }],
   }
@@ -232,6 +234,7 @@ test('a stage whose handoff failed hands the room back instead of sitting on 待
     toMemberId: 'executor',
     reason: 'rework',
     status: 'sent',
+    sentAt: Date.now(),
     // 真实时间戳：交接有到期时间，刚派出去的不算“丢了”。
     createdAt: Date.now(),
   })
@@ -240,6 +243,7 @@ test('a stage whose handoff failed hands the room back instead of sitting on 待
   // 返工那一拍已经交回、平台正要催它补交：旧那一拍的失败也不该冒成“没跑完”。
   // 真实评测 verify-catch：返工回合结束后被误判成停住，无人值守的运行就此收工。
   room.assignments.at(-1).status = 'reported'
+  room.assignments.at(-1).submittedAt = Date.now()
   assert.notEqual(stopOf(room, [])?.kind, 'blocked')
 })
 
@@ -253,7 +257,7 @@ test('a review that never started says so instead of "the verifier is looking"',
       { id: 'worker', name: '执行官', role: 'worker' },
       { id: 'v1', name: '验收员', role: 'verifier' },
     ],
-    assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', status: 'reported', reason: 'dispatch' }],
+    assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', status: 'reported', submittedAt: 1000, reason: 'dispatch' }],
   }
   const evidence = { id: 'e1', kind: 'evidence', seq: 1, ts: 1000, meta: { stage: 0, kind: 'result' } }
   // 有结果、没有判定、也没有任何复核交接在外面：这不是“在看”，是“没开始”。
@@ -264,7 +268,7 @@ test('a review that never started says so instead of "the verifier is looking"',
   // 复核真的派出去了才算“在看”。
   const reviewing = {
     ...room,
-    assignments: [...room.assignments, { id: 'a2', stageIndex: 0, toMemberId: 'v1', status: 'sent', reason: 'review' }],
+    assignments: [...room.assignments, { id: 'a2', stageIndex: 0, toMemberId: 'v1', status: 'sent', sentAt: Date.now(), reason: 'review' }],
   }
   // 复核真的在跑时不是一张卡：平台手上还有活。
   assert.equal(stopOf(reviewing, [evidence]), null)
@@ -277,7 +281,7 @@ test('a result that just landed does not flash "review never started"', () => {
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
     verifiers: ['v1'],
     members: [{ id: 'worker', name: '执行官', role: 'worker' }, { id: 'v1', name: '验收员', role: 'verifier' }],
-    assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', status: 'reported', reason: 'dispatch' }],
+    assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', status: 'reported', submittedAt: Date.now(), reason: 'dispatch' }],
   }
   const fresh = { id: 'e1', kind: 'evidence', seq: 1, ts: Date.now(), meta: { stage: 0, kind: 'result' } }
   // 刚落地：等待复核启动的宽限期内不制造假停（从结果证据推，不靠标记）。

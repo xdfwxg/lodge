@@ -23,7 +23,6 @@ const assignment = overrides => ({
   roomId: 'room-1',
   stageIndex: 0,
   reason: 'dispatch',
-  status: 'sent',
   sentAt: NOW - 1000,
   createdAt: NOW - 1000,
   ...overrides,
@@ -66,7 +65,7 @@ test('a dispatched handoff with no turn or sign of life is stuck after the lost 
 })
 
 test('a report with no review yet is waiting inside the review-start window', () => {
-  const state = stateOf([assignment({ status: 'reported', updatedAt: NOW - 10_000 })])
+  const state = stateOf([assignment({ submittedAt: NOW - 10_000, updatedAt: NOW - 10_000 })])
   assert.equal(state.phase, WORK_PHASE.waiting)
   assert.equal(state.waitingOn.kind, 'verifier')
   assert.equal(state.because, 'review-pending')
@@ -75,7 +74,7 @@ test('a report with no review yet is waiting inside the review-start window', ()
 
 test('a report with no review after the review-start window is stuck', () => {
   // 真房：平台把结果交回后没有复核交接，房间静默空等。
-  const state = stateOf([assignment({ status: 'reported', updatedAt: NOW - 2 * MINUTE })])
+  const state = stateOf([assignment({ submittedAt: NOW - 2 * MINUTE, updatedAt: NOW - 2 * MINUTE })])
   assert.equal(state.phase, WORK_PHASE.stuck)
   assert.equal(state.because, 'review-not-started')
   assert.equal(state.stuck, true)
@@ -83,8 +82,8 @@ test('a report with no review after the review-start window is stuck', () => {
 
 test('a review handoff that just went out is waiting on the verifier', () => {
   const state = stateOf([
-    assignment({ status: 'reported', updatedAt: NOW - 10 * MINUTE }),
-    assignment({ id: 'r-1', reason: 'review', status: 'sent', toMemberId: 'verifier', sentAt: NOW - 5000, createdAt: NOW - 5000 }),
+    assignment({ submittedAt: NOW - 10 * MINUTE, updatedAt: NOW - 10 * MINUTE }),
+    assignment({ id: 'r-1', reason: 'review', toMemberId: 'verifier', sentAt: NOW - 5000, createdAt: NOW - 5000 }),
   ])
   assert.equal(state.phase, WORK_PHASE.waiting)
   assert.equal(state.waitingOn.kind, 'verifier')
@@ -94,8 +93,8 @@ test('a review handoff that just went out is waiting on the verifier', () => {
 
 test('a review handoff nobody picked up is stuck', () => {
   const state = stateOf([
-    assignment({ status: 'reported', updatedAt: NOW - 10 * MINUTE }),
-    assignment({ id: 'r-1', reason: 'review', status: 'sent', toMemberId: 'verifier', sentAt: NOW - 2 * MINUTE, createdAt: NOW - 2 * MINUTE }),
+    assignment({ submittedAt: NOW - 10 * MINUTE, updatedAt: NOW - 10 * MINUTE }),
+    assignment({ id: 'r-1', reason: 'review', toMemberId: 'verifier', sentAt: NOW - 2 * MINUTE, createdAt: NOW - 2 * MINUTE }),
   ])
   assert.equal(state.phase, WORK_PHASE.stuck)
   assert.equal(state.because, 'review-not-running')
@@ -129,7 +128,7 @@ test('an active stage with no assignment is stuck once progress goes quiet', () 
 
 test('a verdict after the report hands the stage to the planner, not a stall', () => {
   const state = stateOf(
-    [assignment({ status: 'reported', updatedAt: NOW - 10 * MINUTE })],
+    [assignment({ submittedAt: NOW - 10 * MINUTE, updatedAt: NOW - 10 * MINUTE })],
     {},
     [{ kind: 'verdict', ts: NOW - 5 * MINUTE, meta: { stage: 0 } }],
   )

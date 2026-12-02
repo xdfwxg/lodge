@@ -1,3 +1,5 @@
+import { isOpenAssignment } from './assignments.js'
+
 // 「平台手上还有没有活」只有这一份定义。界面判“停没停”、复核判“要不要催”都读它，
 // 不各写一遍——各写一遍就会出现“卡上说等人、平台其实在干活”。
 
@@ -17,7 +19,7 @@ export const platformBusy = room => {
   return (room?.turnQueue ?? []).some(item => item?.state === 'running') ||
     (room?.busyMembers ?? []).length > 0 ||
     // created 也算：交接已经建出来、正在发给成员的那一下也是平台手上的活。
-    assignments.some(item => ['created', 'sent', 'working'].includes(item.status))
+    assignments.some(isOpenAssignment)
 }
 
 // 一条“在做”的声明也要有到期时间：交接发出去以后，那位成员要么在忙、要么这条之后有过动静。
@@ -30,9 +32,7 @@ export const lostAssignmentOf = (room, messages = [], now = Date.now()) => {
   const running = new Set((room?.turnQueue ?? [])
     .filter(item => item?.state === 'running')
     .map(item => item?.memberId))
-  const open = assignmentsOf(room).filter(item => (
-    ['created', 'sent', 'working'].includes(item.status)
-  ))
+  const open = assignmentsOf(room).filter(isOpenAssignment)
   const isVerifier = id => (room?.members ?? []).some(member => member.id === id && (member.roleKind === 'verifier' || member.role === 'verifier'))
   for (const item of open) {
     // 验收员的复核由复核会话自己收口：这里结构上不参与，避免“还在复核”被判成派单丢了。
@@ -62,7 +62,7 @@ export const recentlyActive = (room, messages, index) => {
   if (platformBusy(room)) return true
   // 退回之后到执行官第一次动手之间有几秒空档，那时不能闪一张“待重做”给人。
   if (assignmentsOf(room).some(item => (
-    item.stageIndex === index && ['sent', 'working'].includes(item.status)
+    item.stageIndex === index && isOpenAssignment(item) && item.sentAt != null
   ))) return true
   const now = Date.now()
   return (messages ?? []).some(message => (
