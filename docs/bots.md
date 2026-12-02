@@ -118,7 +118,7 @@
 | 执行边界 | 沙箱、写边界、出口代理；受控执行 `POST /api/sandbox/run`、`/git`、`/capture`；回合租约 |
 | 审批通道 | `POST /api/approvals`；外部动作先问人，答不上就拒绝 |
 | 回合事实与回执 | digest（终态、工具数、用量、出网账）、outputTail、沙箱拒绝、`turn.started/completed` |
-| 回合活体事实 | `turn.heartbeat`（每 5 秒）：模型请求、工具、最后输出、预算剩余、队列（开跑快照） |
+| 回合活体事实 | `turn.heartbeat`（每 5 秒）：模型请求、工具、最后输出、预算剩余 |
 | 结构化停因 | digest 的 `stopDetail`（现在只有 wall 与 `maxMs`；idle/tool 判停已删） |
 | 监督面 | worker 自己的事件循环；nudge 接回同一会话，pause 停下当前回合并开人卡；基座不再用 idle/tool 判停 |
 | 引擎接入 | discovery、registration、profiles、引擎自检、lastTurn |
@@ -129,11 +129,9 @@
 
 ### 需要加的（base-rs）
 
-| 缺什么 | 为什么 | 什么时候 |
-| --- | --- | --- |
-| 队列实时变化 | 心跳现在只有开跑时的队列数；运行中入队/出队还没并进来 | G+ 阶段 0 |
+无。
 
-产品侧另有两件，不归基座：独立监督面、被停先 resume。见文末「G+」。
+队列长度属于房间自己的投影，不进基座心跳：基座不拥有待派发消息。产品侧的独立监督面与被停先 resume 已落地，见文末「G+」。
 
 ### 已删除（2026-12-02）
 
@@ -340,7 +338,7 @@
 ### 房间的接口
 
 - 能写：`postMessage(roomId, text, { mentions, stage, obligationId })`。
-- 能读：`run-facts`（只读）：`turn.state`、`heartbeatAt`、`lastOutputAt`、`modelRequestOpen`、`toolRunning`、`queue`、`budget`。
+- 能读：`run-facts`（只读）：`turn.state`、`heartbeatAt`、`lastOutputAt`、`modelRequestOpen`、`toolRunning`、`budget`。队列长度是房间自己的投影，不在运行事实里。
 - 不能有：`startTurn / stopTurn / resume / lease / retry`。没有这些入口，“调度进程”这类错误在类型上不可表达。
 - 租约由运行面按合约构造（边界、预算、工具面）；房间只声明，不持有。
 - 不能读模型的思考内容；只读运行事实与交付证据。
@@ -369,7 +367,7 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 
 监督只产出 `nudge / pause / stop` 事实；@ 仍由房间投影发出，监督不直接写业务消息。
 
-心跳由运行面按回合发：`turn.heartbeat { modelRequestOpen, toolRunning, lastOutputAt, queue }`；断流以最后一条心跳为准。监督面的心跳窗口是唯一的时间参数，按引擎实测设，不是 agent 的思考上限；提醒前先看队列：还在跑或排队就不发，避免给正在思考的回合再排一回合；提醒一次仍无心跳才开人卡。
+心跳由运行面按回合发：`turn.heartbeat { modelRequestOpen, toolRunning, lastOutputAt }`；断流以最后一条心跳为准。监督面的心跳窗口是唯一的时间参数，按引擎实测设，不是 agent 的思考上限。排队不是活着的证据：当前回合卡住时，排队的活也轮不到；队列长度由房间投影，不进心跳。提醒一次仍无心跳才开人卡。
 
 ### 长任务
 
@@ -391,7 +389,7 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 
 **阶段 0：止血（1–2 天）**
 
-- 运行面加心跳事实 `turn.heartbeat { modelRequestOpen, toolRunning, lastOutputAt, queue }`；心跳先由驱动侧从进程与流状态产生，基座能直接发更好。监督面先做成独立模块（自己的定时器、只读 `run-facts`、不 import 房间），影子运行，只记不拦；接管前再评估是否拆成独立进程。
+- 运行面加心跳事实 `turn.heartbeat { modelRequestOpen, toolRunning, lastOutputAt }`；心跳先由驱动侧从进程与流状态产生，基座能直接发更好。监督面先做成独立模块（自己的定时器、只读 `run-facts`、不 import 房间），影子运行，只记不拦；接管前再评估是否拆成独立进程。
 - 角色引擎在装配时配对：规划、验收用能只读的引擎，执行用 claude / codex；不满足就换引擎，不拒房。
 - 被停先 resume；`retryStage` 从默认改成兜底。
 
@@ -433,7 +431,7 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 ### 改选条件
 
 - 消息驱动的顺序确定性不够 → 退到 A：房间保留 dispatch API，但只写消息。
-- 基座给不出心跳和队列事实 → 退到 C：先调参。
+- 基座给不出心跳事实 → 退到 C：先调参。
 - 产品愿意放弃“平台保证三步按序” → 才考虑指挥者模式；当前不做。
 
 ### 边界

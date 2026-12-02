@@ -2,16 +2,16 @@
 // 产出 nudge / pause 事实；动作由 worker 外的执行层接（resume 同一会话 / 停下并开人卡）。
 //
 // 活着的唯一判据是 heartbeat：模型请求在飞、工具在跑、有输出，都是活。
-// 队列非空也不催：还在跑或排队，催只会给正在思考的回合再排一回合。
+// 排队是房间的事实，不是活着的证据：当前回合卡住时，排队的活也轮不到。
 export const SUPERVISOR_WINDOW_MS = 120_000
 
 const keyOf = (roomId, turnId) => `${roomId}:${turnId}`
 
-// 心跳是不是“活着”：模型请求在飞、工具在跑、队列非空、最近有输出，任一成立。
+// 心跳是不是“活着”：模型请求在飞、工具在跑、最近有输出，任一成立。
 export const heartbeatAlive = (heartbeat, at = Date.now(), windowMs = SUPERVISOR_WINDOW_MS) => {
   if (heartbeat === null || typeof heartbeat !== 'object') return false
   if (Number(heartbeat.remainingMs) <= 0) return false
-  if (heartbeat.modelRequestOpen === true || heartbeat.toolRunning === true || Number(heartbeat.queue) > 0) return true
+  if (heartbeat.modelRequestOpen === true || heartbeat.toolRunning === true) return true
   const lastActivity = Math.max(
     Number(heartbeat.lastOutputAt ?? 0),
     Number(heartbeat.startedAt ?? 0),

@@ -139,12 +139,8 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     let deadline_at = started_at_ms + budget.max_ms;
     app.turns.record_deadline(&turn_id, deadline_at);
     // 活体事实从第一秒就有：模型请求已开、工具没跑、还没有输出。
-    let queue = group
-        .get("queue")
-        .and_then(Value::as_array)
-        .map(|items| items.len() as u64)
-        .unwrap_or(0);
-    app.turns.start_heartbeat(&turn_id, &budget, started_at_ms, deadline_at, queue);
+    // 队列不在这里：基座不拥有待派发消息，排队长度属于房间自己的投影。
+    app.turns.start_heartbeat(&turn_id, &budget, started_at_ms, deadline_at);
     if let Err(error) = app.store.start_turn(&thread_id, &bot_id, &turn_id) {
         app.turns.cancel(&thread_id);
         return Err(StartError::Internal(error));

@@ -7,7 +7,6 @@ const heartbeat = (over = {}) => ({
   lastOutputAt: 0,
   modelRequestOpen: false,
   toolRunning: false,
-  queue: 0,
   remainingMs: 60_000,
   ...over,
 })
@@ -16,20 +15,19 @@ test('heartbeatAlive is the one liveness rule', () => {
   const at = 10_000
   assert.equal(heartbeatAlive(heartbeat({ modelRequestOpen: true }), at, 1_000), true)
   assert.equal(heartbeatAlive(heartbeat({ toolRunning: true }), at, 1_000), true)
-  assert.equal(heartbeatAlive(heartbeat({ queue: 1 }), at, 1_000), true)
   assert.equal(heartbeatAlive(heartbeat({ lastOutputAt: 9_500 }), at, 1_000), true)
   assert.equal(heartbeatAlive(heartbeat({ lastOutputAt: 8_000 }), at, 1_000), false)
+  assert.equal(heartbeatAlive(heartbeat({ queue: 3 }), at, 1_000), false, 'a queued message is not liveness')
   assert.equal(heartbeatAlive(heartbeat({ remainingMs: 0 }), at, 1_000), false)
 })
 
-test('a model request in flight, a running tool or a queue is alive', () => {
+test('a model request in flight, a running tool or fresh output is alive', () => {
   let clock = 10_000
   const facts = []
   const supervisor = createSupervisor({ now: () => clock, windowMs: 1_000, onFact: fact => facts.push(fact) })
   for (const [index, over] of [
     { modelRequestOpen: true },
     { toolRunning: true },
-    { queue: 1 },
     { lastOutputAt: 9_500 },
   ].entries()) {
     supervisor.observe(`room-${index}`, { turnId: `turn-${index}`, heartbeat: heartbeat(over) })

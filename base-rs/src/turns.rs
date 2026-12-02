@@ -125,7 +125,6 @@ struct Heartbeat {
     open_tools: HashSet<String>,
     model_request_open: bool,
     last_output_at: Option<u64>,
-    queue: u64,
 }
 
 impl Heartbeat {
@@ -142,7 +141,6 @@ impl Heartbeat {
             "openTools": self.open_tools,
             "modelRequestOpen": self.model_request_open,
             "lastOutputAt": self.last_output_at,
-            "queue": self.queue,
         })
     }
 }
@@ -403,7 +401,6 @@ impl TurnRegistry {
         budget: &crate::model::TurnBudget,
         started_at: u64,
         deadline_at: u64,
-        queue: u64,
     ) {
         let Ok(mut heartbeats) = self.heartbeats.lock() else { return };
         heartbeats.insert(turn_id.to_string(), Heartbeat {
@@ -414,7 +411,6 @@ impl TurnRegistry {
             open_tools: HashSet::new(),
             model_request_open: true,
             last_output_at: None,
-            queue,
         });
     }
 
@@ -1008,12 +1004,12 @@ mod tests {
             tool_calls: 3,
             max_ms: 60_000,
         };
-        registry.start_heartbeat("t-1", &budget, started, started + 60_000, 2);
+        registry.start_heartbeat("t-1", &budget, started, started + 60_000);
         let idle = registry.heartbeat("t-1").expect("heartbeat");
         assert_eq!(idle["modelRequestOpen"], true);
         assert_eq!(idle["toolRunning"], false);
         assert_eq!(idle["toolCallsLimit"], 3);
-        assert_eq!(idle["queue"], 2);
+        assert!(idle.get("queue").is_none(), "the base does not own a queue");
 
         registry.note_output("t-1", "stdout", "hello");
         assert!(registry.heartbeat("t-1").expect("heartbeat")["lastOutputAt"].is_number());
