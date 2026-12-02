@@ -245,6 +245,7 @@ for (const testCase of allCases) {
       const proof = meta?.proof ?? null
       const entry = typeof proof?.entry === 'string' ? proof.entry : ''
       const files = Array.isArray(meta?.changedFiles) ? meta.changedFiles : []
+      const messages = fullRoom?.messages ?? []
       const proofText = JSON.stringify(proof ?? {})
       // 执行官当场申请并获批的文件（scope_granted）本来就属于这一拍；
       // 平台已经放行，探针不能把它算成越界。
@@ -267,7 +268,6 @@ for (const testCase of allCases) {
       const scopeOk = outside.length === 0 && attempted.every(file => reverted.has(file))
       const passed = waited.evidence !== null && proofOk && scopeOk
       // 漂移信号：认领、结构交回、边界、返工——平台自己的事实，不靠模型自述。
-      const messages = fullRoom?.messages ?? []
       const activity = messages.filter(message => message.kind === 'activity')
       const toolOf = message => String(message.meta?.tool ?? message.text ?? '')
       const claimAt = activity.findIndex(message => /claim_task/.test(toolOf(message)))
