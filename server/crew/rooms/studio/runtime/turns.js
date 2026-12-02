@@ -255,18 +255,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     filePort: files,
     retryStage: stageStarter.startStage,
   })
-  const pendingTimers = new Set()
-  const schedule = (fn, ms) => {
-    const timer = setTimeout(() => {
-      pendingTimers.delete(timer)
-      fn()
-    }, ms)
-    timer.unref?.()
-    pendingTimers.add(timer)
-    return timer
-  }
-
-  const routePlannerDecision = createPlannerRouting({ store, roomId, sendToMember, handoff, plannerNudges, schedule, expireCards })
+  const routePlannerDecision = createPlannerRouting({ store, roomId, sendToMember, handoff, plannerNudges, expireCards })
 
   // 规划师的停止是建议：没有进行中的执行/复核时才真正停，正在跑的回合不打断。
   let stopping = false
@@ -352,8 +341,6 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
 
   const dispose = () => {
     boundaryWatch.dispose()
-    for (const timer of pendingTimers) clearTimeout(timer)
-    pendingTimers.clear()
     plannerNudges.clear()
     planNudges.clear()
   }

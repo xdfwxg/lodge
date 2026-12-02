@@ -8,16 +8,13 @@ export const autoAcceptStageOf = room => {
   return Number.isInteger(need.stage) ? need.stage : null
 }
 
-// 业务规则只回答“该不该确认”；真正的确认动作由调用方注入。
+// 业务规则只回答“该不该确认”；确认动作由调用方注入。
+// 状态一到就确认：只让出一个微任务离开当前的 emit 栈，不按时间等投影。
 export const createStudioAutoAcceptor = ({
   accept,
   onError = null,
-  delayMs = 400,
-  schedule = (run, ms) => setTimeout(run, ms),
-  cancel = id => clearTimeout(id),
 }) => {
   const pending = new Set()
-  const timers = new Set()
 
   const acceptRoom = room => {
     const stage = autoAcceptStageOf(room)
@@ -25,23 +22,14 @@ export const createStudioAutoAcceptor = ({
     const key = `${room.id}:${stage}`
     if (pending.has(key)) return false
     pending.add(key)
-    const entry = { timer: null }
-    entry.timer = schedule(() => {
-      timers.delete(entry)
-      pending.delete(key)
-      Promise.resolve()
-        .then(() => accept(room, stage))
-        .catch(error => onError?.(room, stage, error))
-    }, delayMs)
-    timers.add(entry)
+    Promise.resolve()
+      .then(() => {
+        pending.delete(key)
+        return accept(room, stage)
+      })
+      .catch(error => onError?.(room, stage, error))
     return true
   }
 
-  const stop = () => {
-    for (const entry of timers) cancel(entry.timer)
-    timers.clear()
-    pending.clear()
-  }
-
-  return { accept: acceptRoom, stop }
+  return { accept: acceptRoom }
 }

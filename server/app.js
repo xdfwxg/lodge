@@ -409,7 +409,6 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     listenerWatch.stop()
     clearInterval(fdWatch)
     clearInterval(reconcileTimer)
-    autoAccept?.stop()
     if (snapshotTimer !== null) clearInterval(snapshotTimer)
     if (gcTimer !== null) clearInterval(gcTimer)
     scheduler.stop()

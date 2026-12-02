@@ -126,6 +126,28 @@ test('studio decision layers stay pure: no timers, turn state, writes or sends',
   }
 })
 
+test('timer holders are a closed list', () => {
+  // 定时器本身不是罪；但每一处都要写明为什么在等，不能悄悄长出新的一处。
+  // 存活判断只归 supervisor.js；标了「待事件化」的是已知缺口，事件化后从这里删掉。
+  const allowed = new Map([
+    ['supervisor.js', '监督面：唯一的存活时钟'],
+    ['base-cursor.js', '基座游标落盘防抖'],
+    ['kernel/live/approvals.js', '审批超时（业务动作，不判活）'],
+    ['kernel/live/bus.js', '流式输出合并防抖'],
+    ['rooms/chat/scheduler.js', '聊天单次回复等待（待事件化）'],
+    ['rooms/live/live.js', '房间重连退避'],
+    ['rooms/lodge.js', '连接重试退避'],
+    ['rooms/scheduler.js', '持久工作项定时（业务动作）'],
+    ['rooms/studio/runtime/boundary-watch.js', '回合中写边界轮询（待事件化）'],
+    ['rooms/studio/runtime/runtime.js', '规划师唤醒轮询（待事件化）'],
+  ])
+  const holders = walk('.')
+    .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
+    .filter(file => /setTimeout|setInterval/.test(readFileSync(join(root, file), 'utf8')))
+    .sort()
+  assert.deepEqual(holders, [...allowed.keys()].sort(), `新的定时器要先登记并写明理由：${holders.join('、')}`)
+})
+
 test('only the supervisor reads heartbeat fields', () => {
   // 心跳是存活事实：房间和适配层只转发，不解读；判活只有监督面一处。
   const readers = walk('.')

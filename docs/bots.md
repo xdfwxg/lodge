@@ -379,7 +379,7 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 
 ### 目标态
 
-- 房间的读取是纯投影：`事实 → 状态 + 要发的消息`。`plan/`、`acceptance/` 已由门禁保证不写库、不发送、不写文件、不持有回合对象或定时器；写库、发送和文件动作都在 `runtime/` 适配层。剩余：`runtime/` 里仍有规划师唤醒轮询（90s）、规划师缺决定的 settle（120s），以及 `boundary-watch` / `auto-accept` / `turns` 的局部定时器。
+- 房间的读取是纯投影：`事实 → 状态 + 要发的消息`。`plan/`、`acceptance/` 已由门禁保证不写库、不发送、不写文件、不持有回合对象或定时器；写库、发送和文件动作都在 `runtime/` 适配层。剩余：`runtime/` 里还有规划师唤醒轮询（90s）和 `boundary-watch` 的回合中轮询；规划师 settle 与 `auto-accept` 的定时器已删，后者改为状态变更即确认。
 - 存活判断以监督面的心跳窗口为准，派工另有一条“送出后没有回合”的预期；这是目前唯一的判活路径，资源预算另算，不参与判活。剩余：聊天里等待单次回复仍有 `waitMs` 上限和 `MAX_MISSES`（是每次回复的上限，不是房间判活），尚未改成回合事件驱动。
 - 协议只有四种核心动作：`dispatch / claim / submit / verdict`（`submit` 含 plan 与 work）；非法顺序在门禁被拒，不靠房间兜。`request_scope / ask_decision / amend_acceptance` 是边界与合同修订，不在运行序列。
 - assignment 表不再承担调度；claim 就是工作记录。
@@ -403,6 +403,7 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 - `stop.js` 只回答“业务上该不该停”；存活与终止归监督面。
 - `state-guard` 的 stuck 判定已删；结构不变量保留。
 - 派工预期（2026-12-03）：每次送出后监督面按成员记一条预期，成员心跳销账；一个窗口没有任何回合开工，产出 `dispatch-missing`，房间暂停并交回人。
+- 房间定时器继续减少（2026-12-03）：规划师缺决定的 120s settle 已删，催办靠派工预期和下一次回合采集收口；`auto-accept` 的 400ms 延迟已删，阶段收尾在状态变更时直接确认。
 
 **阶段 2：收成 reducer（2026-12-03 完成）**
 
@@ -424,7 +425,7 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 ### 门禁（测试，不靠自觉）
 
 1. **部分**：依赖门禁已锁 `crew` 不 import `base` / `engine` 适配器；`run-facts` 接口尚未存在，心跳目前由成员同步直接交给监督面。
-2. **部分**：心跳字段只由 `supervisor.js` 读，已由 `layer-boundaries.test.js` 锁住；但监督面之外仍有存活相关的定时器——规划师唤醒轮询（90s）、规划师缺决定的 settle（120s）、聊天回复的 `waitMs` / `MAX_MISSES`。
+2. **部分**：心跳字段只由 `supervisor.js` 读；定时器持有者已锁成闭集（`layer-boundaries.test.js`），存活判断仍只在监督面。白名单里还留着三处已知缺口：聊天单次回复的 `waitMs` / `MAX_MISSES`、规划师唤醒轮询（90s）、`boundary-watch` 的回合中轮询；事件化后从白名单删掉。
 3. **部分**：活动阶段与义务投影已不看时间；剩余的时间比较集中在 `runtime/`，还没有测试断言“只有监督面能判活”。
 4. **已覆盖**：thinking-only 回合保持 claimed（`work-state.test.js`）；停止不产生新 assignment、resume 仍是同一条交接（`live-turns.test.js`）；心跳丢失 → 提醒一次 → 人卡、派工没有回合 → `dispatch-missing`（`supervisor.test.js`）。
 5. **未测**：误杀率 = 被判卡但心跳未断 / 所有判卡；续跑率 = 被停后 resume 成功并交付 / 被停；重复派工率 = 同一义务产生多条 dispatch 的比例。最近一次真实评测 3/5（2026-12-02），两间失败房的事实形态（验收员 0 次工具调用、只有 thinking）仍需作为第一批夹具。

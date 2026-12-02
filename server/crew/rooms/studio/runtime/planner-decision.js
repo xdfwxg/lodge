@@ -15,7 +15,7 @@ import { systemNotice } from '../../../notices.js'
 import { PLANNER_DECISION_KIND } from '../../../../../shared/states.js'
 import { decidePlannerTurn, missingPlannerDecision } from '../plan/planner-decision.js'
 
-export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, plannerNudges, schedule, expireCards = null }) => {
+export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, plannerNudges, expireCards = null }) => {
   // 退回后规划师的第一行是决定；转交由系统投递，模型写不写 @ 都不影响下一棒。
   const routePlannerDecision = (room, stageIndex, turn, calls = []) => {
     const messages = store.readMessages(roomId)
@@ -49,7 +49,9 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
       })
       store.appendMessage(roomId, { kind: 'system', text: '规划师没有提交决定，已把这一步交给你处理。' })
     }
-    // 没有工具提交、首行也不是「返工/交给人」：先催它只提交决定，再收口给人，不猜。
+    // 没有工具提交、首行也不是「返工/交给人」：先催它只提交决定，不猜。
+    // 催办送出去就记一条派工预期；下一次回合采集仍没有决定就收口给人，
+    // 一直没起回合则由监督面在派工没有回合时停住，房间不再自己计时。
     if (decision.action === 'nudge' || decision.action === 'missing') {
       if (decision.action === 'missing' || plannerNudges.has(nudgeKey)) {
         settleMissing()
@@ -71,7 +73,6 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
       }).catch(error => {
         systemNotice({ store, roomId, text: '没能再叫规划师提交决定；稍后会把这一步交给你。', error })
       })
-      schedule(settleMissing, 120_000)
       return true
     }
     const judgment = decision.judgment

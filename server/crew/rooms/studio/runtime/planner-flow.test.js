@@ -12,6 +12,7 @@ import { createLiveTurns } from './turns.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'
 import { DEFAULT_HUMAN_NAME } from '../../../../../shared/human-profile.js'
 import { closeDecisionHandoff } from './planner-turn.js'
+import { createPlannerRouting } from './planner-decision.js'
 
 test('a rejected stage routes the planner decision to the executor or the human', async () => {
   const room = makeRoom({
@@ -590,6 +591,46 @@ test('a planner turn without a submitted decision is nudged once, then handed to
   assert.equal(room.lastPlannerDecision.judgment.source, 'missing')
   assert.match(room.lastPlannerDecision.judgment.actionRequired, /没有提交决定/)
   assert.ok(store.events.some(event => event.type === 'handoff.human'))
+})
+
+test('a planner nudge leaves no timer; the next captured turn closes it', () => {
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+      { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
+    ],
+    workers: ['executor'],
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', { kind: 'verdict', authorId: 'verifier', text: 'REJECT', meta: rejectMeta(0) })
+  const sent = []
+  const scheduled = []
+  const plannerNudges = new Set()
+  const route = createPlannerRouting({
+    store,
+    roomId: 'room-1',
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    handoff: { trigger: async () => {} },
+    plannerNudges,
+    // 旧接口的定时器参数：即使传进来也不该再用它收口。
+    schedule: (...args) => scheduled.push(args),
+    expireCards: () => {},
+  })
+
+  route(room, 0, { reply: '', turnId: 't-lead-1' }, [])
+  assert.equal(sent.length, 1)
+  assert.equal(plannerNudges.size, 1)
+  assert.deepEqual(scheduled, [])
+  assert.equal(room.lastPlannerDecision, undefined)
+
+  route(room, 0, { reply: '还是需要你拍板', turnId: 't-lead-2' }, [])
+  assert.equal(room.lastPlannerDecision.kind, 'human')
+  assert.equal(room.lastPlannerDecision.judgment.source, 'missing')
 })
 
 test('a review request always gets one system handoff, even if the executor wrote @', async () => {
