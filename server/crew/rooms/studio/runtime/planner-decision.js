@@ -4,8 +4,6 @@ import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { appendHandoffProjection } from './projection.js'
 import { handoffText } from './handoff-text.js'
-import { judgmentAnchorOf, judgmentOf, normalizeJudgment } from '../../../../../shared/judgment.js'
-import { gateSubmissionOf } from '../../../../../shared/gate.js'
 import {
   activeDispatchAssignments as activeDispatch,
   closeAssignment,
@@ -14,48 +12,22 @@ import {
 import { leadMemberOf, workerIds } from '../../../room-members.js'
 import { closeDecisionHandoff } from './planner-turn.js'
 import { systemNotice } from '../../../notices.js'
-import { MAX_STAGE_REWORKS } from '../delivery/relay.js'
 import { PLANNER_DECISION_KIND } from '../../../../../shared/states.js'
+import { decidePlannerTurn, missingPlannerDecision } from '../plan/planner-decision.js'
 
 export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, plannerNudges, schedule, expireCards = null }) => {
   // 退回后规划师的第一行是决定；转交由系统投递，模型写不写 @ 都不影响下一棒。
   const routePlannerDecision = (room, stageIndex, turn, calls = []) => {
     const messages = store.readMessages(roomId)
-    const latestVerdict = [...messages].reverse()
-      .find(message => message.kind === 'verdict' && (message.meta?.stage ?? 0) === stageIndex)
-    if (latestVerdict === undefined || judgmentOf(latestVerdict)?.decision !== 'reject') return false
-    const verdictIndex = messages.indexOf(latestVerdict)
-    if (messages.slice(verdictIndex + 1).some(message => (
-      message.kind === 'evidence' && (message.meta?.stage ?? 0) === stageIndex
-    ))) return false
-    const verdictId = latestVerdict.id ?? latestVerdict.seq
-    if (room.lastPlannerDecision?.verdictId === verdictId) return false
-
-    const lead = leadMemberOf(room)?.id
-    const gateJudgment = gateSubmissionOf(calls, {
-      type: 'planner',
-      stage: stageIndex,
-      actorId: lead,
-    })
-    const anchor = gateJudgment === null ? judgmentAnchorOf('planner', turn.reply) : null
-    const nudgeKey = `${stageIndex}:${verdictId}`
+    const decision = decidePlannerTurn({ room, stageIndex, turn, calls, messages })
+    if (decision.action === 'ignore') return false
+    const lead = decision.lead
+    const verdictId = decision.verdictId
+    const nudgeKey = decision.nudgeKey
     const settleMissing = () => {
       const current = store.readRoom(roomId)
       if (current === null || current.lastPlannerDecision?.verdictId === verdictId) return
-      const missing = {
-        version: 1,
-        type: 'planner',
-        decision: 'human',
-        reason: '规划师没有提交决定，房间先把这一步交给你。',
-        findings: [],
-        actionRequired: '规划师没有提交决定；请决定这一步是重做，还是由你接手。',
-        stage: stageIndex,
-        evidenceId: null,
-        actorId: lead ?? null,
-        rejectTo: 'human',
-        at: Date.now(),
-        source: 'missing',
-      }
+      const missing = missingPlannerDecision({ stageIndex, lead, verdictId })
       store.updateRound(roomId, roomState => {
         roomState.lastPlannerDecision = {
           stage: stageIndex,
@@ -78,8 +50,8 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
       store.appendMessage(roomId, { kind: 'system', text: '规划师没有提交决定，已把这一步交给你处理。' })
     }
     // 没有工具提交、首行也不是「返工/交给人」：先催它只提交决定，再收口给人，不猜。
-    if (gateJudgment === null && anchor === null) {
-      if (plannerNudges.has(nudgeKey)) {
+    if (decision.action === 'nudge' || decision.action === 'missing') {
+      if (decision.action === 'missing' || plannerNudges.has(nudgeKey)) {
         settleMissing()
         return true
       }
@@ -102,32 +74,7 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
       schedule(settleMissing, 120_000)
       return true
     }
-    const submitted = gateJudgment ?? normalizeJudgment({
-      type: 'planner',
-      text: turn.reply,
-      stage: stageIndex,
-      actorId: lead,
-    })
-    // 返工预算按这一步实际发生过的重做次数算；用完就交给人，不再无限重跑。
-    const reworksUsed = messages.filter(message => (
-      message.kind === 'rework' && (message.meta?.stage ?? 0) === stageIndex
-    )).length
-    const judgment = submitted.rejectTo === 'worker' && reworksUsed >= MAX_STAGE_REWORKS
-      ? {
-        version: 1,
-        type: 'planner',
-        decision: 'human',
-        reason: `这一步已经重做 ${reworksUsed} 次，重做次数用完了。`,
-        findings: [],
-        actionRequired: '重做次数已经用完；请决定继续重做、改目标，还是由你接手。',
-        stage: stageIndex,
-        evidenceId: null,
-        actorId: lead ?? null,
-        rejectTo: 'human',
-        at: Date.now(),
-        source: 'policy',
-      }
-      : submitted
+    const judgment = decision.judgment
     store.updateRound(roomId, current => {
       current.lastPlannerDecision = { stage: stageIndex, verdictId, kind: judgment.decision, judgment, at: Date.now() }
       return { events: [] }

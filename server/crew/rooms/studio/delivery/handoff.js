@@ -1,42 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { assignmentPhaseOf, closeReasonOf, createAssignment, markDeliveryFailed, markSent, updateAssignment } from '../../../assignments.js'
-
-// 一拍交接的身份：同一拍重投仍幂等，新一拍（新一轮重做、换了父任务）必须生成新 Assignment。
-// 键里只放账本上的事实，不放调用方随手写的字符串——真房里被吞掉的几次交接，
-// 都是两个不相干的动作凑出了同一个键。
-const assignmentDigest = ({ roomId, index, from, to, reason, evidence, candidate, rework, parentAssignmentId, beat }) => (
-  createHash('sha256')
-    .update(JSON.stringify({
-      roomId,
-      index,
-      from,
-      to,
-      reason,
-      evidenceId: evidence?.id ?? '',
-      candidate: candidate ?? '',
-      rework,
-      parentAssignmentId: parentAssignmentId ?? '',
-      beat,
-    }))
-    .digest('hex')
-    .slice(0, 32)
-)
-
-// 一拍由平台从事实派生，调用方只能指认是哪一件事实：
-// - fresh：这一次就是要再发一次（提醒、追问），每次都是新的一拍；
-// - message / evidence / verdict：账本里已存在的 id，同一个事实就是同一拍；
-// - attempt：同一步、同一位成员的第几次重试。
-// 认不出形状就抛错：悄悄退化成“没有拍”，正是交接被去重吞掉的来源。
-const beatOf = beat => {
-  if (beat === null || beat === undefined) return ''
-  if (beat.fresh === true) return `fresh:${randomUUID()}`
-  for (const kind of ['message', 'evidence', 'verdict']) {
-    const value = beat[kind]
-    if (typeof value === 'string' && value.trim() !== '') return `${kind}:${value.trim()}`
-  }
-  if (Number.isInteger(beat.attempt) && beat.attempt > 0) return `attempt:${beat.attempt}`
-  throw new Error('交接的 beat 要指认一件事：fresh、message、evidence、verdict 或 attempt')
-}
+import { assignmentDigest, beatOf, decideHandoffDelivery } from '../plan/handoff-decision.js'
 
 // 接力只做一件事：写一条 Assignment，再把它投递给目标成员。
 // 群里那条 @ 由 projection.js 统一投影，这里不写消息，也不拼 @。
@@ -67,9 +31,8 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     const phase = existing === null ? null : assignmentPhaseOf(existing)
     const closeReason = existing === null ? null : closeReasonOf(existing)
     // 已经交回或正在做的交接不再重复唤醒；同一次交接只发一次。
-    const live = phase === 'submitted' || (phase === 'open' && existing.sentAt != null)
-    const settled = phase === 'closed' && closeReason !== 'failed'
-    if (existing !== null && (live || settled)) {
+    const delivery = decideHandoffDelivery({ existing, phase, closeReason })
+    if (delivery.action === 'dedupe') {
       // 被去重吞掉的一次接力必须留痕：真房两次「再派一次」之后什么都没有，
       // 正是没有这条记录，只能靠十五分钟超时猜。
       store.appendEvent(roomId, 'handoff.deduped', {
@@ -83,11 +46,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
       return existing
     }
     // 只有“送达失败”的那条能重开；工作失败（超时、没产出、退回）是另一拍。
-    const deliveryRetry = existing !== null &&
-      existing.deliveryFailedAt != null &&
-      phase === 'open' &&
-      existing.sentAt == null
-    const created = existing === null || (phase === 'closed' && closeReason === 'failed' && !deliveryRetry)
+    const { created, deliveryRetry } = delivery
     const brief = {
       stageTitle: stage?.title ?? '',
       kind: stage?.kind ?? '',
