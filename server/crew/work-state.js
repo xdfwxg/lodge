@@ -1,10 +1,8 @@
 // 「这一步此刻在等谁、有没有人动、算不算卡住」只有一个答案。
 // 输入是显式的事实：交接、消息、正在跑的回合、人的待办；不在这里读时间或环境。
-// 交接状态只是历史的一部分——reported 本身不代表有人在动，动没动看回合和复核。
-import { APPROVAL_STATE, ROOM_STATE, STAGE_STATE } from '../../shared/states.js'
-import { DECISION_STATUS } from '../../shared/decision.js'
-import { isOpenAssignment, isSubmittedAssignment } from './assignments.js'
-import { lostAssignmentOf } from './in-flight.js'
+// 判断的主体是一条义务：谁、什么动作、什么时候到期、被谁认领（见 obligations.js）。
+import { ROOM_STATE, STAGE_STATE } from '../../shared/states.js'
+import { claimsOf, obligationsOf } from './obligations.js'
 
 // 结果交回到复核真正开始之间的等待上限：超过它才算“复核没有开始”。
 // 这是生命周期的政策，跟着投影走；工作室的 stop/turn-utils 从这里取，避免第二份。
@@ -20,18 +18,6 @@ export const WORK_PHASE = Object.freeze({
   closed: 'closed',
 })
 
-const WORK_REASONS = new Set(['dispatch', 'rework', 'retry'])
-
-const stageOf = assignment => (
-  Number.isInteger(assignment?.stageIndex) ? assignment.stageIndex : assignment?.stage
-)
-const isWork = assignment => WORK_REASONS.has(assignment?.reason)
-const memberOf = item => (
-  typeof item === 'string' ? item : item?.memberId ?? item?.id ?? null
-)
-const latest = list => [...list].sort((a, b) => (Number(a?.updatedAt ?? a?.createdAt ?? 0) - Number(b?.updatedAt ?? b?.createdAt ?? 0))).at(-1) ?? null
-const timeOf = item => Number(item?.submittedAt ?? item?.updatedAt ?? item?.sentAt ?? item?.createdAt ?? 0)
-
 const state = (room, stage, extra = {}) => ({
   stage,
   phase: WORK_PHASE.idle,
@@ -42,6 +28,20 @@ const state = (room, stage, extra = {}) => ({
   since: 0,
   ...extra,
 })
+
+// 到期后义务的名字会变：同一件事从“在等”变成“没在动”。
+const overdueBecauseOf = because => {
+  if (because === 'stage-starting') return 'no-assignment'
+  if (because === 'review-requested') return 'review-not-running'
+  if (because === 'review-pending') return 'review-not-started'
+  return because
+}
+
+const humanReasonOf = action => {
+  if (action === 'decide') return 'decision'
+  if (action === 'answer') return 'question'
+  return 'approval'
+}
 
 export const workStateOf = ({
   room,
@@ -85,121 +85,51 @@ export const workStateOf = ({
   if (room?.mergeConflict?.stage === index) {
     return state(room, index, { phase: WORK_PHASE.blocked, because: 'merge-conflict', since: sinceProgress })
   }
-  if (room?.pendingDecision?.status === DECISION_STATUS.open) {
+
+  const obligations = obligationsOf({
+    room,
+    assignments,
+    messages,
+    now,
+    idleMs,
+    reviewStartMs,
+    stageIndex: index,
+    sinceProgress,
+  })
+  const human = obligations.find(item => item.actor === 'human')
+  if (human !== undefined) {
     return state(room, index, {
       phase: WORK_PHASE.waiting,
-      waitingOn: { kind: 'human', reason: 'decision' },
-      because: 'human-decision',
-      since: Number(room.pendingDecision.at ?? sinceProgress),
-    })
-  }
-  if (typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '') {
-    return state(room, index, {
-      phase: WORK_PHASE.waiting,
-      waitingOn: { kind: 'human', reason: 'question' },
-      because: 'human-question',
-      since: sinceProgress,
-    })
-  }
-  if ((room?.approvals ?? []).some(item => item?.state === APPROVAL_STATE.pending)) {
-    return state(room, index, {
-      phase: WORK_PHASE.waiting,
-      waitingOn: { kind: 'human', reason: 'approval' },
-      because: 'human-approval',
-      since: sinceProgress,
+      waitingOn: { kind: 'human', reason: humanReasonOf(human.action) },
+      because: human.because,
+      since: human.since,
     })
   }
 
-  // 真正在动的只有回合：排队中的派工、reported、复核交接本身都不算。
-  const running = (room?.turnQueue ?? []).filter(item => item?.state === 'running')
-  const busy = (room?.busyMembers ?? []).map(memberOf).filter(id => typeof id === 'string')
-  if (running.length > 0 || busy.length > 0) {
-    const memberId = memberOf(running[0]) ?? busy[0] ?? null
+  // 真正在动的只有回合：排队中的派工和 reported 本身都不算。
+  const claim = claimsOf(room)
+  if (claim !== null) {
     return state(room, index, {
       phase: WORK_PHASE.acting,
-      acting: { memberId, kind: 'turn' },
+      acting: { memberId: claim.memberId, kind: claim.kind },
       because: 'turn-running',
       since: sinceProgress,
     })
   }
 
-  const inStage = assignments.filter(item => stageOf(item) === index)
-  const work = inStage.filter(isWork)
-  const openWork = work.filter(isOpenAssignment)
-  const openReview = inStage.filter(item => item?.reason === 'review' && isOpenAssignment(item))
-  const reported = latest(work.filter(isSubmittedAssignment))
-
-  // 丢交给不只发生在执行派工上：问规划师的那一拍同样会没人接，也同样是卡住。
-  // 复核交接由复核会话自己收口，lostAssignmentOf 会跳过验收员。
-  const lost = lostAssignmentOf({
-    ...room,
-    assignments: inStage.filter(item => isOpenAssignment(item) && item.reason !== 'review'),
-  }, messages, now)
-  if (lost !== null) {
-    return state(room, index, {
-      phase: WORK_PHASE.stuck,
-      stuck: true,
-      waitingOn: { kind: 'worker', memberId: lost.toMemberId ?? null, reason: 'lost-handoff' },
-      because: 'lost-handoff',
-      since: Number(lost.sentAt ?? lost.createdAt ?? sinceProgress),
-    })
-  }
-
-  if (openWork.length > 0) {
-    const first = openWork[0]
-    return state(room, index, {
-      phase: WORK_PHASE.waiting,
-      waitingOn: { kind: 'worker', memberId: first.toMemberId ?? null, reason: 'awaiting-worker' },
-      because: 'awaiting-worker',
-      since: timeOf(first) || sinceProgress,
-    })
-  }
-
-  if (openReview.length > 0) {
-    const first = openReview[0]
-    const since = timeOf(first) || sinceProgress
-    const stuck = now - since >= reviewStartMs
-    return state(room, index, {
-      phase: stuck ? WORK_PHASE.stuck : WORK_PHASE.waiting,
-      stuck,
-      waitingOn: { kind: 'verifier', memberId: first.toMemberId ?? null, reason: stuck ? 'review-not-running' : 'review-requested' },
-      because: stuck ? 'review-not-running' : 'review-requested',
-      since,
-    })
-  }
-
-  if (reported !== null) {
-    const reportAt = timeOf(reported) || sinceProgress
-    const verdictAfter = messages.some(message => (
-      message?.kind === 'verdict' &&
-      (message.meta?.stage ?? 0) === index &&
-      Number(message.ts ?? 0) >= reportAt
-    ))
-    if (verdictAfter) {
-      return state(room, index, {
-        phase: WORK_PHASE.waiting,
-        waitingOn: { kind: 'planner', reason: 'review-finished' },
-        because: 'review-finished',
-        since: reportAt,
-      })
-    }
-    const stuck = now - reportAt >= reviewStartMs
-    return state(room, index, {
-      phase: stuck ? WORK_PHASE.stuck : WORK_PHASE.waiting,
-      stuck,
-      waitingOn: { kind: 'verifier', reason: stuck ? 'review-not-started' : 'review-pending' },
-      because: stuck ? 'review-not-started' : 'review-pending',
-      since: reportAt,
-    })
-  }
-
-  // 阶段还开着，没有交接也没有回合：结构上就没人管。
-  const stuck = now - sinceProgress >= idleMs
+  const current = obligations[0]
+  if (current === undefined) return state(room, index, { because: 'no-assignment' })
+  const overdue = current.dueAt !== null && now >= current.dueAt
+  const because = overdue ? overdueBecauseOf(current.because) : current.because
   return state(room, index, {
-    phase: stuck ? WORK_PHASE.stuck : WORK_PHASE.waiting,
-    stuck,
-    waitingOn: { kind: 'platform', reason: stuck ? 'no-assignment' : 'stage-starting' },
-    because: stuck ? 'no-assignment' : 'stage-starting',
-    since: sinceProgress,
+    phase: overdue ? WORK_PHASE.stuck : WORK_PHASE.waiting,
+    stuck: overdue,
+    waitingOn: {
+      kind: current.actor,
+      ...(current.actor === 'worker' || current.memberId !== null ? { memberId: current.memberId ?? null } : {}),
+      reason: because,
+    },
+    because,
+    since: current.since,
   })
 }

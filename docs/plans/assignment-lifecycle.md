@@ -200,9 +200,13 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 **退出条件**：重启、派了没回合、回合没交回、复核未开始四条路径有测试；全量门禁；真实房间跑一遍。
 
-### 阶段 4：义务模型（2–3 天，触发式）
+### 阶段 4：义务模型（最小投影已完成 2026-12-02；表与事务不变量未做）
 
-**触发条件**：B+/回合中心之后仍出现停住类 bug，或阶段开始接入非回合 actor（定时、webhook、外部服务、更多人工闸门）。
+**触发条件**：B+/回合中心之后仍出现停住类 bug，或阶段开始接入非回合 actor（定时、webhook、外部服务、更多人工闸门）。触发条件目前还没有出现；先做了不改变行为的最小投影。
+
+**已完成**：`server/crew/obligations.js` 把“谁、什么动作、什么时候到期、被谁认领”收成一份纯投影；`workStateOf` 只负责把人/回合/义务映射成 phase。人等待的义务没有 `dueAt`；只有回合（在跑的 turn、忙碌成员）能认领。`REVIEW_START_TIMEOUT` 仍是政策常数，drop 交窗口仍由 `lostAssignmentOf` 判定。6 条义务测试 + 原 18 条真值表全过，行为不变。
+
+**还没做**：obligation 表、`closeAndOpen` 同事务不变量、非回合 actor 的认领方式。
 
 - `obligation = { 谁、什么动作、dueAt、claimedBy、closedAt }`；回合是引擎认领义务的方式；审批/决定/定时是别的认领方式。
 - 关闭最后一条义务必须同一事务开下一条或开一条人的决定；事实不被拒绝；同一阶段/成员/动作最多一条未关闭义务。
