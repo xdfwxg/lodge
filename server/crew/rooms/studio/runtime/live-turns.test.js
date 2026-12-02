@@ -207,7 +207,7 @@ test('a business rejection from review is a typed failure, not a system error', 
   })
   await assert.rejects(
     turns.requestReview(0),
-    error => error instanceof BusinessError && error.reason === 'conflict' && /证据/.test(error.message),
+    error => error instanceof BusinessError && error.reason === 'conflict' && /结果/.test(error.message),
   )
 })
 

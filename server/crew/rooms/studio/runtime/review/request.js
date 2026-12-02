@@ -3,7 +3,7 @@ import * as log from '../../../../log.js'
 import { appendHandoffProjection } from '../../runtime/projection.js'
 import { handoffText } from '../../runtime/handoff-text.js'
 import { reject } from '../../../../result.js'
-import { JUDGMENT_VERSION, LIMITS, validateJudgment, verdictPassed } from '../../../../../../shared/judgment.js'
+import { JUDGMENT_VERSION, LIMITS, validateJudgment } from '../../../../../../shared/judgment.js'
 import { beginWriteGuard } from '../../../../workspace/guard.js'
 import { applyProbePatch } from '../../delivery/probe-patch.js'
 import { runProof } from '../../delivery/proof-runner.js'
@@ -31,6 +31,7 @@ import { verifierPromptOf } from '../../acceptance/review-prompts.js'
 import { systemNotice } from '../../../../notices.js'
 import { claimsOf } from '../../acceptance/claims.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
+import { decideAcceptanceOutcome, decideClaimNudge, decideReviewRequest, decideReviewRound } from '../../plan/review-request-decision.js'
 
 // 发起一轮复核：算清谁该看、把结果渲染成图、给每位验收员刷新复核副本并送出请求。
 // 这里只负责“把请求送到”；收到之后怎么算、算完去哪，是 verdict.js 和 settle.js 的事。
@@ -43,77 +44,66 @@ export const reviewBeatOf = ({ evidenceId, verifier, retried = false, amendedAt 
 
 export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, attempts = [], advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null }) => {
   const room = store.readRoom(roomId)
-  // 谁能发起、阶段和房间在什么状态，只有命令目录说了算。
-  const refusal = commandRefusal({ command: 'verify', room: { ...room, state: roomStatusOf(room) }, by: COMMAND_BY.YOU, stageIndex })
-  if (refusal !== null) reject(refusal.code, refusal.text)
-  const stage = room?.stages?.[stageIndex]
   const messages = store.readMessages(roomId)
-  // 默认盲评：验收员只看目标、验收、diff 和证据，不看执行官怎么讲；决策类阶段才放开过程话。
-  const blind = room.orchestration === 'critique' || stage?.kind !== 'decision'
-  const ledger = store.readEvidence?.(roomId)
-  const outcome = reviewState({ room, evidence: ledger, messages, stageIndex })
-  // 只换了例子时允许重开：平台按新例子复跑，通了就沿用那一票。
-  if (outcome.state === 'pass' && reusePass !== true) reject('conflict', '本阶段验收员已经全部通过')
-  // 契约检查刚被规划师改过：同一份证据可以按新的判分标准再复核一次。
-  if (outcome.state === 'reject' && recheck !== true) reject('conflict', '验收退了；先重做再检查一次')
-  const ids = verifierIds(room)
-  if (ids.length === 0) reject('conflict', '房间没有验收员')
-  const evidence = outcome.evidence
-  if (evidence === undefined || evidence === null) {
-    reject('conflict', '还没有本阶段的结果证据')
-  }
+  const decision = decideReviewRequest({
+    room,
+    stageIndex,
+    messages,
+    evidenceLedger: store.readEvidence?.(roomId),
+    recheck,
+    reusePass,
+  })
+  if (decision.ok !== true) reject(decision.code, decision.text)
+  const { stage, outcome, ids, evidence, targets, blind } = decision
   // 执行官要认领这一步的每一条要求，并给每条 evidence 要求一条检查：
   // 平台做集合对账，不靠验收员从整段 diff 反推“做没做、凭什么算做到”。
   // 第一次缺：把结果退回给执行官补齐（或说清为什么没做）；补过还不全，就照常复核，
   // 由验收员按工作本身判——交回的形状替代不了判定。
-  const claims = claimsOf({ messages, stage, stageIndex })
   const unchecked = uncheckedOutcomesOf({ messages, room, stageIndex })
-  // 认领只在这一轮真的用了这一栏时才拿来卡；整轮没写就当还没用上新形状，按工作本身复核。
-  const missingClaims = claims.used ? claims.unclaimed : []
-  // “每条 evidence 要求都要有一条能跑的检查”是交付的一部分：缺检查时复核不开始，交回执行官补。
-  // 认领（claims）还是只催一次——那是形状问题，催过就按工作本身复核。
-  const nudges = Number(room.claimNudges?.[stageIndex] ?? 0)
-  const mustAddChecks = unchecked.length > 0
-  const mustClaim = missingClaims.length > 0 && nudges < 1
-  if ((mustAddChecks || mustClaim) && typeof sendToMember === 'function') {
-    const assignees = (Array.isArray(stage?.assignees) ? stage.assignees : []).filter(id => workerIds(room).includes(id))
-    const targets = assignees.length > 0 ? assignees : workerIds(room)
-    if (targets.length > 0) {
-      const missed = missingClaims
-      const preamble = [
-        ...(missed.length === 0 ? [] : [`这一步还有要求没被认领：${missed.join('、')}；`]),
-        ...(unchecked.length === 0 ? [] : [`这几条要求还没有检查：${unchecked.join('、')}；`]),
-      ].join('')
-      // 先把账记上，再真的送出去；送没送到决定这条系统消息怎么说。
-      store.updateRound(roomId, current => {
-        current.claimNudges = { ...(current.claimNudges ?? {}), [stageIndex]: nudges + 1 }
-        return { events: [{ type: 'review.claims_missing', payload: { stage: stageIndex, unclaimed: missed, unchecked } }] }
-      })
-      const text = [
-        ...(missed.length === 0 ? [] : [`这一步交回的结果没有认领全部契约要求：${missed.join('、')}。做到的那几条，在 lodge_gate_submit_work 的 outcomes 里写上契约 id。`]),
-        ...(unchecked.length === 0 ? [] : [`这几条要求还没有检查：${unchecked.join('、')}。把它们写进交付里的 lodge-proof.json 的 steps，用 outcomes 标出证明的是哪条要求；平台在交付副本里跑。`]),
-        '确实没做到的，说明卡在哪，不要硬认领，也不要硬凑检查。',
-        INTERNAL_PROMPT_MARKER,
-      ].join('\n')
-      let delivered = 0
-      for (const worker of targets) {
-        try {
-          await Promise.resolve(sendToMember(worker, text, { intent: 'rework' }))
-          delivered += 1
-        } catch {
-          // 送不到就不说“已让补交”：房间只写它真做的事。
-        }
+  const nudge = decideClaimNudge({
+    room,
+    stage,
+    stageIndex,
+    messages,
+    unchecked,
+    workers: workerIds(room),
+  })
+  if (nudge.action === 'nudge' && typeof sendToMember === 'function') {
+    const missed = nudge.missingClaims
+    const uncheckedIds = nudge.unchecked
+    const preamble = [
+      ...(missed.length === 0 ? [] : [`这一步还有要求没被认领：${missed.join('、')}；`]),
+      ...(uncheckedIds.length === 0 ? [] : [`这几条要求还没有检查：${uncheckedIds.join('、')}；`]),
+    ].join('')
+    // 先把账记上，再真的送出去；送没送到决定这条系统消息怎么说。
+    store.updateRound(roomId, current => {
+      current.claimNudges = { ...(current.claimNudges ?? {}), [stageIndex]: nudge.count }
+      return { events: [{ type: 'review.claims_missing', payload: { stage: stageIndex, unclaimed: missed, unchecked: uncheckedIds } }] }
+    })
+    const text = [
+      ...(missed.length === 0 ? [] : [`这一步交回的结果没有认领全部契约要求：${missed.join('、')}。做到的那几条，在 lodge_gate_submit_work 的 outcomes 里写上契约 id。`]),
+      ...(uncheckedIds.length === 0 ? [] : [`这几条要求还没有检查：${uncheckedIds.join('、')}。把它们写进交付里的 lodge-proof.json 的 steps，用 outcomes 标出证明的是哪条要求；平台在交付副本里跑。`]),
+      '确实没做到的，说明卡在哪，不要硬认领，也不要硬凑检查。',
+      INTERNAL_PROMPT_MARKER,
+    ].join('\n')
+    let delivered = 0
+    for (const worker of nudge.targets) {
+      try {
+        await Promise.resolve(sendToMember(worker, text, { intent: 'rework' }))
+        delivered += 1
+      } catch {
+        // 送不到就不说“已让补交”：房间只写它真做的事。
       }
-      store.appendMessage(roomId, {
-        kind: 'system',
-        text: delivered === targets.length
-          ? `${preamble}已让执行官补交。`
-          : delivered > 0
-            ? `${preamble}已让 ${delivered}/${targets.length} 位执行官补交，其余的没送到。`
-            : `${preamble}文书没送到执行官；下一步等重试。`,
-      })
-      return { requested: false, stage: stageIndex, reason: 'handoff', unclaimed: missed, unchecked }
     }
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: delivered === nudge.targets.length
+        ? `${preamble}已让执行官补交。`
+        : delivered > 0
+          ? `${preamble}已让 ${delivered}/${nudge.targets.length} 位执行官补交，其余的没送到。`
+          : `${preamble}文书没送到执行官；下一步等重试。`,
+    })
+    return { requested: false, stage: stageIndex, reason: 'handoff', unclaimed: missed, unchecked: uncheckedIds }
   }
   // 上一轮已经收完（到最后一位也没凑够）：直接放下，不用重开。
   if (session.current() !== null && session.current().finished === true) session.dropRound()
@@ -127,7 +117,6 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       to: evidence.id,
     })
   }
-  const targets = recheck ? ids : (outcome.state === REVIEW_STATE.pending ? outcome.missing : ids)
   if (targets.length === 0) reject('conflict', '所有验收员都已回报')
 
   const meta = evidence.meta
@@ -161,11 +150,18 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   }
   // 平台已经能把话说死时，不再起一回合模型复核——验收员的价值在于判断没有机械事实的部分：
   // 红检查是执行官的问题；检查全绿、只有契约例子没对上，两份证明在打架，交契约的主人。
-  const redChecks = acceptance.filter(CHECK_RED)
+  const acceptanceOutcome = decideAcceptanceOutcome({
+    acceptance,
+    reusePass,
+    stageIndex,
+    evidence,
+    messages,
+  })
+  const redChecks = acceptanceOutcome.red ?? []
   // 平台自己没跑成：检查没红也没绿，这一轮没有事实可判。
   // 不叫验收员（它判不出平台没跑的东西），也不让谁返工（改什么都不会让执行端口好起来）。
-  const unrunChecks = acceptance.filter(CHECK_UNRUN)
-  if (unrunChecks.length > 0 && redChecks.length === 0) {
+  const unrunChecks = acceptanceOutcome.unrun ?? []
+  if (acceptanceOutcome.action === 'platform-stalled') {
     store.appendEvent(roomId, 'review.platform_stalled', {
       stage: stageIndex,
       evidenceId: evidence.id,
@@ -182,7 +178,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     })
     return { requested: false, stage: stageIndex, reason: 'platform' }
   }
-  if (redChecks.length > 0) {
+  if (acceptanceOutcome.action === 'red-check') {
     const rejection = acceptanceCheck({ pending: { acceptance }, judgment: { decision: 'pass', reason: '' } })
     // 检查给的替身只带决策和理由；落库前补齐完整判定契约（version/type/stage/…），
     // 否则下游 judgmentOf 认不出这条判定，规划师的决定就没人处理（真房：交接停摆）。
@@ -282,13 +278,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   }
   // 契约只换了例子、交付没变：验收员对这份交付已经给过通过，平台按新例子复跑也过了，
   // 沿用那一票——验收没有少，只是没对同一份东西验两遍。
-  if (reusePass && acceptance.length > 0 && !acceptance.some(item => CHECK_RED(item))) {
-    const prior = [...messages].reverse().find(message => (
-      message.kind === 'verdict' &&
-      (message.meta?.stage ?? 0) === stageIndex &&
-      message.meta?.pass === true &&
-      message.meta?.evidenceId === evidence.id
-    ))
+  if (acceptanceOutcome.action === 'reuse') {
+    const prior = acceptanceOutcome.prior
     if (prior !== undefined) {
       store.appendEvent(roomId, 'review.reused', {
         stage: stageIndex,
@@ -343,23 +334,18 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   const reviewGuidance = reviewGuidanceFor(room)
   // 自动重发的上限跟着这一份证据走，并且要能扛过重启：以前它只在内存里，
   // 重启后同一份证据又能再自动重发一次，交接也会再多一条。
-  const alreadyRetried = retried === true || (
-    room?.reviewRetried?.evidenceId === evidence.id && room.reviewRetried.retried === true
-  )
-  const nextRound = {
-    stage: stageIndex,
-    evidenceId: evidence.id,
-    total: ids.length,
-    required: ids.length,
-    // 重跑复核是新的一拍：旧判定的票数不带到这一轮里。
-    passed: recheck ? 0 : outcome.verdicts.filter(verdictPassed).length,
-    rejects: recheck ? 0 : outcome.verdicts.filter(message => !verdictPassed(message)).length,
-    requests: new Map(),
-    // 前面几拍停下的经过带进来：最后一张收据要能说清“谁、试过什么”。
-    attempts: Array.isArray(attempts) ? attempts : [],
-    // 平台已经替这一拍自动重发过一次：再失败就交给人，不再自己重试。
-    retried: alreadyRetried,
-  }
+  const roundDecision = decideReviewRound({
+    ids,
+    outcome,
+    stageIndex,
+    recheck,
+    evidence,
+    retried,
+    roomRetried: room?.reviewRetried ?? null,
+    attempts,
+    targets,
+  })
+  const { alreadyRetried, nextRound } = roundDecision
   session.begin(nextRound)
   store.updateRound(roomId, current => {
     current.reviewRetriedAt = Date.now()
