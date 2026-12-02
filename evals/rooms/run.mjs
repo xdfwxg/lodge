@@ -254,7 +254,7 @@ const waitForRoom = async roomId => {
       approvals: (room.approvals ?? []).filter(item => item?.state === 'pending').length,
       needs: room.needsYou?.kind ?? null,
       turnCount: room.turnCount ?? null,
-      assignments: (room.assignments ?? []).map(item => item?.status ?? null),
+      assignments: (room.assignments ?? []).map(item => [item?.sentAt ?? null, item?.submittedAt ?? null, item?.closedAt ?? null]),
       messages: messages.length,
       lastMessage: messages.at(-1)?.id ?? null,
     })

@@ -68,7 +68,6 @@ export const createAssignment = ({
     evidenceIds: Array.isArray(evidenceIds) ? evidenceIds : [],
     parentAssignmentId,
     context,
-    lease: null,
     createdAt: at,
     sentAt: null,
     submittedAt: null,
@@ -112,12 +111,23 @@ export const latestDispatchAssignment = (store, roomId, stageIndex, memberId = n
     ?? null
 )
 
-export const updateAssignment = (store, id, patch) => (
-  store.updateAssignment(id, assignment => {
+// 派生字段不落库：读的时候从事实算，写回来就有了第二份真相。
+const DERIVED_FIELDS = Object.freeze([
+  'status', 'state', 'phase', 'turnId', 'stalledAt', 'timedOutAt', 'nudgedAt', 'integratedAt', 'dead',
+])
+const assertFactPatch = patch => {
+  const derived = DERIVED_FIELDS.find(key => Object.prototype.hasOwnProperty.call(patch, key))
+  if (derived !== undefined) throw new Error(`assignment ${derived} must not be written directly`)
+}
+
+// 交接意图（brief/context/证据）可以改写；派生状态不行。
+export const updateAssignment = (store, id, patch) => {
+  assertFactPatch(patch)
+  return store.updateAssignment(id, assignment => {
     Object.assign(assignment, patch)
     return true
   })
-)
+}
 
 // 事实是真相：发送、交回、关闭各自只写一次；submittedAt 是“最近一次交回”，
 // 关闭后不再接受新事实。没有 status 字段。
@@ -132,13 +142,11 @@ const applyFact = (assignment, fact = {}) => {
   if (fact.submittedAt !== undefined) {
     if (assignment.closedAt) return false
     assignment.submittedAt = fact.submittedAt
-    assignment.lease = null
   }
   if (fact.closedAt !== undefined) {
     if (assignment.closedAt) return assignment.closedAt === fact.closedAt
     assignment.closedAt = fact.closedAt
     assignment.closeReason = fact.closeReason ?? 'failed'
-    assignment.lease = null
   }
   return true
 }
@@ -169,9 +177,7 @@ const emitAssignmentEvent = (store, updated, event, extra = {}) => {
 
 // 新写点只记事实；返回 null 表示这一笔与已有事实冲突。
 export const recordFact = (store, id, fact = {}, patch = {}) => {
-  if (Object.prototype.hasOwnProperty.call(patch, 'status')) {
-    throw new Error('assignment status must not be written directly')
-  }
+  assertFactPatch(patch)
   const updated = store.updateAssignment(id, assignment => {
     Object.assign(assignment, patch)
     return applyFact(assignment, fact)

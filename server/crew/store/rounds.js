@@ -154,7 +154,6 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
           closedAt: now,
           closeReason: 'cancelled',
           updatedAt: now,
-          lease: null,
         })
         db.prepare('UPDATE assignment SET updated_at = ?, payload = ? WHERE id = ?')
           .run(now, JSON.stringify(assignment), row.id)

@@ -166,7 +166,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 ### 阶段 2：B+ 事实行（已完成 2026-12-02）
 
-**已完成（2026-12-02）**：assignment 只记事实（当前保留 `sentAt/submittedAt/closedAt/closeReason/deliveryFailedAt/resumedAt`；`turnId/stalledAt/timedOutAt/nudgedAt/integratedAt` 已在阶段 3 改读消息或删除）；`status` 列、payload 字段、枚举、状态机和粘性 flag 全部删除；写点改走 `markSent/markSubmitted/markDeliveryFailed/closeAssignment`；事件与 replay 按事实命名；`presentRoom` 发布 `room.workState`；`SCHEMA_VERSION = 9`，旧库直接要求 `data:reset`。旧方案没有留兼容：`deliveryFailed` 布尔、`finishedAt`、`sendId`/`messageId`/`verdictIds` 死字段、`rejected → failed` 改名 shim 全部删除，测试夹具里的 `status`/`flags` 一并清掉。`npm test` 2,239 条通过；knip 干净。
+**已完成（2026-12-02）**：assignment 只记事实（当前保留 `sentAt/submittedAt/closedAt/closeReason/deliveryFailedAt/resumedAt`；`turnId/stalledAt/timedOutAt/nudgedAt/integratedAt` 已在阶段 3 改读消息或删除）；`status` 列、payload 字段、枚举、状态机和粘性 flag 全部删除；写点改走 `markSent/markSubmitted/markDeliveryFailed/closeAssignment`；事件与 replay 按事实命名；`presentRoom` 发布 `room.workState`；`SCHEMA_VERSION = 9`，旧库直接要求 `data:reset`。旧方案没有留兼容：`deliveryFailed` 布尔、`finishedAt`、`sendId`/`messageId`/`verdictIds` 死字段、`rejected → failed` 改名 shim 全部删除，测试夹具里的 `status`/`flags` 一并清掉。阶段 2 收尾时又清掉 payload 里只写不读的 `lease` 副本（租约在 `work_item` 的 `assignment.lease`），`shared/room-status` 的 `roomBusy` 不再直接读交接字段，工作室只读 `workState`；`recordFact`/`updateAssignment` 共用一张派生字段拒绝表（`status/state/phase/turnId/stalledAt/timedOutAt/nudgedAt/integratedAt/dead`）。`npm test` 2,263 条通过；knip 干净。
 
 **已完成（2026-12-02）**：`stop.js` 的“有没有人动、丢没丢、复核开没开始、算不算停住”全部改读 `workState`；它只保留把投影翻译成停因文案（决策/问题/超时/合并/并行）的那一层。
 

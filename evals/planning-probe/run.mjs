@@ -21,8 +21,10 @@ const timeoutMs = Math.max(120, Number(option('--timeout', '900')) || 900) * 100
 const outDir = resolve(option('--out', join(root, 'results')))
 const keep = flag('--keep')
 const only = option('--case', '')
-const plannerEngine = option('--planner-engine', process.env.LODGE_PROBE_PLANNER_ENGINE ?? 'claude')
-const plannerModel = option('--planner-model', process.env.LODGE_PROBE_PLANNER_MODEL ?? 'claude-sonnet-5')
+// 规划师要只读副本：claude 引擎收不窄原生工具，房间会当场拒绝它开工。
+// 默认跟产品默认规划师一致（pi），要测别的引擎就显式传参。
+const plannerEngine = option('--planner-engine', process.env.LODGE_PROBE_PLANNER_ENGINE ?? 'pi')
+const plannerModel = option('--planner-model', process.env.LODGE_PROBE_PLANNER_MODEL ?? '')
 const validateOnly = flag('--validate')
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))

@@ -39,12 +39,6 @@ const beatOf = beat => {
   throw new Error('交接的 beat 要指认一件事：fresh、message、evidence、verdict 或 attempt')
 }
 
-const LEASE_MS = 30 * 60_000
-const leaseOf = () => {
-  const at = Date.now()
-  return { token: randomUUID(), at, expiresAt: at + LEASE_MS }
-}
-
 // 接力只做一件事：写一条 Assignment，再把它投递给目标成员。
 // 群里那条 @ 由 projection.js 统一投影，这里不写消息，也不拼 @。
 export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
@@ -70,11 +64,12 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     const beatToken = beatOf(beat)
     const deliveryKey = `a-${assignmentDigest({ roomId, index, from, to, reason, evidence, candidate, rework, parentAssignmentId, beat: beatToken })}`
     const existing = store.readAssignment(deliveryKey, roomId)
+    const phase = existing === null ? null : assignmentPhaseOf(existing)
+    const closeReason = existing === null ? null : closeReasonOf(existing)
     // 已经交回或正在做的交接不再重复唤醒；同一次交接只发一次。
-    if (existing !== null && (
-      (existing.closedAt == null && (existing.sentAt != null || existing.submittedAt != null)) ||
-      (existing.closedAt != null && closeReasonOf(existing) !== 'failed')
-    )) {
+    const live = phase === 'submitted' || (phase === 'open' && existing.sentAt != null)
+    const settled = phase === 'closed' && closeReason !== 'failed'
+    if (existing !== null && (live || settled)) {
       // 被去重吞掉的一次接力必须留痕：真房两次「再派一次」之后什么都没有，
       // 正是没有这条记录，只能靠十五分钟超时猜。
       store.appendEvent(roomId, 'handoff.deduped', {
@@ -90,9 +85,9 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     // 只有“送达失败”的那条能重开；工作失败（超时、没产出、退回）是另一拍。
     const deliveryRetry = existing !== null &&
       existing.deliveryFailedAt != null &&
-      existing.closedAt == null &&
+      phase === 'open' &&
       existing.sentAt == null
-    const created = existing === null || (closeReasonOf(existing) === 'failed' && !deliveryRetry)
+    const created = existing === null || (phase === 'closed' && closeReason === 'failed' && !deliveryRetry)
     const brief = {
       stageTitle: stage?.title ?? '',
       kind: stage?.kind ?? '',
@@ -141,10 +136,6 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         reason,
       })
     }
-    const sentPatch = () => ({
-      sentAt: Date.now(),
-      lease: leaseOf(),
-    })
     try {
       await sendToMember(to, body, {
         intent: reason === 'review' ? 'review' : 'handoff',
@@ -152,7 +143,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         sendId: assignment.id,
         ...(privateRoom === true ? { privateRoom: true } : {}),
       })
-      const sent = markSent(store, assignment.id, sentPatch())
+      const sent = markSent(store, assignment.id)
       armAssignmentLease({
         store,
         roomId,

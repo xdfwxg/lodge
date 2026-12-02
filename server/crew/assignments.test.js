@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assignmentForTurn, closeAssignment, createAssignment, markDeliveryFailed, markSent, markSubmitted } from './assignments.js'
+import { assignmentForTurn, closeAssignment, createAssignment, markDeliveryFailed, markSent, markSubmitted, updateAssignment } from './assignments.js'
 import { dispatchFrom, tasksFrom } from './assignment-projections.js'
 import { compactRoom, pageAssignments } from './assignment-history.js'
 import { withAssignments } from './testing/room.js'
@@ -65,7 +65,7 @@ test('an assignment id cannot be reused by another room', () => {
   assert.equal(store.readAssignment('as-shared', 'room-2'), null)
 })
 
-test('a sent branch carries a lease and releases it when it reports', () => {
+test('a handoff row carries facts only, never a status or a lease copy', () => {
   const room = {
     id: 'room-1',
     members: [{ id: 'lead' }, { id: 'worker' }],
@@ -73,12 +73,22 @@ test('a sent branch carries a lease and releases it when it reports', () => {
   }
   const { store } = makeStore(room)
   const assignment = createAssignment({ store, roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker' })
-  assert.equal(assignment.lease, null)
-  const lease = { token: 'lease-1', at: 10, expiresAt: 20 }
-  markSent(store, assignment.id, { lease })
-  assert.equal(store.readAssignment(assignment.id).lease.token, 'lease-1')
-  markSubmitted(store, assignment.id)
-  assert.equal(store.readAssignment(assignment.id).lease, null)
+  assert.equal('status' in assignment, false)
+  assert.equal('lease' in assignment, false)
+})
+
+test('derived fields cannot be written back onto the fact row', () => {
+  const room = {
+    id: 'room-1',
+    members: [{ id: 'lead' }, { id: 'worker' }],
+    stages: [{ title: 'impl', kind: 'deliverable', state: 'active' }],
+  }
+  const { store } = makeStore(room)
+  const assignment = createAssignment({ store, roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker' })
+  assert.throws(() => markSent(store, assignment.id, { status: 'working' }), /must not be written/)
+  assert.throws(() => updateAssignment(store, assignment.id, { turnId: 'turn-1' }), /must not be written/)
+  assert.throws(() => closeAssignment(store, assignment.id, 'passed', { phase: 'closed' }), /must not be written/)
+  assert.equal(store.readAssignment(assignment.id).status, undefined)
 })
 
 test('a late turn stays with the assignment that was active when it started', () => {

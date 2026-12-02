@@ -101,10 +101,14 @@ test('a finished turn hides the stop square even when activity is still recent',
   assert.equal(turnRunning(record), false)
 })
 
-test('an open handoff keeps the stop square even when the base reports nobody working', async () => {
+test('an open handoff keeps the stop square while the projection says a worker is on it', async () => {
   const { turnRunning } = await load()
-  assert.equal(turnRunning(room({ busyMembers: [], assignments: [{ sentAt: 1, toMemberId: 'executor' }] })), true)
-  assert.equal(turnRunning(room({ busyMembers: [], assignments: [{ sentAt: 1, toMemberId: 'executor' }] })), true)
+  const studio = room({
+    roomType: 'studio',
+    busyMembers: [],
+    workState: { phase: 'waiting', waitingOn: { kind: 'worker', memberId: 'executor' }, stuck: false },
+  })
+  assert.equal(turnRunning(studio), true)
 })
 
 test('a room whose runtime dropped is not "running": no stop square when nothing can be stopped', async () => {
