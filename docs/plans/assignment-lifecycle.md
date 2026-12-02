@@ -164,7 +164,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 **完成**：`server/crew/work-state.js` + 15 条真值表测试；`state-guard` 与 `reconcile` 改读同一投影；`REVIEW_START_TIMEOUT` 归投影所有。`npm test` 2,237 条通过。`stop.js` 的整体停因迁移留给阶段 2。
 
-### 阶段 2：B+ 事实行（进行中）
+### 阶段 2：B+ 事实行（已完成 2026-12-02）
 
 **已完成（2026-12-02）**：assignment 只记事实（`sentAt/submittedAt/closedAt/closeReason/deliveryFailedAt/integratedAt/timedOutAt/stalledAt/resumedAt/nudgedAt`）；`status` 列、payload 字段、枚举、状态机和粘性 flag 全部删除；写点改走 `markSent/markSubmitted/markDeliveryFailed/closeAssignment`；事件与 replay 按事实命名；`presentRoom` 发布 `room.workState`；`SCHEMA_VERSION = 9`，旧库直接要求 `data:reset`。`npm test` 2,236 条通过。
 
@@ -172,7 +172,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 **已完成（2026-12-02）**：界面心跳（`ui/src/room/studio/typing.js`）改为读 `room.workState`：在跑的人、在等的交接都来自投影，卡住的交接不再显示“正在执行”。
 
-**还没做**：`roomBusy`（停止键与岛的动画）仍按回合队列和交接事实判断“这一轮在不在动”；它回答的是另一个问题，等回合中心阶段一起收。
+**已完成（2026-12-02）**：`roomBusy`（停止键、岛的动画）在工作室里改读 `workState`：只有真在跑、或有派工在等时才算“在动”；卡住、等人、丢掉的派工都不再让岛一直转。聊天室仍读自己的轮次阶段。
 
 **目标**：删掉状态机，交接行只记事实；补交/重试都开新行。
 
@@ -185,7 +185,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 **退出条件**：所有状态字面量生产读者迁完；`stop.js`、`resume.js`、`members/remove`、UI 读投影；定向测试全绿（全量门禁留到全部阶段完成后）；真实房间 `verify-catch` 走到补交并收口。
 
-### 阶段 3：回合中心（1 天）
+### 阶段 3：回合中心（进行中）
 
 **目标**：执行真相回给基座回合，assignment 只剩 dispatch 意图。
 

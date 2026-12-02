@@ -17,10 +17,17 @@ export const inputLocked = room => {
 }
 
 // “这一轮是不是在跑”只有一处判断：停止键、岛的动画、行内状态都读它。
-// 严格按“有回合真的在动”算：基座执行工具时可能不报成员忙碌，未结束的交接同样算在跑；
-// 房间已经暂停/停止就不算，哪怕上一拍的信号还没清干净。
+// 工作室读 workState：有人真在跑，或者一件派出去的活还在等；卡住、等人、丢掉的派工都不算在动。
+// 聊天室读自己的轮次阶段。房间已经暂停/停止就不算，哪怕上一拍的信号还没清干净。
 export const roomBusy = room => {
   if (roomStatusOf(room) !== ROOM_STATUS.active) return false
+  if (room?.roomType === 'studio' && room?.workState !== undefined && room?.workState !== null) {
+    const phase = room.workState.phase
+    const waiting = room.workState.waitingOn?.kind
+    if (phase === 'acting') return true
+    if (phase === 'waiting' && (waiting === 'worker' || waiting === 'verifier')) return true
+    return (Array.isArray(room?.turnQueue) ? room.turnQueue : []).some(item => item?.state === 'queued')
+  }
   if (Array.isArray(room?.busyMembers) && room.busyMembers.length > 0) return true
   if ((Array.isArray(room?.turnQueue) ? room.turnQueue : []).some(item => item?.state === 'queued')) return true
   if ((Array.isArray(room?.assignments) ? room.assignments : []).some(item => (

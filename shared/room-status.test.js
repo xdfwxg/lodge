@@ -66,6 +66,23 @@ test('a busy room is read from busy members, not a stray working field', () => {
   assert.equal(roomBusy({ state: 'active', activeRoundId: 'r', busyMembers: ['m'] }), true)
 })
 
+test('a studio room is busy only while the projection says someone is on it', () => {
+  const studio = (workState, over = {}) => ({
+    state: 'active', activeRoundId: 'r', roomType: 'studio', workState, ...over,
+  })
+  assert.equal(roomBusy(studio({ phase: 'acting', acting: { memberId: 'worker' } })), true)
+  assert.equal(roomBusy(studio({ phase: 'waiting', waitingOn: { kind: 'worker', memberId: 'worker' } })), true)
+  assert.equal(roomBusy(studio({ phase: 'waiting', waitingOn: { kind: 'verifier' } })), true)
+  // 等人、卡住、丢掉的派工都不该让岛一直转。
+  assert.equal(roomBusy(studio({ phase: 'waiting', waitingOn: { kind: 'human', reason: 'decision' } })), false)
+  assert.equal(roomBusy(studio({ phase: 'stuck', stuck: true })), false)
+  assert.equal(roomBusy(studio({ phase: 'blocked' })), false)
+  // 排队还没起的回合仍然算在动。
+  assert.equal(roomBusy(studio({ phase: 'stuck' }, { turnQueue: [{ state: 'queued' }] })), true)
+  // 暂停的房间哪怕信号没清也不算在动。
+  assert.equal(roomBusy(studio({ phase: 'acting' }, { state: 'paused' })), false)
+})
+
 test('chat mode is derived from the round phase, not stored twice', () => {
   assert.equal(chatModeOf({}), 'open')
   assert.equal(chatModeOf({ chat: { phase: 'concluded' } }), 'open')
