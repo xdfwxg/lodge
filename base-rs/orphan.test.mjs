@@ -37,7 +37,7 @@ const waitFor = async (check, label, tries = 100) => {
 const child = spawn(
   bin,
   ['--port', String(port), '--db', join(dataDir, 'base.db')],
-  { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, LODGE_PI_BIN: fakePi } },
+  { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, LODGE_PI_BIN: fakePi, LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off' } },
 )
 
 try {
