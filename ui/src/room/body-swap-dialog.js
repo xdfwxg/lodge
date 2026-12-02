@@ -1,6 +1,7 @@
 import { Fragment, createElement as h, useState } from 'react'
 import { EngineLogin, useEngineLogin } from '../engine-login.js'
-import { engineBlockCopy, engineBlockLabel, engineBlockReason, engineReadiness } from '../../../shared/engine-readiness.js'
+import { engineBlockCopy, engineBlockLabel, engineBlockReason, engineReadiness, engineSelectable } from '../../../shared/engine-readiness.js'
+import { engineFitReason } from '../../../shared/engine-fit.js'
 import { useOverlay } from '../overlay.js'
 
 const engineLabelOf = engine => engine.name ?? engine.id
@@ -28,15 +29,18 @@ export function BodySwapDialog({
   onRefresh = null,
 }) {
   const readiness = engineReadiness(engines, { requireActing: requiresGate })
-  const available = readiness.installed
+  const available = readiness.found
   const currentEngine = member.body?.engine ?? ''
   const [engineId, setEngineId] = useState(currentEngine)
   const [confirming, setConfirming] = useState(false)
   const { busyId: loginBusyId, note: loginNote, login, clearNote } = useEngineLogin(onRefresh)
   const engine = available.find(item => item.id === engineId)
+  const role = member.role === 'verifier' ? 'verifier' : ''
+  const fits = item => item !== undefined && engineFitReason(item, null, { role }) === ''
+  const selectable = item => engineSelectable(item, { requireActing: requiresGate }) && fits(item)
   // 只换执行者：模型由引擎自己决定，界面不选、不填。
   const blockedReason = engineBlockReason(engine, { requireActing: requiresGate })
-  const blocked = blockedReason !== ''
+  const blocked = engine === undefined || !selectable(engine)
   const unchanged = engineId === currentEngine
   const title = member.name
   const subject = member.name
@@ -71,11 +75,12 @@ export function BodySwapDialog({
         engineId === '' ? h('option', { value: '' }, '选一个') : null,
         available.map(item => {
           const reason = engineBlockReason(item, { requireActing: requiresGate })
+          const usable = selectable(item)
           return h('option', {
             key: item.id,
             value: item.id,
-            disabled: reason !== '',
-          }, `${engineLabelOf(item)}${reason === '' ? '' : ` · ${engineBlockLabel(reason)}`}`)
+            disabled: !usable,
+          }, `${engineLabelOf(item)}${usable ? '' : ` · ${engineBlockLabel(reason)}`}`)
         }),
         engineId !== '' && !available.some(item => item.id === engineId)
           ? h('option', { value: engineId, disabled: true }, `${engineId} · 现在不可用`)

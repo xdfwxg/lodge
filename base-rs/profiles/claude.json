@@ -29,7 +29,8 @@
     "streaming": false,
     "tools": true,
     "contracts": true,
-    "scope": "coarse"
+    "scope": "coarse",
+    "controlHosts": []
   },
   "dialect": "claude-stream-json",
   "tools": {

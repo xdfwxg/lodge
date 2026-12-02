@@ -233,7 +233,7 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 
 `npm run base:rs:scorecard` 用 fake-pi 跑薄基座的四个瞬间，输出一张表：冷启动到 `/api/health`、说一句到有人接（20 次 p50/p95）、成员进程被杀后的终态与原因、审批卡在 HTTP 上回答且只生效一次、杀掉基座再拉起后历史还在、空闲 RSS、1000 条事件后的 RSS、1000 次写入后读回最后一次、正常退出后的孤儿数。任何一项失败以 1 退出。它是确定性检查，不调模型；真实 pi 用 `npm run base:rs:pi:real`。性能数字只记录、不当硬门禁，语义项（终态、卡、历史、读回）失败就红。
 
-安装命令在桌面版由主进程执行：`electron/install.mjs` 只认 `shared/agent-catalog.js` 里的 id；确认卡之后用 `osascript` 在 Terminal 里跑，非 macOS 明确拒绝。契约测试 `node --test electron/install.test.js`（进 `npm test`）。
+安装是用户自己的事：Lodge 不提供安装/添加入口，也不列没装的 Agent。发现层扫 PATH、常见目录和环境变量；装好刷新就会看到。注册由第一次真的派活自动触发，不需要“检查并登记”按钮。
 
 ACP 的契约测试：`node base-rs/acp-driver.test.mjs`（已进 `base:rs:test`，`fake-acp-agent.mjs` 说 ACP JSON-RPC）；注册时对真机 CLI 自动试 `--experimental-acp` / `--acp` 握手，成功即写成 ACP 画像。
 

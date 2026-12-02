@@ -172,12 +172,6 @@ const HANDLERS = {
     return respond(res, await service.checkEngines(body?.kinds))
   },
 
-  // 注册会跑冒烟回合：只在用户点了“注册”时调用。
-  'POST /api/engines/register': async ({ req, res, service }) => {
-    const body = await readJson(req)
-    return respond(res, await service.registerEngine(body))
-  },
-
   'GET /api/health': async ({ res, service }) => respond(res, await service.health()),
 
   // 监听自检只问“这个端口后面是不是 Lodge 自己”，不碰基座：基座慢不等于监听没了，

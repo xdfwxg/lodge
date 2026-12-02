@@ -50,3 +50,12 @@ test('an engine that cannot run tools or ask is never picked for review', () => 
   ], new Set(['pi']))
   assert.equal(chosen, 'openai', 'the tool-less engine is skipped even though it has vision')
 })
+
+test('a verifier never gets an engine with its own or undeclared control plane', () => {
+  const chosen = pickVerifierEngine([
+    { ...instance('codex', 'codex', true, true), capabilities: { tools: true, contracts: true, controlHosts: ['chatgpt.com'], controlHostsDeclared: true } },
+    { ...instance('unknown', 'unknown', true, true), capabilities: { tools: true, contracts: true, controlHostsDeclared: false } },
+    instance('pi', 'pi', true, false),
+  ], new Set(['claude']))
+  assert.equal(chosen, 'pi')
+})

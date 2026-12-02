@@ -26,3 +26,11 @@ test('a verifier never gets an engine that needs its own control plane', () => {
   assert.equal(engineFitsRoom(codex, proxy, { role: 'verifier' }), false)
   assert.match(engineFitReason(codex, proxy, { role: 'verifier' }), /验收员只连模型/)
 })
+
+test('an undeclared control plane is unknown, not “none”', () => {
+  const unknown = { id: 'x', name: 'X', capabilities: { controlHostsDeclared: false } }
+  assert.equal(engineFitsRoom(unknown, proxy), true, '标准房间允许控制面，unknown 不拦')
+  assert.equal(engineFitsRoom(unknown, model), false, '只连模型的房间不能把 unknown 当没有')
+  assert.equal(engineFitsRoom(unknown, proxy, { role: 'verifier' }), false, '验收员不能把 unknown 当没有')
+  assert.match(engineFitReason(unknown, model), /没有声明自己的控制面/)
+})

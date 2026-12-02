@@ -413,16 +413,18 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     ...(item.snapshot?.lastTurn === undefined ? {} : { lastTurn: item.snapshot.lastTurn }),
   })
 
+  // 产品清单只列本机找到的：没装的不进列表，也不冒充“不可用”。
+  const visible = list => list.filter(item => item.state !== 'unavailable')
   const instances = async () => {
     const page = await client.instances()
-    return (page?.instances ?? []).map(toInstance)
+    return visible((page?.instances ?? []).map(toInstance))
   }
 
   // 只在真的要用某台引擎时开口检查：探针会执行用户机器上的命令，不能拿列表触发。
   const probe = async (kinds = []) => {
     if (typeof client.probeInstances !== 'function') return instances()
     const page = await client.probeInstances(kinds)
-    return (page?.instances ?? []).map(toInstance)
+    return visible((page?.instances ?? []).map(toInstance))
   }
 
   // 自动注册：只对一台还没接驱动的 Agent 跑一次冒烟，画像写进用户目录；返回这台的最新事实。
@@ -437,6 +439,35 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     if (page?.error !== undefined) throw new Error(page.error)
     const instance = page?.instance
     return instance === undefined ? instances() : [toInstance(instance), ...(await instances()).filter(item => item.id !== toInstance(instance).id)]
+  }
+
+  // 发现即可登记：第一次真的要用一台还没接的引擎时，跑一次注册冒烟。
+  // 列表本身不执行程序；只有这台被点名/选中时才做。
+  const ensureEngine = async requested => {
+    const wanted = ENGINE_ALIASES[requested] ?? requested
+    const list = await instances().catch(() => [])
+    const found = list.find(item => item.id === requested || item.engine === wanted)
+    if (found === undefined) return { error: `${requested} 不在本机` }
+    if (found.state === 'available') return { instance: found }
+    if (found.state === 'unknown') {
+      const probed = await probe([found.id]).catch(() => [])
+      const next = probed.find(item => item.id === found.id)
+      return next?.state === 'available'
+        ? { instance: next }
+        : { error: next?.reason || `${requested} 检查后仍不可用` }
+    }
+    if (found.state === 'unsupported') {
+      try {
+        const fresh = await register({ id: found.id })
+        const next = fresh.find(item => item.id === found.id)
+        return next?.state === 'available'
+          ? { instance: next }
+          : { error: next?.reason || `${requested} 登记后仍不可用` }
+      } catch (error) {
+        return { error: String(error?.message ?? error) }
+      }
+    }
+    return { error: found.reason || `${requested} 现在不可用` }
   }
 
   // 成员只声明引擎；绑定到基座可用的具体 instance。模型不在这里：那是引擎自己的身体。
@@ -466,10 +497,23 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
         capabilities: instance.capabilities ?? {},
       }
     }
-    // 点名的引擎不可用：不拿别的引擎顶上，把原因退回。
+    // 点名的引擎还没接：第一次真的要用时自动登记，再绑定；不拿别的引擎顶上。
     const unavailable = list.find(item => item.instanceId === requested || item.driverKind === wanted)
-    const detail = typeof unavailable?.snapshot?.reason === 'string' ? unavailable.snapshot.reason.trim() : ''
-    return { error: detail === '' ? `${requested} 现在不可用` : `${requested} 现在不可用：${detail.slice(0, 180)}` }
+    if (unavailable !== undefined) {
+      const ensured = await ensureEngine(unavailable.instanceId)
+      if (ensured.error === undefined) {
+        return {
+          selection: { instanceId: ensured.instance.instanceId },
+          engine: ensured.instance.instanceId,
+          requested,
+          fallback: false,
+          reason: '',
+          capabilities: ensured.instance.capabilities ?? {},
+        }
+      }
+      return { error: `${requested} 现在不可用：${ensured.error.slice(0, 180)}` }
+    }
+    return { error: `${requested} 现在不可用` }
   }
 
   // 一回合的授权只有一个对象（工具面、副本读写、MCP、预算、档位、网络、审批）。
@@ -762,6 +806,8 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     history,
     instances,
     probe,
+    // 发现即可登记：第一次真的要用时，没接的引擎先登记；业务只问结果。
+    ensureEngine,
     // 在真实边界里跑一个最小回合：起不来就不该占席位。由适配层提供，
     // 业务只问结果；测试里的假引擎没有这一项，自然不会触发。
     selfCheck: instance => runSandboxSelfCheck({

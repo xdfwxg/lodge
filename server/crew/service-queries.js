@@ -173,22 +173,6 @@ export const createServiceQueries = ({
     }
   }
 
-  // 自动注册：用户点了“注册”才执行这台程序；成功后列表就是最新事实。
-  const registerEngine = async body => {
-    if (typeof engine.register !== 'function') {
-      return fail('upstream', '这台基座还没有注册入口；升级基座后再试')
-    }
-    try {
-      const engines = await engine.register({
-        id: typeof body?.id === 'string' ? body.id : '',
-        path: typeof body?.path === 'string' ? body.path : null,
-      })
-      return ok({ engines })
-    } catch (error) {
-      return fail('upstream', `没能注册这台 Agent：${String(error?.message ?? error)}`)
-    }
-  }
-
   const messagesSince = since => readMessagesSince(since).map(publicMessage)
 
   const evidence = (roomId, messageId) => {
@@ -199,5 +183,5 @@ export const createServiceQueries = ({
     return { ok: true, bytes: files.read(file) }
   }
 
-  return { health, state, roomState, checkEngines, registerEngine, roundDetail, messagesSince, evidence }
+  return { health, state, roomState, checkEngines, roundDetail, messagesSince, evidence }
 }

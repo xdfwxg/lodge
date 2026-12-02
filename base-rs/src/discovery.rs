@@ -103,6 +103,7 @@ impl Discovered {
                     "contracts": capabilities.contracts,
                     "scope": capabilities.scope,
                     "controlHosts": capabilities.control_hosts,
+                    "controlHostsDeclared": capabilities.control_hosts_declared,
                 }),
                 _ => json!({}),
             },
@@ -250,6 +251,10 @@ fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
             },
             // 控制面来自画像，不是探针发现的；缓存里没有也沿用当前画像。
             control_hosts: spec.capabilities.control_hosts,
+            control_hosts_declared: value
+                .get("controlHostsDeclared")
+                .and_then(Value::as_bool)
+                .unwrap_or(spec.capabilities.control_hosts_declared),
         })
     });
     Discovered {
@@ -346,6 +351,7 @@ async fn probe_one(spec: &DriverSpec, binary: &Path, fingerprint: &str, store: &
         "contracts": spec.capabilities.contracts,
         "scope": spec.capabilities.scope,
         "controlHosts": spec.capabilities.control_hosts,
+        "controlHostsDeclared": spec.capabilities.control_hosts_declared,
     });
     fact
 }
@@ -401,6 +407,7 @@ pub fn note_turn(store: &Store, bot_id: &str, outcome: TurnOutcome) {
             "contracts": spec.capabilities.contracts,
             "scope": spec.capabilities.scope,
             "controlHosts": spec.capabilities.control_hosts,
+            "controlHostsDeclared": spec.capabilities.control_hosts_declared,
         });
     }
     let fingerprint = fact
@@ -606,7 +613,6 @@ mod tests {
 
     #[test]
     fn a_bot_declares_its_engine_in_the_base_selection() {
-        // 真房教训：引擎只读 settings.engine 时永远读不到，lastTurn 记不下来，自检缓存不热。
         // 真房教训：lastTurn 靠 modelSelection 记；读错这一处，自检缓存永远不热。
         let bot = json!({ "modelSelection": { "instanceId": "pi" }, "settings": {} });
         assert_eq!(engine_kind_of(&bot), "pi");

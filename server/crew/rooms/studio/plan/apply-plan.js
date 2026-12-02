@@ -59,8 +59,8 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     })
     return
   }
-  const instances = await instancesAtNeed(engine)
-  const byId = new Map(instances.map(item => [item.id, item]))
+  let instances = await instancesAtNeed(engine)
+  let byId = new Map(instances.map(item => [item.id, item]))
   // 退回时说清这台机器上能用什么：只说“找不到”会让同一个错再犯一次。
   // 只讲引擎：模型是引擎自己的事，列出来只会让它再写一遍。
   const offered = () => instances
@@ -185,13 +185,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     await reject(`目标里点名的这些文件既不在工作包里，也没写进 plan.inputs：${missingFiles.join('、')}。要写的放进工作包（包就是写边界），只读的写进 inputs；系统不猜。`)
     return
   }
-  // 引擎是规划真正的选择：写错就退回并列出这台机器上能用的，平台不代改（哪怕只有一台）。
-  // 模型不在这里：每台引擎用自己的默认模型，产品不选、不验、不纠正。
-  const ready = instances.filter(item => item?.available !== false && engineReady(item, { requireActing: true }))
-  const workable = member => {
-    const instance = byId.get(member.engine)
-    return instance !== undefined && ready.includes(instance)
-  }
   // 规划师常把引擎写成 CLI 的名字（claude-code、pi-cli）：按这台机器上的实例清单归一化，
   // 前缀对得上且只有一台算认出来；对不上或对出两台就退回，仍然不猜。
   const canonicalEngine = name => {
@@ -203,6 +196,29 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     })
     return hits.length === 1 ? hits[0].id : text
   }
+  // 先把名字归一化，再对还没接的引擎做一次登记：第一次真的要用时才跑，不在列表里预跑。
+  for (const member of proposal.crew.executors) member.engine = canonicalEngine(member.engine)
+  const pending = [...new Set(proposal.crew.executors
+    .map(member => byId.get(member.engine))
+    .filter(instance => instance?.state === 'unsupported' || instance?.state === 'unknown')
+    .map(instance => instance.id))]
+  if (pending.length > 0 && typeof engine?.ensureEngine === 'function') {
+    const ensured = await Promise.all(pending.map(id => engine.ensureEngine(id)))
+    const failed = ensured.find(item => item?.error !== undefined)
+    if (failed !== undefined) {
+      await reject(`${failed.error}；这台机器上能用的是 ${offered()}`)
+      return
+    }
+    instances = await engine.instances()
+    byId = new Map(instances.map(item => [item.id, item]))
+  }
+  // 引擎是规划真正的选择：写错就退回并列出这台机器上能用的，平台不代改（哪怕只有一台）。
+  // 模型不在这里：每台引擎用自己的默认模型，产品不选、不验、不纠正。
+  const ready = instances.filter(item => item?.available !== false && engineReady(item, { requireActing: true }))
+  const workable = member => {
+    const instance = byId.get(member.engine)
+    return instance !== undefined && ready.includes(instance)
+  }
   // 引擎归平台：规划师点名的是“我想用谁”，能不能用由房间等级和这台机器的事实决定。
   // 点得对就照用；点得不对（比如只连模型的房间里点了一台要连自家控制面的引擎）由平台换一台能开工的，
   // 并在时间线里说清换了谁、为什么——不悄悄换，也不为一件平台能决定的事退回规划师。
@@ -210,7 +226,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   const swaps = []
   const fits = instance => engineFitsRoom(instance, policy, { role: 'worker' })
   for (const member of proposal.crew.executors) {
-    member.engine = canonicalEngine(member.engine)
     if (!workable(member)) {
       await reject(`${byId.get(member.engine) === undefined ? `找不到引擎 ${member.engine}` : `${byId.get(member.engine).name ?? member.engine} 这一版还不能在工作室干活`}；这台机器上能用的是 ${offered()}。engine 只填引擎名`)
       return

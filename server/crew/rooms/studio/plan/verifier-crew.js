@@ -1,7 +1,7 @@
 // 验收员开几位、开谁，不该是规划师猜的：它能从阶段结构算出来，
 // 引擎和模型又只有这台机器知道。规划师只写执行官，平台按这份规则开验收员。
 import { engineReady } from '../../../../../shared/engine-readiness.js'
-import { controlHostsOf } from '../../../../../shared/engine-fit.js'
+import { engineFitsRoom } from '../../../../../shared/engine-fit.js'
 import { isProtectedPath } from '../../../protected-files.js'
 
 // 高风险是机械可判的：同一阶段并行改文件，或改到依赖/锁文件/CI/.env。它决定开几位验收员。
@@ -26,8 +26,8 @@ export const planVerifierCrew = ({ stages, executors = [], instances = [], prefe
   const candidates = instances
     .filter(item => item?.available !== false && typeof item?.id === 'string' && item.id !== '')
     .filter(item => engineReady(item, { requireActing: true }))
-    // 验收员只连模型：自己的控制面都放不进来，这台引擎就开不了这个位置。
-    .filter(item => controlHostsOf(item).length === 0)
+    // 验收员只连模型：自己的控制面放不进来、或没声明控制面的，都开不了这个位置。
+    .filter(item => engineFitsRoom(item, null, { role: 'verifier' }))
     .map(item => ({ engine: item.id, vendor: vendorOf(item) }))
     .sort((left, right) => Number(independent(right)) - Number(independent(left)))
   if (candidates.length === 0) {

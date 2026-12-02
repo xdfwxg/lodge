@@ -136,6 +136,44 @@ test('instances say whether they were checked, and a check happens only on reque
   assert.equal(probed[0].capabilities.scope, 'exact')
 })
 
+test('not-installed profiles stay out of the product list', async () => {
+  const client = fakeClient()
+  const record = (instanceId, state) => ({
+    instanceId,
+    driverKind: instanceId,
+    displayName: instanceId,
+    snapshot: { state, ...(state === 'unavailable' ? { reason: `没找到 ${instanceId} 命令` } : {}) },
+    capabilities: state === 'available' ? { tools: true, contracts: true, scope: 'exact' } : {},
+  })
+  client.instances = async () => ({ instances: [record('claude', 'unavailable'), record('pi', 'available')] })
+  const engine = createEngine({ client })
+  const listed = await engine.instances()
+  assert.deepEqual(listed.map(item => item.id), ['pi'])
+})
+
+test('an unsupported engine is registered the first time it is used', async () => {
+  const client = fakeClient()
+  const record = (instanceId, state, capabilities = {}) => ({
+    instanceId,
+    driverKind: instanceId,
+    displayName: instanceId,
+    snapshot: { state },
+    capabilities,
+  })
+  client.instances = async () => ({ instances: [record('gemini', 'unsupported'), record('pi', 'available', { tools: true, contracts: true, scope: 'exact' })] })
+  const registered = []
+  client.registerInstance = async ({ id }) => {
+    registered.push(id)
+    return {
+      instance: record('gemini', 'available', { tools: true, contracts: true, scope: 'exact' }),
+    }
+  }
+  const engine = createEngine({ client })
+  const result = await engine.ensureEngine('gemini')
+  assert.deepEqual(registered, ['gemini'])
+  assert.equal(result.instance?.state, 'available')
+})
+
 test('private member threads deliver messages but carry the private flag', async () => {
   let onFrame = null
   const client = { ...fakeClient(), watchEvents: ({ onFrame: receive }) => { onFrame = receive } }

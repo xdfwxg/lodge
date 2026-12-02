@@ -35,6 +35,13 @@ export const engineBlockCopy = (reason, { subject = '这个 Agent', available = 
 
 export const engineReady = (engine, options = {}) => engineBlockReason(engine, options) === ''
 
+// 还没接入/没检查过的引擎也能被选：第一次真的要用时会自动登记。
+// 已知不能用的（没装、没登录、工具面不够）仍然按 engineBlockReason 拦。
+export const engineSelectable = (engine, options = {}) => (
+  engine !== undefined && engine !== null
+  && (engine.state === 'unsupported' || engine.state === 'unknown' || engineBlockReason(engine, options) === '')
+)
+
 // 外部动作会不会先问人：有的引擎自己有审批通道（`approvalReview`），
 // 没有的由基座网关在外部 MCP 工具转发前问（`mcpApproval`）。判定只在这里写一次。
 export const asksBeforeExternalAction = engine => (
@@ -60,7 +67,9 @@ const canAct = engine => engine.capabilities?.tools === true && engine.capabilit
 
 export const engineReadiness = (engines, { requireActing = false } = {}) => {
   const list = Array.isArray(engines) ? engines : []
-  const installed = list.filter(item => item.available === true)
+  // 本机找到的：可用、没检查过、装了还没接入。没装的不进产品清单。
+  const found = list.filter(item => item?.state !== 'unavailable')
+  const installed = found.filter(item => item.available === true)
   const usable = installed.filter(item => item.authenticated !== false)
   const ready = usable.filter(item => requireActing !== true || canAct(item))
   const missingLogin = installed.filter(item => item.authenticated === false && (
@@ -71,12 +80,15 @@ export const engineReadiness = (engines, { requireActing = false } = {}) => {
   // 能聊天、但进不了工作室的：说清差哪一件事，别用“不会先问你”当结论。
   const noActing = requireActing === true ? usable.filter(item => !canAct(item)) : []
   return {
+    found,
     installed,
     ready,
     missingLogin,
     loginTargets,
     manualLogin,
     noActing,
-    canStart: ready.length > 0,
+    // 登录好的能直接开工；没接入/没检查的会在第一次使用时自动登记。
+    // 登录失效的还是要先登录，不能拿“找到了”冒充能开工。
+    canStart: ready.length > 0 || found.some(item => item.state === 'unsupported' || item.state === 'unknown'),
   }
 }

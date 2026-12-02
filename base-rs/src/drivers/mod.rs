@@ -161,6 +161,8 @@ pub struct Capabilities {
     /// 引擎自己的控制面：它启动或续跑时一定要连的自家服务（codex 的 chatgpt.com）。
     /// 这不是干活要去的网站；房间等级决定放不放它进来。
     pub control_hosts: &'static [&'static str],
+    /// 驱动有没有明确声明控制面。没声明是 unknown，不是“没有”。
+    pub control_hosts_declared: bool,
 }
 
 /// 一台引擎的全部事实，只写一次：怎么找、怎么验、能表达什么。

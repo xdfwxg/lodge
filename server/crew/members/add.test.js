@@ -36,7 +36,7 @@ const roomOf = () => ({
   approvals: [],
 })
 
-const harness = ({ failCreate = false } = {}) => {
+const harness = ({ failCreate = false, instances = null, ensureEngine = null } = {}) => {
   let room = roomOf()
   const calls = { members: [], retired: [], workspaces: [], env: [], shared: [], messages: [], events: [], attached: [] }
   const store = {
@@ -49,10 +49,11 @@ const harness = ({ failCreate = false } = {}) => {
     appendMessage: (_id, message) => calls.messages.push(message),
   }
   const engine = {
-    instances: async () => [
+    instances: async () => instances ?? [
       { id: 'claude', engine: 'claude', name: 'Claude', available: true, authenticated: true, models: { default: 'sonnet', options: [{ id: 'sonnet' }] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
       { id: 'pi', engine: 'pi', name: 'Pi', available: true, authenticated: true, models: { default: 'flash', options: [{ id: 'flash' }] }, capabilities: { approvalReview: false, tools: true, contracts: true } },
     ],
+    ...(ensureEngine === null ? {} : { ensureEngine }),
     createMemberBot: async input => {
       calls.members.push(input)
       return { id: 'bot-new', name: input.name, engine: 'claude', model: input.model ?? 'sonnet' }
@@ -85,6 +86,29 @@ const harness = ({ failCreate = false } = {}) => {
   })
   return { add, calls, engine, get room() { return room } }
 }
+
+test('an unsupported engine is registered before a member is added', async () => {
+  const list = [
+    { id: 'gemini', engine: 'gemini', name: 'Gemini', available: false, state: 'unsupported', models: { default: 'g', options: [] }, capabilities: {} },
+    { id: 'claude', engine: 'claude', name: 'Claude', available: true, authenticated: true, models: { default: 'sonnet', options: [] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
+    { id: 'pi', engine: 'pi', name: 'Pi', available: true, authenticated: true, models: { default: 'flash', options: [] }, capabilities: { approvalReview: false, tools: true, contracts: true } },
+  ]
+  const ensured = []
+  const { add, room } = harness({
+    instances: list,
+    ensureEngine: async id => {
+      ensured.push(id)
+      const item = list.find(entry => entry.id === id)
+      item.state = 'available'
+      item.available = true
+      item.capabilities = { approvalReview: false, tools: true, contracts: true, scope: 'exact' }
+      return { instance: item }
+    },
+  })
+  const result = await add.add(room, { role: 'executor', name: '执行官三号', engine: 'gemini' })
+  assert.equal(result.ok, true, result.error)
+  assert.deepEqual(ensured, ['gemini'])
+})
 
 test('adding an executor appends a member with a body and a station', async () => {
   const { add, calls, room } = harness()

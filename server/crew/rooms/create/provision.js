@@ -1,4 +1,5 @@
 import { asksBeforeExternalAction, engineReady } from '../../../../shared/engine-readiness.js'
+import { engineFitsRoom } from '../../../../shared/engine-fit.js'
 import { ROOM_CHAT_BULLETIN, roomChatName } from '../../room-chat.js'
 import { createBodyFactory } from '../../body.js'
 import { instancesAtNeed } from '../../instances.js'
@@ -11,9 +12,11 @@ import { desktopGrant } from '../../../desktop-mcp.js'
 
 // 验收员先要眼睛：有声明能看图的实例就先选它，其中再优先不同厂商；
 // 没有能看图的，才退回跨厂商独立复核。两者只能保一个时，先保有眼睛。
-export const pickVerifierEngine = (instances, workerKinds) => {
-  // 只有能动手、交得回的引擎才进候选；装了但没登录/没模型的不算。
-  const available = (instances ?? []).filter(item => item?.available === true && engineReady(item, { requireActing: true }))
+export const pickVerifierEngine = (instances, workerKinds, policy = null) => {
+  // 只有能动手、交得回、且确认只连模型的引擎才进候选；装了但没登录/没模型的不算。
+  const available = (instances ?? []).filter(item => item?.available === true
+    && engineReady(item, { requireActing: true })
+    && engineFitsRoom(item, policy, { role: 'verifier' }))
   const vision = available.filter(item => item?.capabilities?.images === true)
   const chosen = vision.find(item => !workerKinds.has(item.engine)) ??
     vision[0] ??
@@ -52,7 +55,7 @@ export const createProvisioner = ({ engine }) => {
         const workerKinds = new Set(created
           .filter(({ member: item }) => kindOf(item) === 'executor')
           .map(({ body }) => engineKind(body.engine)))
-        const candidateId = pickVerifierEngine(instances, workerKinds)
+        const candidateId = pickVerifierEngine(instances, workerKinds, policy)
         if (candidateId !== null) requestedEngine = candidateId
       }
       // 模型是引擎自己的事：成员只声明引擎，模型取这台引擎自己的默认值。

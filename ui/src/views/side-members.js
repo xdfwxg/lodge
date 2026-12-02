@@ -1,7 +1,8 @@
 import { createElement as h, useState } from 'react'
 import { bodyStatuses } from '../room/body-status.js'
 import { uiKindOfRoom } from '../room/kinds.js'
-import { engineBlockLabel, engineBlockReason, engineReadiness } from '../../../shared/engine-readiness.js'
+import { engineBlockLabel, engineBlockReason, engineReadiness, engineSelectable } from '../../../shared/engine-readiness.js'
+import { engineFitReason } from '../../../shared/engine-fit.js'
 import { policySummaryOf, roomPolicyOf } from '../../../shared/room-policy.js'
 
 const IDLE = 'idle'
@@ -19,15 +20,19 @@ export function SideMembers({ room, engines = [], onHold = null, onSwapBody = nu
   const canHold = kind.id === 'chat' &&
     room.state === 'active' && room.live === true && typeof onHold === 'function'
   const held = new Set(Array.isArray(room.heldMembers) ? room.heldMembers : [])
-  const available = engineReadiness(engines, { requireActing: false }).installed
+  const available = engineReadiness(engines, { requireActing: false }).found
+  const policy = roomPolicyOf(room)
+  const roleOf = item => members.find(member => member.id === item.memberId)?.role ?? ''
+  const selectable = (item, entry) => entry !== undefined
+    && engineSelectable(entry, { requireActing: false })
+    && engineFitReason(entry, policy, { role: roleOf(item) === 'verifier' ? 'verifier' : '' }) === ''
   const engineOf = item => drafts[item.memberId] ?? item.engine
   const changed = statuses.filter(item => engineOf(item) !== item.engine)
   // 只要有一处改成了跑不起来的选项，就在保存前拦住，不把半截改动送出去。
   const readyToSave = typeof onSwapBody === 'function' && changed.length > 0 && !saving &&
     changed.every(item => {
       const engine = available.find(entry => entry.id === engineOf(item))
-      return engine !== undefined &&
-        engineBlockReason(engine, { requireActing: false }) === ''
+      return selectable(item, engine)
     })
   const choose = (item, engineId) => {
     setDrafts(current => ({ ...current, [item.memberId]: engineId }))
@@ -75,11 +80,18 @@ export function SideMembers({ room, engines = [], onHold = null, onSwapBody = nu
     engineId === '' ? h('option', { value: '' }, '选一个') : null,
     available.map(entry => {
       const reason = engineBlockReason(entry, { requireActing: false })
+      const fits = engineFitReason(entry, policy, { role: roleOf(item) === 'verifier' ? 'verifier' : '' })
+      const usable = selectable(item, entry)
+      const label = entry.state === 'unsupported'
+        ? '还没接入'
+        : entry.state === 'unknown'
+          ? '没检查过'
+          : reason !== '' ? engineBlockLabel(reason) : fits !== '' ? '不能放这个位置' : ''
       return h('option', {
         key: entry.id,
         value: entry.id,
-        disabled: reason !== '',
-      }, `${entry.name ?? entry.id}${reason === '' ? '' : ` · ${engineBlockLabel(reason)}`}`)
+        disabled: !usable,
+      }, `${entry.name ?? entry.id}${label === '' ? '' : ` · ${label}`}`)
     }),
     engineId !== '' && engine === undefined
       ? h('option', { value: engineId, disabled: true }, `${item.engine} · 现在不可用`)

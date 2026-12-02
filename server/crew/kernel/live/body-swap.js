@@ -4,6 +4,7 @@ import { APPROVAL_STATE, PAUSE_REASON, ROOM_STATE } from '../../../../shared/sta
 import { roomModeOfRoom } from '../../rooms/kinds.js'
 import { resolveRoomType } from '../../rooms/kinds.js'
 import { availableEngines, engineBlockCopy, engineBlockReason, resolveEngine } from '../../../../shared/engine-readiness.js'
+import { engineFitReason } from '../../../../shared/engine-fit.js'
 import { bodyChangeBlocker } from '../../body-change.js'
 import { normalizeBodySpec } from '../../body-spec.js'
 import { mergeRoleSkills } from '../../../../shared/role-toolbox.js'
@@ -70,7 +71,20 @@ export const createBodySwap = ({ store, engine, emit }) => {
     if ((member.role === 'lead' || member.role === 'verifier' || writes) && spec.mcp.some(grant => !isBrowserGrant(grant) && !allowedExtra(grant))) {
       return fail('invalid', '有写或执行权的成员只能用只读浏览器，不能挂其他外部工具。')
     }
-    const instance = resolveEngine(instances, engineId)
+    let instance = resolveEngine(instances, engineId)
+    // 第一次真的要用一台还没接的引擎：先登记，再按登记后的事实判断。
+    if (instance !== undefined && (instance.state === 'unsupported' || instance.state === 'unknown')
+      && typeof engine?.ensureEngine === 'function') {
+      const ensured = await engine.ensureEngine(instance.id)
+      if (ensured.error !== undefined) {
+        return fail('invalid', `${ensured.error}；这台机器上能用的是 ${availableEngines(instances)}`)
+      }
+      instances = await engine.instances()
+      instance = resolveEngine(instances, ensured.instance.id)
+    }
+    const policy = room.policy === undefined ? null : roomPolicyOf(room)
+    const fitIssue = engineFitReason(instance, policy, { role: member.role === 'verifier' ? 'verifier' : '' })
+    if (fitIssue !== '') return fail('invalid', fitIssue)
     const requiresGate = resolveRoomType(room.roomType)?.readOnly !== true && member.permissions?.exec === true
     const issue = engineBlockReason(instance, { requireActing: requiresGate })
     if (issue !== '') {
@@ -81,7 +95,6 @@ export const createBodySwap = ({ store, engine, emit }) => {
     }
 
     const oldBody = { ...member.body }
-    const policy = room.policy === undefined ? null : roomPolicyOf(room)
     // 换身体只换引擎：模型是引擎自己的身体，产品不知道也不记录。
     const nextBody = { ...oldBody, engine: instance.id }
     // 换身体是成员自己的事：平台不拿“换完还独不独立”拦住它。

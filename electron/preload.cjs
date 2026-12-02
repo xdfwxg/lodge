@@ -11,7 +11,6 @@ contextBridge.exposeInMainWorld('lodge', {
   openPath: target => ipcRenderer.invoke('lodge:open-path', target),
   request: (path, body) => ipcRenderer.invoke('lodge:request', path, body),
   loginRuntime: id => ipcRenderer.invoke('lodge:runtime-login', id),
-  installAgent: id => ipcRenderer.invoke('lodge:install-agent', id),
   syncRooms: rooms => ipcRenderer.send('lodge:rooms', rooms),
   attention: payload => ipcRenderer.send('lodge:attention', payload),
   onOpenRoom: callback => subscribe('lodge:open-room', callback),

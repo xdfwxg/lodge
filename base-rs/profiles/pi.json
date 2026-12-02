@@ -28,6 +28,7 @@
     "streaming": true,
     "tools": true,
     "contracts": true,
-    "scope": "exact"
+    "scope": "exact",
+    "controlHosts": []
   }
 }

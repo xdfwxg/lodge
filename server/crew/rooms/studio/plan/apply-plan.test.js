@@ -304,6 +304,29 @@ test('a descriptive expectation is not mistaken for a shell command', async () =
   assert.deepEqual(ctx.sent, [])
 })
 
+test('an unsupported executor is registered once before the team is built', async () => {
+  const list = [
+    { id: 'gemini', engine: 'gemini', name: 'Gemini CLI', state: 'unsupported', available: false, models: { default: 'g', options: ['g'] }, capabilities: {} },
+    { id: 'pi', engine: 'pi', name: 'Pi', state: 'available', available: true, models: { default: 'y', options: ['y'] }, capabilities: { tools: true, contracts: true, scope: 'exact' } },
+  ]
+  const ensured = []
+  const ctx = setup(list, {
+    ensureEngine: async id => {
+      ensured.push(id)
+      const item = list.find(entry => entry.id === id)
+      item.state = 'available'
+      item.available = true
+      item.capabilities = { tools: true, contracts: true, scope: 'exact' }
+      return { instance: item }
+    },
+  })
+  await ctx.applier('room-1', proposal({ crew: { executors: [{ engine: 'gemini', model: 'g', name: '执行官甲' }] } }))
+  assert.deepEqual(ensured, ['gemini'])
+  const executor = ctx.room.members.find(member => member.role === 'worker')
+  assert.equal(executor.body.engine, 'gemini')
+  assert.deepEqual(ctx.started, [1])
+})
+
 test('a machine that cannot keep a hard guarantee stops before anyone is opened', async () => {
   const ctx = setup(undefined, {
     readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: machineReport('seatbelt'), sandboxBackend: 'seatbelt' }),

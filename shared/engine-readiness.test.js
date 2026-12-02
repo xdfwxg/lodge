@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { asksBeforeExternalAction, availableEngines, engineBlockCopy, engineBlockReason, engineReadiness, resolveEngine } from './engine-readiness.js'
+import { asksBeforeExternalAction, availableEngines, engineBlockCopy, engineBlockReason, engineReadiness, engineSelectable, resolveEngine } from './engine-readiness.js'
 
 const pi = { id: 'pi', available: true, authenticated: true }
 const claude = { id: 'claude', available: false }
@@ -36,6 +36,20 @@ test('an engine is ready when it is installed, logged in and able to act', () =>
   assert.equal(engineBlockReason(pi), '')
   assert.equal(engineBlockReason({ ...pi, capabilities: { tools: true, contracts: true } }, { requireActing: true }), '')
   assert.equal(engineBlockReason({ id: 'x', available: true, capabilities: {} }, { requireActing: true }), '还不能改文件、跑命令')
+})
+
+test('a found engine keeps the door open even before it is registered', () => {
+  const unsupported = { id: 'gemini', state: 'unsupported', available: false }
+  const unknown = { id: 'codex', state: 'unknown', available: false }
+  assert.equal(engineSelectable(unsupported, { requireActing: true }), true)
+  assert.equal(engineSelectable(unknown, { requireActing: true }), true)
+  const readiness = engineReadiness([unsupported, unknown])
+  assert.deepEqual(readiness.found.map(item => item.id), ['gemini', 'codex'])
+  assert.deepEqual(readiness.installed, [])
+  assert.equal(readiness.canStart, true)
+  assert.equal(engineReadiness([{ id: 'claude', state: 'unavailable', available: false }]).canStart, false)
+  assert.equal(engineReadiness([{ id: 'pi', state: 'available', available: true, authenticated: false }]).canStart, false,
+    '登录失效要先登录，不拿“找到了”冒充能开工')
 })
 
 test('external actions ask per engine: native channel or base gateway', () => {

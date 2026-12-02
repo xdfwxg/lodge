@@ -59,11 +59,10 @@ test('an unreachable base says so instead of "no agent"', () => {
   assert.equal(agentEmptyTextOf(undefined), '没有找到 Agent。')
 })
 
-test('an installed but undriven agent offers one-tap registration', () => {
+test('an installed but undriven agent says it will register on first use', () => {
   const row = agentRowOf({ id: 'gemini', name: 'Gemini CLI', state: 'unsupported', available: false })
-  assert.equal(row.canRegister, true, '装了但没接的可以试一次自动注册')
-  const ready = agentRowOf({ id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true })
-  assert.equal(ready.canRegister, false, '已经接好的不再给注册按钮')
+  assert.equal(row.canLogin, false)
+  assert.match(row.reason, /第一次派活/)
 })
 
 test('an installed but undriven agent is listed as “还不能用”, not hidden', () => {
@@ -73,30 +72,19 @@ test('an installed but undriven agent is listed as “还不能用”, not hidde
   ])
   assert.deepEqual(rows.map(row => row.id), ['pi', 'gemini'], '能用的排前面')
   assert.equal(rows[1].state, '还不能用')
-  assert.match(rows[1].reason, /检查并登记/)
+  assert.match(rows[1].reason, /第一次派活/)
 })
 
-test('the desktop app offers to run the install in a terminal, the browser only copies', () => {
-  const engines = [{ id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true }]
-  const web = renderToStaticMarkup(h(EngineSettings, { open: false, engines }))
-  assert.doesNotMatch(web, /在终端运行/)
-  const previous = globalThis.lodge
-  globalThis.lodge = { installAgent: () => {} }
-  try {
-    const desktop = renderToStaticMarkup(h(EngineSettings, { open: false, engines }))
-    assert.match(desktop, /在终端运行/)
-  } finally {
-    globalThis.lodge = previous
-  }
-})
-
-test('missing agents are offered with their install command, without pretending they are installed', () => {
-  const html = renderToStaticMarkup(h(EngineSettings, {
-    open: false,
-    engines: [{ id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true }],
-  }))
-  assert.match(html, /还可以接入/)
-  assert.match(html, /Gemini CLI/)
-  assert.match(html, /npm install -g @google\/gemini-cli/)
-  assert.match(html, /官方安装文档/)
+test('not-installed agents are not in the engine list at all', () => {
+  const rows = agentRowsOf([
+    { id: 'claude', name: 'Claude Code', state: 'unavailable', available: false, reason: '没找到 claude 命令' },
+    { id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true },
+  ])
+  assert.deepEqual(rows.map(row => row.id), ['pi'])
+  const html = renderToStaticMarkup(h(EngineSettings, { open: false, engines: [
+    { id: 'claude', name: 'Claude Code', state: 'unavailable', available: false },
+    { id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true },
+  ] }))
+  assert.match(html, /Pi/)
+  assert.doesNotMatch(html, /Claude Code/)
 })

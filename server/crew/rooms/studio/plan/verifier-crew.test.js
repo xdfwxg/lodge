@@ -78,7 +78,22 @@ test('an engine that needs its own control plane cannot verify', () => {
       instance('pi', 'pi', 'y'),
       {
         ...instance('codex', 'codex', 'z'),
-        capabilities: { tools: true, contracts: true, controlHosts: ['chatgpt.com'] },
+        capabilities: { tools: true, contracts: true, controlHosts: ['chatgpt.com'], controlHostsDeclared: true },
+      },
+    ],
+  })
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['pi'])
+})
+
+test('an engine with an undeclared control plane cannot verify either', () => {
+  const crew = planVerifierCrew({
+    stages: stages(['src/a.js']),
+    executors: [{ engine: 'pi' }],
+    instances: [
+      instance('pi', 'pi', 'y'),
+      {
+        ...instance('unknown', 'unknown', 'z'),
+        capabilities: { tools: true, contracts: true, controlHostsDeclared: false },
       },
     ],
   })

@@ -1,6 +1,7 @@
 import { isExecutor } from '../room-members.js'
 import { instancesAtNeed } from '../instances.js'
 import { availableEngines, engineBlockCopy, engineBlockReason, engineReady, resolveEngine } from '../../../shared/engine-readiness.js'
+import { engineFitReason } from '../../../shared/engine-fit.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../shared/desktop-mcp.js'
 import { desktopGrant } from '../../desktop-mcp.js'
 import { supportsToolScoping } from '../tool-scope.js'
@@ -56,11 +57,25 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
     if (typeof provider.addMember !== 'function') return fail('conflict', '这个工作文件夹还不支持添加成员')
 
     // 加成员是真实需要：没检查过的引擎先检查一次，再决定谁来干。
-    const instances = await instancesAtNeed(engine)
+    let instances = await instancesAtNeed(engine)
     const requested = typeof body.engine === 'string' ? body.engine.trim() : ''
-    const instance = requested !== ''
+    let instance = requested !== ''
       ? resolveEngine(instances, requested)
       : instances.find(item => engineReady(item, { requireActing: true }))
+    // 第一次真的要用一台还没接的引擎：先登记，再按登记后的事实判断。
+    if (instance !== undefined && (instance.state === 'unsupported' || instance.state === 'unknown')
+      && typeof engine?.ensureEngine === 'function') {
+      const ensured = await engine.ensureEngine(instance.id)
+      if (ensured.error !== undefined) {
+        return fail('invalid', `${ensured.error}；这台机器上能用的是 ${availableEngines(instances)}`)
+      }
+      instances = await engine.instances()
+      instance = resolveEngine(instances, ensured.instance.id)
+    }
+    // 角色边界和房间等级先于工具面：验收员只连模型，只连模型的房间不放控制面。
+    const policy = roomPolicyOf(room)
+    const fitIssue = engineFitReason(instance, policy, { role: role === 'verifier' ? 'verifier' : '' })
+    if (fitIssue !== '') return fail('invalid', fitIssue)
     // 没有工具面的引擎（claude / codex v1）根本做不了工作室的活：这一条先于审批讲。
     const issue = engineBlockReason(instance, { requireActing: true })
     if (issue !== '') {
@@ -102,7 +117,6 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
     Object.assign(spec, mode.memberRole?.(spec) ?? {})
     const soul = mode.memberSoul?.(spec) ?? bodySpec.prompt
 
-    const policy = room.policy === undefined ? null : roomPolicyOf(room)
     let memberWorkspace = null
     let incarnation = null
     let sharedUpdated = false

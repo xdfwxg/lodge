@@ -29,7 +29,7 @@ export const RUNTIME_METHOD_GROUPS = Object.freeze({
     'rooms', 'createRoom', 'deleteRoom', 'updateRoomMembers',
     'setRoomMentions', 'setRoomHold', 'markRoomRead',
   ]),
-  members: Object.freeze(['createMemberBot', 'patchMemberBot', 'setBotSkills', 'deleteMemberBot', 'interruptBot', 'instances', 'probe', 'register']),
+  members: Object.freeze(['createMemberBot', 'patchMemberBot', 'setBotSkills', 'deleteMemberBot', 'interruptBot', 'instances', 'probe', 'register', 'ensureEngine']),
   cards: Object.freeze(['answerCard']),
   observability: Object.freeze(['health', 'capabilities', 'features', 'readiness']),
 })
