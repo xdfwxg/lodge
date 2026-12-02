@@ -170,7 +170,9 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 **已完成（2026-12-02）**：`stop.js` 的“有没有人动、丢没丢、复核开没开始、算不算停住”全部改读 `workState`；它只保留把投影翻译成停因文案（决策/问题/超时/合并/并行）的那一层。
 
-**还没做**：UI 的 busy/typing 仍读 `busyMembers` 与交接事实。
+**已完成（2026-12-02）**：界面心跳（`ui/src/room/studio/typing.js`）改为读 `room.workState`：在跑的人、在等的交接都来自投影，卡住的交接不再显示“正在执行”。
+
+**还没做**：`roomBusy`（停止键与岛的动画）仍按回合队列和交接事实判断“这一轮在不在动”；它回答的是另一个问题，等回合中心阶段一起收。
 
 **目标**：删掉状态机，交接行只记事实；补交/重试都开新行。
 

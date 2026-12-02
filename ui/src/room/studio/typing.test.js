@@ -79,7 +79,7 @@ test('the typing line renders the detail after the name', () => {
 test('a running handoff shows what the executor is doing and for how long', () => {
   const now = Date.now()
   const line = studioTyping(room({
-    assignments: [{ status: 'working', sentAt: 1, toMemberId: 'worker', updatedAt: now - 65_000 }],
+    workState: { phase: 'waiting', waitingOn: { kind: 'worker', memberId: 'worker' } },
     messages: [{ kind: 'activity', authorId: 'worker', ts: now - 65_000, text: 'Bash', meta: { action: 'exec', target: 'pip install opencv' } }],
     stages: [{ title: '高清化', state: 'active' }],
   }), members)
@@ -92,7 +92,7 @@ test('a running handoff shows what the executor is doing and for how long', () =
 
 test('a running command shows the last line it has printed so far', () => {
   const line = studioTyping(room({
-    assignments: [{ status: 'working', sentAt: 1, toMemberId: 'worker' }],
+    workState: { phase: 'waiting', waitingOn: { kind: 'worker', memberId: 'worker' } },
     messages: [{
       kind: 'activity',
       authorId: 'worker',
@@ -106,7 +106,7 @@ test('a running command shows the last line it has printed so far', () => {
 
 test('a gate submission does not leak the tool name into the live line', () => {
   const line = studioTyping(room({
-    assignments: [{ status: 'working', sentAt: 1, toMemberId: 'verifier' }],
+    workState: { phase: 'waiting', waitingOn: { kind: 'verifier', memberId: 'verifier' } },
     messages: [{ kind: 'activity', authorId: 'verifier', text: '提交判定', meta: { action: 'gate', target: 'lodge_gate_submit_verdict' } }],
     stages: [{ title: '复核', state: 'active' }],
   }), members)
@@ -116,7 +116,7 @@ test('a gate submission does not leak the tool name into the live line', () => {
 
 test('a heredoc command is not printed in the live line', () => {
   const line = studioTyping(room({
-    assignments: [{ status: 'working', sentAt: 1, toMemberId: 'worker' }],
+    workState: { phase: 'waiting', waitingOn: { kind: 'worker', memberId: 'worker' } },
     messages: [{ kind: 'activity', authorId: 'worker', text: 'Bash', meta: { action: 'exec', detail: "python3 -I - <<'EOF'\nimport re" } }],
     stages: [{ title: '整理', state: 'active' }],
   }), members)
@@ -127,7 +127,7 @@ test('a heredoc command is not printed in the live line', () => {
 test('the island line is short: who, what, how long', () => {
   const now = Date.now()
   const line = studioLiveLine(room({
-    assignments: [{ status: 'working', sentAt: 1, toMemberId: 'worker', updatedAt: now - 65_000 }],
+    workState: { phase: 'waiting', waitingOn: { kind: 'worker', memberId: 'worker' } },
     messages: [{ kind: 'activity', authorId: 'worker', ts: now - 65_000, text: 'Bash', meta: { action: 'exec', target: 'pip install opencv' } }],
     stages: [{ title: '高清化', state: 'active' }],
   }), members)
@@ -146,10 +146,18 @@ test('a just-sent user message says the planner is handling it', () => {
   assert.match(line.detail, /正在处理 · 第 1 步「高清化」/)
 })
 
+test('a lost handoff does not keep showing someone as typing', () => {
+  const line = studioTyping(room({
+    workState: { phase: 'stuck', stuck: true, waitingOn: { kind: 'worker', memberId: 'worker', reason: 'lost-handoff' } },
+    stages: [{ title: '实现', state: 'active' }],
+  }), members)
+  assert.equal(line, null)
+})
+
 test('waiting for the user never shows a fake typing line', () => {
   assert.equal(studioTyping(room({
     needsYou: { kind: 'approval' },
-    assignments: [{ status: 'working', sentAt: 1, toMemberId: 'worker' }],
+    workState: { phase: 'acting', acting: { memberId: 'worker' } },
     messages: [{ kind: 'activity', authorId: 'worker', ts: Date.now() }],
   }), members), null)
 })
