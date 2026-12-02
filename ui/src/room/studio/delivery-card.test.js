@@ -397,3 +397,25 @@ test('a readable result wins over a file that cannot be previewed', async () => 
   assert.notEqual(find(preview, node => String(node.props?.className ?? '').includes('md_markdown')), null)
   assert.equal(find(tree, node => node.props?.className === 'studio-delivery-file'), null)
 })
+
+test('the delivery card says what is left for a person to judge', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      goal: '保存后刷新仍生效',
+      stages: [],
+      changedFiles: [],
+      acceptance: {
+        machine: 2,
+        judgment: 1,
+        residual: [{ id: 'c2', statement: '文案读起来像人话', why: '没有可执行的判断' }],
+      },
+    },
+  }))
+  const summary = find(tree, node => node.type === 'summary' && text(node).includes('件事要你判断'))
+  assert.ok(summary)
+  assert.match(text(summary), /2 项已由平台检查/)
+  assert.match(text(tree), /文案读起来像人话/)
+  assert.match(text(tree), /没有可执行的判断/)
+})

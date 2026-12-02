@@ -89,6 +89,12 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
   const deliveredStage = [...stages].reverse().find(stage => (stage.verdicts ?? []).length > 0)
     ?? [...stages].reverse().find(stage => (stage.results ?? []).length > 0)
   const deliveredChecks = uniqueChecksOf(deliveredStage?.verdicts ?? [])
+  // 交付时把“平台能自己判的”和“还要人判断的”分开说；数字只来自契约，不另算一份。
+  const acceptance = delivery.acceptance ?? null
+  const residualJudgments = Array.isArray(acceptance?.residual) ? acceptance.residual : []
+  const acceptanceText = residualJudgments.length === 0
+    ? ''
+    : `${acceptance.machine ?? 0} 项已由平台检查 · ${residualJudgments.length} 件事要你判断`
   // 这一轮实际跑在什么限制里：结果卡只说用户能感知的三件事。
   const deliveredResult = (deliveredStage?.results ?? []).at(-1) ?? null
   const deliveredGrant = deliveredResult?.grant ?? null
@@ -257,6 +263,10 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                 : '结果已交付'),
             h(ChecksLine, { checks: deliveredChecks }))
           : null,
+        acceptanceText === '' ? null : h('details', { className: 'crew-fold studio-delivery-residual' },
+          h('summary', null, acceptanceText),
+          h('ul', null, residualJudgments.map(item => h('li', { key: item.id || item.statement },
+            item.why === '' ? item.statement : `${item.statement}：${item.why}`)))),
         boundaryText === '' ? null : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, boundaryText),
         egressText === '' ? null : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, egressText),
         deliveredDenials.length === 0 ? null : h('details', { className: 'crew-fold' },

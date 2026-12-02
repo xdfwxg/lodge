@@ -5,6 +5,7 @@ import { reworkFloor } from '../../../../../shared/attempt.js'
 import { deliveryKindOf } from '../../../../../shared/delivery.js'
 import { judgmentOf, verdictPassed } from '../../../../../shared/judgment.js'
 import { evidenceView } from '../../../evidence.js'
+import { acceptanceResidualOf } from '../../../acceptance-residual.js'
 
 const unique = values => [...new Set(values.filter(value => typeof value === 'string' && value !== ''))]
 
@@ -199,6 +200,7 @@ export const buildDelivery = (room, messages = []) => {
       ? [room.openQuestion.trim()]
       : [],
     evidenceCount: stages.reduce((total, stage) => total + stage.results.length, 0),
+    acceptance: acceptanceResidualOf(room.plan?.contract),
   }
   delivery.kind = deliveryKindOf(delivery)
   return delivery
