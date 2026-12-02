@@ -33,43 +33,75 @@
 - **产品生命周期**：dispatch 意图 + obligation 动作 + workState 投影。只回答“谁该做什么、什么时候到期、停没停”。
 - **展示**：`presentRoom` 发布 `workState`；停因、`needsYou`、输入框都读它。界面不新增概念。
 
-### 三层与唯一真相
+### 聚合：阶段是唯一的写单位
 
-| 层 | 拥有 | 不拥有 |
-| --- | --- | --- |
-| 基座 | 回合、租约、沙箱、回执、审批通道 | 房间、阶段、谁该动 |
-| 生命周期 | dispatch 意图、obligation、workState 投影 | 引擎能力、工具面、模型、提示词 |
-| 展示 | workState、stop/needsYou、卡片 | 自己推导 busy/stuck |
+- 一次派工、交回、判定、审批都是**同一个阶段聚合上的同一次事务**（`updateRound` 的同一个 `BEGIN IMMEDIATE`）。
+- obligation 放在 `work_round` 的 payload 里；每个阶段通常 < 20 条。brief、证据、判定正文仍放消息，obligation 只放引用、期限和关闭事实——聚合保持小，内容仍可审计。
+- `assignment` 表删除；历史轮次各自保留自己的 obligation 记录。
+- 阶段状态（active/passed/rejected）和最后一条 obligation 的关闭在同一个事务里提交，没有“关了但还没开下一条”的窗口。
 
-### 数据模型
+### 三类记录
 
 ```
-dispatch    一次派工的意图：阶段、成员、原因、brief；不可变
-obligation  一件待完成的动作：谁、什么、到期、被谁认领、何时关闭
-turn        基座的回合事实：租约、closure、submissions、stopReason、回执
-evidence    交付与判定的正文，仍在消息里；obligation 只引用
+dispatch   一次派工的意图：阶段、成员、原因、briefRef、createdAt；不可变
+obligation 一件待完成的动作：kind(execute|integrate|review|decide|approve)、
+           谁、dueAt、claim{turnId, leaseUntil}、closedAt、closeReason、refs
+turn       基座的执行事实：租约、closure、submissions、stopReason、回执
 ```
 
 没有 assignment 状态机，没有 `stalled`/`timedOut`/`closureNudge` 粘性字段。
 
-### 事务与不变量
+### 生命周期规则
 
-- **closeAndOpen**：每个事实在同一个事务里关闭一条 obligation、开启下一条。关闭最后一条时没有下一条，提交失败。
-- **进行中的阶段**：至少有一条未关闭 obligation 或一个被认领的回合；零条是结构错误，展示成可见的卡，而不是沉默。
-- **唯一性**：同一阶段、同一成员、同一动作最多一条未关闭 obligation。
-- **人的等待不是卡**：审批、决策、回答的 obligation 不按普通超时处理；人答了才关闭。
-- **回合是认领**：引擎回合 claim 一条 obligation；租约到期未完成，obligation 回到未认领，房间亮卡，不靠 flag。
-- **投影是纯函数**：`workStateOf({ dispatch, obligations, turns, humanFacts, now })`，不读环境、不写库；服务端把它发布进 `presentRoom`。
+| 事实 | 关闭 | 同一事务里开启 |
+| --- | --- | --- |
+| 派工 | — | `execute`（成员、dueAt = 派发时限） |
+| 回合开始 | — | `execute.claim = {turnId, leaseUntil}` |
+| 交回 | `execute`（submitted） | `integrate`（平台） |
+| 整合完成 | `integrate`（done） | `review`（每位验收员一条） |
+| 判定通过 | 该 `review`（verdict）；其余 `review`（cancelled） | 阶段 passed（不新增 obligation） |
+| 判定退回 | 该 `review`（verdict） | `execute`（rework）或 `decide`（human） |
+| 判定要补交 | `review`（needs-supplement） | `execute`（supplement，同成员）；再交回后重新开 review |
+| 回合没交回 | `execute`（failed 或 return-to-open） | `execute`（retry）或 `decide`（human） |
+| 审批/决策 | — | `approve`/`decide`（**无 dueAt**） |
+| 取消/重开 | 所有 open obligation（cancelled） | 按阶段重开 |
+
+### 不变量
+
+- **进行中的阶段**：至少有一条未关闭 obligation，或在同一事务里关闭阶段；零条是结构错误，展示成可见的卡，而不是沉默。
+- **唯一性**：同一阶段、同一成员、同一 kind 最多一条未关闭 obligation。
+- **认领唯一**：一条 obligation 同时只能被一个 turnId 认领；认领带租约。
+- **人的等待不是卡**：`approve`/`decide` 没有 dueAt；人答了才关闭，永远不会因“太久”变成卡。
+- **closeAndOpen 是唯一写路径**：没有第二个地方改生命周期；投影是纯函数。
+
+### 认领与重启
+
+- 发回合时把 `obligationId` 带上；基座回执带 `turnId`。关闭按 `turnId` 对账，不猜。
+- 重启时：obligation 有 claim、但该 turn 不在运行、租约已过 → 回到未认领；投影按 dueAt 显示等待或卡住。
+- 回合还在跑就保持认领，不因产品重启而重复派工。
+
+### 期限
+
+- `execute`：基座租约；还没被认领的派发用短时限（默认 2 分钟）。
+- `review`：租约 + 复核启动时限（默认 60 秒）；在跑就不算过期。
+- `integrate`：短时限。
+- `approve`/`decide`：没有期限。
+- **卡住 = 未认领且过 dueAt，或已认领但租约过、回合不在跑**。空闲时间不是期限的替代品；dueAt 是显式事实。
+
+### 路由不等于权限
+
+- obligation 只决定“请求谁做”，不限制工具、技能、模型或提示词；能不能做仍由租约、沙箱和房间策略决定。
+- 平台不因 obligation 的存在而裁剪任何 agent 的能力；它只保证动作被看见、被收口。
 
 ### 接口
 
 ```js
-workStateOf(...) → { stage, phase, acting, waitingOn, stuck, because, since }
+workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, acting, waitingOn, stuck, because, since }
 ```
 
 - 服务端是唯一生产者；UI 只读 `room.workState`。
 - `closeAndOpen` 是唯一写路径；没有第二个地方改生命周期。
-- 从 B+ 到义务模型，`workStateOf` 的返回形状不变，只换输入的事实来源。
+- 从 B+ 到义务模型，接口返回形状不变，只换输入的事实来源（assignment 尝试行 → obligation + turn）。
 
 ## 原则对齐
 
