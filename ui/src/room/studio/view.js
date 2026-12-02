@@ -56,6 +56,10 @@ export const studioView = {
             actions.resume()
             return true
           }
+          if (signal?.needs === 'supervisor' && typeof actions.resume === 'function') {
+            actions.resume()
+            return true
+          }
           if (['blocked', 'parallel', 'stalled'].includes(signal?.needs) && Number.isInteger(signal.stage)) {
             // 交付型的一步能真的重跑；还没开工的一步（等方案）只能把话带到规划师那儿。
             if (signal.stageKind === 'deliverable' || signal.needs === 'parallel') void retryStage(signal.stage)

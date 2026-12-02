@@ -6,7 +6,7 @@ import { needsAction } from '../needs.js'
 const DECISION_KINDS = new Set([
   'decision', 'question', 'rework', 'merge', 'parallel',
   'review-timeout', 'approval', 'error', 'mcp',
-  'blocked', 'stalled', 'connection', 'budget',
+  'blocked', 'stalled', 'connection', 'budget', 'supervisor',
 ])
 
 const DECISION_TONE = {
@@ -16,6 +16,7 @@ const DECISION_TONE = {
   parallel: 'paused',
   'review-timeout': 'paused',
   stalled: 'paused',
+  supervisor: 'paused',
   error: 'paused',
   mcp: 'paused',
 }
@@ -48,6 +49,7 @@ const decisionText = (kind, label, fallback) => {
     case 'connection': return fallback === undefined || fallback === '' ? '连接断了' : fallback
     case 'blocked': return withStage(label, fallback === undefined || fallback === '' ? '这一步停住了' : fallback)
     case 'stalled': return withStage(label, fallback === undefined || fallback === '' ? '这一步停住了' : fallback)
+    case 'supervisor': return '这一步没有心跳了'
     default: return fallback ?? '待处理'
   }
 }

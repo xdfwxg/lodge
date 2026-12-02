@@ -462,22 +462,6 @@ try {
     60,
   )
 
-  // 一直不出字：不等墙上预算，空转窗口一到就停，并写清是“没有动静”。
-  const idleBot = (await client.createBot({
-    name: '沉默预算成员',
-    engine: 'pi',
-    settings: { lease: { tools: { native: ['read'] }, budget: { idleMs: 1200, maxMs: 60000 } } },
-  })).bot
-  await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, budgetBot.id, slowBot.id, idleBot.id] })
-  const beforeIdle = events.length
-  await client.sendGroupMessage(group.id, '慢', { mentions: [idleBot.id] })
-  await waitFor(
-    () => events.slice(beforeIdle).some(event => event.type === 'message'
-      && String(event.message?.text ?? '').includes('没有动静')),
-    'idle budget stops a silent model',
-    60,
-  )
-
   // 审批卡：真实工具名，回答后回合继续。
   const beforeAsk = events.length
   await client.sendGroupMessage(group.id, '权限')

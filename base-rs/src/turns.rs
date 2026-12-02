@@ -1,7 +1,7 @@
 //! 回合状态机：一次只有一个终态；digest 与 turn.completed 都是它的投影。
 //! 取消按线程隔离；卡只属于产生它的回合。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -115,6 +115,38 @@ const SUBMISSION_INPUT_LIMIT: usize = 256 * 1024;
 
 /// 引擎自己输出的尾部：只留最近几行，脱敏后随终态进 digest。
 /// 引擎挂住时，回执里能直接看到它最后说了什么、卡在哪种行上。
+/// 一回合的活体事实：模型请求、工具、最后输出、预算。
+/// 监督面只读这份事实，不靠“读到最后一行输出”猜活。
+struct Heartbeat {
+    started_at: u64,
+    deadline_at: u64,
+    tool_calls_limit: u64,
+    tool_calls_used: u64,
+    open_tools: HashSet<String>,
+    model_request_open: bool,
+    last_output_at: Option<u64>,
+    queue: u64,
+}
+
+impl Heartbeat {
+    fn to_value(&self, turn_id: &str) -> serde_json::Value {
+        let now = now().max(0) as u64;
+        json!({
+            "turnId": turn_id,
+            "startedAt": self.started_at,
+            "deadlineAt": self.deadline_at,
+            "remainingMs": self.deadline_at.saturating_sub(now),
+            "toolCallsUsed": self.tool_calls_used,
+            "toolCallsLimit": self.tool_calls_limit,
+            "toolRunning": !self.open_tools.is_empty(),
+            "openTools": self.open_tools,
+            "modelRequestOpen": self.model_request_open,
+            "lastOutputAt": self.last_output_at,
+            "queue": self.queue,
+        })
+    }
+}
+
 #[derive(Default)]
 struct OutputTail {
     stdout: Vec<String>,
@@ -178,6 +210,10 @@ pub struct TurnRegistry {
     waiters: Mutex<HashMap<String, Waiter>>,
     /// 每回合的墙上截止时刻（epoch ms）：审批等待不能超过它。
     deadlines: Mutex<HashMap<String, u64>>,
+    /// 每回合的活体事实：模型、工具、最后输出、预算。
+    heartbeats: Mutex<HashMap<String, Heartbeat>>,
+    /// 停因的结构化细节：idle / tool / wall 与对应的量，产品据此写人话。
+    stop_details: Mutex<HashMap<String, serde_json::Value>>,
     /// 每回合真正落下去的边界；回合开跑时记下，落终态时写进 digest。
     grants: Mutex<HashMap<String, serde_json::Value>>,
     /// 回合回执：生效的租约、工具调用、判定提交。基座是唯一写者，业务只读。
@@ -216,6 +252,7 @@ impl TurnRegistry {
         if let Ok(mut deadlines) = self.deadlines.lock() {
             deadlines.remove(&handle.turn_id);
         }
+        self.clear_heartbeat(&handle.turn_id);
         self.wake_turn(&handle.turn_id);
         Some(handle)
     }
@@ -229,6 +266,7 @@ impl TurnRegistry {
             .unwrap_or_default();
         for handle in handles {
             handle.cancel.cancel();
+            self.clear_heartbeat(&handle.turn_id);
             self.wake_turn(&handle.turn_id);
         }
     }
@@ -345,12 +383,88 @@ impl TurnRegistry {
         if line.trim().is_empty() {
             return;
         }
+        if let Ok(mut heartbeats) = self.heartbeats.lock() {
+            if let Some(heartbeat) = heartbeats.get_mut(turn_id) {
+                heartbeat.last_output_at = Some(now().max(0) as u64);
+            }
+        }
         let Ok(mut outputs) = self.outputs.lock() else { return };
         // 正常回合落终态就取走；这里只是兜底，防止很久不落终态的回合堆满内存。
         if outputs.len() > 64 && !outputs.contains_key(turn_id) {
             outputs.clear();
         }
         outputs.entry(turn_id.to_string()).or_default().note(source, line);
+    }
+
+    /// 回合开跑时记下活体事实；没有它就没有 heartbeat，不拿空对象冒充。
+    pub fn start_heartbeat(
+        &self,
+        turn_id: &str,
+        budget: &crate::model::TurnBudget,
+        started_at: u64,
+        deadline_at: u64,
+        queue: u64,
+    ) {
+        let Ok(mut heartbeats) = self.heartbeats.lock() else { return };
+        heartbeats.insert(turn_id.to_string(), Heartbeat {
+            started_at,
+            deadline_at,
+            tool_calls_limit: budget.tool_calls,
+            tool_calls_used: 0,
+            open_tools: HashSet::new(),
+            model_request_open: true,
+            last_output_at: None,
+            queue,
+        });
+    }
+
+    /// 工具开始/结束。同一个 id 重复更新不重复计数；有工具在跑时模型请求算关闭。
+    pub fn note_tool_activity(&self, turn_id: &str, tool_id: &str, open: bool) {
+        let Ok(mut heartbeats) = self.heartbeats.lock() else { return };
+        let Some(heartbeat) = heartbeats.get_mut(turn_id) else { return };
+        if tool_id.is_empty() {
+            return;
+        }
+        if open {
+            heartbeat.open_tools.insert(tool_id.to_string());
+        } else {
+            heartbeat.open_tools.remove(tool_id);
+        }
+        heartbeat.model_request_open = heartbeat.open_tools.is_empty();
+    }
+
+    /// 记一次工具调用数；预算消耗以真实调用为准，不从活动文本里数。
+    pub fn note_tool_call(&self, turn_id: &str, used: u64) {
+        if let Ok(mut heartbeats) = self.heartbeats.lock() {
+            if let Some(heartbeat) = heartbeats.get_mut(turn_id) {
+                heartbeat.tool_calls_used = used;
+            }
+        }
+    }
+
+    pub fn heartbeat(&self, turn_id: &str) -> Option<serde_json::Value> {
+        self.heartbeats
+            .lock()
+            .ok()?
+            .get(turn_id)
+            .map(|heartbeat| heartbeat.to_value(turn_id))
+    }
+
+    pub fn clear_heartbeat(&self, turn_id: &str) {
+        if let Ok(mut heartbeats) = self.heartbeats.lock() {
+            heartbeats.remove(turn_id);
+        }
+    }
+
+    /// 驱动到点停下时记下结构化事实；终态 digest 原样带出，产品只负责措辞。
+    pub fn note_stop_detail(&self, turn_id: &str, detail: serde_json::Value) {
+        if let Ok(mut details) = self.stop_details.lock() {
+            details.insert(turn_id.to_string(), detail);
+        }
+    }
+
+    fn take_stop_detail(&self, turn_id: &str) -> Option<serde_json::Value> {
+        self.stop_details.lock().ok()?.remove(turn_id)
     }
 
     fn take_output(&self, turn_id: &str) -> Option<serde_json::Value> {
@@ -532,6 +646,7 @@ pub fn settle(
     let egress = registry.take_egress(turn_id);
     let mut receipt = registry.take_receipt(turn_id);
     let limit = registry.take_limit(turn_id);
+    let stop_detail = registry.take_stop_detail(turn_id);
     // 闭环：租约要求交回、回执里却没有任何提交，就不能算完成。
     // 基座只判断“有没有闭环”，交回的东西好不好仍然由房间的验收规则回答。
     let mut outcome = outcome;
@@ -544,7 +659,8 @@ pub fn settle(
             }
         }
     }
-    finish(store, events, thread_id, bot_id, turn_id, outcome, &text, usage, grant, receipt, output, egress, limit);
+    finish(store, events, thread_id, bot_id, turn_id, outcome, &text, usage, grant, receipt, output, egress, limit, stop_detail);
+    registry.clear_heartbeat(turn_id);
     // 跑通的一回合是这台引擎能用的最硬证据；失败不归到引擎头上。
     crate::discovery::note_turn(store, bot_id, outcome);
 }
@@ -568,12 +684,14 @@ pub fn settle_forced(
     let egress = registry.take_egress(turn_id);
     let mut receipt = registry.take_receipt(turn_id);
     let limit = registry.take_limit(turn_id);
+    let stop_detail = registry.take_stop_detail(turn_id);
     // 被停下的回合也要带闭环事实：租约要求交回、这一回合有没有交，是同一份回执的两个字段。
     // 缺了它，产品只能记一条“回执和租约对不上”，人看到的是平台自己没写全。
     if let Some(entry) = receipt.as_mut() {
         annotate_closure(entry);
     }
-    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, grant, receipt, output, egress, limit);
+    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, grant, receipt, output, egress, limit, stop_detail);
+    registry.clear_heartbeat(turn_id);
 }
 
 fn finish(
@@ -590,6 +708,7 @@ fn finish(
     output: Option<serde_json::Value>,
     egress: Option<serde_json::Value>,
     limit: Option<serde_json::Value>,
+    stop_detail: Option<serde_json::Value>,
 ) {
     // 先收干净：带了这一回合标记的进程可能已经脱离进程树，终态一到就一个也不留。
     crate::sandbox::kill_tagged(turn_id);
@@ -679,6 +798,10 @@ fn finish(
     // 保险丝断掉的事实：数字与进程名，房间里的句子由产品渲染。
     if let Some(limit) = limit {
         digest["limit"] = limit;
+    }
+    // 停因的结构化细节：idle / tool / wall 和对应的量，不和产品句子混在一起。
+    if let Some(stop_detail) = stop_detail {
+        digest["stopDetail"] = stop_detail;
     }
     // 回合回执：实际生效的租约、每个工具调用、判定提交都在这里。
     // 业务读这一份，不再从活动文本里拼；没有发生就是没有，不猜。
@@ -878,6 +1001,41 @@ mod tests {
     }
 
     #[test]
+    fn heartbeat_reports_model_tool_output_and_budget() {
+        let registry = TurnRegistry::default();
+        let started = now().max(0) as u64;
+        let budget = crate::model::TurnBudget {
+            tool_calls: 3,
+            max_ms: 60_000,
+        };
+        registry.start_heartbeat("t-1", &budget, started, started + 60_000, 2);
+        let idle = registry.heartbeat("t-1").expect("heartbeat");
+        assert_eq!(idle["modelRequestOpen"], true);
+        assert_eq!(idle["toolRunning"], false);
+        assert_eq!(idle["toolCallsLimit"], 3);
+        assert_eq!(idle["queue"], 2);
+
+        registry.note_output("t-1", "stdout", "hello");
+        assert!(registry.heartbeat("t-1").expect("heartbeat")["lastOutputAt"].is_number());
+
+        registry.note_tool_activity("t-1", "tool-1", true);
+        let running = registry.heartbeat("t-1").expect("heartbeat");
+        assert_eq!(running["toolRunning"], true);
+        assert_eq!(running["modelRequestOpen"], false);
+        assert_eq!(running["openTools"][0], "tool-1");
+
+        registry.note_tool_call("t-1", 2);
+        assert_eq!(registry.heartbeat("t-1").expect("heartbeat")["toolCallsUsed"], 2);
+
+        registry.note_tool_activity("t-1", "tool-1", false);
+        assert_eq!(registry.heartbeat("t-1").expect("heartbeat")["toolRunning"], false);
+        assert_eq!(registry.heartbeat("t-1").expect("heartbeat")["modelRequestOpen"], true);
+
+        registry.clear_heartbeat("t-1");
+        assert!(registry.heartbeat("t-1").is_none());
+    }
+
+    #[test]
     fn the_turn_deadline_bounds_the_approval_wait() {
         let registry = TurnRegistry::default();
         assert_eq!(registry.remaining_ms("turn-1"), None);
@@ -1032,6 +1190,44 @@ mod tests {
             .expect("digest");
         assert_eq!(digest["limit"]["measuredBytes"], 3_221_225_472_u64);
         assert_eq!(digest["limit"]["groups"][0]["name"], "node");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn a_clock_stop_carries_structured_detail() {
+        let path = std::env::temp_dir().join(format!("lodge-stop-detail-{}.db", uuid::Uuid::new_v4()));
+        let store = std::sync::Arc::new(crate::store::Store::open(&path).unwrap());
+        store.start_turn("t1", "b1", "turn-1").unwrap();
+        let events = crate::events::EventBus::new(store.clone()).expect("bus");
+        let registry = TurnRegistry::default();
+        assert!(registry.try_register("t1", TurnHandle {
+            thread_id: "t1".into(),
+            bot_id: "b1".into(),
+            turn_id: "turn-1".into(),
+            cancel: CancelToken::new(),
+        }));
+        registry.note_stop_detail("turn-1", json!({ "kind": "idle", "idleMs": 120_000 }));
+        settle(
+            &registry,
+            &store,
+            &events,
+            "t1",
+            "b1",
+            "turn-1",
+            TurnOutcome::Stopped,
+            "Agent 2 分钟没有动静；这一回合先停。",
+            &TurnUsage::default(),
+        );
+        let messages = store.thread_messages("t1", 100).unwrap();
+        let digest = messages
+            .iter()
+            .find(|message| message.get("kind").and_then(serde_json::Value::as_str) == Some("digest"))
+            .and_then(|message| message.get("digest"))
+            .expect("digest");
+        assert_eq!(digest["stopDetail"]["kind"], "idle");
+        assert_eq!(digest["stopDetail"]["idleMs"], 120_000_u64);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("db-wal"));
         let _ = std::fs::remove_file(path.with_extension("db-shm"));
@@ -1263,6 +1459,7 @@ pub fn recover(
                 None,
                 None,
                 None,
+                None,
             ),
             Err(error) => {
                 eprintln!("lodge-base-slice: 读回合账本失败: {error}");
@@ -1275,6 +1472,7 @@ pub fn recover(
                     TurnOutcome::Failed,
                     "基座重启：这一回合没有完成。",
                     &TurnUsage::default(),
+                    None,
                     None,
                     None,
                     None,

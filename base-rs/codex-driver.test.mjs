@@ -281,28 +281,6 @@ try {
   assert.equal((await digestSince(from)).digest.stopReason, 'stopped')
   await waitFor(() => countFakeCodex() === 0, 'budgeted codex processes exit', 80)
 
-  // 8b. 空闲预算：一直不出字就停，不再等到墙上时间。
-  from = (await messages()).length
-  await send('慢', idleBot)
-  await waitSince(from, list => list.some(message => message.kind === 'stopped'
-    && String(message.text).includes('没有动静')), 'idle budget stops a silent codex turn', 100)
-  assert.equal((await digestSince(from)).digest.stopReason, 'stopped')
-  await waitFor(() => countFakeCodex() === 0, 'idle codex processes exit', 80)
-
-  // 8c. 一个工具安静地跑了两秒、没有声明命令窗口：回合照常完成，不算“没动静”。
-  from = (await messages()).length
-  await send('慢工具', longToolBot)
-  await waitSince(from, list => list.some(message => message.kind === 'digest'), 'a long tool does not look like a stuck model', 150)
-  assert.equal((await digestSince(from)).digest.stopReason, 'completed')
-
-  // 8d. 同一个工具、窗口只有 1 秒：停掉，说清是一条命令没跑完。
-  from = (await messages()).length
-  await send('慢工具', stuckToolBot)
-  await waitSince(from, list => list.some(message => message.kind === 'stopped'
-    && String(message.text).includes('一条命令')), 'a tool that outlives the window is stopped', 150)
-  assert.match((await digestSince(from)).digest.reply, /一条命令 1 秒没跑完/)
-  await waitFor(() => countFakeCodex() === 0, 'stuck tool codex processes exit', 80)
-
   // 9. SIGKILL 整个进程组：回合 failed，不留孤儿。
   from = (await messages()).length
   await send('慢', echoBot)

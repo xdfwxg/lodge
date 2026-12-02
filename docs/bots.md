@@ -39,7 +39,7 @@
 
 **三、给收口**
 
-- 停的判定只有一处（`server/crew/stop.js`、`runtime/stop.js`）：从审批、问题、交接、复核、越界这些事实推；**存活与超时目前仍由时钟回答**（基座 idle、复核 60 秒、丢失派工 2 分钟），G+ 会把它移到监督面。
+- 停的判定只有一处（`server/crew/stop.js`、`runtime/stop.js`）：从审批、问题、交接、复核、越界这些事实推；**基座 idle/tool 判停已关，存活归监督面**；房间的复核 60 秒、丢失派工 2 分钟仍是业务时钟，P3 再收。
 - 失败收口（`acceptance/review/session.js`、`delivery/handoff.js`）：拒绝逐条说缺什么；重试有界；同一检查两次同样跑红就停，交回契约的主人。
 - 判定分层：机器能验的不交给模型（检查绑住改动、例子原样跑、覆盖与越界按事实核对）；模型只判判不了的（judgment、diff 外的代价）。
 - 决定的粒度按步：平台按事实能判的不出卡；分工与证据交给角色，留痕；只有不可逆、朝外的事到人手里。
@@ -48,7 +48,7 @@
 
 ## 长任务
 
-长任务是常态，不是边界情况。当前实现仍有 idle 2 分钟、复核 60 秒、丢失派工 2 分钟，回合被停后默认新开一拍；这些正是 G+ 要删的。目标与迁移见文末「G+：房间没有运行时」；交接事实的现状见 `docs/plans/assignment-lifecycle.md`。
+长任务是常态，不是边界情况。基座 idle/tool 判停已经关掉，存活交给监督面；房间仍有复核 60 秒、丢失派工 2 分钟，回合被停后默认新开一拍——这些是 P3 要收的。目标与迁移见文末「G+：房间没有运行时」；交接事实的现状见 `docs/plans/assignment-lifecycle.md`。
 
 ## 不猜能力，不替它做
 
@@ -118,6 +118,9 @@
 | 执行边界 | 沙箱、写边界、出口代理；受控执行 `POST /api/sandbox/run`、`/git`、`/capture`；回合租约 |
 | 审批通道 | `POST /api/approvals`；外部动作先问人，答不上就拒绝 |
 | 回合事实与回执 | digest（终态、工具数、用量、出网账）、outputTail、沙箱拒绝、`turn.started/completed` |
+| 回合活体事实 | `turn.heartbeat`（每 5 秒）：模型请求、工具、最后输出、预算剩余、队列（开跑快照） |
+| 结构化停因 | digest 的 `stopDetail`（现在只有 wall 与 `maxMs`；idle/tool 判停已删） |
+| 监督面 | worker 自己的事件循环；nudge 接回同一会话，pause 停下当前回合并开人卡；基座不再用 idle/tool 判停 |
 | 引擎接入 | discovery、registration、profiles、引擎自检、lastTurn |
 | 稳定契约 | 一条 SSE、持久游标、类型化帧（message / runtime / group）、帧校验 |
 | 配额 | 进程树、内存、磁盘、单文件；超限整组停并写进回执 |
@@ -128,10 +131,7 @@
 
 | 缺什么 | 为什么 | 什么时候 |
 | --- | --- | --- |
-| `turn.heartbeat`：`modelRequestOpen / toolRunning / lastOutputAt / queue` | 现在只有“读到输出行才记活”；模型等 API、思考中的沉默会被当成死（2026-12-02 两间失败房） | G+ 阶段 0 |
-| 预算剩余与回合级队列事实 | 队列在 group 帧里，但没和回合心跳放在一起；预算只执行，不报告剩余 | G+ 阶段 0 |
-| 结构化停因细节 | digest 里有 `stopReason` 码，但 idle/tool/wall 的细节写成“Agent 2 分钟没有动静…”这类产品句子 | G+ 阶段 1 |
-| 去掉 idle/tool 判停 | 存活与终止应归监督面；基座只留 `maxMs` 资源上限 | G+ 阶段 1 |
+| 队列实时变化 | 心跳现在只有开跑时的队列数；运行中入队/出队还没并进来 | G+ 阶段 0 |
 
 产品侧另有两件，不归基座：独立监督面、被停先 resume。见文末「G+」。
 

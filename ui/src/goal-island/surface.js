@@ -164,6 +164,8 @@ function GoalSignal({ signal, mode, actions }) {
   const reviewTimeout = signal.needs === 'review-timeout'
   // 点一下就是再试一次：卡住、停住、并行没产出，平台都会真的重新派活。
   const retryable = ['blocked', 'stalled', 'parallel'].includes(signal.needs)
+  // 监督面暂停：先接回同一会话，不是新开一拍。
+  const resumable = signal.needs === 'supervisor'
   const dot = h('span', { className: 'bt-goal-signal-dot', 'aria-hidden': true })
   const text = h('span', { className: 'bt-goal-signal-text' }, signal.title)
   return h('div', {
@@ -186,12 +188,14 @@ function GoalSignal({ signal, mode, actions }) {
       type: 'button',
       className: 'bt-goal-signal-main',
       title: signal.detail,
-      onClick: () => actions.actSignal(retryable ? 'retry' : undefined),
+      onClick: () => actions.actSignal(resumable ? 'resume' : retryable ? 'retry' : undefined),
     }, dot, text, h('span', { className: 'bt-goal-signal-go' }, signal.needs === 'connection'
       ? '重试'
-      : retryable
-        ? '再试一次'
-        : signal.kind === 'decision' ? '去处理' : '查看')),
+      : resumable
+        ? '接回'
+        : retryable
+          ? '再试一次'
+          : signal.kind === 'decision' ? '去处理' : '查看')),
   reviewTimeout
     ? h('div', { className: 'bt-goal-signal-actions' },
       h('button', {

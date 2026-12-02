@@ -118,6 +118,7 @@ pub(crate) fn activity_message(
     if let Some(ms) = duration_ms {
         tool["durationMs"] = json!(ms);
     }
+    ctx.turns.note_tool_activity(&ctx.turn_id, item_id, ok.is_none());
     json!({
         "id": uuid::Uuid::new_v4().to_string(),
         "at": crate::store::now(),
@@ -220,6 +221,7 @@ pub struct DriverContext {
     pub approval_mode: String,
     pub lease: Lease,
     pub cancel: Arc<crate::turns::CancelToken>,
+    pub turns: Arc<crate::turns::TurnRegistry>,
 }
 
 /// 画像对应的可执行文件：显式环境变量优先，否则按 PATH 找。
@@ -950,110 +952,45 @@ pub(crate) fn time_limit_text(max_ms: u64) -> String {
     }
 }
 
-/// 一回合到点的三种原因：整回合超时、连续没输出、还是某个工具一直没回音。
+/// 基座只剩墙上预算这一个时钟；存活判断归监督面。
 pub(crate) enum ClockExpiry {
-    Idle(String),
-    Tool(String),
     Wall(String),
 }
 
-/// 一条命令能安静地跑多久：由产品在租约里声明（`toolMs`），没声明时基座保持原来的五分钟。
-/// 它和“模型没有动静”（`idleMs`）是两件事：工具在跑时的沉默不是模型卡住，判据也不同。
-/// 真房：一条 `find /` 扫全盘，安静了五分钟，房间干等——产品把这条声明收到两分钟。
-fn tool_grace_ms(budget: &crate::model::TurnBudget) -> u64 {
-    budget.tool_ms
+impl ClockExpiry {
+    /// 停因的结构化事实；句子仍由产品写，基座只交种类和量。
+    pub(crate) fn detail(&self, budget: &crate::model::TurnBudget) -> serde_json::Value {
+        match self {
+            Self::Wall(_) => json!({ "kind": "wall", "maxMs": budget.max_ms }),
+        }
+    }
 }
 
-/// 一回合的时间闸：墙上时间、连续没输出、工具在跑三条，所有驱动读同一份规则。
-/// 以前只有 pi 看空闲时间；claude / codex 挂住时要等墙上预算（四小时）才收口，
-/// 房间的复核超时先到，只能替它收尸——一个静默的回合挂了一小时。
+/// 一回合的时间闸：只到墙上上限停。模型/工具/输出是否还算活，由监督面读 heartbeat 判断。
 pub(crate) struct TurnClock {
     deadline: tokio::time::Instant,
-    idle_deadline: tokio::time::Instant,
-    tool_deadline: Option<tokio::time::Instant>,
-    open_tools: usize,
 }
 
 impl TurnClock {
     pub(crate) fn start(budget: &crate::model::TurnBudget) -> Self {
-        let now = tokio::time::Instant::now();
         Self {
-            deadline: now + Duration::from_millis(budget.max_ms),
-            idle_deadline: now + Duration::from_millis(budget.idle_ms),
-            tool_deadline: None,
-            open_tools: 0,
+            deadline: tokio::time::Instant::now() + Duration::from_millis(budget.max_ms),
         }
     }
 
-    /// 下一次读超时等哪一刻：工具在跑时只等工具的回音上限，不再按“模型没动静”算。
     pub(crate) fn wait_until(&self) -> tokio::time::Instant {
-        match self.tool_deadline {
-            Some(tool_deadline) => self.deadline.min(tool_deadline),
-            None => self.deadline.min(self.idle_deadline),
-        }
+        self.deadline
     }
 
-    /// 读到一行输出：空闲计时重新开始，墙上时间不重置。
-    /// 等人回答审批卡的时间不算“没动静”：等待结束后也要 touch 一次。
-    pub(crate) fn touch(&mut self, budget: &crate::model::TurnBudget) {
-        if self.open_tools == 0 {
-            self.idle_deadline = tokio::time::Instant::now() + Duration::from_millis(budget.idle_ms);
-        }
-    }
+    // 下面三个方法保留给驱动调用；基座不再用它们判停，只由监督面读心跳。
+    pub(crate) fn touch(&mut self, _budget: &crate::model::TurnBudget) {}
+    pub(crate) fn open_tool(&mut self, _budget: &crate::model::TurnBudget) {}
+    pub(crate) fn close_tool(&mut self, _budget: &crate::model::TurnBudget) {}
 
-    /// 一个工具开始了：这段时间里的安静是命令在跑，不是模型卡住；
-    /// 但它同样有到期时间——和模型没动静共用一个窗口。
-    pub(crate) fn open_tool(&mut self, budget: &crate::model::TurnBudget) {
-        self.open_tools += 1;
-        if self.tool_deadline.is_none() {
-            self.tool_deadline =
-                Some(tokio::time::Instant::now() + Duration::from_millis(tool_grace_ms(budget)));
-        }
-    }
-
-    /// 工具回来了：最后一件工具收尾时重新开始空闲计时。
-    pub(crate) fn close_tool(&mut self, budget: &crate::model::TurnBudget) {
-        self.open_tools = self.open_tools.saturating_sub(1);
-        if self.open_tools == 0 {
-            self.tool_deadline = None;
-            self.touch(budget);
-        }
-    }
-
-    /// 到点了，说清是哪一条：把“模型卡住”写成“预算用完”，房间会按错的方法修。
     pub(crate) fn expired(&self, budget: &crate::model::TurnBudget) -> ClockExpiry {
-        let now = tokio::time::Instant::now();
-        if now >= self.deadline {
-            return ClockExpiry::Wall(format!(
-                "这一回合超过时间上限（{}）；停在半路。",
-                time_limit_text(budget.max_ms)
-            ));
-        }
-        if let Some(tool_deadline) = self.tool_deadline {
-            if now >= tool_deadline {
-                // 停的时候说清楚是一条命令卡住了，并给出下一步：长命令拆小，或者放后台再取结果。
-                return ClockExpiry::Tool(if budget.tool_ms >= 60_000 {
-                    format!(
-                        "一条命令 {} 分钟没跑完；这一回合先停。长命令拆小，或者放后台再取结果。",
-                        budget.tool_ms / 60_000
-                    )
-                } else {
-                    format!(
-                        "一条命令 {} 秒没跑完；这一回合先停。长命令拆小，或者放后台再取结果。",
-                        budget.tool_ms as f64 / 1000.0
-                    )
-                });
-            }
-        }
-        if budget.idle_ms >= 60_000 {
-            return ClockExpiry::Idle(format!(
-                "Agent {} 分钟没有动静；这一回合先停。",
-                budget.idle_ms / 60_000
-            ));
-        }
-        ClockExpiry::Idle(format!(
-            "Agent {} 秒没有动静；这一回合先停。",
-            budget.idle_ms as f64 / 1000.0
+        ClockExpiry::Wall(format!(
+            "这一回合超过时间上限（{}）；停在半路。",
+            time_limit_text(budget.max_ms)
         ))
     }
 }
@@ -1084,62 +1021,18 @@ mod clock_tests {
     use super::*;
     use crate::model::TurnBudget;
 
-    fn budget(idle_ms: u64, tool_ms: u64) -> TurnBudget {
-        TurnBudget {
+    #[test]
+    fn the_wall_budget_is_the_only_clock() {
+        let budget = TurnBudget {
             tool_calls: 100,
             max_ms: 60 * 60_000,
-            idle_ms,
-            tool_ms,
-        }
-    }
-
-    // 真房：一条 `find /` 扫全盘，安静了五分钟，房间什么都不知道。
-    // 工具的回音窗口由产品声明（toolMs），和“模型没动静”分开算。
-    #[test]
-    fn a_running_tool_gets_the_declared_tool_window() {
-        let declared = budget(2 * 60_000, 2 * 60_000);
-        let mut clock = TurnClock::start(&declared);
-        clock.open_tool(&declared);
+        };
+        let clock = TurnClock::start(&budget);
         let left = clock
             .wait_until()
             .saturating_duration_since(tokio::time::Instant::now());
-        assert!(left <= std::time::Duration::from_millis(2 * 60_000));
-        assert!(
-            left > std::time::Duration::from_millis(110_000),
-            "工具拿的是租约里的两分钟"
-        );
-    }
-
-    // 产品不声明时用基座自己的默认（两分钟），和空闲窗口各算各的。
-    #[test]
-    fn a_tool_without_a_declaration_gets_the_base_default_window() {
-        let undeclared = crate::model::budget_of(&serde_json::json!({}));
-        let mut clock = TurnClock::start(&undeclared);
-        clock.open_tool(&undeclared);
-        let left = clock
-            .wait_until()
-            .saturating_duration_since(tokio::time::Instant::now());
-        assert!(left > std::time::Duration::from_millis(110_000), "默认两分钟");
-        assert!(left <= std::time::Duration::from_millis(2 * 60_000));
-        // 空闲窗口再小也不影响工具：两件事各算各的。
-        let narrow_idle = budget(30_000, 5 * 60_000);
-        let mut clock = TurnClock::start(&narrow_idle);
-        clock.open_tool(&narrow_idle);
-        let left = clock
-            .wait_until()
-            .saturating_duration_since(tokio::time::Instant::now());
-        assert!(left > std::time::Duration::from_millis(290_000), "工具不吃空闲窗口");
-    }
-
-    #[test]
-    fn a_shorter_declared_tool_window_shortens_the_tool_ceiling() {
-        let declared = budget(2 * 60_000, 30_000);
-        let mut clock = TurnClock::start(&declared);
-        clock.open_tool(&declared);
-        let left = clock
-            .wait_until()
-            .saturating_duration_since(tokio::time::Instant::now());
-        assert!(left <= std::time::Duration::from_millis(30_000));
+        assert!(left > std::time::Duration::from_millis(59 * 60_000));
+        assert!(left <= std::time::Duration::from_millis(60 * 60_000));
     }
 
     #[test]
@@ -1157,19 +1050,4 @@ mod clock_tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    #[test]
-    fn the_tool_stop_text_names_the_command_and_the_next_step() {
-        let declared = budget(2 * 60_000, 2 * 60_000);
-        let mut clock = TurnClock::start(&declared);
-        clock.open_tool(&declared);
-        // 把工具到点时间拨到过去：只看措辞，不睡眠。
-        clock.tool_deadline = Some(tokio::time::Instant::now() - std::time::Duration::from_millis(1));
-        match clock.expired(&declared) {
-            ClockExpiry::Tool(text) => {
-                assert!(text.contains("一条命令 2 分钟没跑完"), "{text}");
-                assert!(text.contains("拆小"), "{text}");
-            }
-            _ => panic!("工具到期要报 Tool，不报别的"),
-        }
-    }
 }

@@ -761,6 +761,19 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     const onFrame = frame => {
       if (frame.kind === 'runtime') {
         const event = frame.event
+        // 心跳也要从成员的私有线程来：监督面看的是每个回合，不是只有群线程。
+        if (event?.type === 'turn.heartbeat' && event.heartbeat !== undefined
+          && (event.threadId === sessionRef || privateRefs.has(event.threadId))) {
+          onEvent({
+            type: RUNTIME_EVENT.heartbeat,
+            roomId,
+            sessionRef: event.threadId,
+            turnId: event.turnId ?? '',
+            heartbeat: event.heartbeat,
+            at: Date.now(),
+          })
+          return
+        }
         if (event?.threadId !== sessionRef) return
         if (event.type === 'content.delta' && event.streamKind === 'assistant_text' && typeof event.delta === 'string' && event.delta !== '') {
           onEvent({ type: RUNTIME_EVENT.delta, sessionRef, turnId: event.turnId ?? '', delta: event.delta, at: Date.now() })

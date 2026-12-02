@@ -71,7 +71,7 @@ export const echoHumanMessage = ({ store, roomId, text, messageId, sendId, queue
 
 // 房间对话走基座原生群聊：成员、@、上下文和沉默都由基座负责。
 // 这里只管创建/重连/收发，不把聊天变成阶段回合。
-export const createRoomChat = ({ store, engine, projector, refresh, emit = () => {}, onPermission, onTurn, onTool = null }) => {
+export const createRoomChat = ({ store, engine, projector, refresh, emit = () => {}, onPermission, onTurn, onTool = null, onHeartbeat = null }) => {
   // 采集是这个房间的异步工作：失败只记在这个房间上，不能冒成整个进程的未处理异常。
   const captureQuietly = (entry, room, message) => {
     let pending
@@ -441,6 +441,10 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
         if (event.type === 'room') {
           entry.baseRoom = event.room
           void refresh(entry, { force: true })
+          return
+        }
+        if (event.type === 'heartbeat') {
+          onHeartbeat?.(entry, event)
           return
         }
         if (event.type === 'delta') {

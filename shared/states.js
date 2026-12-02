@@ -156,6 +156,8 @@ export const PAUSE_REASON = Object.freeze({
   approval: 'approval',
   budget: 'budget',
   mcp: 'mcp',
+  // 监督面：心跳窗口过了还没活，先接回同一会话；接不回来才让人看见。
+  supervisor: 'supervisor',
 })
 
 // 「这一步为什么停住」只有这几个理由；每一个的措辞在 server/crew/blocked.js。

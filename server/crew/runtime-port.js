@@ -19,6 +19,8 @@ export const RUNTIME_EVENT = Object.freeze({
   delta: 'delta',
   message: 'message',
   room: 'room',
+  // 回合活体事实：模型请求、工具、最后输出、预算、队列；监督面只读它判活。
+  heartbeat: 'heartbeat',
   // 一帧没读懂、或者处理这一帧时抛了错：只是诊断信号，不改变房间状态，也不拆流。
   error: 'error',
 })

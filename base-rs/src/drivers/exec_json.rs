@@ -606,11 +606,9 @@ async fn read_plain_text(
             Ok(Err(_)) => break,
             // 到点就是到点：不能把“卡住了”收成“完成”。
             Err(_) => {
-                let reason = match clock.expired(&ctx.budget) {
-                    ClockExpiry::Idle(reason)
-                    | ClockExpiry::Tool(reason)
-                    | ClockExpiry::Wall(reason) => reason,
-                };
+                let expiry = clock.expired(&ctx.budget);
+                app.turns.note_stop_detail(&ctx.turn_id, expiry.detail(&ctx.budget));
+                let ClockExpiry::Wall(reason) = expiry;
                 settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, &TurnUsage::default());
                 return;
             }
@@ -681,11 +679,9 @@ async fn read_codex_stream(
                 return;
             }
             Err(_) => {
-                let reason = match clock.expired(&ctx.budget) {
-                    ClockExpiry::Idle(reason)
-                    | ClockExpiry::Tool(reason)
-                    | ClockExpiry::Wall(reason) => reason,
-                };
+                let expiry = clock.expired(&ctx.budget);
+                app.turns.note_stop_detail(&ctx.turn_id, expiry.detail(&ctx.budget));
+                let ClockExpiry::Wall(reason) = expiry;
                 settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, &TurnUsage::default());
                 return;
             }
@@ -854,11 +850,9 @@ async fn read_claude_stream(
                 return;
             }
             Err(_) => {
-                let reason = match clock.expired(&ctx.budget) {
-                    ClockExpiry::Idle(reason)
-                    | ClockExpiry::Tool(reason)
-                    | ClockExpiry::Wall(reason) => reason,
-                };
+                let expiry = clock.expired(&ctx.budget);
+                app.turns.note_stop_detail(&ctx.turn_id, expiry.detail(&ctx.budget));
+                let ClockExpiry::Wall(reason) = expiry;
                 settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, &TurnUsage::default());
                 return;
             }
@@ -1115,6 +1109,7 @@ fn count_tool(
     }
     *tool_calls += 1;
     usage.tool_calls = *tool_calls;
+    ctx.turns.note_tool_call(&ctx.turn_id, *tool_calls);
     if *tool_calls > ctx.budget.tool_calls {
         let reason = format!(
             "工具调用到上限（{} 次）；这一回合停在半路。",

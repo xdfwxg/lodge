@@ -242,11 +242,9 @@ async fn turn(
                 return Some((TurnOutcome::Failed, format!("{} 输出中断：{error}", profile.id), TurnUsage::default()));
             }
             Err(_) => {
-                let reason = match clock.expired(&ctx.budget) {
-                    ClockExpiry::Idle(reason)
-                    | ClockExpiry::Tool(reason)
-                    | ClockExpiry::Wall(reason) => reason,
-                };
+                let expiry = clock.expired(&ctx.budget);
+                ctx.turns.note_stop_detail(&ctx.turn_id, expiry.detail(&ctx.budget));
+                let ClockExpiry::Wall(reason) = expiry;
                 return Some((
                     TurnOutcome::Stopped,
                     reason,
@@ -385,6 +383,7 @@ async fn turn(
                     if first_sight {
                         tool_calls += 1;
                         usage.tool_calls = tool_calls;
+                        ctx.turns.note_tool_call(&ctx.turn_id, tool_calls);
                         if tool_calls > ctx.budget.tool_calls {
                             return Some((
                                 TurnOutcome::Stopped,

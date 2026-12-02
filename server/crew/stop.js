@@ -58,6 +58,14 @@ export const stopOf = (room, messages = []) => {
         detail: '点“继续”就再给同样多的额度。',
       }
     }
+    if (room.pauseReason === PAUSE_REASON.supervisor) {
+      return {
+        kind: 'supervisor',
+        stage: null,
+        label: '这一步没有心跳了',
+        detail: '已经自动催过一次；点“接回”继续同一会话。',
+      }
+    }
     if (room.pauseReason === PAUSE_REASON.member_error) {
       const memberId = room.memberError?.memberId
       const name = memberId === undefined ? '成员' : memberDisplayName(room, memberId)

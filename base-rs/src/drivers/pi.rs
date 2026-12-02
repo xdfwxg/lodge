@@ -441,22 +441,12 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                 return;
             }
             Err(_) => {
-                match clock.expired(&ctx.budget) {
-                    // 什么都没发生就卡住：多半是模型服务的一次抖动，先重试一回合。
-                    ClockExpiry::Idle(reason) => {
-                        if nothing_happened(&text, tool_calls) {
-                            request_retry(retry, &reason);
-                            return;
-                        }
-                        settle_pi(app, ctx, &mut settled, TurnOutcome::Stopped, &reason, &usage);
-                        return;
-                    }
-                    // 工具一直没回音：和“模型没动静”一样停，但原因如实说。
-                    ClockExpiry::Tool(reason) | ClockExpiry::Wall(reason) => {
-                        settle_pi(app, ctx, &mut settled, TurnOutcome::Stopped, &reason, &usage);
-                        return;
-                    }
-                }
+                let expiry = clock.expired(&ctx.budget);
+                let detail = expiry.detail(&ctx.budget);
+                let ClockExpiry::Wall(reason) = expiry;
+                app.turns.note_stop_detail(&ctx.turn_id, detail);
+                settle_pi(app, ctx, &mut settled, TurnOutcome::Stopped, &reason, &usage);
+                return;
             }
         };
         clock.touch(&ctx.budget);
@@ -565,6 +555,7 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
             "tool_execution_start" => {
                 tool_calls += 1;
                 usage.tool_calls = tool_calls;
+                ctx.turns.note_tool_call(&ctx.turn_id, tool_calls);
                 if tool_calls > ctx.budget.tool_calls {
                     let reason = format!(
                         "工具调用到上限（{} 次）；这一回合停在半路。",

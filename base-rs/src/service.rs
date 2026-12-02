@@ -134,10 +134,17 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     // 这一回合能去哪些网站：租约写好了就记下；没有就是空清单，模型主机之外一个也不放行。
     app.turns.record_sites(&turn_id, crate::model::lease_sites(&settings));
     // 墙上截止时刻：审批端点的等待不能超过它，回合结束时未答复的卡按拒绝收口。
-    app.turns.record_deadline(
-        &turn_id,
-        crate::store::now().max(0) as u64 + crate::model::budget_of(&settings).max_ms,
-    );
+    let started_at_ms = crate::store::now().max(0) as u64;
+    let budget = crate::model::budget_of(&settings);
+    let deadline_at = started_at_ms + budget.max_ms;
+    app.turns.record_deadline(&turn_id, deadline_at);
+    // 活体事实从第一秒就有：模型请求已开、工具没跑、还没有输出。
+    let queue = group
+        .get("queue")
+        .and_then(Value::as_array)
+        .map(|items| items.len() as u64)
+        .unwrap_or(0);
+    app.turns.start_heartbeat(&turn_id, &budget, started_at_ms, deadline_at, queue);
     if let Err(error) = app.store.start_turn(&thread_id, &bot_id, &turn_id) {
         app.turns.cancel(&thread_id);
         return Err(StartError::Internal(error));
@@ -152,6 +159,33 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             "type": "turn.started",
         }),
     ));
+    // 每五秒报一次活体事实；监督面用模型/工具/最后输出判断“是不是还在做事”，
+    // 不再靠“读到一行输出”猜。回合没了就自己停。
+    let heartbeat_app = app.clone();
+    let heartbeat_thread = thread_id.clone();
+    let heartbeat_bot = bot_id.clone();
+    let heartbeat_turn = turn_id.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(5));
+        tick.tick().await;
+        loop {
+            tick.tick().await;
+            if heartbeat_app.turns.turn_of(&heartbeat_turn).is_none() {
+                break;
+            }
+            let Some(heartbeat) = heartbeat_app.turns.heartbeat(&heartbeat_turn) else { break };
+            heartbeat_app.events.emit(runtime_frame(
+                &heartbeat_thread,
+                json!({
+                    "threadId": heartbeat_thread.clone(),
+                    "botId": heartbeat_bot.clone(),
+                    "turnId": heartbeat_turn.clone(),
+                    "type": "turn.heartbeat",
+                    "heartbeat": heartbeat,
+                }),
+            ));
+        }
+    });
     let mut busy = group.clone();
     busy["working"] = json!(true);
     busy["busyBotId"] = json!(bot_id);
@@ -189,7 +223,6 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         .filter(|name| name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-'))
         .collect();
     let exclude_tools = crate::model::exclude_tools_of(&settings);
-    let budget = crate::model::budget_of(&settings);
     // 工作目录属于成员身体：同一个群里可能同时有彼此不同的工作副本。
     // 成员没有声明才退回群目录；都没有就 /tmp（不猜）。
     let cwd = settings
@@ -493,6 +526,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             approval_mode,
             lease,
             cancel,
+            turns: Arc::clone(&app.turns),
         },
     );
 

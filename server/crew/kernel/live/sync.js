@@ -37,7 +37,7 @@ export const pauseForMemberFailure = (store, entry, message) => {
 
 // 成员私聊线程里的说话不是房间发言：同一句回答也会从群聊来一遍，投影进来就是两条一样的气泡。
 // 私聊只取回合（成为证据），文字、活动和卡片仍以群聊为准。
-export const createMemberSync = ({ store, engine, projector }) => {
+export const createMemberSync = ({ store, engine, projector, onHeartbeat = null }) => {
   const syncMember = async (entry, memberId) => {
     if (entry.syncing.has(memberId)) return
     const target = entry.members.get(memberId)
@@ -89,6 +89,10 @@ export const createMemberSync = ({ store, engine, projector }) => {
       onEvent: event => {
         if (event.type === 'room') {
           refresh(entry, { force: true })
+          return
+        }
+        if (event.type === 'heartbeat') {
+          onHeartbeat?.(entry, event)
           return
         }
         // 成员线程也会推流式增量和连接错误：这些不是消息，不能按 message 读。

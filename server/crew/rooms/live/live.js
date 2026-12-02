@@ -7,6 +7,9 @@ import { createMessageProjector } from '../../kernel/live/projection.js'
 import { createRoomRefresher } from '../../kernel/live/refresh.js'
 import { createMemberSync } from '../../kernel/live/sync.js'
 import { createRoomChat, echoHumanMessage } from '../../kernel/live/bus.js'
+import { createSupervisorRunner } from '../../supervisor-runner.js'
+import { applySupervisorFact, clearSupervisorFact } from '../../supervisor-consumer.js'
+import { PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 import { memberDisplayName } from '../../members/labels.js'
 import { leadMemberOf } from '../../room-members.js'
 import { createSurfaces } from '../../surface-delivery.js'
@@ -72,6 +75,43 @@ export const createLiveRooms = ({
   let emailRunner = null
   const projector = createMessageProjector({ store })
   const refresher = createRoomRefresher({ store, engine, emit })
+  // 监督面：worker 自己的事件循环，只读心跳；事实进房间，动作走 resume / cancel。
+  const supervisor = createSupervisorRunner({
+    onFact: fact => {
+      store.appendEvent?.(fact.roomId, `supervisor.${fact.kind}`, fact)
+      applySupervisorFact(store, fact)
+    },
+    onAlive: roomId => clearSupervisorFact(store, roomId),
+    onAction: fact => {
+      if (fact.kind === 'nudge') return resumeForSupervisor(fact.roomId)
+      if (fact.kind === 'pause') return pauseForSupervisor(fact.roomId)
+    },
+    onError: error => log.warn(`[lodge] 监督面 worker：${String(error?.message ?? error)}`),
+  })
+
+  // 提醒一次 = 接回同一会话；不是新开一拍。
+  const resumeForSupervisor = async roomId => {
+    const entry = entries.get(roomId)
+    if (entry === undefined) return
+    await entry.strategy.resume(entry)
+  }
+
+  // 一个窗口后仍没心跳：先停下当前回合，再把房间交回人。人点“接回”走已有的 resume。
+  const pauseForSupervisor = async roomId => {
+    const room = store.readRoom(roomId)
+    if (room === null || room.state !== ROOM_STATE.active) return
+    const paused = store.updateRoom(roomId, current => {
+      if (current.state !== ROOM_STATE.active) return null
+      current.state = ROOM_STATE.paused
+      current.pauseReason = PAUSE_REASON.supervisor
+      current.idle = false
+      return { events: [{ type: 'room.paused', payload: { reason: 'supervisor' } }] }
+    })
+    if (paused !== null) emit('room', paused)
+    try { await cancel({ roomId }) } catch (error) {
+      log.warn(`supervisor pause cancel failed: ${roomId} ${error?.message ?? error}`)
+    }
+  }
   const approvals = createLiveApprovals({
     store,
     engine,
@@ -79,7 +119,12 @@ export const createLiveRooms = ({
     approvalTimeoutMs,
     readOnlyFor: room => roomModeOfRoom(room)?.approvalReadOnly?.(room) === true,
   })
-  const sync = createMemberSync({ store, engine, projector })
+  const sync = createMemberSync({
+    store,
+    engine,
+    projector,
+    onHeartbeat: (entry, event) => supervisor.observe(entry.roomId, event),
+  })
   const refreshRoom = refresher.refresh
   const strategies = [
     createChatRuntime({ store, engine, emit, refreshRoom }),
@@ -118,6 +163,7 @@ export const createLiveRooms = ({
     onPermission: (entry, memberId, message, chatRoom) => entry.strategy.permissionCard(entry, memberId, message, chatRoom),
     onTurn: (entry, room, message) => entry.strategy.captureTurn?.(entry, message),
     onTool: (entry, room, message) => entry.strategy.toolGuard?.(entry, room, message),
+    onHeartbeat: (entry, event) => supervisor.observe(entry.roomId, event),
   })
 
   const markDisconnected = (roomId, error) => {
@@ -262,6 +308,7 @@ export const createLiveRooms = ({
     void approvals.expireApprovals(entry, roomId, '房间绑定已断开，上一张权限卡已不在等待')
     chat.detach(entry)
     for (const target of entry.members.values()) target.unsubscribe?.()
+    supervisor.forget(roomId)
     entries.delete(roomId)
     resetWriteGuard(roomId)
   }
