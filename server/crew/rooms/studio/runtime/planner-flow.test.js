@@ -58,7 +58,7 @@ test('a rejected stage routes the planner decision to the executor or the human'
   )))
   const reworkAssignment = store.readAssignments('room-1').find(item => item.reason === 'rework')
   assert.equal(reworkAssignment.parentAssignmentId, 'as-old')
-  assert.equal(store.readAssignment('as-old').status, 'failed')
+  assert.equal(store.readAssignment('as-old').closeReason, 'failed')
 
   const humanRoom = makeRoom({
     leadMemberId: 'planner',
@@ -92,7 +92,7 @@ test('a rejected stage routes the planner decision to the executor or the human'
   await humanTurns.captureTurn({ reply: '交给人\n需要你决定权限', turnId: 't-lead-2', toolCalls: 0 }, 'bot-plan')
   assert.equal(humanSent.length, 0)
   assert.equal(humanRoom.lastPlannerDecision.kind, 'human')
-  assert.equal(humanStore.readAssignment('as-human').status, 'rejected')
+  assert.equal(humanStore.readAssignment('as-human').closeReason, 'rejected')
   assert.equal(humanStore.messages.some(message => message.kind === 'system' && /规划师把/.test(message.text)), false)
 })
 
@@ -160,9 +160,9 @@ test('a planner answer closes the decision handoff that carried it', async () =>
     reason: 'dispatch', roomType: 'studio', brief: {}, status: 'sent', sentAt: 1, context: {}, flags: {},
   })
   closeDecisionHandoff({ store, roomId: 'room-1', stageIndex: 0, memberId: 'planner', turnId: 't-amend' })
-  assert.equal(store.readAssignment('as-decision').status, 'reported')
+  assert.equal(typeof store.readAssignment('as-decision').submittedAt, 'number')
   // 别人的交接不动。
-  assert.equal(store.readAssignment('as-dispatch').status, 'sent')
+  assert.equal(typeof store.readAssignment('as-dispatch').sentAt, 'number')
 })
 
 
@@ -755,7 +755,7 @@ test('a single worker stage sends the prompt and posts the handoff projection', 
   const handoff = store.messages.find(message => message.meta?.kind === 'handoff')
   assert.match(handoff.text, /@执行官 第 1 步「impl」交给你/)
   const assignment = store.readAssignments('room-1')[0]
-  assert.equal(assignment.status, 'sent')
+  assert.equal(typeof assignment.sentAt, 'number')
   assert.deepEqual(assignment.context.clauseIds, ['run'])
 })
 
@@ -891,7 +891,7 @@ test('a verifier pass hands the summary to the planner', async () => {
   const summary = store.readAssignments('room-1').find(item => item.reason === 'summary')
   assert.ok(summary, 'pass leaves a summary handoff to the planner')
   assert.equal(summary.toMemberId, 'planner')
-  assert.equal(summary.status, 'sent')
+  assert.equal(typeof summary.sentAt, 'number')
   const projection = store.messages.find(message => (
     message.meta?.kind === 'handoff' && message.meta?.reason === 'summary'
   ))
@@ -995,7 +995,7 @@ test('a second zero-output restart stops instead of sending the task again', asy
   })
   await turns.resume()
   assert.equal(sent.length, 0)
-  assert.equal(store.readAssignments('room-1').find(item => item.id === 'as-quiet').status, 'failed')
+  assert.equal(store.readAssignments('room-1').find(item => item.id === 'as-quiet').closeReason, 'failed')
   assert.ok(store.messages.some(message => /仍然没有产出/.test(message.text ?? '')))
 })
 
@@ -1035,7 +1035,7 @@ test('a stopped turn is not a delivery: it fails the assignment and never reache
   // 被停下的回合不是结果：不写证据、不送给验收员。
   assert.ok(!store.messages.some(message => message.kind === 'evidence'))
   assert.ok(!sent.some(item => item.memberId === 'verifier'))
-  assert.equal(store.readAssignment('as-1').status, 'failed')
+  assert.equal(store.readAssignment('as-1').closeReason, 'failed')
   assert.ok(store.messages.some(message => (
     message.kind === 'system' && /没有跑完/.test(message.text ?? '')
   )))

@@ -160,11 +160,11 @@ test('deterministic room scenario completes the round and accepts it', async () 
     const lead = store.readRoom(room.id).members.find(member => member.role === 'lead' || member.roleKind === 'planner')
     store.writeAssignment({
       id: 'as-summary', roomId: room.id, stageIndex: 1, fromMemberId: 'verifier', toMemberId: lead.id,
-      reason: 'summary', status: 'sent', createdAt: Date.now(), sentAt: Date.now(), context: {}, flags: {},
+      reason: 'summary', createdAt: Date.now(), sentAt: Date.now(), context: {},
     })
 
     const first = stages.accept(store.readRoom(room.id), { stage: 1 })
-    assert.equal(store.readAssignment('as-summary').status, 'passed')
+    assert.equal(store.readAssignment('as-summary').closeReason, 'passed')
     assert.equal(first.ok, true)
     // 最后一个工作阶段通过就收尾：这一轮完成，工作室回到空闲；交付卡跟着这一轮。
     assert.equal(store.readRoom(room.id).stages[1].state, 'passed')

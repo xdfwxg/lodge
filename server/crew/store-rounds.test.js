@@ -288,7 +288,7 @@ test('messages and assignments default to the active round', () => {
     assert.deepEqual(store.readMessages('room-1', { workRoundId: null }).map(item => item.text), ['这一轮', '旧轮'])
     assert.equal(store.readMessages('room-1')[0].workRoundId, 'round-1')
 
-    store.writeAssignment({ id: 'assignment-1', roomId: 'room-1', stageIndex: 0, status: 'created' })
+    store.writeAssignment({ id: 'assignment-1', roomId: 'room-1', stageIndex: 0 })
     assert.equal(store.readAssignment('assignment-1').workRoundId, 'round-1')
   } finally {
     store.db.close()
@@ -327,10 +327,10 @@ test('messages and assignments can be read inside one work round only', () => {
     assert.deepEqual(store.readMessages('room-1').map(item => item.text), ['第一轮', '第二轮'])
 
     store.writeAssignment({
-      id: 'assignment-1', roomId: 'room-1', workRoundId: 'round-1', stageIndex: 0, status: 'created',
+      id: 'assignment-1', roomId: 'room-1', workRoundId: 'round-1', stageIndex: 0,
     })
     store.writeAssignment({
-      id: 'assignment-2', roomId: 'room-1', workRoundId: 'round-2', stageIndex: 0, status: 'created',
+      id: 'assignment-2', roomId: 'room-1', workRoundId: 'round-2', stageIndex: 0,
     })
     assert.deepEqual(
       store.readAssignments('room-1', { workRoundId: 'round-1' }).map(item => item.id),
@@ -349,7 +349,7 @@ test('deleting a room cascades its rounds and round-scoped rows', () => {
     store.writeWorkRound({ id: 'round-1', roomId: 'room-1', goal: '修登录超时' })
     store.appendMessage('room-1', { kind: 'system', text: '第一轮', workRoundId: 'round-1' })
     store.writeAssignment({
-      id: 'assignment-1', roomId: 'room-1', workRoundId: 'round-1', stageIndex: 0, status: 'created',
+      id: 'assignment-1', roomId: 'room-1', workRoundId: 'round-1', stageIndex: 0,
     })
 
     assert.equal(store.deleteRoom('room-1'), true)
@@ -474,10 +474,10 @@ test('finishing a round cancels its open assignments in the same transaction', (
   try {
     store.writeRoom({ id: 'room-1', name: '工作室', roomType: 'studio', state: 'idle', activeRoundId: null, lastRoundId: null, members: [] })
     store.startWorkRound({ roomId: 'room-1', round: { id: 'round-1', roomId: 'room-1', ordinal: 1, status: 'active', goal: 'x', stages: [] } })
-    store.writeAssignment({ id: 'as-1', roomId: 'room-1', workRoundId: 'round-1', stageIndex: 0, fromMemberId: 'planner', toMemberId: 'worker', reason: 'dispatch', brief: {}, status: 'sent', flags: {} })
+    store.writeAssignment({ id: 'as-1', roomId: 'room-1', workRoundId: 'round-1', stageIndex: 0, fromMemberId: 'planner', toMemberId: 'worker', reason: 'dispatch', brief: {} })
     store.finishWorkRound({ roomId: 'room-1', roundId: 'round-1', status: 'stopped', cancelAssignmentsReason: '停' })
-    assert.equal(store.readAssignment('as-1').status, 'cancelled')
-    assert.ok(store.readEvents('room-1').some(event => event.type === 'assignment.cancelled'))
+    assert.equal(store.readAssignment('as-1').closeReason, 'cancelled')
+    assert.ok(store.readEvents('room-1').some(event => event.type === 'assignment.closed'))
   } finally {
     store.db.close()
     rmSync(dir, { recursive: true, force: true })

@@ -17,13 +17,22 @@ const stageOf = (stages, index) => (
   Number.isInteger(index) && index >= 0 && index < stages.length ? stages[index] : null
 )
 
-const assignmentOf = (payload, status) => ({
+const assignmentOf = (payload, phase) => ({
   id: payload.assignmentId,
   stage: payload.stage ?? 0,
   memberId: payload.memberId ?? payload.to ?? null,
-  status,
+  phase,
+  closeReason: payload.closeReason ?? null,
   reason: payload.reason ?? null,
 })
+
+const phaseOfAssignment = assignment => {
+  if (assignment?.closedAt) return 'closed'
+  if (assignment?.submittedAt) return 'submitted'
+  if (assignment?.sentAt) return 'sent'
+  if (assignment?.deliveryFailedAt) return 'delivery_failed'
+  return 'created'
+}
 
 export const replayRound = (events = [], roundId = '') => {
   const list = Array.isArray(events) ? events : []
@@ -97,16 +106,17 @@ export const replayRound = (events = [], roundId = '') => {
       continue
     }
     if (typeof event?.type === 'string' && event.type.startsWith('assignment.')) {
-      const status = event.type.slice('assignment.'.length)
+      const phase = event.type.slice('assignment.'.length)
       const id = payload.assignmentId
       if (typeof id !== 'string' || id === '') continue
       const existing = assignmentById.get(id)
       if (existing !== undefined) {
-        existing.status = status
+        existing.phase = phase
+        if (payload.closeReason !== undefined) existing.closeReason = payload.closeReason
         if (existing.memberId === null && payload.memberId !== undefined) existing.memberId = payload.memberId
         continue
       }
-      const item = assignmentOf(payload, status)
+      const item = assignmentOf(payload, phase)
       assignmentById.set(item.id, item)
       const stage = stageOf(stages, item.stage)
       if (stage !== null) stage.assignments.push(item.id)
@@ -139,16 +149,17 @@ export const diffReplay = (replay, { round = null, assignments = [] } = {}) => {
   for (const item of replay.assignments) {
     const current = currentById.get(item.id)
     if (current === undefined) {
-      diffs.push({ kind: 'assignment-missing', id: item.id, replay: item.status })
+      diffs.push({ kind: 'assignment-missing', id: item.id, replay: item.phase })
       continue
     }
-    if (current.status !== item.status) {
-      diffs.push({ kind: 'assignment-status', id: item.id, replay: item.status, current: current.status })
+    const phase = phaseOfAssignment(current)
+    if (phase !== item.phase) {
+      diffs.push({ kind: 'assignment-phase', id: item.id, replay: item.phase, current: phase })
     }
     currentById.delete(item.id)
   }
   for (const [id, current] of currentById) {
-    diffs.push({ kind: 'assignment-not-in-events', id, current: current.status })
+    diffs.push({ kind: 'assignment-not-in-events', id, current: phaseOfAssignment(current) })
   }
   return diffs
 }

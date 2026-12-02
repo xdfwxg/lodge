@@ -1113,7 +1113,7 @@ test('a review the quorum no longer needs is closed instead of left hanging', as
   await review.request(0)
   const openReviews = () => store.readAssignments('room-1')
     .filter(item => item.reason === 'review')
-    .filter(item => !['passed', 'rejected', 'failed', 'cancelled'].includes(item.status))
+    .filter(item => item.closedAt == null)
   assert.equal(openReviews().length, 2)
   await review.consume({ turn: { reply: 'REJECT\n证据不足' }, memberId: 'verifier', turnId: 't1', room })
   // 退回会给执行官派一条新的返工交接；复核这一侧必须都收口。

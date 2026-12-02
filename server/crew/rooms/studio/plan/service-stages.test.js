@@ -89,7 +89,7 @@ test('rework records the human objection and re-dispatches the active stage', as
   assert.equal(ctx.calls.length, 1)
   assert.equal(ctx.calls[0].index, 0)
   assert.equal(ctx.calls[0].note, '方向不对')
-  assert.equal(ctx.store.readAssignment('as-work').status, 'failed')
+  assert.equal(ctx.store.readAssignment('as-work').closeReason, 'failed')
   assert.equal(ctx.room().lastPlannerDecision ?? null, null)
 })
 
@@ -124,8 +124,8 @@ test('rewinding to an earlier step reopens it and resets everything after it', a
   assert.equal(result.ok, true)
   assert.deepEqual(ctx.room().stages.map(stage => stage.state), ['active', 'pending', 'pending'])
   assert.deepEqual(ctx.room().stageBases, { 0: 'base-0' })
-  assert.equal(ctx.store.readAssignment('as-old').status, 'failed')
-  assert.equal(ctx.store.readAssignment('as-next').status, 'cancelled')
+  assert.equal(ctx.store.readAssignment('as-old').closeReason, 'failed')
+  assert.equal(ctx.store.readAssignment('as-next').closeReason, 'cancelled')
   const markers = ctx.messages.filter(message => message.kind === 'rework')
   assert.deepEqual(markers.map(message => message.meta.stage), [0, 1, 2])
   assert.equal(markers[0].text, '目标理解错了，回到第一步')
@@ -189,7 +189,7 @@ test('accepting the last work stage also confirms the system conclusion', () => 
   })
   const result = ctx.stages.accept(ctx.room(), { stage: 0 })
   assert.equal(result.ok, true)
-  assert.equal(ctx.store.readAssignment('as-work').status, 'passed')
+  assert.equal(ctx.store.readAssignment('as-work').closeReason, 'passed')
   assert.equal(ctx.messages.some(message => message.kind === 'stage_conclusion'), false)
   assert.equal(ctx.room().stages[1].state, 'passed')
   // 纯聊天：最后一步通过后房间保持打开，不再收尾。

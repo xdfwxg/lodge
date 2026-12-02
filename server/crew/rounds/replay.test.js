@@ -17,7 +17,7 @@ const events = () => [
   event(2, 'stage.dispatch', { stage: 0 }),
   event(3, 'assignment.created', { assignmentId: 'a-1', stage: 0, to: 'worker', reason: 'dispatch' }),
   event(4, 'assignment.sent', { assignmentId: 'a-1', stage: 0, memberId: 'worker' }),
-  event(5, 'assignment.reported', { assignmentId: 'a-1', stage: 0, memberId: 'worker' }),
+  event(5, 'assignment.submitted', { assignmentId: 'a-1', stage: 0, memberId: 'worker' }),
   event(6, 'stage.passed', { stage: 0 }),
   event(7, 'stage.dispatch', { stage: 1 }),
   event(8, 'round.completed', { roundId: 'round-1' }),
@@ -32,7 +32,8 @@ test('replay rebuilds stage and assignment state from events', () => {
     id: 'a-1',
     stage: 0,
     memberId: 'worker',
-    status: 'reported',
+    phase: 'submitted',
+    closeReason: null,
     reason: 'dispatch',
   }])
   assert.deepEqual(replay.warnings, [])
@@ -71,9 +72,9 @@ test('diff reports stage and assignment drift', () => {
   }
   const diffs = diffReplay(replay, {
     round,
-    assignments: [{ id: 'a-1', status: 'sent' }],
+    assignments: [{ id: 'a-1', sentAt: 1 }],
   })
-  assert.deepEqual(diffs.map(diff => diff.kind).sort(), ['assignment-status', 'round-status', 'stage-state'])
-  assert.deepEqual(diffReplay(replay, { round, assignments: [{ id: 'a-1', status: 'reported' }] })
+  assert.deepEqual(diffs.map(diff => diff.kind).sort(), ['assignment-phase', 'round-status', 'stage-state'])
+  assert.deepEqual(diffReplay(replay, { round, assignments: [{ id: 'a-1', submittedAt: 1 }] })
     .map(diff => diff.kind).sort(), ['round-status', 'stage-state'])
 })

@@ -535,14 +535,14 @@ test('an incomplete turn gets one reminder and keeps the assignment open', async
   })
   await turns.captureTurn({ reply: '做完了，没交', turnId: 't-inc-1', toolCalls: 2, stopReason: 'incomplete' }, 'bot-exec')
   // 先提醒一次，不立刻判死。
-  assert.equal(store.readAssignment('as-1').status, 'sent')
+  assert.equal(typeof store.readAssignment('as-1').sentAt, 'number')
   assert.ok(sent.some(item => item.memberId === 'executor' && /submit_work/.test(item.prompt)))
   assert.ok(store.messages.some(message => /已经提醒它/.test(message.text ?? '')))
   assert.equal(store.readAssignment('as-1').stalledAt, undefined)
 
   // 第二次还不交：按“没有交回”结算，房间亮出退回重做的卡。
   await turns.captureTurn({ reply: '还是没交', turnId: 't-inc-2', toolCalls: 2, stopReason: 'incomplete' }, 'bot-exec')
-  assert.equal(store.readAssignment('as-1').status, 'failed')
+  assert.equal(store.readAssignment('as-1').closeReason, 'failed')
   assert.equal(typeof store.readAssignment('as-1').stalledAt, 'number')
   assert.ok(store.messages.some(message => /没有交回结果/.test(message.text ?? '')))
 })
@@ -576,7 +576,7 @@ test('a supplement turn on a delivered assignment gets its own reminder', async 
     files: { exists: () => false, read: () => Buffer.from('') },
   })
   await turns.captureTurn({ reply: '补了证明，忘了交', turnId: 't-sup-1', toolCalls: 9, stopReason: 'incomplete', at: Date.now(), durationMs: 1000 }, 'bot-exec')
-  assert.equal(store.readAssignment('as-1').status, 'reported')
+  assert.equal(typeof store.readAssignment('as-1').submittedAt, 'number')
   assert.ok(sent.some(item => item.memberId === 'executor' && /submit_work/.test(item.prompt)))
 })
 
@@ -606,7 +606,7 @@ test('a supplement turn that still does not submit marks the delivery stalled', 
   })
   await turns.captureTurn({ reply: '还是没交', turnId: 't-sup-2', toolCalls: 9, stopReason: 'incomplete', at: Date.now(), durationMs: 1000 }, 'bot-exec')
   // 交付还在，不能把它判死；但这一步已经没人推，要亮卡。
-  assert.equal(store.readAssignment('as-1').status, 'reported')
+  assert.equal(typeof store.readAssignment('as-1').submittedAt, 'number')
   assert.equal(typeof store.readAssignment('as-1').stalledAt, 'number')
   assert.ok(store.messages.some(message => /没有交回结果/.test(message.text ?? '')))
 })

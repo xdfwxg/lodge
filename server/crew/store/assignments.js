@@ -7,7 +7,7 @@ export const createAssignmentStore = ({ db, readRoom, roundIdForRead }) => {
     return row === undefined ? null : JSON.parse(row.payload)
   }
 
-  const readAssignments = (roomId, { workRoundId, stage = null, status = null, before = null, limit = 500 } = {}) => {
+  const readAssignments = (roomId, { workRoundId, stage = null, before = null, limit = 500 } = {}) => {
     const where = ['room_id = ?']
     const params = [roomId]
     const scoped = workRoundId === undefined ? roundIdForRead(roomId) : workRoundId
@@ -22,11 +22,7 @@ export const createAssignmentStore = ({ db, readRoom, roundIdForRead }) => {
     }
     const rows = db.prepare(`SELECT payload FROM assignment WHERE ${where.join(' AND ')} ORDER BY created_at DESC, rowid DESC LIMIT ?`)
       .all(...params, Math.max(1, Math.min(5000, Number(limit) || 500)))
-    const items = rows.reverse().map(row => JSON.parse(row.payload))
-    // status 不再是列：过滤留在读出的 payload 上，历史接口的语义不变。
-    return typeof status === 'string' && status !== ''
-      ? items.filter(item => item.status === status)
-      : items
+    return rows.reverse().map(row => JSON.parse(row.payload))
   }
 
   const pruneAssignments = (roomId, { keep = 2000 } = {}) => {

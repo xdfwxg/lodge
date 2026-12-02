@@ -75,7 +75,7 @@ test('a summary handoff closes once and the delivery conclusion is written once'
   ctx.assignments.push({ id: 'as-summary', reason: 'summary', status: 'sent' })
   const first = ctx.completeRoom(ctx.room())
   assert.equal(first.workRound.status, 'completed')
-  assert.equal(ctx.assignments[0].status, 'passed')
+  assert.equal(ctx.assignments[0].closeReason, 'passed')
   assert.equal(ctx.messages.filter(message => message.kind === 'conclusion').length, 1)
   assert.equal(ctx.wrote(), true)
 

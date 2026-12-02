@@ -35,11 +35,11 @@ test('startup cancels work left by a terminal round whose pointer is still activ
     store.writeAssignment({
       id: 'as-1', roomId: 'room-1', workRoundId: 'round-1', stageIndex: 0,
       fromMemberId: 'planner', toMemberId: 'worker', reason: 'dispatch',
-      brief: {}, status: 'sent', flags: {},
+      brief: {},
     })
     assert.equal(reconcileRounds({ store }), 1)
-    assert.equal(store.readAssignment('as-1').status, 'cancelled')
-    assert.ok(store.readEvents('room-1').some(event => event.type === 'assignment.cancelled'))
+    assert.equal(store.readAssignment('as-1').closeReason, 'cancelled')
+    assert.ok(store.readEvents('room-1').some(event => event.type === 'assignment.closed'))
   } finally {
     store.db.close()
     rmSync(dir, { recursive: true, force: true })

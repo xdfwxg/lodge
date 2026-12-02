@@ -167,13 +167,13 @@ test('the stop square pauses a studio round and keeps open work for resume', asy
     },
   }, {}, {
     readAssignments: () => [
-      { id: 'a1', status: 'sent' },
-      { id: 'a2', status: 'passed' },
+      { id: 'a1', sentAt: 1 },
+      { id: 'a2', sentAt: 1, closedAt: 2, closeReason: 'passed' },
     ],
     updateAssignment: (id, mutate) => {
-      const assignment = { id, status: 'sent' }
+      const assignment = { id, sentAt: 1 }
       if (mutate(assignment) === false) return null
-      cancelled.push({ id, status: assignment.status })
+      cancelled.push({ id, closeReason: assignment.closeReason })
       return assignment
     },
   })

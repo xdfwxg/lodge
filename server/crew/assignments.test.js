@@ -47,7 +47,7 @@ test('a work failure closes the attempt; a delivery failure can be resent', () =
 
   const undelivered = createAssignment({ store, roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker', reason: 'rework' })
   markDeliveryFailed(store, undelivered.id, { resultText: '送不到' })
-  assert.equal(markSent(store, undelivered.id)?.status, 'sent')
+  assert.equal(typeof markSent(store, undelivered.id)?.sentAt, 'number')
 })
 
 test('an assignment id cannot be reused by another room', () => {
@@ -89,12 +89,12 @@ test('a late turn stays with the assignment that was active when it started', ()
   const { store } = makeStore(room)
   store.writeAssignment({
     id: 'as-old', roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker',
-    reason: 'dispatch', status: 'reported', turnId: 't-old', sentAt: 100, finishedAt: 200,
-    createdAt: 1, context: {}, flags: {},
+    reason: 'dispatch', turnId: 't-old', sentAt: 100, submittedAt: 200, finishedAt: 200,
+    createdAt: 1, context: {},
   })
   store.writeAssignment({
     id: 'as-new', roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker',
-    reason: 'rework', status: 'sent', sentAt: 300, createdAt: 2, context: {}, flags: {},
+    reason: 'rework', sentAt: 300, createdAt: 2, context: {},
   })
   assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', 't-late', 150).id, 'as-old')
   assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', 't-first', 350).id, 'as-new')
@@ -104,7 +104,7 @@ test('a late turn stays with the assignment that was active when it started', ()
 test('dispatch and tasks project from assignments without the room', () => {
   const assignments = [
     { id: 'a1', stageIndex: 0, toMemberId: 'w1', reason: 'dispatch', submittedAt: 1, context: { base: 'base' }, integratedAt: 1, createdAt: 1 },
-    { id: 'a2', stageIndex: 0, toMemberId: 'w2', reason: 'dispatch', sentAt: 2, context: { base: 'base' }, flags: {}, createdAt: 2 },
+    { id: 'a2', stageIndex: 0, toMemberId: 'w2', reason: 'dispatch', sentAt: 2, context: { base: 'base' }, createdAt: 2 },
   ]
   const dispatch = dispatchFrom(assignments, 0)
   assert.deepEqual(dispatch.workers, ['w1', 'w2'])
@@ -123,9 +123,7 @@ const seed = (store, over) => store.writeAssignment({
   toMemberId: 'worker',
   reason: 'dispatch',
   brief: {},
-  status: 'sent',
   context: {},
-  flags: {},
   createdAt: 1,
   updatedAt: 1,
   ...over,
@@ -138,10 +136,9 @@ test('every recorded fact leaves one audit event', () => {
   store.appendEvent = (roomId, type, payload) => events.push({ roomId, type, payload })
   markSubmitted(store, 'as-1')
   closeAssignment(store, 'as-1', 'passed')
-  assert.deepEqual(events.map(item => item.type), ['assignment.reported', 'assignment.passed'])
-  assert.deepEqual(events.map(item => item.payload.from), ['sent', 'reported'])
+  assert.deepEqual(events.map(item => item.type), ['assignment.submitted', 'assignment.closed'])
   assert.equal(events[0].payload.memberId, 'worker')
-  assert.equal(events[1].payload.to, 'passed')
+  assert.equal(events[1].payload.closeReason, 'passed')
 })
 
 test('assignment history pages from newest to oldest with a cursor', () => {
@@ -162,8 +159,8 @@ test('assignment history pages from newest to oldest with a cursor', () => {
 
 test('pruning keeps open work and the newest terminal assignments', () => {
   const { store } = makeStore({ id: 'room-1', stages: [] })
-  for (let at = 1; at <= 5; at += 1) seed(store, { id: `as-${at}`, status: 'passed', createdAt: at })
-  seed(store, { id: 'as-open', status: 'sent', createdAt: 6 })
+  for (let at = 1; at <= 5; at += 1) seed(store, { id: `as-${at}`, closedAt: at, closeReason: 'passed', createdAt: at })
+  seed(store, { id: 'as-open', sentAt: 6, createdAt: 6 })
   assert.equal(compactRoom(store, 'room-1', { keep: 2 }), 3)
   assert.deepEqual(store.readAssignments('room-1').map(item => item.id), ['as-4', 'as-5', 'as-open'])
 })
@@ -179,7 +176,7 @@ test('creating an existing assignment again never overwrites its result', () => 
     evidenceIds: ['e1'],
   })
   store.updateAssignment('as-fixed', assignment => {
-    assignment.status = 'reported'
+    assignment.submittedAt = 1
     assignment.resultText = 'done'
     return true
   })
@@ -192,7 +189,7 @@ test('creating an existing assignment again never overwrites its result', () => 
   })
   assert.equal(second.id, first.id)
   const stored = store.readAssignment('as-fixed')
-  assert.equal(stored.status, 'reported')
+  assert.equal(stored.submittedAt, 1)
   assert.equal(stored.resultText, 'done')
   assert.deepEqual(stored.evidenceIds, ['e1'])
 })

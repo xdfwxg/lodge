@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { closeReasonOf, createAssignment, markDeliveryFailed, markSent, updateAssignment } from '../../../assignments.js'
+import { assignmentPhaseOf, closeReasonOf, createAssignment, markDeliveryFailed, markSent, updateAssignment } from '../../../assignments.js'
 import { armAssignmentLease } from '../plan/assignment-lease.js'
 
 // 一拍交接的身份：同一拍重投仍幂等，新一拍（新一轮重做、换了父任务）必须生成新 Assignment。
@@ -82,7 +82,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         to,
         reason,
         beat: beatToken,
-        existing: existing.status,
+        existing: assignmentPhaseOf(existing),
         assignmentId: existing.id,
       })
       return existing
@@ -120,7 +120,6 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         context: nextContext,
         evidenceIds: evidence?.id === undefined ? [] : [evidence.id],
         parentAssignmentId: existing === null ? parentAssignmentId : existing.id,
-        status: 'created',
       })
       : existing
     if (deliveryRetry) {

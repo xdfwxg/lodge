@@ -67,7 +67,7 @@ test('a handoff writes an assignment, wakes the member and writes no room messag
     reason: 'dispatch',
     prompt: '阶段 1「实现」已确认。验收命令：npm test。',
   })
-  assert.equal(sent.status, 'sent')
+  assert.equal(typeof sent.sentAt, 'number')
   assert.equal(sent.reason, 'dispatch')
   assert.equal(ctx.sent.length, 1)
   assert.equal(ctx.sent[0].memberId, 'worker')
@@ -114,9 +114,9 @@ test('a transport failure marks the handoff failed without changing the stage', 
     }),
     /还没有连上 Lodge 服务/,
   )
-  assert.equal(ctx.store.readAssignments('room-1')[0].status, 'failed')
+  assert.equal(typeof ctx.store.readAssignments('room-1')[0].deliveryFailedAt, 'number')
   assert.equal(ctx.room().stages[0].state, 'active')
-  assert.deepEqual(ctx.events.map(event => event.type), ['assignment.created', 'assignment.failed'])
+  assert.deepEqual(ctx.events.map(event => event.type), ['assignment.created', 'assignment.delivery_failed'])
 })
 
 test('a retry after a transport failure reopens the same assignment', async () => {
@@ -137,19 +137,19 @@ test('a retry after a transport failure reopens the same assignment', async () =
   }
   await assert.rejects(() => ctx.handoff.trigger(params), /暂时送不到/)
   const failed = ctx.store.readAssignments('room-1')[0]
-  assert.equal(failed.status, 'failed')
+  assert.equal(typeof failed.deliveryFailedAt, 'number')
   const sent = await ctx.handoff.trigger({ ...params, prompt: '重试时的新提示' })
   const rows = ctx.store.readAssignments('room-1')
   assert.equal(rows.length, 1)
   assert.equal(sent.id, failed.id)
   assert.equal(sent.parentAssignmentId, null)
-  assert.equal(sent.status, 'sent')
+  assert.equal(typeof sent.sentAt, 'number')
   assert.equal(sent.resultText, '')
   assert.equal(sent.deliveryFailed, false)
   assert.equal(ctx.store.readAssignment(failed.id).finishedAt, null)
   assert.equal(ctx.store.readAssignment(failed.id).brief.prompt, '重试时的新提示')
   assert.deepEqual(ctx.events.map(event => event.type), [
-    'assignment.created', 'assignment.failed', 'assignment.sent',
+    'assignment.created', 'assignment.delivery_failed', 'assignment.sent',
   ])
   assert.equal(ctx.store.readMessages().length, 0)
 })
@@ -188,11 +188,11 @@ test('a delivered assignment is not woken twice', async () => {
   }
   const first = await ctx.handoff.trigger(params)
   ctx.store.updateAssignment(first.id, assignment => {
-    assignment.status = 'reported'
+    assignment.submittedAt = 1
     return true
   })
   const second = await ctx.handoff.trigger(params)
-  assert.equal(second.status, 'reported')
+  assert.equal(typeof second.submittedAt, 'number')
   assert.equal(ctx.sent.length, 1)
   assert.equal(ctx.messages.length, 0)
 })
@@ -212,7 +212,7 @@ test('a second rework beat reaches the executor even after the first one reporte
   }
   const first = await ctx.handoff.trigger(params)
   ctx.store.updateAssignment(first.id, assignment => {
-    assignment.status = 'reported'
+    assignment.submittedAt = 1
     return true
   })
   const second = await ctx.handoff.trigger({ ...params, beat: { message: 'm-rework-2' } })

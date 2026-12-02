@@ -6,7 +6,7 @@ import { verdictPassed } from '../../../../../shared/judgment.js'
 import { closureToolsOf, receiptIssueOf } from '../../../../../shared/turn-receipt.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { OPEN_ROUND_STATUSES, PAUSE_REASON, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
-import { closeAssignment, isClosedAssignment, isOpenAssignment, isSubmittedAssignment } from '../../../assignments.js'
+import { assignmentPhaseOf, closeAssignment, isClosedAssignment, isOpenAssignment, isSubmittedAssignment } from '../../../assignments.js'
 import { engineNoteOf } from '../../../blocked.js'
 import { askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
 import {
@@ -188,7 +188,7 @@ export const createTurnCapture = ({
         memberId,
         stage: stageIndex,
         assignmentId: assignment.id,
-        status: assignment.status,
+        phase: assignmentPhaseOf(assignment),
       })
     }
     const parallel = (dispatch?.workers?.length ?? 0) > 1

@@ -233,7 +233,6 @@ test('a stage whose handoff failed hands the room back instead of sitting on 待
     stageIndex: 0,
     toMemberId: 'executor',
     reason: 'rework',
-    status: 'sent',
     sentAt: Date.now(),
     // 真实时间戳：交接有到期时间，刚派出去的不算“丢了”。
     createdAt: Date.now(),
@@ -242,7 +241,6 @@ test('a stage whose handoff failed hands the room back instead of sitting on 待
 
   // 返工那一拍已经交回、平台正要催它补交：旧那一拍的失败也不该冒成“没跑完”。
   // 真实评测 verify-catch：返工回合结束后被误判成停住，无人值守的运行就此收工。
-  room.assignments.at(-1).status = 'reported'
   room.assignments.at(-1).submittedAt = Date.now()
   assert.notEqual(stopOf(room, [])?.kind, 'blocked')
 })

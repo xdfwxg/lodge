@@ -118,7 +118,7 @@ test('a stage deadline measures silence: a member that keeps working is not stop
     // 第一拍到点前，成员还在跑工具：这不是超时，只是慢。
     ctx.store.appendMessage('room-1', { kind: 'activity', authorId: 'worker', text: 'bash', meta: { tool: 'bash', ok: true } })
     await new Promise(resolve => setTimeout(resolve, 140))
-    assert.equal(ctx.store.readAssignment(assignment.id).status, 'sent')
+    assert.equal(typeof ctx.store.readAssignment(assignment.id).sentAt, 'number')
     assert.equal(ctx.store.readRoom('room-1').blocked, undefined)
     assert.ok(!ctx.store.readMessages('room-1').some(message => /超时了/.test(message.text ?? '')))
     assert.ok(
@@ -128,7 +128,7 @@ test('a stage deadline measures silence: a member that keeps working is not stop
 
     // 真静下来之后才收口：同一套判定，不是永不过期。
     await waitFor(() => ctx.store.readRoom('room-1').blocked?.reason === 'timeout', '静默之后收口')
-    assert.equal(ctx.store.readAssignment(assignment.id).status, 'failed')
+    assert.equal(ctx.store.readAssignment(assignment.id).closeReason, 'failed')
     assert.equal(ctx.store.readWork('room-1').some(item => item.kind === 'stage.deadline' && item.status === 'pending'), false)
   } finally {
     ctx.store.db.close()
@@ -151,7 +151,7 @@ test('an assignment whose member is still working is renewed, not failed', async
     })
     ctx.store.appendMessage('room-1', { kind: 'chat', authorId: 'worker', text: '在跑测试，等结果。' })
     assert.equal(starter.expireAssignment(assignment.id), true)
-    assert.equal(ctx.store.readAssignment(assignment.id).status, 'sent')
+    assert.equal(typeof ctx.store.readAssignment(assignment.id).sentAt, 'number')
     const pending = ctx.store.readWork('room-1').filter(item => item.kind === 'assignment.lease' && item.status === 'pending')
     assert.equal(pending.length, 1, '续租排了一条新的到期项')
     assert.match(pending[0].id, /:1$/)
@@ -159,7 +159,7 @@ test('an assignment whose member is still working is renewed, not failed', async
     // 之后真静了这么久：同样的检查会停掉这位成员。
     await new Promise(resolve => setTimeout(resolve, 150))
     assert.equal(starter.expireAssignment(assignment.id), true)
-    assert.equal(ctx.store.readAssignment(assignment.id).status, 'failed')
+    assert.equal(ctx.store.readAssignment(assignment.id).closeReason, 'failed')
     assert.ok(ctx.store.readMessages('room-1').some(message => /长时间没有进展/.test(message.text ?? '')))
   } finally {
     ctx.store.db.close()
@@ -186,7 +186,7 @@ test('a timed-out stage fails the open assignment and blocks for the human', asy
     assert.equal(queued.payload.stage, 0)
     await new Promise(resolve => setTimeout(resolve, 80))
     assert.equal(ctx.store.readWork('room-1').find(item => item.kind === 'stage.deadline').status, 'cancelled')
-    assert.equal(ctx.store.readAssignment(assignment.id).status, 'failed')
+    assert.equal(ctx.store.readAssignment(assignment.id).closeReason, 'failed')
     const room = ctx.store.readRoom('room-1')
     assert.equal(room.blocked.reason, 'timeout')
     assert.equal(room.blocked.stage, 0)
@@ -237,8 +237,8 @@ test('an expired assignment stops only that member and keeps the stage waiting',
     })
     assert.equal(starter.watchStageTimeout(0), true)
     assert.equal(starter.expireAssignment(first.id), true)
-    assert.equal(ctx.store.readAssignment(first.id).status, 'failed')
-    assert.equal(ctx.store.readAssignment(second.id).status, 'sent')
+    assert.equal(ctx.store.readAssignment(first.id).closeReason, 'failed')
+    assert.equal(typeof ctx.store.readAssignment(second.id).sentAt, 'number')
     assert.equal(ctx.store.readRoom('room-1').blocked, undefined)
     assert.equal(ctx.store.readWork('room-1').find(item => item.kind === 'stage.deadline').status, 'pending')
 

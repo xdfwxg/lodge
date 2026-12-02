@@ -23,7 +23,6 @@ const dispatchAssignment = flags => ({
   stageIndex: 1,
   toMemberId: 'worker',
   reason: 'dispatch',
-  status: 'working',
   context: { parallel: true },
   ...(flags?.timedOut === true ? { timedOutAt: 1 } : {}),
   ...(flags?.stalled === true ? { stalledAt: 1 } : {}),

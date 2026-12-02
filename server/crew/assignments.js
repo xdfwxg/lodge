@@ -50,7 +50,6 @@ export const createAssignment = ({
   brief = {},
   parentAssignmentId = null,
   context = {},
-  status = 'created',
   evidenceIds = [],
   id = null,
   attempt = null,
@@ -75,7 +74,6 @@ export const createAssignment = ({
     reason,
     attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : nextAttempt(store, roomId, stageIndex, toMemberId),
     brief,
-    status,
     sendId: null,
     messageId: null,
     turnId: null,
@@ -143,16 +141,7 @@ export const updateAssignment = (store, id, patch) => (
 )
 
 // 事实是真相：发送、交回、关闭各自只写一次；submittedAt 是“最近一次交回”，
-// 关闭后不再接受新事实。status 暂时由事实派生，供旧读者过渡；阶段 2 结尾删除。
-// 过渡期的只读缓存：旧读者和测试还看 status；阶段 2 结尾随列一起删。
-export const statusOfAssignmentFacts = assignment => {
-  if (assignment?.closedAt) return assignment.closeReason ?? 'failed'
-  if (assignment?.submittedAt) return 'reported'
-  if (assignment?.sentAt) return 'sent'
-  if (assignment?.deliveryFailedAt) return 'failed'
-  return 'created'
-}
-
+// 关闭后不再接受新事实。没有 status 字段。
 const applyFact = (assignment, fact = {}) => {
   if (fact.sentAt !== undefined) {
     if (assignment.closedAt) return false
@@ -186,41 +175,44 @@ const applyFact = (assignment, fact = {}) => {
   return true
 }
 
-const emitAssignmentEvent = (store, updated, from, to) => {
-  if (updated === null || to === null || typeof store.appendEvent !== 'function') return
+const factEventOf = fact => {
+  if (fact.closedAt !== undefined) return 'assignment.closed'
+  if (fact.submittedAt !== undefined) return 'assignment.submitted'
+  if (fact.sentAt !== undefined) return 'assignment.sent'
+  if (fact.deliveryFailedAt !== undefined) return 'assignment.delivery_failed'
+  return null
+}
+
+const emitAssignmentEvent = (store, updated, event, extra = {}) => {
+  if (updated === null || event === null || typeof store.appendEvent !== 'function') return
   try {
-    store.appendEvent(updated.roomId, `assignment.${to}`, {
+    store.appendEvent(updated.roomId, event, {
       assignmentId: updated.id,
       roundId: updated.workRoundId ?? null,
       stage: updated.stageIndex ?? 0,
-      from,
-      to,
       ...(updated.toMemberId === undefined ? {} : { memberId: updated.toMemberId }),
       ...(updated.reason === undefined ? {} : { reason: updated.reason }),
       ...(updated.turnId === undefined ? {} : { turnId: updated.turnId }),
       ...(updated.messageId === undefined ? {} : { messageId: updated.messageId }),
+      ...extra,
     })
   } catch (error) {
     log.warn(`[lodge] assignment event failed: ${error?.message ?? error}`)
   }
 }
 
-// 新写点只记事实；status 由事实派生。返回 null 表示这一笔与已有事实冲突。
+// 新写点只记事实；返回 null 表示这一笔与已有事实冲突。
 export const recordFact = (store, id, fact = {}, patch = {}) => {
   if (Object.prototype.hasOwnProperty.call(patch, 'status')) {
     throw new Error('assignment status must not be written directly')
   }
-  let from = null
-  let to = null
   const updated = store.updateAssignment(id, assignment => {
-    from = assignment.status ?? null
     Object.assign(assignment, patch)
-    if (!applyFact(assignment, fact)) return false
-    assignment.status = statusOfAssignmentFacts(assignment)
-    to = assignment.status
-    return true
+    return applyFact(assignment, fact)
   })
-  emitAssignmentEvent(store, updated, from, to)
+  emitAssignmentEvent(store, updated, factEventOf(fact), {
+    ...(fact.closeReason === undefined ? {} : { closeReason: fact.closeReason }),
+  })
   return updated
 }
 
