@@ -163,9 +163,7 @@ export const captureWorkerResult = async (deps) => {
         })
         if (assignment !== null) {
           markSubmitted(store, assignment.id, {
-            turnId,
             evidenceIds: [stored.id],
-            nudgedAt: null,
             ...(candidate === null ? {} : { candidate }),
           })
           cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
@@ -210,10 +208,7 @@ export const captureWorkerResult = async (deps) => {
 
     const storedEvidence = store.appendMessage(roomId, evidence)
     if (assignment !== null) {
-      markSubmitted(store, assignment.id, {
-        evidenceIds: [storedEvidence.id],
-        nudgedAt: null,
-      })
+      markSubmitted(store, assignment.id, { evidenceIds: [storedEvidence.id] })
       cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
       writeTurn('evidence', {
         evidenceIds: [storedEvidence.id],

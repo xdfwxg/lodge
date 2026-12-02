@@ -588,7 +588,12 @@ test('a supplement turn that still does not submit marks the delivery stalled', 
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-1', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, submittedAt: Date.now() - 60_000, nudgedAt: 1, context: {}, sentAt: Date.now() - 60_000,
+    brief: {}, submittedAt: Date.now() - 60_000, context: {}, sentAt: Date.now() - 60_000,
+  })
+  // 这一拍已经提醒过一次：提醒的消息本身就是要读的事实。
+  store.appendMessage('room-1', {
+    kind: 'system', ts: Date.now(), text: '上次没有交回',
+    meta: { kind: 'turn_incomplete', assignmentId: 'as-1' },
   })
   const turns = createLiveTurns({
     store,

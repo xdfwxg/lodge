@@ -86,7 +86,7 @@ service.js                   ← 路由分发与用例组合
 
 **回合租约与回执。** 一回合的完整授权只有一个对象：`settings.lease = { tools: {native, deny, contract}, work: {copy}, mcp: {servers, auto}, closure, approval, budget, profile, limits, network }`。Lodge 的 `turn-lease.js` 构造它，`body.js` / 换身体 / 改房间策略 / 主持人席位都只传这一个对象；适配层透传，基座只读 `settings.lease`，不再逐字段重建——新增一条声明只改一处，不会在某个白名单里被悄悄丢掉（`workCopy` 和 `contractTools` 都曾经这样丢过）。终态时 digest 带 `receipt`：实际生效的租约、逐个工具调用（名字、成功与否）、判定工具的提交号（`submissionId`）。业务读回执取提交，不再从活动文本里刮；没有发生就是没有。
 
-**闭环（closure）。** 规划、执行、验收三个角色的租约写 `closure: { mode: "required", tool: "submit_plan | submit_work | submit_verdict" }`：只有**这个角色自己的**提交工具能关闭回合，别的提交不算数。一个回合跑完却没有交回，基座就记成新的终态 `incomplete`，回执带 `closure: {required, submitted}`——**文字不是结果**。执行官有了自己的结构性出口 `submit_work`（摘要 + 改动文件清单，相对仓库根），只对这个角色放行；被记成 `incomplete` 的回合先收到一次提醒（同一工作项只提醒一次，记 `nudgedAt`），交了才算数，否则这一步按“没有交回”亮出退回重做的卡。
+**闭环（closure）。** 规划、执行、验收三个角色的租约写 `closure: { mode: "required", tool: "submit_plan | submit_work | submit_verdict" }`：只有**这个角色自己的**提交工具能关闭回合，别的提交不算数。一个回合跑完却没有交回，基座就记成新的终态 `incomplete`，回执带 `closure: {required, submitted}`——**文字不是结果**。执行官有了自己的结构性出口 `submit_work`（摘要 + 改动文件清单，相对仓库根），只对这个角色放行；被记成 `incomplete` 的回合先收到一次提醒（同一工作项只提醒一次；提醒本身就是一条带 assignmentId 的系统消息，不再另记时间），交了才算数，否则这一步按“没有交回”亮出退回重做的卡。
 
 **契约在门口校验。** 租约在构造处做形状校验（枚举、必填键：写错 `work.copy` 或 `profile` 会当场抛，不再静默降权）。回合结束时房间把**回执里的租约**和角色对照：闭环工具不是这个角色的、租约没要求闭环，都会写一条 `receipt_mismatch` 系统消息——对不上就留痕，不猜谁对。终态时 digest 带 `receipt`：实际生效的租约、逐个工具调用（名字、成功与否）、判定工具的提交号（`submissionId`）。业务读回执取提交，不再从活动文本里刮；没有发生就是没有。
 

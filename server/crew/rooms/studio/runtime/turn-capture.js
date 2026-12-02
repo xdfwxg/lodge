@@ -280,16 +280,21 @@ export const createTurnCapture = ({
       store.appendEvent(roomId, 'turn.stopped', { turnId, memberId, stage: stageIndex, stopReason })
       // 没交回是一次可以马上纠正的事实：先提醒一次交点东西，不立刻判死。
       // 只提醒一次；还是不交，才按“没有交回”处理，房间亮出退回重做的卡。
+      // 提醒过一次就不再提醒；交回之后新的补交回合可以再提醒一次。
+      // “提醒过”读房间里已有的那条消息，不在交接上多记一个时间。
+      const nudgedSinceSubmit = assignment !== null && store.readMessages(roomId).some(message => (
+        message.meta?.kind === 'turn_incomplete' &&
+        message.meta?.assignmentId === assignment.id &&
+        Number(message.ts ?? 0) >= Number(assignment.submittedAt ?? assignment.sentAt ?? 0)
+      ))
       if (
         stopReason === 'incomplete' &&
         assignment !== null &&
         // reported 也要提醒：平台让执行官补交时，这一回合落在已经交回的交接上。
         !isClosedAssignment(assignment) &&
-        assignment.nudgedAt == null &&
+        !nudgedSinceSubmit &&
         typeof sendToMember === 'function'
       ) {
-        // 提醒一次就记下时间；交回时清掉，补交回合还能再提醒一次。
-        updateAssignment(store, assignment.id, { nudgedAt: Date.now() })
         // 提醒要照着这个角色的收口工具说：规划师交的是决定，不是工作结果。
         const member = memberOf(room, memberId)
         const closureTool = closureToolsOf(member?.roleKind ?? role)[0] ?? 'submit_work'
@@ -307,7 +312,7 @@ export const createTurnCapture = ({
         store.appendMessage(roomId, {
           kind: 'system',
           text: `${memberDisplayName(room, memberId)} 这一回合没有交回结果；已经提醒它用 lodge_gate_${closureTool} 交回。`,
-          meta: { kind: 'turn_incomplete', turnId },
+          meta: { kind: 'turn_incomplete', turnId, assignmentId: assignment.id },
         })
         void Promise.resolve(sendToMember(memberId, nudge.join('\n'))).catch(() => {})
         emit?.('room', store.readRoom(roomId))
