@@ -221,13 +221,6 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
   }
   const plannerNudges = new Set()
   const planNudges = new Set()
-  const result = createResultMarker({
-    store,
-    roomId,
-    review,
-    markProgress: state.markProgress,
-    filePort: files,
-  })
   const integrator = createStageIntegrator({
     store,
     roomId,
@@ -260,6 +253,14 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     integrate: integrator.integrate,
     enqueue: integrator.enqueue,
     interrupt: interruptMember,
+  })
+  const result = createResultMarker({
+    store,
+    roomId,
+    review,
+    markProgress: state.markProgress,
+    filePort: files,
+    retryStage: stageStarter.startStage,
   })
   const pendingTimers = new Set()
   const schedule = (fn, ms) => {

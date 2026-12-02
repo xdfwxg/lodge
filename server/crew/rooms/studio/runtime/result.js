@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { systemNotice } from '../../../notices.js'
 import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.js'
 import { verifierIds } from '../../../room-members.js'
+import { memberDisplayName } from '../../../members/labels.js'
 import { repoPathOf } from './turn-utils.js'
 import { workspaceOf } from './workspace.js'
 import { runProof } from '../delivery/proof-runner.js'
@@ -117,7 +118,7 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
   return null
 }
 
-export const createResultMarker = ({ store, roomId, review, markProgress, filePort }) => {
+export const createResultMarker = ({ store, roomId, review, markProgress, filePort, retryStage = null }) => {
   const seen = new Set()
 
   const collect = async (room, repoPath, stageIndex, candidate, head, baseline) => {
@@ -226,6 +227,10 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         outputs.push({ path: file, bytes: content.length, sha256: createHash('sha256').update(content).digest('hex') })
       }
     }
+    // 交回之后先由平台自己跑一遍证明：红了就不再往验收员那里送，直接把失败输出交回执行官。
+    // 这是从 Claude Code / Codex 借的循环——测试红了立刻回灌，而不是下一轮再从活。
+    const messages = store.readMessages(roomId)
+    const floor = reworkFloor(messages, stageIndex)
     // 交付自带的证明由平台跑，不靠执行方或验收员复述；同时在阶段起点跑一次，
     // 行为要变的步骤如果在旧版本也绿，这条证明就没有绑定这次改动。
     // 证明只回答“能不能重跑”，不对账契约要求；要求覆盖由验收员的复核负责。
@@ -236,9 +241,65 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
       behavior: stage?.behavior === 'preserve' ? 'preserve' : 'change',
     })
 
+    // 自检失败先交回执行官一次：同一拍、同一阶段只回灌一次，用完才进入复核或停下。
+    const selfCheckKey = `${stageIndex}:${floor}`
+    const selfCheckUsed = Number(room.selfCheckRetries?.[selfCheckKey] ?? 0)
+    const proofFixable = proofRun.status === 'failed' || proofRun.status === 'invalid' ||
+      (proofRun.status === 'missing' && typeof room.repoPath === 'string' && room.repoPath !== '')
+    if (
+      proofFixable &&
+      room.demo !== true &&
+      memberId !== '' &&
+      typeof retryStage === 'function' &&
+      selfCheckUsed < 1
+    ) {
+      const failedEntry = (proofRun.entries ?? []).find(item => item.status !== 'verified') ?? null
+      const failedStep = (proofRun.steps ?? []).find(item => item.status !== 'verified') ?? null
+      const command = failedEntry?.entry ?? failedStep?.run ?? proofRun.entry ?? ''
+      const exit = failedEntry?.exit ?? failedStep?.exit ?? null
+      const tailText = String(failedEntry?.output ?? failedStep?.output ?? proofRun.output ?? '').slice(-1500)
+      const member = memberDisplayName(room, memberId)
+      const label = proofRun.status === 'missing'
+        ? '没有可重跑的证明'
+        : proofRun.status === 'invalid'
+          ? '证明文件格式不对'
+          : command === '' ? '证明没跑绿' : command
+      store.updateRound?.(roomId, current => {
+        current.selfCheckRetries = {
+          ...(current.selfCheckRetries ?? {}),
+          [selfCheckKey]: (current.selfCheckRetries?.[selfCheckKey] ?? 0) + 1,
+        }
+        return { events: [{ type: 'stage.self_check', payload: { stage: stageIndex, memberId, status: proofRun.status } }] }
+      })
+      const notice = store.appendMessage(roomId, {
+        kind: 'system',
+        text: `平台的独立自检没通过（${label}）；已经把原因交回${member}，先修再交。`,
+        meta: { kind: 'self_check', stage: stageIndex, command, exit },
+      })
+      const note = [
+        proofRun.status === 'missing'
+          ? '平台的独立自检没通过：交付里没有 lodge-proof.json，平台没有可重跑的证明。按交付要求写一份，再重新交回。'
+          : '平台的独立自检没通过：这条命令是交付里自己声明的证明，平台在干净副本里原样跑了一遍。',
+        ...(command === '' ? [] : [`命令：${command}`]),
+        ...(exit === null ? [] : [`退出码：${exit}`]),
+        ...(proofRun.error === undefined ? [] : [`原因：${proofRun.error}`]),
+        ...(tailText.trim() === '' ? [] : [`输出尾部：\n${tailText}`]),
+        '先让这条命令通过，再重新交回；不要改弱证明、删检查或绕过它。',
+      ].join('\n')
+      try {
+        await retryStage(store.readRoom(roomId), stageIndex, {
+          only: [memberId],
+          rework: false,
+          note,
+          beat: { message: notice.id },
+        })
+        return
+      } catch (error) {
+        // 交不回去就按原路送复核，不能把这一份结果吞掉。
+        systemNotice({ store, roomId, text: '自检失败后没能把活交回执行官；待处理。', error })
+      }
+    }
     // 同一 HEAD 上没有新结果时不重复送审；重做后的同一结果仍要重新送审。
-    const messages = store.readMessages(roomId)
-    const floor = reworkFloor(messages, stageIndex)
     const prior = evidenceView(messages).resultForStage(stageIndex)
     const afterRework = prior !== undefined && (prior.seq ?? 0) > floor
     const covered = afterRework ? (prior?.meta?.candidate ?? prior?.meta?.head ?? null) : null

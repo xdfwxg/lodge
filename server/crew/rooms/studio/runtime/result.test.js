@@ -32,7 +32,7 @@ const providerFor = (source, { vcs = 'git', manifest = null, headThrows = false,
 const setup = (proof, options = {}) => {
   const source = mkdtempSync(join(tmpdir(), 'lodge-result-repo-'))
   writeFileSync(join(source, 'ok.mjs'), 'process.exit(0)\n')
-  writeFileSync(join(source, 'lodge-proof.json'), JSON.stringify(proof))
+  if (proof !== null) writeFileSync(join(source, 'lodge-proof.json'), JSON.stringify(proof))
   const provider = providerFor(source, options)
   const room = {
     id: 'room-1',
@@ -41,7 +41,7 @@ const setup = (proof, options = {}) => {
     worktrees: { executor: source },
     workspace: { provider },
     orchestration: 'pipeline',
-    members: [{ id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor' }],
+    members: options.members ?? [{ id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor' }],
     stages: [{
       title: '实现',
       kind: 'deliverable',
@@ -55,7 +55,7 @@ const setup = (proof, options = {}) => {
     readRoom: () => room,
     readMessages: () => messages,
     readAssignments: () => [],
-    appendMessage: (_roomId, message) => { messages.push({ ...message, seq: messages.length + 1 }); return messages.at(-1) },
+    appendMessage: (_roomId, message) => { messages.push({ id: `m${messages.length + 1}`, ...message, seq: messages.length + 1 }); return messages.at(-1) },
     appendEvent: () => {},
     updateRound: (_roomId, mutate) => {
       const change = mutate(room)
@@ -69,6 +69,7 @@ const setup = (proof, options = {}) => {
     markProgress: () => {},
     // 和组合根一样走文件端口：证明正文从工作副本里读，不直接碰 node:fs。
     filePort: { read: path => readFileSync(path) },
+    retryStage: options.retryStage ?? null,
   })
   return { room, source, messages, marker }
 }
@@ -308,4 +309,103 @@ test('a delivery whose candidate cannot be committed stops before review', async
   await ctx.marker.markResultReady(ctx.room, 0, 't-unfixed', { files: ['src/export.js'] }, 'done', 'executor')
   assert.equal(ctx.messages.some(message => message.kind === 'evidence'), false)
   assert.equal(ctx.room.blocked?.reason, 'unfixed')
+})
+
+const verifierMember = { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier' }
+
+test('a red proof goes back to the executor before any review', async () => {
+  const retries = []
+  const reviews = []
+  const ctx = setup({ entry: 'node -e "process.exit(1)"' }, {
+    members: [
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor' },
+      verifierMember,
+    ],
+    review: { request: async () => { reviews.push(true); return { requested: true } } },
+    retryStage: async (room, stage, options) => { retries.push({ stage, options }) },
+  })
+  try {
+    await ctx.marker.markResultReady(ctx.room, 0, 't-red', true, 'done', 'executor')
+    assert.equal(retries.length, 1)
+    assert.equal(retries[0].stage, 0)
+    assert.deepEqual(retries[0].options.only, ['executor'])
+    assert.equal(retries[0].options.rework, false)
+    assert.match(retries[0].options.note, /process\.exit\(1\)/)
+    assert.match(retries[0].options.note, /退出码：1/)
+    assert.equal(reviews.length, 0)
+    assert.equal(ctx.messages.some(message => message.kind === 'evidence'), false)
+    const notice = ctx.messages.find(message => message.meta?.kind === 'self_check')
+    assert.ok(notice)
+    assert.equal(notice.meta.command, 'node -e "process.exit(1)"')
+    assert.equal(ctx.room.selfCheckRetries?.['0:-1'], 1)
+  } finally {
+    rmSync(ctx.source, { recursive: true, force: true })
+  }
+})
+
+test('the self-check retries once, then the red result goes to review', async () => {
+  const retries = []
+  const reviews = []
+  const ctx = setup({ entry: 'node -e "process.exit(1)"' }, {
+    members: [
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor' },
+      verifierMember,
+    ],
+    review: { request: async () => { reviews.push(true); return { requested: true } } },
+    retryStage: async () => { retries.push(true) },
+  })
+  try {
+    await ctx.marker.markResultReady(ctx.room, 0, 't-red-1', true, 'done', 'executor')
+    await ctx.marker.markResultReady(ctx.room, 0, 't-red-2', true, 'done', 'executor')
+    assert.equal(retries.length, 1)
+    assert.equal(reviews.length, 1)
+    const evidence = ctx.messages.find(message => message.kind === 'evidence')
+    assert.equal(evidence.meta.proof.status, 'failed')
+  } finally {
+    rmSync(ctx.source, { recursive: true, force: true })
+  }
+})
+
+test('a green proof never asks the executor to redo the work', async () => {
+  const retries = []
+  const reviews = []
+  const ctx = setup({ entry: 'node ok.mjs', steps: [] }, {
+    members: [
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor' },
+      verifierMember,
+    ],
+    review: { request: async () => { reviews.push(true); return { requested: true } } },
+    retryStage: async () => { retries.push(true) },
+  })
+  try {
+    await ctx.marker.markResultReady(ctx.room, 0, 't-green', true, 'done', 'executor')
+    assert.equal(retries.length, 0)
+    assert.equal(reviews.length, 1)
+    const evidence = ctx.messages.find(message => message.kind === 'evidence')
+    assert.equal(evidence.meta.proof.status, 'verified')
+  } finally {
+    rmSync(ctx.source, { recursive: true, force: true })
+  }
+})
+
+test('a missing proof goes back to the executor with the requirement, not to review', async () => {
+  const retries = []
+  const reviews = []
+  const ctx = setup(null, {
+    members: [
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor' },
+      verifierMember,
+    ],
+    review: { request: async () => { reviews.push(true); return { requested: true } } },
+    retryStage: async (room, stage, options) => { retries.push(options) },
+  })
+  try {
+    await ctx.marker.markResultReady(ctx.room, 0, 't-missing', true, 'done', 'executor')
+    assert.equal(retries.length, 1)
+    assert.match(retries[0].note, /lodge-proof\.json/)
+    assert.equal(reviews.length, 0)
+    assert.equal(ctx.messages.some(message => message.kind === 'evidence'), false)
+  } finally {
+    rmSync(ctx.source, { recursive: true, force: true })
+  }
 })
