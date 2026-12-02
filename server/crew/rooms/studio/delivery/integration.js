@@ -66,7 +66,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
       return
     }
     for (const item of activeDispatchAssignments(store, roomId, stageIndex)) {
-      updateAssignment(store, item.id, { flags: { ...(item.flags ?? {}), integrated: true } })
+      updateAssignment(store, item.id, { integratedAt: Date.now() })
     }
     // 回合采集已经送过审时不再写第二份证据，否则验收员会收到两次复核请求。
     // 同一个 head 已经有结果时也一样：单执行官的回合采集先落了结果，集成又跑了一遍，

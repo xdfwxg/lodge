@@ -13,7 +13,6 @@ export const createAssignmentStore = ({ db, readRoom, roundIdForRead }) => {
     const scoped = workRoundId === undefined ? roundIdForRead(roomId) : workRoundId
     if (typeof scoped === 'string' && scoped !== '') { where.push('work_round_id = ?'); params.push(scoped) }
     if (Number.isInteger(stage)) { where.push('stage = ?'); params.push(stage) }
-    if (typeof status === 'string' && status !== '') { where.push('status = ?'); params.push(status) }
     if (typeof before === 'string' && before !== '') {
       const anchor = db.prepare('SELECT created_at, rowid AS row_id FROM assignment WHERE id = ? AND room_id = ?').get(before, roomId)
       if (anchor !== undefined) {
@@ -23,7 +22,11 @@ export const createAssignmentStore = ({ db, readRoom, roundIdForRead }) => {
     }
     const rows = db.prepare(`SELECT payload FROM assignment WHERE ${where.join(' AND ')} ORDER BY created_at DESC, rowid DESC LIMIT ?`)
       .all(...params, Math.max(1, Math.min(5000, Number(limit) || 500)))
-    return rows.reverse().map(row => JSON.parse(row.payload))
+    const items = rows.reverse().map(row => JSON.parse(row.payload))
+    // status 不再是列：过滤留在读出的 payload 上，历史接口的语义不变。
+    return typeof status === 'string' && status !== ''
+      ? items.filter(item => item.status === status)
+      : items
   }
 
   const pruneAssignments = (roomId, { keep = 2000 } = {}) => {
@@ -45,10 +48,10 @@ export const createAssignmentStore = ({ db, readRoom, roundIdForRead }) => {
       updatedAt: assignment.updatedAt ?? now,
     }
     db.prepare(
-      'INSERT INTO assignment (id, room_id, work_round_id, stage, status, created_at, updated_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET work_round_id = excluded.work_round_id, stage = excluded.stage, status = excluded.status, updated_at = excluded.updated_at, payload = excluded.payload',
+      'INSERT INTO assignment (id, room_id, work_round_id, stage, created_at, updated_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET work_round_id = excluded.work_round_id, stage = excluded.stage, updated_at = excluded.updated_at, payload = excluded.payload',
     ).run(
       stored.id, stored.roomId, stored.workRoundId ?? null, stored.stageIndex ?? 0,
-      stored.status ?? 'created', stored.createdAt, stored.updatedAt, JSON.stringify(stored),
+      stored.createdAt, stored.updatedAt, JSON.stringify(stored),
     )
     return stored
   }
@@ -72,11 +75,10 @@ export const createAssignmentStore = ({ db, readRoom, roundIdForRead }) => {
           updatedAt: Date.now(),
         }
         const saved = db.prepare(
-          `UPDATE assignment SET work_round_id = ?, stage = ?, status = ?, updated_at = ?, payload = ? WHERE id = ? AND json_extract(payload, '$.version') = ?`,
+          `UPDATE assignment SET work_round_id = ?, stage = ?, updated_at = ?, payload = ? WHERE id = ? AND json_extract(payload, '$.version') = ?`,
         ).run(
           stored.workRoundId ?? null,
           stored.stageIndex ?? 0,
-          stored.status ?? 'created',
           stored.updatedAt,
           JSON.stringify(stored),
           id,

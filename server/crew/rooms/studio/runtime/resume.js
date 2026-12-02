@@ -63,8 +63,8 @@ export const createResume = ({
       if (dispatch.stalled === true) return
       if (dispatch.timedOut === true) {
         for (const item of activeDispatch(store, roomId, stageIndex)) {
-          if (item.flags?.timedOut !== true) continue
-          updateAssignment(store, item.id, { flags: { ...(item.flags ?? {}), timedOut: false } })
+          if (item.timedOutAt == null) continue
+          updateAssignment(store, item.id, { timedOutAt: null })
         }
       }
       const reported = new Set(
@@ -108,13 +108,13 @@ export const createResume = ({
             }
             continue
           }
-          if (item.flags?.resumed === true) {
+          if (item.resumedAt != null) {
             // 零产出重启过一次还是没有产出：停下来交给人，不再无限重发。
             closeAssignment(store, item.id, 'failed', { resultText: '零产出重启后仍没有结果' })
             systemNotice({ store, roomId, text: '这一步重启后仍然没有产出；待处理。' })
             continue
           }
-          updateAssignment(store, item.id, { flags: { ...(item.flags ?? {}), resumed: true } })
+          updateAssignment(store, item.id, { resumedAt: Date.now() })
           try {
             await sendToMember(item.toMemberId, prompt, {
               intent: item.reason === 'review' ? 'review' : 'handoff',
@@ -140,7 +140,7 @@ export const createResume = ({
       const workers = (dispatch.workers ?? []).filter(worker => reported.has(worker) && !failed.includes(worker))
       if (workers.length === 0) {
         for (const item of activeDispatch(store, roomId, stageIndex)) {
-          updateAssignment(store, item.id, { flags: { ...(item.flags ?? {}), stalled: true } })
+          updateAssignment(store, item.id, { stalledAt: Date.now() })
         }
         systemNotice({ store, roomId, text: '上次没做完的这一步仍然没有产出；待处理。' })
         emit?.('room', store.readRoom(roomId))

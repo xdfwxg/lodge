@@ -285,12 +285,11 @@ export const createTurnCapture = ({
         assignment !== null &&
         // reported 也要提醒：平台让执行官补交时，这一回合落在已经交回的交接上。
         !isClosedAssignment(assignment) &&
-        assignment.flags?.closureNudge !== true &&
+        assignment.nudgedAt == null &&
         typeof sendToMember === 'function'
       ) {
-        updateAssignment(store, assignment.id, {
-          flags: { ...(assignment.flags ?? {}), closureNudge: true, closureNudgeAt: Date.now() },
-        })
+        // 提醒一次就记下时间；交回时清掉，补交回合还能再提醒一次。
+        updateAssignment(store, assignment.id, { nudgedAt: Date.now() })
         // 提醒要照着这个角色的收口工具说：规划师交的是决定，不是工作结果。
         const member = memberOf(room, memberId)
         const closureTool = closureToolsOf(member?.roleKind ?? role)[0] ?? 'submit_work'
@@ -327,7 +326,7 @@ export const createTurnCapture = ({
             // 被停下也要给出去处：和“没有产出”一样把这一步标成卡住，
             // 房间才会亮出「退回重做」的卡，而不是留一句待处理让人干等。
             for (const item of activeDispatch(store, roomId, done.stageIndex)) {
-              updateAssignment(store, item.id, { flags: { ...(item.flags ?? {}), stalled: true } })
+              updateAssignment(store, item.id, { stalledAt: Date.now() })
             }
             emit?.('room', store.readRoom(roomId))
           } else {
@@ -420,9 +419,7 @@ export const createTurnCapture = ({
         isSubmittedAssignment(assignment) &&
         ['dispatch', 'rework', 'retry'].includes(assignment.reason)
       ) {
-        updateAssignment(store, assignment.id, {
-          flags: { ...(assignment.flags ?? {}), stalled: true },
-        })
+        updateAssignment(store, assignment.id, { stalledAt: Date.now() })
         cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
       }
       // 验收员没跑完：这一拍复核当场作废，不让房间空等下一次超时。
@@ -453,7 +450,7 @@ export const createTurnCapture = ({
           if (remaining.length === 0) {
             systemNotice({ store, roomId, text: '这一步没有产出；待处理。' })
             for (const item of activeDispatch(store, roomId, done.stageIndex)) {
-              updateAssignment(store, item.id, { flags: { ...(item.flags ?? {}), stalled: true } })
+              updateAssignment(store, item.id, { stalledAt: Date.now() })
             }
             emit?.('room', store.readRoom(roomId))
           } else {

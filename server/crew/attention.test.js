@@ -25,7 +25,8 @@ const dispatchAssignment = flags => ({
   reason: 'dispatch',
   status: 'working',
   context: { parallel: true },
-  flags,
+  ...(flags?.timedOut === true ? { timedOutAt: 1 } : {}),
+  ...(flags?.stalled === true ? { stalledAt: 1 } : {}),
 })
 
 const evidence = (seq = 10) => ({ id: 'e-10', kind: 'evidence', seq, meta: { stage: 1, kind: 'result' } })

@@ -86,7 +86,6 @@ export const createAssignment = ({
     parentAssignmentId,
     context,
     lease: null,
-    flags: {},
     createdAt: at,
     sentAt: null,
     submittedAt: null,

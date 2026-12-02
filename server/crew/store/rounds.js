@@ -153,13 +153,15 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
         const from = assignment.status
         Object.assign(assignment, {
           status: 'cancelled',
+          closedAt: now,
+          closeReason: 'cancelled',
           resultText: reason,
           finishedAt: now,
           updatedAt: now,
           lease: null,
         })
-        db.prepare('UPDATE assignment SET status = ?, updated_at = ?, payload = ? WHERE id = ?')
-          .run('cancelled', now, JSON.stringify(assignment), row.id)
+        db.prepare('UPDATE assignment SET updated_at = ?, payload = ? WHERE id = ?')
+          .run(now, JSON.stringify(assignment), row.id)
         assignmentEvents.push(insertEvent(roomId, {
           type: 'assignment.cancelled',
           payload: {

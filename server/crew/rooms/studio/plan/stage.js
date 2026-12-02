@@ -124,7 +124,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       if (!dispatch.pending.includes(assignment.toMemberId)) continue
       closeAssignment(store, assignment.id, 'failed', {
         resultText: '这一步超时了，已停下。',
-        flags: { ...(assignment.flags ?? {}), timedOut: true },
+        timedOutAt: Date.now(),
       })
     }
     return settleTimedOutStage(stageIndex, dispatch, { source: 'stage' })
@@ -155,7 +155,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     }
     closeAssignment(store, assignment.id, 'failed', {
       resultText: '长时间没有进展，已停止。',
-      flags: { ...(assignment.flags ?? {}), timedOut: true },
+      timedOutAt: Date.now(),
     })
     interrupt?.(assignment.toMemberId)
     store.appendEvent(roomId, 'assignment.timed_out', {

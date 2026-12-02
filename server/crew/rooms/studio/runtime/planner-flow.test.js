@@ -979,7 +979,7 @@ test('a second zero-output restart stops instead of sending the task again', asy
   store.writeAssignment({
     id: 'as-quiet', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
     roomType: 'studio',
-    brief: { prompt: '从头做一遍' }, status: 'sent', sentAt: 100, context: {}, flags: { resumed: true },
+    brief: { prompt: '从头做一遍' }, status: 'sent', sentAt: 100, context: {}, resumedAt: 1,
   })
   const sent = []
   const turns = createLiveTurns({

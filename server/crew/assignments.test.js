@@ -103,7 +103,7 @@ test('a late turn stays with the assignment that was active when it started', ()
 
 test('dispatch and tasks project from assignments without the room', () => {
   const assignments = [
-    { id: 'a1', stageIndex: 0, toMemberId: 'w1', reason: 'dispatch', submittedAt: 1, context: { base: 'base' }, flags: { integrated: true }, createdAt: 1 },
+    { id: 'a1', stageIndex: 0, toMemberId: 'w1', reason: 'dispatch', submittedAt: 1, context: { base: 'base' }, integratedAt: 1, createdAt: 1 },
     { id: 'a2', stageIndex: 0, toMemberId: 'w2', reason: 'dispatch', sentAt: 2, context: { base: 'base' }, flags: {}, createdAt: 2 },
   ]
   const dispatch = dispatchFrom(assignments, 0)

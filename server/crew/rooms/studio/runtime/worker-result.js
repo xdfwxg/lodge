@@ -165,9 +165,8 @@ export const captureWorkerResult = async (deps) => {
           markSubmitted(store, assignment.id, {
             turnId,
             evidenceIds: [stored.id],
+            nudgedAt: null,
             ...(candidate === null ? {} : { candidate }),
-            // 交回成功就是新的一轮：补交回合如果再忘了 submit，值得再提醒一次。
-            flags: { ...(assignment.flags ?? {}), closureNudge: false },
           })
           cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
         }
@@ -214,8 +213,7 @@ export const captureWorkerResult = async (deps) => {
       markSubmitted(store, assignment.id, {
         turnId,
         evidenceIds: [storedEvidence.id],
-        // 交回成功就是新的一轮：补交回合如果再忘了 submit，值得再提醒一次。
-        flags: { ...(assignment.flags ?? {}), closureNudge: false },
+        nudgedAt: null,
       })
       cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
       writeTurn('evidence', {
