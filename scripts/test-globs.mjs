@@ -5,6 +5,7 @@ export const NODE_TEST_GLOBS = [
   'scripts/*.test.mjs',
   'server/crew/**/*.test.js',
   'evals/rooms/*.test.js',
+  'evals/execution-probe/*.test.js',
   'ui/src/**/*.test.js',
   'electron/**/*.test.js',
 ]
@@ -15,6 +16,7 @@ export const NODE_TEST_PATTERNS = [
   /^scripts\/[^/]+\.test\.mjs$/,
   /^server\/crew\/(?:.+\/)?[^/]+\.test\.js$/,
   /^evals\/rooms\/[^/]+\.test\.js$/,
+  /^evals\/execution-probe\/[^/]+\.test\.js$/,
   /^ui\/src\/(?:.+\/)?[^/]+\.test\.js$/,
   /^electron\/(?:.+\/)?[^/]+\.test\.js$/,
 ]

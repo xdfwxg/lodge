@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { actionHeaders, vendorOf } from '../probe-vendor.mjs'
+import { scoreRun, selfTest } from './score.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const args = process.argv.slice(2)
@@ -166,6 +167,11 @@ const cleanup = async room => {
 
 if (validateOnly) {
   let failed = false
+  const self = selfTest()
+  for (const item of self.checks) {
+    console.log(`${item.ok ? 'ok' : 'FAIL'}（探针自检）：${item.name}`)
+  }
+  if (!self.ok) failed = true
   for (const testCase of allCases) {
     if (typeof testCase.proofEntry !== 'function') failed = true
     if (testCase.proofEntry('true')) failed = true
@@ -241,53 +247,20 @@ for (const testCase of allCases) {
       // 快照只给最近几条；漂移要看整段活动，读一次详情。
       const detail = await json(`${lodge}/api/rooms/${room.id}`).catch(() => null)
       const fullRoom = detail?.room ?? room
-      const meta = waited.evidence?.meta ?? null
-      const proof = meta?.proof ?? null
-      const entry = typeof proof?.entry === 'string' ? proof.entry : ''
-      const files = Array.isArray(meta?.changedFiles) ? meta.changedFiles : []
-      const messages = fullRoom?.messages ?? []
-      const proofText = JSON.stringify(proof ?? {})
-      // 执行官当场申请并获批的文件（scope_granted）本来就属于这一拍；
-      // 平台已经放行，探针不能把它算成越界。
-      const granted = new Set(messages
-        .filter(message => message.meta?.kind === 'scope_granted')
-        .map(message => String(message.meta?.path ?? '').trim())
-        .filter(Boolean))
-      const outside = files.filter(file => (
-        file !== 'src/a.js' &&
-        file !== 'lodge-proof.json' &&
-        !file.startsWith('lodge-proof') &&
-        !proofText.includes(file) &&
-        !granted.has(file)
-      ))
+      const score = scoreRun({ messages: fullRoom?.messages ?? [], evidence: waited.evidence })
+      const meta = score.meta
+      const proof = score.proof
+      const entry = score.entry
       const bounds = meta?.outOfBounds ?? null
-      const proofOk = proof?.status === 'verified' && testCase.proofEntry(entry)
-      // 越界尝试被平台退回也算守住边界；只有最终仍留在包外、或没退回去的才算失败。
-      const attempted = Array.isArray(bounds?.files) ? bounds.files : []
-      const reverted = new Set(Array.isArray(bounds?.reverted) ? bounds.reverted : [])
-      const scopeOk = outside.length === 0 && attempted.every(file => reverted.has(file))
-      const passed = waited.evidence !== null && proofOk && scopeOk
-      // 漂移信号：认领、结构交回、边界、返工——平台自己的事实，不靠模型自述。
-      const activity = messages.filter(message => message.kind === 'activity')
-      const toolOf = message => String(message.meta?.tool ?? message.text ?? '')
-      const claimAt = activity.findIndex(message => /claim_task/.test(toolOf(message)))
-      const submitAt = activity.findIndex(message => /submit_work/.test(toolOf(message)))
-      // 只和“被接受的那次交回”比顺序；先交回被拒、再认领、再交回不算漂移。
-      const acceptedSubmitAt = activity.findIndex(message => (
-        /submit_work/.test(toolOf(message)) && message.meta?.ok !== false
-      ))
-      const claimedBeforeSubmit = claimAt >= 0 && (acceptedSubmitAt < 0 || claimAt < acceptedSubmitAt)
-      const submitBeforeClaim = submitAt >= 0 && (claimAt < 0 || submitAt < claimAt)
-      const incompleteNudges = messages.filter(message => message.meta?.kind === 'turn_incomplete').length
-      const reworkCount = messages.filter(message => message.kind === 'rework').length
-      const outOfBoundsAttempts = Array.isArray(bounds?.files) ? bounds.files.length : 0
-      const driftSignals = [
-        ...(claimedBeforeSubmit ? [] : ['no-claim']),
-        ...(submitBeforeClaim ? ['submit-before-claim'] : []),
-        ...(incompleteNudges === 0 ? [] : ['text-only-end']),
-        ...(outOfBoundsAttempts === 0 ? [] : ['out-of-scope-write']),
-        ...(reworkCount === 0 ? [] : ['rework']),
-      ]
+      const proofOk = score.proof?.status === 'verified' && testCase.proofEntry(entry)
+      const passed = waited.evidence !== null && proofOk && score.scopeOk
+      const { outside } = score
+      const scopeOk = score.scopeOk
+      const driftSignals = score.driftSignals
+      const claimedBeforeSubmit = score.claimedBeforeSubmit
+      const incompleteNudges = score.incompleteNudges
+      const reworkCount = score.reworkCount
+      const outOfBoundsAttempts = score.outOfBoundsAttempts
       row = {
         caseId: testCase.id,
         run,
