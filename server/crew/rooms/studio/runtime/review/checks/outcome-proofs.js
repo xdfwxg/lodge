@@ -1,5 +1,5 @@
-import { hasLaterWorkStage } from '../../review-policy.js'
-import { outcomeProofGaps } from '../../outcomes.js'
+import { hasLaterWorkStage } from '../../../acceptance/review-policy.js'
+import { outcomeProofGaps } from '../../../acceptance/outcomes.js'
 
 // 收口前对一次总账：整轮目标的每条要求，所属那一步有没有跑绿的证明。
 // 单步复核已经问过“这一步的证明”，这里问的是跨步骤的那一问；缺了就是平台事实，直接改判退回。

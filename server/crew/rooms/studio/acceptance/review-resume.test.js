@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resumePausedForReviewPass } from './review.js'
+import { resumePausedForReviewPass } from '../runtime/review.js'
 
 const storeFor = room => {
   const store = {

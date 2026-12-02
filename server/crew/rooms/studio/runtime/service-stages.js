@@ -10,7 +10,7 @@ import { verdictPassed } from '../../../../../shared/judgment.js'
 import { isWorkStage } from '../runtime/turn-utils.js'
 import { appendHumanContext } from '../../../human-context.js'
 import { ROOM_STATE, ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
-import { passStage, rewindTo } from './stage-transitions.js'
+import { passStage, rewindTo } from '../plan/stage-transitions.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
 
 export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles, workspace = null }) => {

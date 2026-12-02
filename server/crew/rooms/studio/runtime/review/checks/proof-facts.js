@@ -1,4 +1,4 @@
-import { deliveryBlockersOf } from '../../acceptance.js'
+import { deliveryBlockersOf } from '../../../acceptance/acceptance.js'
 
 // 交付自身的问题（证明没跑绿、缺证明、改动前也绿）由同一份验收契约判定；
 // 这里只把它翻成给执行官看的话：PASS 直接改写成平台的拒收，走同一条返工路。

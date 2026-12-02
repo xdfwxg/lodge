@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { deliveryFactsOf } from '../../acceptance.js'
+import { deliveryFactsOf } from '../../../acceptance/acceptance.js'
 import { proofFactsCheck } from './proof-facts.js'
 
 const evidenceOf = proof => deliveryFactsOf({ evidence: { id: 'e1', meta: { proof, changedFiles: [] } } })

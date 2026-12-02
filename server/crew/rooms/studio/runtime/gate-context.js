@@ -4,8 +4,8 @@
 // 在还拿着代码的时候就把输出改对，而不是等复核判红、再把活推回规划师。
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { coverageClausesOf } from './coverage.js'
-import { needsVerifierOf } from './proofs.js'
+import { coverageClausesOf } from '../acceptance/coverage.js'
+import { needsVerifierOf } from '../acceptance/proofs.js'
 
 const examplesOf = outcome => (
   outcome?.acceptance?.kind === 'evidence' && Array.isArray(outcome.acceptance.examples)

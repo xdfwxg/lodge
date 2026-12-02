@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { mock } from 'node:test'
 import { proofCall, makeRoom, fakeStore } from './live-turn-fixtures.test.js'
-import { createReviewCoordinator } from '../acceptance/review.js'
+import { createReviewCoordinator } from './review.js'
 import { createLiveTurns } from './turns.js'
 import { createTurnState } from './turn-state.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'

@@ -3,7 +3,7 @@
 // 契约给的例子一起留下：同一个例子再出现时，它就是一句现成的判据。
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { EXAMPLE_RED } from './proofs.js'
+import { EXAMPLE_RED } from '../acceptance/proofs.js'
 import { MAX_EXAMPLES } from '../../../../../shared/contract.js'
 
 const LIMIT = 40

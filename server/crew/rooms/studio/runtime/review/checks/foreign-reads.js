@@ -1,7 +1,7 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../../../internal-prompts.js'
 import { sanitizeUntrusted } from '../../../../../../../shared/untrusted-text.js'
 import { memberDisplayName } from '../../../../../members/labels.js'
-import { foreignReadsOf } from '../../read-boundary.js'
+import { foreignReadsOf } from '../../../acceptance/read-boundary.js'
 
 // 证据只能来自复核员自己的副本：读到别人工作树或集成目录，看到的不是这次交付的现场。
 export const foreignReadsCheck = ({ pending, judgment, calls, room, memberId }) => {

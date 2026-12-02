@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { proofRejectionOf } from './review.js'
+import { proofRejectionOf } from '../runtime/review.js'
 
 test('the proof rejection names the review-copy failure and the support rule', () => {
   const text = proofRejectionOf({

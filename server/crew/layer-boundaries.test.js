@@ -9,14 +9,14 @@ const root = fileURLToPath(new URL('.', import.meta.url))
 const applicationFiles = [
   'rooms/create/create.js',
   'rooms/create/input.js',
-  'rooms/studio/plan/start.js',
+  'rooms/studio/runtime/start.js',
   'rooms/create/record.js',
   'rooms/create/workspace.js',
   'rooms/create/provision.js',
-  'rooms/studio/plan/complete.js',
+  'rooms/studio/runtime/complete.js',
   'service.js',
   'service-queries.js',
-  'rooms/studio/plan/service-stages.js',
+  'rooms/studio/runtime/service-stages.js',
   'rooms/live/live.js',
   'rooms/kinds.js',
   'rooms/chat/runtime.js',
@@ -36,7 +36,7 @@ const applicationFiles = [
   'rooms/studio/runtime/turns.js',
   'rooms/studio/runtime/result.js',
   'rooms/studio/delivery/integration.js',
-  'rooms/studio/acceptance/review.js',
+  'rooms/studio/runtime/review.js',
   'rooms/studio/runtime/stage.js',
   'rooms/studio/runtime/turn-state.js',
   'rooms/studio/runtime/workspace.js',
@@ -112,13 +112,16 @@ test('application modules depend on ports, not concrete adapters', () => {
   }
 })
 
-test('studio decision layers do not own timers or turn state', () => {
+test('studio decision layers stay pure: no timers, turn state, writes or sends', () => {
   for (const dir of ['rooms/studio/plan', 'rooms/studio/acceptance']) {
     for (const file of walk(dir)) {
       if (!file.endsWith('.js') || file.endsWith('.test.js')) continue
       const text = readFileSync(join(root, file), 'utf8')
       assert.doesNotMatch(text, /\bsetTimeout\s*\(|\bsetInterval\s*\(/, `${file} owns a timer`)
       assert.doesNotMatch(text, /createLiveTurns|createTurnState|entry\.turns/, `${file} owns turn state`)
+      assert.doesNotMatch(text, /\bstore\.(update|write|append|close|create|read|finish|start)/, `${file} writes the store`)
+      assert.doesNotMatch(text, /sendToMember|\bengine\./, `${file} sends messages or drives the engine`)
+      assert.doesNotMatch(text, /\b(writeFileSync|mkdirSync|rmSync|renameSync|appendFileSync)\s*\(/, `${file} writes files`)
     }
   }
 })
@@ -138,8 +141,8 @@ test('business files never resolve base names or addresses', () => {
   const businessFiles = [
     'rooms/studio/delivery/handoff.js',
     'rooms/studio/runtime/prompts.js',
-    'rooms/studio/plan/start.js',
-    'rooms/studio/acceptance/review.js',
+    'rooms/studio/runtime/start.js',
+    'rooms/studio/runtime/review.js',
     'rooms/studio/runtime/stage.js',
     'rooms/studio/runtime/turns.js',
     'rooms/chat/scheduler.js',

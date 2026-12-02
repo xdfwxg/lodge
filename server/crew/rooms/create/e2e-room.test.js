@@ -8,9 +8,9 @@ import { buildDelivery } from '../studio/delivery/delivery.js'
 import { createChatScheduler } from '../chat/scheduler.js'
 import { createChatTransport } from '../chat/transport.js'
 import { createRealRoom } from './create.js'
-import { createRoomCompleter } from '../studio/plan/complete.js'
+import { createRoomCompleter } from '../studio/runtime/complete.js'
 import { startRound } from '../../rounds/start.js'
-import { createServiceStages } from '../studio/plan/service-stages.js'
+import { createServiceStages } from '../studio/runtime/service-stages.js'
 import { createStore } from '../../store.js'
 
 const temp = prefix => mkdtempSync(join(tmpdir(), prefix))

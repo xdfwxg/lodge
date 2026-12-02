@@ -26,12 +26,12 @@ test('studio modules do not read room.chat', () => {
     'rooms/studio/runtime/runtime.js',
     'rooms/studio/runtime/prompts.js',
     'rooms/studio/runtime/stage.js',
-    'rooms/studio/acceptance/review.js',
+    'rooms/studio/runtime/review.js',
     'rooms/studio/runtime/turns.js',
     'rooms/studio/delivery/delivery.js',
     'rooms/studio/acceptance/gates.js',
-    'rooms/studio/plan/complete.js',
-    'rooms/studio/plan/service-stages.js',
+    'rooms/studio/runtime/complete.js',
+    'rooms/studio/runtime/service-stages.js',
     'rooms/studio/acceptance/verifiers.js',
     'rooms/studio/plan/stage-plan.js',
     'rooms/studio/plan/progress.js',
@@ -88,7 +88,7 @@ test('shared crew modules reach modes only through kinds, facades or assembly po
 test('static discipline lives in member souls, not per-turn prompts', () => {
   for (const file of [
     'rooms/studio/runtime/prompts.js',
-    'rooms/studio/acceptance/review.js',
+    'rooms/studio/runtime/review.js',
     'rooms/studio/runtime/stage.js',
     'rooms/create/input.js',
   ]) {
@@ -138,7 +138,7 @@ test('member rules never branch on what the task is about', () => {
     'rooms/chat/scheduler.js',
     'rooms/studio/runtime/kind.js',
     'rooms/studio/runtime/prompts.js',
-    'rooms/studio/acceptance/review.js',
+    'rooms/studio/runtime/review.js',
     'rooms/create/input.js',
     'members/delivery.js',
   ]

@@ -1,5 +1,5 @@
 import { sanitizeUntrusted } from '../../../../../../../shared/untrusted-text.js'
-import { CHECK_RED, CHECK_UNRUN, EXAMPLE_RED, proofRedOf } from '../../proofs.js'
+import { CHECK_RED, CHECK_UNRUN, EXAMPLE_RED, proofRedOf } from '../../../acceptance/proofs.js'
 
 const LABELS = {
   failed: '没跑绿',

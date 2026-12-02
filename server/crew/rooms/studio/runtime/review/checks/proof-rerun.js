@@ -1,6 +1,6 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../../../internal-prompts.js'
 import { memberDisplayName } from '../../../../../members/labels.js'
-import { verificationProofOf } from '../../verification-proof.js'
+import { verificationProofOf } from '../../../acceptance/verification-proof.js'
 
 // PASS 之前，验收员这一回合至少要读一个改动文件、或跑一条检查——这是 Lodge.md 的承诺。
 // 有证明的步骤也一样：平台在自己的副本里跑过证明是佐证（proof-facts 那条会用它改判），

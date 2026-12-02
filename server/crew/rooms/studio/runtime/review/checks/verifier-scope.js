@@ -1,6 +1,6 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../../../internal-prompts.js'
-import { coverageClausesOf } from '../../coverage.js'
-import { needsVerifierOf } from '../../proofs.js'
+import { coverageClausesOf } from '../../../acceptance/coverage.js'
+import { needsVerifierOf } from '../../../acceptance/proofs.js'
 
 const said = clause => `[${clause.id}] ${clause.statement}`
 const why = clause => (clause.acceptance?.kind === 'judgment'

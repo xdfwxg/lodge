@@ -1,5 +1,5 @@
 import { createStageIntegrator } from '../delivery/integration.js'
-import { createReviewCoordinator } from '../acceptance/review.js'
+import { createReviewCoordinator } from './review.js'
 import { createHandoff } from '../delivery/handoff.js'
 import { createStageStarter } from './stage.js'
 import { createTurnState } from './turn-state.js'

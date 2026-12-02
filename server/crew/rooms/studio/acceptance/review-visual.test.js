@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { visualMatchesAudit } from './review.js'
+import { visualMatchesAudit } from '../runtime/review.js'
 
 const audit = { colors: 120, contrast: 5, blank: false }
 

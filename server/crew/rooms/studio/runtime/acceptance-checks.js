@@ -7,7 +7,7 @@ import { redactSecrets } from '../../../../../shared/secrets.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { isTestPath } from '../../../protected-files.js'
 import { CHECK_ORIGINS, runCheck } from '../checks/runner.js'
-import { workspaceOf } from '../runtime/workspace.js'
+import { workspaceOf } from './workspace.js'
 
 const OUTPUT_LIMIT = 4_000
 

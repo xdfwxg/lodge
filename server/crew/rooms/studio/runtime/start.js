@@ -1,6 +1,6 @@
 import { buildMemberHandoff } from '../delivery/member-handoff.js'
-import { readAcceptanceSuite } from '../acceptance/suite.js'
-import { runSuiteChecks } from './suite-run.js'
+import { readAcceptanceSuite } from './suite.js'
+import { runSuiteChecks } from '../plan/suite-run.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { alignmentPrompt, directPrompt } from '../../create/prompts.js'
 import { memberDisplayName } from '../../../members/labels.js'

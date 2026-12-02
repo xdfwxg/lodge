@@ -1,6 +1,6 @@
 import { leadMemberOf, workerIds } from '../../../room-members.js'
 import { activeDispatchAssignments, closeReasonOf, latestDispatchAssignment } from '../../../assignments.js'
-import { writeGateContext } from '../acceptance/gate-context.js'
+import { writeGateContext } from './gate-context.js'
 import { dispatchOf } from '../../../assignment-projections.js'
 import { activeStageReadOnly } from './turn-utils.js'
 import { planDispatch } from '../../../orchestration/index.js'
