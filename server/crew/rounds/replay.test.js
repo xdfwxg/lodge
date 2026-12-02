@@ -78,3 +78,24 @@ test('diff reports stage and assignment drift', () => {
   assert.deepEqual(diffReplay(replay, { round, assignments: [{ id: 'a-1', submittedAt: 1 }] })
     .map(diff => diff.kind).sort(), ['round-status', 'stage-state'])
 })
+
+test('a delivery retry walks failed → sent → submitted → closed without drift', () => {
+  const replay = replayRound([
+    event(1, 'round.started', { roundId: 'round-1', ordinal: 1, stages: [{ title: '实现', kind: 'deliverable' }] }),
+    event(2, 'stage.dispatch', { stage: 0 }),
+    event(3, 'assignment.created', { assignmentId: 'a-1', stage: 0, to: 'worker', reason: 'dispatch' }),
+    event(4, 'assignment.delivery_failed', { assignmentId: 'a-1', stage: 0, memberId: 'worker' }),
+    event(5, 'assignment.sent', { assignmentId: 'a-1', stage: 0, memberId: 'worker' }),
+    event(6, 'assignment.submitted', { assignmentId: 'a-1', stage: 0, memberId: 'worker' }),
+    event(7, 'assignment.closed', { assignmentId: 'a-1', stage: 0, memberId: 'worker', closeReason: 'passed' }),
+  ], 'round-1')
+  assert.equal(replay.assignments[0].phase, 'closed')
+  const diffs = diffReplay(replay, {
+    round: { status: 'active', stages: [{ state: 'active' }] },
+    assignments: [{
+      id: 'a-1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch',
+      sentAt: 10, submittedAt: 20, closedAt: 30, closeReason: 'passed',
+    }],
+  })
+  assert.deepEqual(diffs, [])
+})
