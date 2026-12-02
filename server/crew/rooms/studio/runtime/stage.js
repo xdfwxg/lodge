@@ -3,7 +3,6 @@ import { activeDispatchAssignments, closeReasonOf, latestDispatchAssignment } fr
 import { writeGateContext } from './gate-context.js'
 import { dispatchOf } from '../../../assignment-projections.js'
 import { activeStageReadOnly } from './turn-utils.js'
-import { planDispatch } from '../../../orchestration/index.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { workspaceOf } from './workspace.js'
 import { studioWorkerPrompt } from './prompts.js'
@@ -15,9 +14,9 @@ import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { humanLabelOf } from '../../../human-name.js'
 import { usageBudgetExceeded } from '../../../../../shared/usage.js'
 import { pauseForBudget } from '../../../rounds/budget.js'
-import { allowedFilesFor, clauseIdsOf, packageOfWorker } from '../delivery/write-boundary.js'
-import { PROOF_FILE, packageProofFile } from '../../../../../shared/proof.js'
+import { allowedFilesFor } from '../delivery/write-boundary.js'
 import { beginWriteGuard } from '../../../workspace/guard.js'
+import { decideStageDispatch } from '../plan/dispatch-decision.js'
 
 // 重做的“这一拍”由最近一条重做消息标识；同一拍重放幂等，新一拍必须重新派发。
 const reworkBeatOf = (store, roomId, stageIndex) => {
@@ -78,25 +77,30 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         return { events: [] }
       })
     }
-    const allWorkers = workerIds(room)
-    if (allWorkers.length === 0) {
+    const workspaceCaps = workspaceOf(room).capabilities()
+    const readOnly = activeStageReadOnly(room) || stage.readOnly === true
+    const cancelledMemberIds = activeDispatchAssignments(store, roomId, index)
+      .filter(item => closeReasonOf(item) === 'cancelled')
+      .map(item => item.toMemberId)
+    const dispatch = decideStageDispatch({
+      room,
+      stage,
+      index,
+      workers: workerIds(room),
+      only,
+      cancelledMemberIds,
+      workspaceCaps,
+      readOnly,
+    })
+    if (dispatch.action === 'no-workers') {
       // 启动态只有规划师；等组队工具把成员开出来再派活，不把房间打崩。
       store.appendMessage(roomId, { kind: 'system', text: '这一步还没有执行官；等规划师组队后再开始。' })
       return
     }
-    const workers = allWorkers
-    const dispatchPlan = planDispatch({ room, stage, index, workers })
-    let assignees = dispatchPlan.assignees
-    if (Array.isArray(only) && only.length > 0) {
-      // 重试一个分支时，同一阶段被取消的兄弟分支一起复活；否则这一步永远凑不齐。
-      const cancelled = new Set(
-        activeDispatchAssignments(store, roomId, index)
-          .filter(item => closeReasonOf(item) === 'cancelled')
-          .map(item => item.toMemberId),
-      )
-      assignees = assignees.filter(id => only.includes(id) || cancelled.has(id))
-    }
-    if (assignees.length === 0) throw new Error('这次分配没有可执行的成员')
+    if (dispatch.action === 'no-assignees') throw new Error('这次分配没有可执行的成员')
+    const assignees = dispatch.assignees
+    const parallel = dispatch.parallel
+    const targetsByMember = new Map(dispatch.targets.map(item => [item.memberId, item]))
     const parentAssignment = rework ? latestDispatchAssignment(store, roomId, index) : null
     // 重做的“这一拍”＝最近一条重做消息；平台自己的重派没有那条消息，
     // 就由调用方指认是哪一次重试（beat）。两边都没有时按“同一件事”去重，
@@ -105,29 +109,20 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     const handoffBeat = reworkMessageId !== '' ? { message: reworkMessageId } : beat
     // 投影只 @ 一次：同一拍（同一条重做消息 / 同一次重试）重放时不再刷屏。
     const beatKey = reworkMessageId !== '' ? reworkMessageId : (beat === null ? '' : JSON.stringify(beat))
-    const workspaceCaps = workspaceOf(room).capabilities()
-    if (assignees.length > 1 && workspaceCaps.merge !== true) {
+    if (dispatch.mergeFallback !== null) {
       store.appendMessage(roomId, {
         kind: 'system',
-        text: `这个安排方式要求 ${assignees.length} 位执行官同时开工；这个文件夹不能合并改动，先交给 ${memberDisplayName(room, assignees[0])}。`,
+        text: `这个安排方式要求 ${dispatch.mergeFallback.requested} 位执行官同时开工；这个文件夹不能合并改动，先交给 ${memberDisplayName(room, dispatch.mergeFallback.kept)}。`,
       })
-      assignees = assignees.slice(0, 1)
     }
-    const parallel = assignees.length > 1
-    const packages = Array.isArray(stage.packages) ? stage.packages : []
-    // “谁拿到哪一块、要证明哪些 clause”只有一份映射（write-boundary.js），写边界和交接账本共用。
-    const packageFor = worker => packageOfWorker({ packages, assignees, memberId: worker })
-    const clausesFor = worker => clauseIdsOf({ packages, assignees, memberId: worker })
-    if (dispatchPlan.note !== '') store.appendMessage(roomId, { kind: 'system', text: dispatchPlan.note })
-    const readOnly = activeStageReadOnly(room) || stage.readOnly === true
+    if (dispatch.note !== '') store.appendMessage(roomId, { kind: 'system', text: dispatch.note })
     const promptFor = worker => studioWorkerPrompt({
       room,
       messages: store.readMessages(roomId),
       memberId: worker,
       stage,
-      workPackage: packageFor(worker),
-      // 并行阶段一个包一份证明，根目录的 lodge-proof.json 只给单包阶段。
-      proofFile: parallel ? packageProofFile(Math.max(0, assignees.indexOf(worker))) : PROOF_FILE,
+      workPackage: targetsByMember.get(worker).workPackage,
+      proofFile: targetsByMember.get(worker).proofFile,
       index,
       rework,
       note,
@@ -204,7 +199,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         rework,
         parentAssignmentId: parentAssignment?.id ?? null,
         beat: handoffBeat,
-        context: { clauseIds: clausesFor(worker) },
+        context: { clauseIds: targetsByMember.get(worker).clauseIds },
         beforeSend: assignment => writeContext(worker, assignment),
       })
       appendHandoffProjection({
@@ -225,7 +220,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
 
     store.updateRound(roomId, current => {
       current.mergeConflict = null
-      return { events: [{ type: 'stage.dispatch', payload: { stage: index, workers: assignees, orchestration: dispatchPlan.strategy.id } }] }
+      return { events: [{ type: 'stage.dispatch', payload: { stage: index, workers: assignees, orchestration: dispatch.strategy } }] }
     })
 
     // 重做回到这一步的起点：房间的集成分支也退回去，上一轮被退回的合并不能留在交付里。
@@ -264,7 +259,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       rework,
       parentAssignmentId: parentAssignment?.id ?? null,
       beat: handoffBeat,
-      context: { base: stageBase, parallel: true, clauseIds: clausesFor(worker) },
+      context: { base: stageBase, parallel: true, clauseIds: targetsByMember.get(worker).clauseIds },
       privateRoom: true,
       beforeSend: assignment => writeContext(worker, assignment),
     })))
