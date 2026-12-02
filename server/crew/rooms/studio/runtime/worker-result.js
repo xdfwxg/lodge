@@ -211,7 +211,6 @@ export const captureWorkerResult = async (deps) => {
     const storedEvidence = store.appendMessage(roomId, evidence)
     if (assignment !== null) {
       markSubmitted(store, assignment.id, {
-        turnId,
         evidenceIds: [storedEvidence.id],
         nudgedAt: null,
       })

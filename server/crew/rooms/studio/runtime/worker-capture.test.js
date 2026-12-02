@@ -462,7 +462,7 @@ test('a turn that lands on a closed assignment leaves a late-terminal diagnostic
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-done', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, closedAt: 1, closeReason: 'passed', turnId: 't-old', context: {} })
+    brief: {}, sentAt: 1, closedAt: 2000, closeReason: 'passed', context: {} })
   const turns = createLiveTurns({
     store,
     roomId: 'room-1',
@@ -471,7 +471,7 @@ test('a turn that lands on a closed assignment leaves a late-terminal diagnostic
     commands: { run: async () => ({}) },
     files: { exists: () => false, read: () => Buffer.from('') },
   })
-  await turns.captureTurn({ turnId: 't-old', reply: '旧回合结果', toolCalls: 0 }, 'bot-exec')
+  await turns.captureTurn({ turnId: 't-old', at: 1500, durationMs: 1000, reply: '旧回合结果', toolCalls: 0 }, 'bot-exec')
   assert.ok(store.events.some(event => (
     event.type === 'turn.late_terminal' &&
     event.payload.turnId === 't-old' &&

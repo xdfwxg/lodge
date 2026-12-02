@@ -172,7 +172,7 @@ export const createTurnCapture = ({
       : null
     const assignment = memberId === null || room === null
       ? null
-      : assignmentForTurn(store, roomId, stageIndex, memberId, turnId, startedAt)
+      : assignmentForTurn(store, roomId, stageIndex, memberId, startedAt)
     // 归因失败和迟到回合都只留诊断，不改变实际归属。
     if (role === 'worker' && assignment === null) {
       store.appendEvent(roomId, 'turn.unattributed', {

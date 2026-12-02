@@ -74,7 +74,6 @@ export const createAssignment = ({
     reason,
     attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : nextAttempt(store, roomId, stageIndex, toMemberId),
     brief,
-    turnId: null,
     evidenceIds: Array.isArray(evidenceIds) ? evidenceIds : [],
     candidate: null,
     resultText: '',
@@ -99,12 +98,11 @@ export const activeDispatchAssignments = (store, roomId, stageIndex) => (
   assignmentsForStage(store, roomId, stageIndex).filter(isWorkAssignment)
 )
 
-export const assignmentForTurn = (store, roomId, stageIndex, memberId, turnId, startedAt = null) => {
+export const assignmentForTurn = (store, roomId, stageIndex, memberId, startedAt = null) => {
   const list = activeDispatchAssignments(store, roomId, stageIndex)
     .filter(item => item.toMemberId === memberId)
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
-  const matched = list.find(item => turnId !== undefined && item.turnId === turnId)
-  if (matched !== undefined) return matched
+  // 回合归属只看时间窗：回执和证据里已经有 turnId，交接不再记第二份。
   // 迟到回合按“开始时哪次交接在场”归因；拿不到开始时间才退回唯一一条未收口交接。
   if (Number.isFinite(startedAt)) {
     const active = list
@@ -113,11 +111,7 @@ export const assignmentForTurn = (store, roomId, stageIndex, memberId, turnId, s
       .sort((a, b) => (b.sentAt ?? 0) - (a.sentAt ?? 0))
     if (active.length > 0) return active[0]
   }
-  const open = list.filter(item => (
-    isOpenAssignment(item) &&
-    item.sentAt != null &&
-    (item.turnId === undefined || item.turnId === null)
-  ))
+  const open = list.filter(item => isOpenAssignment(item) && item.sentAt != null)
   return open.length === 1 ? open[0] : null
 }
 
@@ -177,7 +171,6 @@ const emitAssignmentEvent = (store, updated, event, extra = {}) => {
       stage: updated.stageIndex ?? 0,
       ...(updated.toMemberId === undefined ? {} : { memberId: updated.toMemberId }),
       ...(updated.reason === undefined ? {} : { reason: updated.reason }),
-      ...(updated.turnId === undefined ? {} : { turnId: updated.turnId }),
       ...extra,
     })
   } catch (error) {

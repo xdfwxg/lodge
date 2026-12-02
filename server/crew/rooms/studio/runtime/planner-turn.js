@@ -25,7 +25,7 @@ export const closeDecisionHandoff = ({ store, roomId, stageIndex, memberId, turn
     ))
     .at(-1)
   if (pending !== undefined) {
-    markSubmitted(store, pending.id, { turnId, resultText: '规划师给了答复' })
+    markSubmitted(store, pending.id, { resultText: '规划师给了答复' })
   }
 }
 

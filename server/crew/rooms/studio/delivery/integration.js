@@ -32,7 +32,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
       .filter(item => item.toMemberId === member && ['dispatch', 'rework', 'retry'].includes(item.reason))
       .at(-1)
     if (assignment === undefined) return null
-    if (failed) closeAssignment(store, assignment.id, 'failed', { turnId })
+    if (failed) closeAssignment(store, assignment.id, 'failed')
     store.appendEvent(roomId, failed ? 'stage.member_failed' : 'stage.member_done', { stage: assignment.stageIndex, member, turnId })
     const dispatch = dispatchOf(store, roomId, assignment.stageIndex)
     if (dispatch === null || dispatch.pending.length > 0) return null

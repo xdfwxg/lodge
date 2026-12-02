@@ -89,16 +89,16 @@ test('a late turn stays with the assignment that was active when it started', ()
   const { store } = makeStore(room)
   store.writeAssignment({
     id: 'as-old', roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker',
-    reason: 'dispatch', turnId: 't-old', sentAt: 100, submittedAt: 200,
+    reason: 'dispatch', sentAt: 100, submittedAt: 200,
     createdAt: 1, context: {},
   })
   store.writeAssignment({
     id: 'as-new', roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker',
     reason: 'rework', sentAt: 300, createdAt: 2, context: {},
   })
-  assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', 't-late', 150).id, 'as-old')
-  assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', 't-first', 350).id, 'as-new')
-  assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', 't-unknown', null).id, 'as-new')
+  assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', 150).id, 'as-old')
+  assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', 350).id, 'as-new')
+  assert.equal(assignmentForTurn(store, 'room-1', 0, 'worker', null).id, 'as-new')
 })
 
 test('dispatch and tasks project from assignments without the room', () => {

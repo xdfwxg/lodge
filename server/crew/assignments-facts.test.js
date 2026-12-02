@@ -73,8 +73,8 @@ test('the semantic write helpers record the same facts', () => {
   markSent(store, assignment.id)
   assert.equal(typeof store.readAssignment(assignment.id).sentAt, 'number')
 
-  markSubmitted(store, assignment.id, { turnId: 't-1', evidenceIds: ['e-1'] })
-  assert.equal(store.readAssignment(assignment.id).turnId, 't-1')
+  markSubmitted(store, assignment.id, { evidenceIds: ['e-1'] })
+  assert.deepEqual(store.readAssignment(assignment.id).evidenceIds, ['e-1'])
   assert.equal(typeof store.readAssignment(assignment.id).submittedAt, 'number')
 
   closeAssignment(store, assignment.id, 'passed')
