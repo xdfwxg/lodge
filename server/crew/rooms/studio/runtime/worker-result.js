@@ -15,6 +15,7 @@ import { redactSecrets } from '../../../../../shared/secrets.js'
 import { parkPackageProof } from '../delivery/proof-assembly.js'
 import { enforceWriteBoundary } from './result.js'
 import { packageProofFile } from '../../../../../shared/proof.js'
+import { decideWorkerDuplicate } from '../plan/result-decision.js'
 
 export const captureWorkerResult = async (deps) => {
   const {
@@ -30,12 +31,10 @@ export const captureWorkerResult = async (deps) => {
     // 不看时间窗——事实是“同一段话已经记过”，不是“两分钟内”。
     // 交回只认结构性提交：submit_work 的摘要就是这一步的结果，回复里的文字不是。
     const work = workSubmissionOf(calls)
-    const replyText = String(work?.summary ?? turn.reply ?? '').trim()
     const lastByMember = evidenceView(store.readMessages(roomId))
       .latest(message => message.authorId === memberId && evidenceStageOf(message) === stage)
-    const duplicated = replyText !== '' && memberId !== null &&
-      lastByMember !== undefined && String(lastByMember.text ?? '').trim() === replyText
-    if (duplicated) {
+    const capture = decideWorkerDuplicate({ work, turn, memberId, lastEvidenceText: lastByMember?.text })
+    if (capture.duplicated) {
       state.capturedTurns.add(turnId)
       writeTurn('duplicate')
       return

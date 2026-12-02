@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { systemNotice } from '../../../notices.js'
 import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.js'
 import { verifierIds } from '../../../room-members.js'
-import { memberDisplayName } from '../../../members/labels.js'
 import { repoPathOf } from './turn-utils.js'
 import { workspaceOf } from './workspace.js'
 import { runProof } from '../delivery/proof-runner.js'
@@ -13,6 +12,7 @@ import { missingSubmittedFilesOf } from '../delivery/missing-files.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { PROOF_DIR, PROOF_FILE } from '../../../../../shared/proof.js'
 import { BLOCKED_REASON } from '../../../../../shared/states.js'
+import { decideResultReview, decideSelfCheckRetry } from '../plan/result-decision.js'
 
 // 执行官交回一步的结果：平台只负责把候选提交、diff 和文件清单固定下来，
 // 再把结果交给验收员。怎么验证、验什么，由验收员按房间目标自己决定。
@@ -269,55 +269,32 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     })
 
     // 自检失败先交回执行官一次：同一拍、同一阶段只回灌一次，用完才进入复核或停下。
-    const selfCheckKey = `${stageIndex}:${floor}`
-    const selfCheckUsed = Number(room.selfCheckRetries?.[selfCheckKey] ?? 0)
-    const proofFixable = proofRun.status === 'failed' || proofRun.status === 'invalid' ||
-      (proofRun.status === 'missing' && typeof room.repoPath === 'string' && room.repoPath !== '')
-    if (
-      proofFixable &&
-      room.demo !== true &&
-      memberId !== '' &&
-      typeof retryStage === 'function' &&
-      selfCheckUsed < 1
-    ) {
-      const failedEntry = (proofRun.entries ?? []).find(item => item.status !== 'verified') ?? null
-      const failedStep = (proofRun.steps ?? []).find(item => item.status !== 'verified') ?? null
-      const command = failedEntry?.entry ?? failedStep?.run ?? proofRun.entry ?? ''
-      const exit = failedEntry?.exit ?? failedStep?.exit ?? null
-      const tailText = String(failedEntry?.output ?? failedStep?.output ?? proofRun.output ?? '').slice(-1500)
-      const member = memberDisplayName(room, memberId)
-      const label = proofRun.status === 'missing'
-        ? '没有可重跑的证明'
-        : proofRun.status === 'invalid'
-          ? '证明文件格式不对'
-          : command === '' ? '证明没跑绿' : command.length > 120 ? `${command.slice(0, 120)}…` : command
+    const selfCheck = decideSelfCheckRetry({
+      room,
+      proofRun,
+      memberId,
+      stageIndex,
+      floor,
+      retryAvailable: typeof retryStage === 'function',
+    })
+    if (selfCheck.action === 'retry') {
       store.updateRound?.(roomId, current => {
         current.selfCheckRetries = {
           ...(current.selfCheckRetries ?? {}),
-          [selfCheckKey]: (current.selfCheckRetries?.[selfCheckKey] ?? 0) + 1,
+          [selfCheck.key]: (current.selfCheckRetries?.[selfCheck.key] ?? 0) + 1,
         }
-        return { events: [{ type: 'stage.self_check', payload: { stage: stageIndex, memberId, status: proofRun.status } }] }
+        return { events: [{ type: 'stage.self_check', payload: { stage: stageIndex, memberId, status: selfCheck.status } }] }
       })
       const notice = store.appendMessage(roomId, {
         kind: 'system',
-        text: `平台的独立自检没通过（${label}）；已经把原因交回${member}，先修再交。`,
-        meta: { kind: 'self_check', stage: stageIndex, command, exit },
+        text: selfCheck.noticeText,
+        meta: { kind: 'self_check', stage: stageIndex, command: selfCheck.command, exit: selfCheck.exit },
       })
-      const note = [
-        proofRun.status === 'missing'
-          ? '平台的独立自检没通过：交付里没有 lodge-proof.json，平台没有可重跑的证明。按交付要求写一份，再重新交回。'
-          : '平台的独立自检没通过：这条命令是交付里自己声明的证明，平台在干净副本里原样跑了一遍。',
-        ...(command === '' ? [] : [`命令：${command}`]),
-        ...(exit === null ? [] : [`退出码：${exit}`]),
-        ...(proofRun.error === undefined ? [] : [`原因：${proofRun.error}`]),
-        ...(tailText.trim() === '' ? [] : [`输出尾部：\n${tailText}`]),
-        '先让这条命令通过，再重新交回；不要改弱证明、删检查或绕过它。',
-      ].join('\n')
       try {
         await retryStage(store.readRoom(roomId), stageIndex, {
           only: [memberId],
           rework: false,
-          note,
+          note: selfCheck.note,
           beat: { message: notice.id },
         })
         return
@@ -328,31 +305,15 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     }
     // 同一 HEAD 上没有新结果时不重复送审；重做后的同一结果仍要重新送审。
     const prior = evidenceView(messages).resultForStage(stageIndex)
-    const afterRework = prior !== undefined && (prior.seq ?? 0) > floor
-    const covered = afterRework ? (prior?.meta?.candidate ?? prior?.meta?.head ?? null) : null
-    // 这一拍的复核如果是退回、又没有重做账（规划师改了契约、执行官补了检查）：
-    // 同一份结果要按新判据重新复核，不能当成“同一 HEAD 不再送审”。
-    const lastVerdict = [...messages].reverse().find(message => (
-      message.kind === 'verdict' &&
-      (message.meta?.stage ?? 0) === stageIndex &&
-      (message.seq ?? 0) > floor
-    ))
-    const recheck = lastVerdict !== undefined && lastVerdict.meta?.pass !== true
-    // 退回之后的一次空回合（没调工具、没产出、HEAD 没变）不能把正在进行的复核重开一遍。
-    if (recheck && !worked && covered !== null && covered === acceptedRef) return
-    if (afterRework) {
-      if (!recheck && covered !== null && acceptedRef !== null && covered === acceptedRef) {
-        // 同一份结果已经真的送过复核，才算覆盖：复核入口退回（没认领、没检查）时交接没发生，
-        // 执行官补齐后再交同一份结果，复核必须重新发起。
-        const requested = messages.some(message => (
-          message.meta?.kind === 'handoff' &&
-          message.meta?.reason === 'review' &&
-          (message.seq ?? 0) > (prior?.seq ?? 0)
-        ))
-        if (requested) return
-      }
-      if (!worked && covered === null) return
-    }
+    const resend = decideResultReview({
+      messages,
+      stageIndex,
+      floor,
+      prior,
+      worked,
+      acceptedRef,
+    })
+    if (!resend.send) return
 
     const parallel = room.orchestration === 'parallel' ||
       (Array.isArray(stage?.assignees) && stage.assignees.length > 1)
@@ -403,7 +364,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     // 并行时每个执行官只交自己那一份；等合并后的集成证据再统一复核，避免半成品先送审。
     if (!hasVerifier || parallel) return
     try {
-      await review.request(stageIndex, recheck ? { recheck: true } : {})
+      await review.request(stageIndex, resend.recheck ? { recheck: true } : {})
     } catch (error) {
       // 平台自己没把复核发出去：当场把这一步标成等人，别让房间继续显示“进行中”。
       store.updateRound(roomId, current => {
