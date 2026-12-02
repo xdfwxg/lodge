@@ -13,7 +13,6 @@ import { hasLaterWorkStage } from '../acceptance/review-policy.js'
 import { systemNotice } from '../../../notices.js'
 import { deliverableStageIndex } from './turn-utils.js'
 import { leadMemberOf, isExecutor } from '../../../room-members.js'
-import { transitionAssignment } from '../../../assignments.js'
 
 // 规划师把这一回合用掉了：派给它的那份答复交接也就结束了。
 // 不结掉的话，界面会一直以为“平台手上还有活”，这一步停住也不亮卡（真房：例子没对上停了 18 分钟）。

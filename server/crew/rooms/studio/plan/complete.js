@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { persistenceKind } from '../../../service-policy.js'
 import { transitionAssignment } from '../../../assignments.js'
-import { ASSIGNMENT_STATUS, ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
+import { ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
 import { closeAssignment, isClosedAssignment } from '../../../assignments.js'
 
 export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {

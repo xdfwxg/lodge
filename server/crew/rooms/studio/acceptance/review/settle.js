@@ -8,7 +8,7 @@ import { closeAssignment, latestDispatchAssignment } from '../../../../assignmen
 import { memberDisplayName } from '../../../../members/labels.js'
 import { relayAfterVerdict } from '../../delivery/relay.js'
 import { reviewStateOf } from '../verifiers.js'
-import { ASSIGNMENT_STATUS, ROOM_STATE } from '../../../../../../shared/states.js'
+import { ROOM_STATE } from '../../../../../../shared/states.js'
 import { hasLaterWorkStage } from '../review-policy.js'
 import { stopForReworkBudget } from './rework-budget.js'
 import { rememberAcceptanceChecks } from '../suite.js'
