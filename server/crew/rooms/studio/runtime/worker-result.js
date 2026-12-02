@@ -162,7 +162,13 @@ export const captureWorkerResult = async (deps) => {
           },
         })
         if (assignment !== null) {
-          transitionAssignment(store, assignment.id, 'reported', { turnId, evidenceIds: [stored.id], ...(candidate === null ? {} : { candidate }) })
+          transitionAssignment(store, assignment.id, 'reported', {
+            turnId,
+            evidenceIds: [stored.id],
+            ...(candidate === null ? {} : { candidate }),
+            // 交回成功就是新的一轮：补交回合如果再忘了 submit，值得再提醒一次。
+            flags: { ...(assignment.flags ?? {}), closureNudge: false },
+          })
           cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
         }
         writeTurn('evidence', {
@@ -205,7 +211,12 @@ export const captureWorkerResult = async (deps) => {
 
     const storedEvidence = store.appendMessage(roomId, evidence)
     if (assignment !== null) {
-      transitionAssignment(store, assignment.id, 'reported', { turnId, evidenceIds: [storedEvidence.id] })
+      transitionAssignment(store, assignment.id, 'reported', {
+        turnId,
+        evidenceIds: [storedEvidence.id],
+        // 交回成功就是新的一轮：补交回合如果再忘了 submit，值得再提醒一次。
+        flags: { ...(assignment.flags ?? {}), closureNudge: false },
+      })
       cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
       writeTurn('evidence', {
         evidenceIds: [storedEvidence.id],

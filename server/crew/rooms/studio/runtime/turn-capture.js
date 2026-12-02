@@ -285,7 +285,8 @@ export const createTurnCapture = ({
       if (
         stopReason === 'incomplete' &&
         assignment !== null &&
-        ['created', 'sent', 'working'].includes(assignment.status) &&
+        // reported 也要提醒：平台让执行官补交时，这一回合落在已经交回的交接上。
+        ['created', 'sent', 'working', 'reported'].includes(assignment.status) &&
         assignment.flags?.closureNudge !== true &&
         typeof sendToMember === 'function'
       ) {
@@ -414,6 +415,18 @@ export const createTurnCapture = ({
         // 重启后基座会重放这一回合；带上 turnId，seed 认得它已经处理过。
         meta: { kind: 'turn_stopped', turnId },
       })
+      // 补交回合落在已经交回的交接上：交付本身还在，但这一步已经没人推了。
+      // 标成 stalled，房间才会亮出重做卡；不要把已经交回的交付判死。
+      if (
+        assignment !== null &&
+        assignment.status === 'reported' &&
+        ['dispatch', 'rework', 'retry'].includes(assignment.reason)
+      ) {
+        updateAssignment(store, assignment.id, {
+          flags: { ...(assignment.flags ?? {}), stalled: true },
+        })
+        cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
+      }
       // 验收员没跑完：这一拍复核当场作废，不让房间空等下一次超时。
       // 只报“谁、怎么停的”；收据由复核轮次在收口时统一交一张。
       review.fail?.({
