@@ -67,7 +67,7 @@ const child = spawn(
       LODGE_CODEX_BIN: fakeCodex,
       LODGE_CODEX_KEY_FILE: keyFile,
       LODGE_PI_BIN: fakePi,
-      LODGE_SANDBOX: 'on',
+      LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off',
     },
   },
 )

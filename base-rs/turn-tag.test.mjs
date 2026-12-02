@@ -26,7 +26,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 const child = spawn(bin, ['--port', String(port), '--db', join(dataDir, 'base.db')], {
   stdio: ['ignore', 'inherit', 'inherit'],
-  env: { ...process.env, LODGE_PI_BIN: fakePi, LODGE_SANDBOX: 'on' },
+  env: { ...process.env, LODGE_PI_BIN: fakePi, LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off' },
 })
 
 const waitFor = async (check, label, tries = 200) => {

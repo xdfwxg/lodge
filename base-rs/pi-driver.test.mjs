@@ -44,7 +44,7 @@ const child = spawn(
     env: {
       ...process.env,
       LODGE_PI_BIN: fakePi,
-      LODGE_SANDBOX: 'on',
+      LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off',
     },
   },
 )
@@ -351,58 +351,63 @@ try {
     settings: { cwd: siblingDir, lease: { tools: { native: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, cwdBot.id, siblingBot.id] })
-  await client.sendGroupMessage(group.id, `读兄弟:${join(siblingDir, 'secret.txt')}`, { mentions: [cwdBot.id] })
-  await waitFor(
-    () => events.some(event => event.type === 'message'
-      && String(event.message?.text ?? '').startsWith('sibling:denied')),
-    'a sibling worktree is unreadable inside the sandbox',
-  )
-  // 沙箱：pi 和它的子进程只能写自己的副本和临时目录，往真实的 HOME 写要被拒。
-  // 严格档里 HOME 是一次性目录（可写是设计），所以探针点名真实路径，才是这道边界。
-  await client.sendGroupMessage(group.id, `沙箱:${process.env.HOME}`)
-  await waitFor(
-    () => events.some(event => event.type === 'message'
-      && String(event.message?.text ?? '').startsWith('sandbox:denied')),
-    'sandbox blocks writes outside the worktree',
-  )
+  // 读隔离与写边界由平台沙箱提供；别的平台没有后端，不自检失败也不假装测过。
+  if (process.platform === 'darwin') {
+    await client.sendGroupMessage(group.id, `读兄弟:${join(siblingDir, 'secret.txt')}`, { mentions: [cwdBot.id] })
+    await waitFor(
+      () => events.some(event => event.type === 'message'
+        && String(event.message?.text ?? '').startsWith('sibling:denied')),
+      'a sibling worktree is unreadable inside the sandbox',
+    )
+    // 沙箱：pi 和它的子进程只能写自己的副本和临时目录，往真实的 HOME 写要被拒。
+    // 严格档里 HOME 是一次性目录（可写是设计），所以探针点名真实路径，才是这道边界。
+    await client.sendGroupMessage(group.id, `沙箱:${process.env.HOME}`)
+    await waitFor(
+      () => events.some(event => event.type === 'message'
+        && String(event.message?.text ?? '').startsWith('sandbox:denied')),
+      'sandbox blocks writes outside the worktree',
+    )
+  }
 
   // 出网：沙箱只放行基座代理。带回合身份的 curl 会先收到一张 egress 卡（测试替人拒绝）；
   // 没有卡时静态白名单也会拒绝。两条路径的产物都是「主机没有连上」。
-  const beforeEgress = events.length
-  const answeredEgress = new Set()
-  const egressCards = async () => (await client.threadMessages(group.threadId)).messages
-    .filter(message => message.kind === 'question' && message.card?.tool === 'egress')
-  const denyPendingEgress = async () => {
-    for (const card of await egressCards()) {
-      if (answeredEgress.has(card.card.requestId)) continue
-      answeredEgress.add(card.card.requestId)
-      await engine.answerCard({
-        sessionRef: group.threadId,
-        requestId: card.card.requestId,
-        behavior: 'deny',
-      })
+  if (process.platform === 'darwin') {
+    const beforeEgress = events.length
+    const answeredEgress = new Set()
+    const egressCards = async () => (await client.threadMessages(group.threadId)).messages
+      .filter(message => message.kind === 'question' && message.card?.tool === 'egress')
+    const denyPendingEgress = async () => {
+      for (const card of await egressCards()) {
+        if (answeredEgress.has(card.card.requestId)) continue
+        answeredEgress.add(card.card.requestId)
+        await engine.answerCard({
+          sessionRef: group.threadId,
+          requestId: card.card.requestId,
+          behavior: 'deny',
+        })
+      }
     }
-  }
-  await client.sendGroupMessage(group.id, '出网')
-  await waitFor(async () => {
-    await denyPendingEgress()
-    return events.slice(beforeEgress).some(event => event.type === 'message'
-      && String(event.message?.text ?? '').startsWith('egress:denied'))
-  }, 'a denied host is not connected', 100)
+    await client.sendGroupMessage(group.id, '出网')
+    await waitFor(async () => {
+      await denyPendingEgress()
+      return events.slice(beforeEgress).some(event => event.type === 'message'
+        && String(event.message?.text ?? '').startsWith('egress:denied'))
+    }, 'a denied host is not connected', 100)
 
-  // 回环不是后门：平台自己的端口不能被成员经代理或直连碰到。
-  await client.sendGroupMessage(group.id, `回环:${port}`)
-  await waitFor(
-    () => events.some(event => event.type === 'message'
-      && String(event.message?.text ?? '').startsWith('loopback:')),
-    'loopback probe reports',
-  )
-  assert.equal(
-    events.some(event => event.type === 'message'
-      && String(event.message?.text ?? '') === 'loopback:leaked'),
-    false,
-    'a member cannot reach the platform control plane over loopback',
-  )
+    // 回环不是后门：平台自己的端口不能被成员经代理或直连碰到。
+    await client.sendGroupMessage(group.id, `回环:${port}`)
+    await waitFor(
+      () => events.some(event => event.type === 'message'
+        && String(event.message?.text ?? '').startsWith('loopback:')),
+      'loopback probe reports',
+    )
+    assert.equal(
+      events.some(event => event.type === 'message'
+        && String(event.message?.text ?? '') === 'loopback:leaked'),
+      false,
+      'a member cannot reach the platform control plane over loopback',
+    )
+  }
 
   // 进程数：声明 4，fork 出 10 个就整组停掉，终态写清原因。
   const processBot = (await client.createBot({
