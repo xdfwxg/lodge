@@ -231,10 +231,7 @@ export const consumeVerdict = async ({
     .filter(item => item.reason === 'review' && item.toMemberId === pending.verifier)
     .at(-1)
   if (reviewAssignment !== undefined) {
-    closeAssignment(store, reviewAssignment.id, pass ? 'passed' : 'rejected', {
-      turnId,
-      verdictIds: [...(reviewAssignment.verdictIds ?? []), verdictMessage.id],
-    })
+    closeAssignment(store, reviewAssignment.id, pass ? 'passed' : 'rejected', { turnId })
   }
   if (pass) round.passed = (round.passed ?? 0) + 1
   else round.rejects = (round.rejects ?? 0) + 1

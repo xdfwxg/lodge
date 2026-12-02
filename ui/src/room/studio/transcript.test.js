@@ -298,7 +298,7 @@ test('tool calls sit in the timeline as one folded row per run', async () => {
     name: '过程',
     goal: '把事做完',
     state: 'active',
-    assignments: [{ id: 'a1', status: 'working', toMemberId: 'worker' }],
+    assignments: [{ id: 'a1', toMemberId: 'worker' }],
     stages: [{ index: 0, title: '实现', kind: 'deliverable', state: 'active' }],
     messages: [
       { id: 'c1', kind: 'chat', authorId: 'worker', text: '我先看看。', ts: Date.now() - 10_000, seq: 1 },
@@ -324,7 +324,7 @@ test('a longer run folds into commands, files and a diff summary', async () => {
     name: '过程',
     goal: '把事做完',
     state: 'active',
-    assignments: [{ id: 'a1', status: 'working', toMemberId: 'worker' }],
+    assignments: [{ id: 'a1', toMemberId: 'worker' }],
     stages: [{ index: 0, title: '实现', kind: 'deliverable', state: 'active' }],
     messages: [
       { id: 't1', kind: 'activity', authorId: 'worker', text: 'Bash', ts: Date.now() - 9_000, seq: 1, meta: { ok: true, action: 'exec', detail: 'npm test' } },

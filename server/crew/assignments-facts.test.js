@@ -48,7 +48,7 @@ test('closing is set-once and rejects later facts', () => {
   recordFact(store, assignment.id, { submittedAt: 2000 })
   const closed = recordFact(store, assignment.id, { closedAt: 3000, closeReason: 'passed' })
   assert.equal(closed.closeReason, 'passed')
-  assert.equal(closed.finishedAt, 3000)
+  assert.equal(closed.closedAt, 3000)
 
   assert.equal(recordFact(store, assignment.id, { closedAt: 4000, closeReason: 'rejected' }), null)
   assert.equal(recordFact(store, assignment.id, { submittedAt: 5000 }), null)
@@ -64,7 +64,7 @@ test('a delivery failure is not a close; resending returns it to sent', () => {
   recordFact(store, assignment.id, { sentAt: 2000 })
   assert.equal(store.readAssignment(assignment.id).sentAt, 2000)
   assert.equal(store.readAssignment(assignment.id).deliveryFailedAt, 1000)
-  assert.equal(store.readAssignment(assignment.id).finishedAt, null)
+  assert.equal(store.readAssignment(assignment.id).closedAt, null)
 })
 
 test('the semantic write helpers record the same facts', () => {
@@ -77,7 +77,7 @@ test('the semantic write helpers record the same facts', () => {
   assert.equal(store.readAssignment(assignment.id).turnId, 't-1')
   assert.equal(typeof store.readAssignment(assignment.id).submittedAt, 'number')
 
-  closeAssignment(store, assignment.id, 'passed', { verdictIds: ['v-1'] })
+  closeAssignment(store, assignment.id, 'passed')
   assert.equal(store.readAssignment(assignment.id).closeReason, 'passed')
   assert.equal(typeof store.readAssignment(assignment.id).closedAt, 'number')
 })

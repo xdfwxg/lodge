@@ -76,8 +76,7 @@ test('rework records the human objection and re-dispatches the active stage', as
   const ctx = setup(room())
   ctx.store.writeAssignment({
     id: 'as-work', roomId: 'room-1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch',
-    brief: {}, status: 'reported', context: {}, flags: {},
-  })
+    brief: {}, context: {}, })
   const result = await ctx.stages.rework(ctx.room(), { stage: 0, note: '方向不对' })
   assert.equal(result.ok, true)
   const rework = [...ctx.messages].reverse().find(message => message.kind === 'rework')
@@ -114,12 +113,10 @@ test('rewinding to an earlier step reopens it and resets everything after it', a
   }))
   ctx.store.writeAssignment({
     id: 'as-old', roomId: 'room-1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch',
-    brief: {}, status: 'sent', context: {}, flags: {},
-  })
+    brief: {}, context: {}, })
   ctx.store.writeAssignment({
     id: 'as-next', roomId: 'room-1', stageIndex: 1, toMemberId: 'worker', reason: 'dispatch',
-    brief: {}, status: 'sent', context: {}, flags: {},
-  })
+    brief: {}, context: {}, })
   const result = await ctx.stages.rewind(ctx.room(), { stage: 0, note: '目标理解错了，回到第一步' })
   assert.equal(result.ok, true)
   assert.deepEqual(ctx.room().stages.map(stage => stage.state), ['active', 'pending', 'pending'])
@@ -185,8 +182,7 @@ test('accepting the last work stage also confirms the system conclusion', () => 
   ctx.messages.push({ id: 'v-1', seq: 2, kind: 'verdict', authorId: 'verifier', meta: { stage: 0, pass: true, evidenceId: 'e-1' } })
   ctx.store.writeAssignment({
     id: 'as-work', roomId: 'room-1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch',
-    brief: {}, status: 'reported', context: {}, flags: {},
-  })
+    brief: {}, context: {}, })
   const result = ctx.stages.accept(ctx.room(), { stage: 0 })
   assert.equal(result.ok, true)
   assert.equal(ctx.store.readAssignment('as-work').closeReason, 'passed')

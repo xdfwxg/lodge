@@ -128,8 +128,7 @@ test('the review request goes to every verifier and all PASS ends the round', as
   })
   store.writeAssignment({
     id: 'as-work', roomId: 'room-1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch',
-    brief: {}, status: 'reported', context: {}, flags: {},
-  })
+    brief: {}, context: {}, })
   const sent = []
   const turns = createLiveTurns({
     store,

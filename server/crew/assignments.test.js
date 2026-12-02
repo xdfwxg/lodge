@@ -89,7 +89,7 @@ test('a late turn stays with the assignment that was active when it started', ()
   const { store } = makeStore(room)
   store.writeAssignment({
     id: 'as-old', roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker',
-    reason: 'dispatch', turnId: 't-old', sentAt: 100, submittedAt: 200, finishedAt: 200,
+    reason: 'dispatch', turnId: 't-old', sentAt: 100, submittedAt: 200,
     createdAt: 1, context: {},
   })
   store.writeAssignment({

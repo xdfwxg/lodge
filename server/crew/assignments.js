@@ -74,11 +74,8 @@ export const createAssignment = ({
     reason,
     attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : nextAttempt(store, roomId, stageIndex, toMemberId),
     brief,
-    sendId: null,
-    messageId: null,
     turnId: null,
     evidenceIds: Array.isArray(evidenceIds) ? evidenceIds : [],
-    verdictIds: [],
     candidate: null,
     resultText: '',
     parentAssignmentId,
@@ -90,7 +87,6 @@ export const createAssignment = ({
     closedAt: null,
     closeReason: null,
     deliveryFailedAt: null,
-    finishedAt: null,
     updatedAt: at,
   })
 }
@@ -113,7 +109,7 @@ export const assignmentForTurn = (store, roomId, stageIndex, memberId, turnId, s
   if (Number.isFinite(startedAt)) {
     const active = list
       .filter(item => Number.isFinite(item.sentAt) && item.sentAt <= startedAt)
-      .filter(item => !Number.isFinite(item.finishedAt) || startedAt <= item.finishedAt)
+      .filter(item => !Number.isFinite(item.closedAt) || startedAt <= item.closedAt)
       .sort((a, b) => (b.sentAt ?? 0) - (a.sentAt ?? 0))
     if (active.length > 0) return active[0]
   }
@@ -146,9 +142,6 @@ const applyFact = (assignment, fact = {}) => {
   if (fact.sentAt !== undefined) {
     if (assignment.closedAt) return false
     if (!assignment.sentAt) assignment.sentAt = fact.sentAt
-    // 重发成功就是重新开始等这一拍：上次的送达失败和收口时间不再成立。
-    assignment.finishedAt = null
-    assignment.deliveryFailed = false
   }
   if (fact.deliveryFailedAt !== undefined) {
     if (!assignment.deliveryFailedAt) assignment.deliveryFailedAt = fact.deliveryFailedAt
@@ -159,17 +152,9 @@ const applyFact = (assignment, fact = {}) => {
     assignment.lease = null
   }
   if (fact.closedAt !== undefined) {
-    if (assignment.closedAt) {
-      // 旧的 rejected → failed 只是给关闭原因改名，不重开这一拍。
-      if (assignment.closeReason === 'rejected' && fact.closeReason === 'failed') {
-        assignment.closeReason = 'failed'
-        return true
-      }
-      return assignment.closedAt === fact.closedAt
-    }
+    if (assignment.closedAt) return assignment.closedAt === fact.closedAt
     assignment.closedAt = fact.closedAt
     assignment.closeReason = fact.closeReason ?? 'failed'
-    assignment.finishedAt = fact.closedAt
     assignment.lease = null
   }
   return true
@@ -193,7 +178,6 @@ const emitAssignmentEvent = (store, updated, event, extra = {}) => {
       ...(updated.toMemberId === undefined ? {} : { memberId: updated.toMemberId }),
       ...(updated.reason === undefined ? {} : { reason: updated.reason }),
       ...(updated.turnId === undefined ? {} : { turnId: updated.turnId }),
-      ...(updated.messageId === undefined ? {} : { messageId: updated.messageId }),
       ...extra,
     })
   } catch (error) {
@@ -220,7 +204,7 @@ export const recordFact = (store, id, fact = {}, patch = {}) => {
 export const markSent = (store, id, patch = {}) => recordFact(store, id, { sentAt: patch.sentAt ?? now() }, patch)
 export const markSubmitted = (store, id, patch = {}) => recordFact(store, id, { submittedAt: now() }, patch)
 export const markDeliveryFailed = (store, id, patch = {}) => (
-  recordFact(store, id, { deliveryFailedAt: now() }, { ...patch, deliveryFailed: true })
+  recordFact(store, id, { deliveryFailedAt: now() }, patch)
 )
 export const closeAssignment = (store, id, closeReason, patch = {}) => (
   recordFact(store, id, { closedAt: now(), closeReason }, patch)

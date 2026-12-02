@@ -253,9 +253,7 @@ test('resume wakes only the assignments that have not reported', async () => {
       toMemberId: worker,
       reason: 'dispatch',
       brief: {},
-      status: 'sent',
       context: { parallel: true },
-      flags: {},
       createdAt: 1,
       updatedAt: 1,
     })
@@ -371,7 +369,7 @@ test('a worker turn the driver stopped is dispatched once more before asking the
   })
   store.writeAssignment({
     id: 'a1', roomId: 'room-1', stageIndex: 0, toMemberId: 'worker', fromMemberId: 'planner',
-    reason: 'dispatch', status: 'sent', sentAt: 1,
+    reason: 'dispatch', sentAt: 1,
   })
   const turns = createLiveTurns({
     store,

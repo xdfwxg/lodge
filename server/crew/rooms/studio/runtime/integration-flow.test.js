@@ -180,10 +180,8 @@ test('the integrator settles the last worker and turns queue failures into room 
       toMemberId: worker,
       reason: 'dispatch',
       brief: {},
-      status: 'reported',
       submittedAt: 1,
       context: { base: 'base' },
-      flags: {},
       createdAt: 1,
       updatedAt: 1,
     })
@@ -269,12 +267,10 @@ test('retrying one branch revives the cancelled sibling on the same stage', asyn
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-a', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'failed', closedAt: 1, closeReason: 'failed', context: { parallel: true }, flags: {},
-  })
+    brief: {},  closedAt: 1, closeReason: 'failed', context: { parallel: true }, })
   store.writeAssignment({
     id: 'as-b', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor-2', reason: 'dispatch',
-    brief: {}, status: 'cancelled', closedAt: 1, closeReason: 'cancelled', context: { parallel: true }, flags: {},
-  })
+    brief: {},  closedAt: 1, closeReason: 'cancelled', context: { parallel: true }, })
   const prompts = []
   const sendToMember = async (memberId, prompt, options = {}) => {
     prompts.push({ memberId, prompt, options })

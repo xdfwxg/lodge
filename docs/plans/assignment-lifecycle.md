@@ -166,7 +166,7 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 
 ### 阶段 2：B+ 事实行（已完成 2026-12-02）
 
-**已完成（2026-12-02）**：assignment 只记事实（`sentAt/submittedAt/closedAt/closeReason/deliveryFailedAt/integratedAt/timedOutAt/stalledAt/resumedAt/nudgedAt`）；`status` 列、payload 字段、枚举、状态机和粘性 flag 全部删除；写点改走 `markSent/markSubmitted/markDeliveryFailed/closeAssignment`；事件与 replay 按事实命名；`presentRoom` 发布 `room.workState`；`SCHEMA_VERSION = 9`，旧库直接要求 `data:reset`。`npm test` 2,236 条通过。
+**已完成（2026-12-02）**：assignment 只记事实（`sentAt/submittedAt/closedAt/closeReason/deliveryFailedAt/integratedAt/timedOutAt/stalledAt/resumedAt/nudgedAt`）；`status` 列、payload 字段、枚举、状态机和粘性 flag 全部删除；写点改走 `markSent/markSubmitted/markDeliveryFailed/closeAssignment`；事件与 replay 按事实命名；`presentRoom` 发布 `room.workState`；`SCHEMA_VERSION = 9`，旧库直接要求 `data:reset`。旧方案没有留兼容：`deliveryFailed` 布尔、`finishedAt`、`sendId`/`messageId`/`verdictIds` 死字段、`rejected → failed` 改名 shim 全部删除，测试夹具里的 `status`/`flags` 一并清掉。`npm test` 2,239 条通过；knip 干净。
 
 **已完成（2026-12-02）**：`stop.js` 的“有没有人动、丢没丢、复核开没开始、算不算停住”全部改读 `workState`；它只保留把投影翻译成停因文案（决策/问题/超时/合并/并行）的那一层。
 
@@ -184,6 +184,8 @@ workStateOf({ stage, obligations, turns, humanFacts, now }) → { stage, phase, 
 - 数据重置：`SCHEMA_VERSION` 加一，旧数据 `npm run data:reset`，不留 shim。
 
 **退出条件**：所有状态字面量生产读者迁完；`stop.js`、`resume.js`、`members/remove`、UI 读投影；定向测试全绿（全量门禁留到全部阶段完成后）；真实房间 `verify-catch` 走到补交并收口。
+
+**真实验证（2026-12-02）**：`eval:rooms --case verify-catch` 通过（PASS，280.8s，rework 0）。这一次执行官第一版就满足目标规则，补交路径没有被真实触发；补交本身仍由单测覆盖，真实触发留到下一次失败返工的房间。
 
 ### 阶段 3：回合中心（进行中）
 

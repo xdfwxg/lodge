@@ -89,7 +89,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     }
     // 只有“送达失败”的那条能重开；工作失败（超时、没产出、退回）是另一拍。
     const deliveryRetry = existing !== null &&
-      existing.deliveryFailed === true &&
+      existing.deliveryFailedAt != null &&
       existing.closedAt == null &&
       existing.sentAt == null
     const created = existing === null || (closeReasonOf(existing) === 'failed' && !deliveryRetry)
@@ -142,12 +142,9 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
       })
     }
     const sentPatch = () => ({
-      sendId: assignment.id,
       sentAt: Date.now(),
       lease: leaseOf(),
-      finishedAt: null,
       resultText: '',
-      deliveryFailed: false,
       turnId: null,
     })
     try {

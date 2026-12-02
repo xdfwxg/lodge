@@ -74,7 +74,7 @@ test('a handoff writes an assignment, wakes the member and writes no room messag
   assert.equal(ctx.sent[0].text, '阶段 1「实现」已确认。验收命令：npm test。')
   assert.equal(ctx.sent[0].options.intent, 'handoff')
   assert.equal(ctx.sent[0].options.from, 'lead')
-  assert.equal(ctx.sent[0].options.sendId, sent.sendId)
+  assert.equal(ctx.sent[0].options.sendId, sent.id)
   assert.match(ctx.sent[0].options.sendId, /^a-[a-f0-9]{32}$/)
   assert.equal(ctx.messages.length, 0)
   assert.equal(ctx.store.readAssignment(sent.id).brief.done[0], '测试通过')
@@ -145,8 +145,9 @@ test('a retry after a transport failure reopens the same assignment', async () =
   assert.equal(sent.parentAssignmentId, null)
   assert.equal(typeof sent.sentAt, 'number')
   assert.equal(sent.resultText, '')
-  assert.equal(sent.deliveryFailed, false)
-  assert.equal(ctx.store.readAssignment(failed.id).finishedAt, null)
+  // 送达失败是历史事实，重发成功不抹掉它；closedAt 仍然没有。
+  assert.equal(ctx.store.readAssignment(failed.id).deliveryFailedAt, failed.deliveryFailedAt)
+  assert.equal(ctx.store.readAssignment(failed.id).closedAt, null)
   assert.equal(ctx.store.readAssignment(failed.id).brief.prompt, '重试时的新提示')
   assert.deepEqual(ctx.events.map(event => event.type), [
     'assignment.created', 'assignment.delivery_failed', 'assignment.sent',
@@ -172,7 +173,7 @@ test('a work failure re-dispatches as a new beat, not a delivery retry', async (
   assert.equal(rows.length, 2)
   assert.notEqual(second.id, first.id)
   assert.equal(second.parentAssignmentId, first.id)
-  assert.equal(second.deliveryFailed, false)
+  assert.equal(second.deliveryFailedAt, null)
 })
 
 test('a delivered assignment is not woken twice', async () => {

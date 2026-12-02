@@ -95,7 +95,7 @@ test('a finished turn hides the stop square even when activity is still recent',
   const record = room({
     busyMembers: [],
     turnQueue: [],
-    assignments: [{ status: 'reported', submittedAt: 1, toMemberId: 'executor' }],
+    assignments: [{ submittedAt: 1, toMemberId: 'executor' }],
     messages: [{ kind: 'activity', authorId: 'executor', ts: Date.now() }],
   })
   assert.equal(turnRunning(record), false)
@@ -103,8 +103,8 @@ test('a finished turn hides the stop square even when activity is still recent',
 
 test('an open handoff keeps the stop square even when the base reports nobody working', async () => {
   const { turnRunning } = await load()
-  assert.equal(turnRunning(room({ busyMembers: [], assignments: [{ status: 'working', sentAt: 1, toMemberId: 'executor' }] })), true)
-  assert.equal(turnRunning(room({ busyMembers: [], assignments: [{ status: 'sent', sentAt: 1, toMemberId: 'executor' }] })), true)
+  assert.equal(turnRunning(room({ busyMembers: [], assignments: [{ sentAt: 1, toMemberId: 'executor' }] })), true)
+  assert.equal(turnRunning(room({ busyMembers: [], assignments: [{ sentAt: 1, toMemberId: 'executor' }] })), true)
 })
 
 test('a room whose runtime dropped is not "running": no stop square when nothing can be stopped', async () => {
