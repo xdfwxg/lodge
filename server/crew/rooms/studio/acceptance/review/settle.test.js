@@ -102,9 +102,8 @@ test('the same check failing the same way twice goes to the person, not a third 
   assert.equal(current.blocked?.reason, 'check-stuck')
 })
 
-// 完成关：让房间完成的那一票，如果这一轮没有一位有实测记录的验收员，
-// 平台不自动收口，把结果停下来等人看过。
-const settlePass = ({ room: current, advisory = false }) => {
+// 验收通过就交付：不再有“验收员没测过，所以停下来等人签收”的完成关。
+const settlePass = ({ room: current }) => {
   const store = fakeStore(current)
   store.messages.push({ id: 'e1', seq: 1, kind: 'evidence', meta: { stage: 0, kind: 'result', proof: { status: 'verified', exit: 0, weak: false } } })
   store.messages.push({
@@ -112,7 +111,7 @@ const settlePass = ({ room: current, advisory = false }) => {
     seq: 2,
     kind: 'verdict',
     authorId: 'verifier',
-    meta: { stage: 0, pass: true, evidenceId: 'e1', ...(advisory ? { advisory: true } : {}) },
+    meta: { stage: 0, pass: true, evidenceId: 'e1' },
   })
   const calls = []
   settleReview({
@@ -130,44 +129,32 @@ const settlePass = ({ room: current, advisory = false }) => {
     reviewAssignment: undefined,
     advanceStage: async () => { calls.push('advance'); return { ok: true } },
     handoffTrigger: async () => null,
-    emit: (type, value) => calls.push(['emit', type, value]),
   })
   return { store, calls }
 }
 
-test('the last vote with no qualified verifier waits for the person instead of completing', () => {
-  const { store, calls } = settlePass({ room: room(), advisory: true })
-  assert.equal(calls.includes('advance'), false)
-  assert.equal(store.current.pendingSignoff?.stage, 0)
-  assert.ok(calls.some(item => Array.isArray(item) && item[0] === 'emit'))
-})
-
-test('a qualified verifier still completes the last step without asking', () => {
-  const { store, calls } = settlePass({ room: room(), advisory: false })
+test('the closing vote delivers without asking anyone to sign off', () => {
+  // 验收通过就是完成；平台不因为验收员“没测过”停下来等人点一次。
+  const { store, calls } = settlePass({ room: room() })
   assert.equal(calls.includes('advance'), true)
   assert.equal(store.current.pendingSignoff, undefined)
 })
 
-test('an intermediate advisory pass still advances without asking', () => {
+test('an intermediate pass still advances without asking', () => {
   const current = room({
     stages: [
       { title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'a' },
       { title: 'next', kind: 'deliverable', state: 'pending', deliverable: 'b' },
     ],
   })
-  const { store, calls } = settlePass({ room: current, advisory: true })
+  const { store, calls } = settlePass({ room: current })
   assert.equal(calls.includes('advance'), true)
   assert.equal(store.current.pendingSignoff, undefined)
 })
 
-test('a high-risk closing vote without independent review waits for the person', () => {
-  const { store, calls } = settlePass({ room: room({ highRisk: true, independence: 'none' }), advisory: false })
-  assert.equal(calls.includes('advance'), false)
-  assert.equal(store.current.pendingSignoff?.reason, 'independence')
-})
-
-test('a high-risk closing vote with independent review still completes', () => {
-  const { store, calls } = settlePass({ room: room({ highRisk: true, independence: 'vendor' }), advisory: false })
+test('a high-risk closing vote does not wait for the bodies to differ', () => {
+  // 独立与否是交付卡上的事实，不是收尾条件。
+  const { store, calls } = settlePass({ room: room({ highRisk: true, independence: 'none' }) })
   assert.equal(calls.includes('advance'), true)
   assert.equal(store.current.pendingSignoff, undefined)
 })

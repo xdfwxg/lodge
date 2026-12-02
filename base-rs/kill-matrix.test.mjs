@@ -17,7 +17,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 const launch = () => spawn(bin, ['--port', String(port), '--db', join(dataDir, 'base.db')], {
   stdio: ['ignore', 'inherit', 'inherit'],
-  env: { ...process.env, LODGE_PI_BIN: fakePi, LODGE_SANDBOX: 'on' },
+  env: { ...process.env, LODGE_PI_BIN: fakePi, LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off' },
 })
 let child = launch()
 
@@ -89,10 +89,12 @@ try {
   await waitFor(async () => {
     try { return (await fetch(`${baseUrl}/api/health`)).ok } catch { return false }
   }, 'health')
-  const created = await client.createBot({ name: '被杀的成员', modelSelection: { instanceId: 'pi', model: '' }, settings: { soul: '你是执行官' } })
+  const created = await client.createBot({ name: '被杀的成员', engine: 'pi', settings: { soul: '你是执行官' } })
   const group = await client.createGroup({ name: '杀进程', memberIds: [created.bot.id] })
 
   const killPoint = async (text, delayMs) => {
+    const thread = group.group?.threadId ?? group.threadId ?? created.bot.threadId
+    const beforeDigests = (await client.threadMessages(thread, 50)).messages.filter(message => message.kind === 'digest').length
     await client.sendGroupMessage(group.group.id, text)
     await sleep(delayMs)
     const pids = fakePids()
@@ -101,8 +103,8 @@ try {
       try { process.kill(pid, 'SIGKILL') } catch {}
     }
     await waitFor(async () => {
-      const messages = await client.threadMessages(group.group.threadId ?? created.bot.threadId, 50)
-      return messages.messages.some(message => message.kind === 'digest')
+      const messages = await client.threadMessages(thread, 50)
+      return messages.messages.filter(message => message.kind === 'digest').length > beforeDigests
     }, `${text}: a terminal digest`)
     const messages = await client.threadMessages(group.group.threadId ?? created.bot.threadId, 50)
     const digest = messages.messages.filter(message => message.kind === 'digest').at(-1)

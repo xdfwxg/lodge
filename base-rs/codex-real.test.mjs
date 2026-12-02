@@ -59,6 +59,16 @@ const child = spawn(
 )
 let skipReason = ''
 
+// 真实 codex 启动时会连 chatgpt.com / api.github.com；出口代理把非模型主机问成人卡。
+// 无人值守的探针里由测试当那个人：一律拒绝外部主机，codex 自己继续跑。
+const denyEgressCards = async (client, threadId, messages) => {
+  for (const message of messages) {
+    const requestId = message.card?.requestId
+    if (requestId) await client.respondToCard(threadId, requestId, 'deny').catch(() => {})
+  }
+}
+
+
 try {
   const ready = await waitFor(async () => {
     try {
@@ -83,7 +93,7 @@ try {
       console.log(`codex real: ${codex.version ?? 'version unknown'}（${codex.models?.default ?? 'deepseek-chat'}）`)
       const bot = (await client.createBot({
         name: '真实 codex',
-        modelSelection: { instanceId: 'codex', model: codex.models?.default ?? 'deepseek-chat' },
+        engine: 'codex',
         settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
       })).bot
       const group = (await client.createGroup({ name: '真实 codex 房', memberIds: [bot.id] })).group
@@ -101,6 +111,7 @@ try {
       // 真实模型可能慢：最多等 180 秒，拿到 digest 就停。
       for (let i = 0; i < 1800; i += 1) {
         const messages = (await client.threadMessages(group.threadId)).messages.slice(before)
+        await denyEgressCards(client, group.threadId, messages)
         const digest = messages.find(message => message.kind === 'digest')
         if (digest) {
           terminal = {
@@ -129,7 +140,7 @@ try {
         const workDir = mkdtempSync(join(tmpdir(), 'lodge-codex-tools-'))
         const toolBot = (await client.createBot({
           name: '真实 codex 工具成员',
-          modelSelection: { instanceId: 'codex', model: codex.models?.default ?? 'deepseek-chat' },
+          engine: 'codex',
           settings: {
             lease: {
               scope: { read: [], write: [], exec: false, network: [] },
@@ -151,6 +162,7 @@ try {
         let toolTerminal = null
         for (let i = 0; i < 2400; i += 1) {
           const messages = (await client.threadMessages(toolGroup.threadId)).messages.slice(toolBefore)
+          await denyEgressCards(client, toolGroup.threadId, messages)
           const digest = messages.find(message => message.kind === 'digest')
           if (digest) { toolTerminal = { digest, messages }; break }
           await sleep(100)

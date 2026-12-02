@@ -3,20 +3,20 @@ import { createBodyFactory } from '../body.js'
 import { bodyChangeBlocker } from '../body-change.js'
 import { independenceOf } from '../independence.js'
 import { APPROVAL_STATE } from '../../../shared/states.js'
+import { isClosedAssignment } from '../assignments.js'
 import { roomModeOfRoom } from '../rooms/kinds.js'
 
 const without = (map, id) => Object.fromEntries(Object.entries(map ?? {}).filter(([key]) => key !== id))
-const ACTIVE_ASSIGNMENT = new Set(['sent', 'working', 'reported'])
 
 // 移除 Bot 就是移除房间里的这条成员记录；身体退役、工位撤掉，历史留在房间里。
 export const createMemberRemove = ({ store, engine, emit, detachMember, workspace }) => {
   const bodies = createBodyFactory({ engine })
-  const remove = async (room, body = {}) => {
+  const remove = async (room, body = {}, options = {}) => {
     const memberId = typeof body.memberId === 'string' ? body.memberId : ''
     if (roomModeOfRoom(room)?.supportsMemberRemove === false) return fail('invalid', '这间房的成员不能移除')
     const member = (room.members ?? []).find(item => item.id === memberId)
     if (member === undefined) return fail('invalid', '没有这个成员')
-    const blocked = bodyChangeBlocker(room, '移除成员')
+    const blocked = bodyChangeBlocker(room, '移除成员', options)
     if (blocked !== null) return fail('conflict', blocked)
     if ((room.approvals ?? []).some(item => item.state === APPROVAL_STATE.pending && item.memberId === memberId)) {
       return fail('conflict', '先处理掉待确认的操作，再移除。')
@@ -29,7 +29,8 @@ export const createMemberRemove = ({ store, engine, emit, detachMember, workspac
       ? store.readAssignments(room.id, { limit: 5000 })
       : []
     if (activeAssignments.some(assignment => (
-      ACTIVE_ASSIGNMENT.has(assignment.status) &&
+      !isClosedAssignment(assignment) &&
+      assignment.sentAt != null &&
       (assignment.toMemberId === memberId || assignment.fromMemberId === memberId)
     ))) {
       return fail('conflict', '先处理完没结束的交接，再移除。')

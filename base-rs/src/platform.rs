@@ -2,6 +2,7 @@
 //! 沙箱、驱动、发现和受限执行都从这里取路径、命令、进程和磁盘，不各写一套 cfg。
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// 用户目录：Unix 看 HOME，Windows 看 USERPROFILE（再退回 HOMEDRIVE+HOMEPATH）。
 pub fn home_dir() -> Option<PathBuf> {
@@ -20,6 +21,44 @@ pub fn home_dir() -> Option<PathBuf> {
     {
         std::env::var_os("HOME").map(PathBuf::from)
     }
+}
+
+/// 这台机器的系统版本（macOS 取 `sw_vers -buildVersion`，例如 24A335）；
+/// 读不到退回内核版本。进程内只读一次，复现包用它说明“在哪台机器上”。
+pub fn os_build() -> Option<String> {
+    static BUILD: OnceLock<Option<String>> = OnceLock::new();
+    BUILD
+        .get_or_init(|| {
+            #[cfg(target_os = "macos")]
+            {
+                let output = std::process::Command::new("/usr/bin/sw_vers")
+                    .arg("-buildVersion")
+                    .output()
+                    .ok()?;
+                let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if output.status.success() && !text.is_empty() {
+                    return Some(text);
+                }
+            }
+            kernel_release()
+        })
+        .clone()
+}
+
+#[cfg(unix)]
+fn kernel_release() -> Option<String> {
+    let mut buffer: libc::utsname = unsafe { std::mem::zeroed() };
+    if unsafe { libc::uname(&mut buffer) } != 0 {
+        return None;
+    }
+    let release = unsafe { std::ffi::CStr::from_ptr(buffer.release.as_ptr()) };
+    let text = release.to_string_lossy().trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+#[cfg(not(unix))]
+fn kernel_release() -> Option<String> {
+    None
 }
 
 /// PATH 之外的常见安装目录。只服务发现，不改 PATH。
@@ -114,6 +153,32 @@ pub fn split_roots(value: &str) -> Vec<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| !path.as_os_str().is_empty())
         .collect()
+}
+
+/// 启动方声明的可执行工作根：`LODGE_WORK_ROOTS`，加上系统临时目录
+/// （平台的一次性副本在那里）。基座不猜产品的目录。
+pub fn work_roots() -> Vec<PathBuf> {
+    // 原样和真实路径都收：Seatbelt 按打开时的路径匹配，`/tmp` 与 `/private/tmp` 是两份规则。
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for raw in split_roots(&std::env::var("LODGE_WORK_ROOTS").unwrap_or_default()) {
+        if !raw.is_dir() {
+            continue;
+        }
+        roots.push(raw.clone());
+        if let Ok(real) = std::fs::canonicalize(&raw) {
+            roots.push(real);
+        }
+    }
+    let temp = std::env::temp_dir();
+    if temp.is_dir() {
+        roots.push(temp.clone());
+        if let Ok(real) = std::fs::canonicalize(&temp) {
+            roots.push(real);
+        }
+    }
+    roots.sort();
+    roots.dedup();
+    roots
 }
 
 /// 工作目录是否在根下。Windows 路径大小写不敏感。

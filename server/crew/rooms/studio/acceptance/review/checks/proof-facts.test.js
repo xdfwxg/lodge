@@ -28,11 +28,6 @@ test('a proof that ran red is a hard rejection too', () => {
 })
 
 test('a weak proof does not send the executor into an unfixable rework loop', () => {
-  // 真房现场：第三步就是“交证明文件”，证明必然在改动前也绿；复核按退回处理，
-  // 执行官只能把同一份证明再交一遍，连退三次。
+  // 弱证明只在签收那一道门看；复核把它当退回会把执行官送进补不动的循环。
   assert.equal(call(pendingOf({ status: 'verified', weak: true })), null)
-})
-
-test('a proof stage never counts as weak in the first place', () => {
-  assert.equal(call(pendingOf({ status: 'verified', weak: true }, { proofIsDeliverable: true })), null)
 })

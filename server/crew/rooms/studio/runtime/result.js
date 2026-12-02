@@ -1,11 +1,15 @@
 import { evidenceView } from '../../../evidence.js'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { systemNotice } from '../../../notices.js'
 import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.js'
 import { verifierIds } from '../../../room-members.js'
+import { memberDisplayName } from '../../../members/labels.js'
+import { repoPathOf } from './turn-utils.js'
 import { workspaceOf } from './workspace.js'
 import { runProof } from '../delivery/proof-runner.js'
-import { addedFilesOf, allowedFilesFor, filesOutsidePackage, reservedFilesFor } from '../delivery/write-boundary.js'
+import { addedFilesOf, allowedFilesFor, filesOutsidePackage, grantsOf, reservedFilesFor, withGrants } from '../delivery/write-boundary.js'
+import { missingSubmittedFilesOf } from '../delivery/missing-files.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { PROOF_DIR, PROOF_FILE } from '../../../../../shared/proof.js'
 import { BLOCKED_REASON } from '../../../../../shared/states.js'
@@ -29,7 +33,11 @@ const changedSinceManifest = (before, current) => {
 // 单人和并行都用这一份——并行经理以前漏掉了这一步，两个执行官各自写出了整份交付。
 export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort, scope = [] }) => {
   if (repoPath === null || repoPath === undefined || repoPath === '') return null
-  const allowed = allowedFilesFor({ room, stage, memberId, root: repoPath, scope })
+  // 执行官在回合里当场申请过的文件，和包一样算数：放行只有一份，记在轮次上。
+  const allowed = withGrants(
+    allowedFilesFor({ room, stage, memberId, root: repoPath, scope }),
+    grantsOf({ room, stageIndex, memberId }),
+  )
   if (allowed === null) return null
   // 别的包认领的文件：辅助目录放行也不能碰，否则两个分支会在同一路径上撞车。
   const reserved = reservedFilesFor({ room, stage, memberId, root: repoPath, scope })
@@ -110,15 +118,8 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
   return null
 }
 
-export const createResultMarker = ({ store, roomId, review, markProgress, filePort }) => {
+export const createResultMarker = ({ store, roomId, review, markProgress, filePort, retryStage = null }) => {
   const seen = new Set()
-
-  // 结果必须从这个回合真正干活的成员副本里取，不能拿房间的集成目录顶替。
-  const repoPathOf = (room, memberId) => {
-    const memberPath = typeof memberId === 'string' ? room.worktrees?.[memberId] : null
-    if (typeof memberPath === 'string' && memberPath !== '') return memberPath
-    return typeof room.repoPath === 'string' && room.repoPath !== '' ? room.repoPath : null
-  }
 
   const collect = async (room, repoPath, stageIndex, candidate, head, baseline) => {
     if (repoPath === null) return { files: [], diff: '', status: '' }
@@ -146,7 +147,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     return { files, diff, status }
   }
 
-  const markResultReady = async (room, stageIndex, turnId, worked, resultText = '', memberId = '', grant = null, { scope = [] } = {}) => {
+  const markResultReady = async (room, stageIndex, turnId, worked, resultText = '', memberId = '', grant = null, { scope = [], egress = null } = {}) => {
     // 被写/读边界拦停的回合不算交付结果：平台没有接受它，也不能把它送去复核。
     if (room.blocked?.stage === stageIndex
       && (room.blocked.reason === 'boundary' || room.blocked.reason === 'read-boundary')) return
@@ -180,6 +181,14 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
       }
     } catch (error) {
       systemNotice({ store, roomId, text: '这一步的结果没能固定下来；待处理。', error })
+      // 结果没固定住就没有可复核的那一份：送审只会让验收员看到空副本，再白退一轮。
+      // 停在可读的原因上，等重试或退回；这一步不记录结果、也不发起复核。
+      store.updateRound?.(roomId, current => {
+        if (!Array.isArray(current.stages) || current.stages[stageIndex] === undefined) return null
+        current.blocked = { stage: stageIndex, reason: BLOCKED_REASON.unfixed, memberId, at: Date.now() }
+        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON.unfixed } }] }
+      })
+      return
     }
     let head = null
     if (repoPath !== null && typeof provider.head === 'function') {
@@ -194,6 +203,34 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     const acceptedRef = candidate ?? head
     const baseline = room.stageBases?.[stageIndex] ?? room.startHead ?? null
     const { files, diff, status } = await collect(room, repoPath, stageIndex, candidate, head, baseline)
+    const missingSubmittedFiles = missingSubmittedFilesOf({ submitted: worked?.files, checks: worked?.checks, files })
+    // 复现包要能核对“交回来的就是这份内容”：每个交付文件一个内容指纹。
+    // 读不到、太大或超过上限都要记下来，不能悄悄少一个——否则复现包假装自己齐全。
+    const outputs = []
+    const outputsSkipped = []
+    const OUTPUT_LIMIT = 200
+    const fileList = [...new Set(Array.isArray(files) ? files : [])]
+    const outputsOmitted = repoPath === null ? 0 : Math.max(0, fileList.length - OUTPUT_LIMIT)
+    if (repoPath !== null) {
+      for (const file of fileList.slice(0, OUTPUT_LIMIT)) {
+        let content
+        try {
+          content = filePort.read(join(repoPath, file))
+        } catch {
+          outputsSkipped.push({ path: file, reason: 'unreadable' })
+          continue
+        }
+        if (!Buffer.isBuffer(content) || content.length > 8 * 1024 * 1024) {
+          outputsSkipped.push({ path: file, reason: 'too-large' })
+          continue
+        }
+        outputs.push({ path: file, bytes: content.length, sha256: createHash('sha256').update(content).digest('hex') })
+      }
+    }
+    // 交回之后先由平台自己跑一遍证明：红了就不再往验收员那里送，直接把失败输出交回执行官。
+    // 这是从 Claude Code / Codex 借的循环——测试红了立刻回灌，而不是下一轮再从活。
+    const messages = store.readMessages(roomId)
+    const floor = reworkFloor(messages, stageIndex)
     // 交付自带的证明由平台跑，不靠执行方或验收员复述；同时在阶段起点跑一次，
     // 行为要变的步骤如果在旧版本也绿，这条证明就没有绑定这次改动。
     // 证明只回答“能不能重跑”，不对账契约要求；要求覆盖由验收员的复核负责。
@@ -204,9 +241,65 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
       behavior: stage?.behavior === 'preserve' ? 'preserve' : 'change',
     })
 
+    // 自检失败先交回执行官一次：同一拍、同一阶段只回灌一次，用完才进入复核或停下。
+    const selfCheckKey = `${stageIndex}:${floor}`
+    const selfCheckUsed = Number(room.selfCheckRetries?.[selfCheckKey] ?? 0)
+    const proofFixable = proofRun.status === 'failed' || proofRun.status === 'invalid' ||
+      (proofRun.status === 'missing' && typeof room.repoPath === 'string' && room.repoPath !== '')
+    if (
+      proofFixable &&
+      room.demo !== true &&
+      memberId !== '' &&
+      typeof retryStage === 'function' &&
+      selfCheckUsed < 1
+    ) {
+      const failedEntry = (proofRun.entries ?? []).find(item => item.status !== 'verified') ?? null
+      const failedStep = (proofRun.steps ?? []).find(item => item.status !== 'verified') ?? null
+      const command = failedEntry?.entry ?? failedStep?.run ?? proofRun.entry ?? ''
+      const exit = failedEntry?.exit ?? failedStep?.exit ?? null
+      const tailText = String(failedEntry?.output ?? failedStep?.output ?? proofRun.output ?? '').slice(-1500)
+      const member = memberDisplayName(room, memberId)
+      const label = proofRun.status === 'missing'
+        ? '没有可重跑的证明'
+        : proofRun.status === 'invalid'
+          ? '证明文件格式不对'
+          : command === '' ? '证明没跑绿' : command.length > 120 ? `${command.slice(0, 120)}…` : command
+      store.updateRound?.(roomId, current => {
+        current.selfCheckRetries = {
+          ...(current.selfCheckRetries ?? {}),
+          [selfCheckKey]: (current.selfCheckRetries?.[selfCheckKey] ?? 0) + 1,
+        }
+        return { events: [{ type: 'stage.self_check', payload: { stage: stageIndex, memberId, status: proofRun.status } }] }
+      })
+      const notice = store.appendMessage(roomId, {
+        kind: 'system',
+        text: `平台的独立自检没通过（${label}）；已经把原因交回${member}，先修再交。`,
+        meta: { kind: 'self_check', stage: stageIndex, command, exit },
+      })
+      const note = [
+        proofRun.status === 'missing'
+          ? '平台的独立自检没通过：交付里没有 lodge-proof.json，平台没有可重跑的证明。按交付要求写一份，再重新交回。'
+          : '平台的独立自检没通过：这条命令是交付里自己声明的证明，平台在干净副本里原样跑了一遍。',
+        ...(command === '' ? [] : [`命令：${command}`]),
+        ...(exit === null ? [] : [`退出码：${exit}`]),
+        ...(proofRun.error === undefined ? [] : [`原因：${proofRun.error}`]),
+        ...(tailText.trim() === '' ? [] : [`输出尾部：\n${tailText}`]),
+        '先让这条命令通过，再重新交回；不要改弱证明、删检查或绕过它。',
+      ].join('\n')
+      try {
+        await retryStage(store.readRoom(roomId), stageIndex, {
+          only: [memberId],
+          rework: false,
+          note,
+          beat: { message: notice.id },
+        })
+        return
+      } catch (error) {
+        // 交不回去就按原路送复核，不能把这一份结果吞掉。
+        systemNotice({ store, roomId, text: '自检失败后没能把活交回执行官；待处理。', error })
+      }
+    }
     // 同一 HEAD 上没有新结果时不重复送审；重做后的同一结果仍要重新送审。
-    const messages = store.readMessages(roomId)
-    const floor = reworkFloor(messages, stageIndex)
     const prior = evidenceView(messages).resultForStage(stageIndex)
     const afterRework = prior !== undefined && (prior.seq ?? 0) > floor
     const covered = afterRework ? (prior?.meta?.candidate ?? prior?.meta?.head ?? null) : null
@@ -252,6 +345,9 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         diff,
         status,
         proof: proofRun,
+        // 检查来自交付里的证明清单（平台读、平台跑），不是执行官的提交；复核与未覆盖判断都读这一份。
+        ...(Array.isArray(proofRun.outcomeChecks) && proofRun.outcomeChecks.length > 0 ? { checks: proofRun.outcomeChecks } : {}),
+        ...(missingSubmittedFiles.length === 0 ? {} : { missingSubmittedFiles }),
         ...(outOfBounds === null ? {} : { outOfBounds }),
         ...(typeof resultText === 'string' && resultText.trim() !== '' ? { resultText: resultText.slice(0, 4000) } : {}),
         repoPath,
@@ -259,8 +355,14 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         capturedAt: new Date().toISOString(),
         // 这份结果是不是已经由平台送审：并行路径不送，等合并后再统一送。
         reviewRequested: !parallel && hasVerifier,
+        // 这一回合实际去过的远程主机（平台事实）：复现包拿它对账“声明 vs 实际”。
+        ...(Array.isArray(egress) && egress.length > 0 ? { egress } : {}),
         // 这一步实际跑在什么边界里：平台自己的事实，复核员看得到。
         ...(grant === null || grant === undefined ? {} : { grant }),
+        // 交付内容的指纹：复现包按它对账“拿到的就是当时交的”。
+        ...(outputs.length === 0 ? {} : { outputs }),
+        ...(outputsSkipped.length === 0 ? {} : { outputsSkipped }),
+        ...(outputsOmitted === 0 ? {} : { outputsOmitted }),
       },
     })
     markProgress()

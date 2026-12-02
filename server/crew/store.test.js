@@ -260,7 +260,8 @@ test('assignments page by cursor and prune only terminal rows', () => {
         id: `as-${at}`,
         roomId: 'r1',
         stageIndex: 0,
-        status: 'passed',
+        closedAt: at,
+        closeReason: 'passed',
         createdAt: at,
         updatedAt: at,
       })
@@ -269,7 +270,6 @@ test('assignments page by cursor and prune only terminal rows', () => {
       id: 'as-open',
       roomId: 'r1',
       stageIndex: 0,
-      status: 'sent',
       createdAt: 6,
       updatedAt: 6,
     })

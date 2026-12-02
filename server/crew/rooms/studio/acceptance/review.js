@@ -1,5 +1,5 @@
 import { runCheck } from '../checks/runner.js'
-import { transitionAssignment } from '../../../assignments.js'
+import { closeAssignment, isOpenAssignment } from '../../../assignments.js'
 import { createReviewSession } from './review/session.js'
 import { startReview } from './review/request.js'
 import { consumeVerdict } from './review/verdict.js'
@@ -19,6 +19,7 @@ export const createReviewCoordinator = ({
   advanceStage = null,
   runCommand = runCheck,
   emit = null,
+  interrupt = null,
 }) => {
   const handoffTrigger = handoff?.trigger ?? (async ({ to, prompt, privateRoom }) => sendToMember(
     to,
@@ -37,6 +38,7 @@ export const createReviewCoordinator = ({
 
   return {
     request: (stageIndex, options = {}) => startReview({
+      interrupt,
       ...options,
       store, roomId, session, stageIndex, handoffTrigger, previews, attachments, advanceStage, sendToMember, runCommand, emit,
     }),
@@ -52,8 +54,8 @@ export const createReviewCoordinator = ({
       const round = session.current()
       if (round?.retried !== true) {
         if (pending.assignment?.id !== undefined && pending.assignment?.id !== null &&
-          ['sent', 'working'].includes(pending.assignment.status)) {
-          transitionAssignment(store, pending.assignment.id, 'failed', { resultText: '复核回合没有跑完，平台重发一次' })
+          isOpenAssignment(pending.assignment) && pending.assignment.sentAt != null) {
+          closeAssignment(store, pending.assignment.id, 'failed')
         }
         store.appendEvent(roomId, 'review.retried', { stage: pending.stage, verifier: memberId })
         store.appendMessage(roomId, { kind: 'system', text: '验收员这一回合没有跑完；平台再叫一次。' })
@@ -62,11 +64,14 @@ export const createReviewCoordinator = ({
           store,
           roomId,
           session,
+          interrupt,
           stageIndex: pending.stage,
           handoffTrigger,
           previews,
           attachments,
           retried: true,
+          // 第一拍的停止带进新一拍：最后那张收据要能说清“谁、试过什么”。
+          attempts: [{ verifier: memberId, text: reason, reason: 'stopped', at: Date.now() }],
           sendToMember,
           emit,
         }).catch(() => {
@@ -74,7 +79,7 @@ export const createReviewCoordinator = ({
         })
         return true
       }
-      session.expire(pending, reason === '' ? '复核回合没有跑完；这一轮仍未通过。' : reason)
+      session.expire(pending, reason === '' ? '复核回合没有跑完；这一轮仍未通过。' : reason, 'stopped')
       return true
     },
     isBusy: () => session.isBusy(),

@@ -1,4 +1,4 @@
-import { engineReady } from '../../../../shared/engine-readiness.js'
+import { asksBeforeExternalAction, engineReady } from '../../../../shared/engine-readiness.js'
 import { ROOM_CHAT_BULLETIN, roomChatName } from '../../room-chat.js'
 import { createBodyFactory } from '../../body.js'
 import { instancesAtNeed } from '../../instances.js'
@@ -12,7 +12,7 @@ import { desktopGrant } from '../../../desktop-mcp.js'
 // 验收员先要眼睛：有声明能看图的实例就先选它，其中再优先不同厂商；
 // 没有能看图的，才退回跨厂商独立复核。两者只能保一个时，先保有眼睛。
 export const pickVerifierEngine = (instances, workerKinds) => {
-  // 只有真能干活、会先问人的引擎才进候选；装了但没登录/没模型的不算。
+  // 只有能动手、交得回的引擎才进候选；装了但没登录/没模型的不算。
   const available = (instances ?? []).filter(item => item?.available === true && engineReady(item, { requireActing: true }))
   const vision = available.filter(item => item?.capabilities?.images === true)
   const chosen = vision.find(item => !workerKinds.has(item.engine)) ??
@@ -34,15 +34,16 @@ export const createProvisioner = ({ engine }) => {
     const instances = await instancesAtNeed(engine)
     const engineKind = id => instances.find(item => item.id === id)?.engine ?? id
     // “会不会先问你外部动作”是驱动的一项能力，不是能不能进房间的门票；
-    // 进工作室看的是能动手 + 交得回（requireActing）。
+    // 进工作室看的是能动手 + 交得回（requireActing）。原生审批通道与网关审批
+    // 都算“会先问”，判断只走 shared/engine-readiness.js 那一份。
     const approvalGateOf = id => {
       const instance = instances.find(item => item.id === id)
-      return instance === undefined ? undefined : instance.capabilities?.approvalReview === true
+      return instance === undefined ? undefined : asksBeforeExternalAction(instance)
     }
     const kindOf = member => member.roleKind ?? roleKindOf(member.role)
     // 工人先建，验收员才有事实可依；没有显式引擎时优先选不同厂商。
     const ordered = [...roster].sort((a, b) => (kindOf(a) === 'verifier' ? 1 : 0) - (kindOf(b) === 'verifier' ? 1 : 0))
-    // 默认编制里写的是历史厂商名；真正用谁由这台机器决定：选第一台能干活、会先问人的引擎。
+    // 默认编制里写的是历史厂商名；真正用谁由这台机器决定：选第一台能动手、交得回的引擎。
     const defaultEngine = instances.find(item => engineReady(item, { requireActing: true }))
     const defaultOf = id => instances.find(item => item.id === id)
     for (const member of ordered) {
@@ -54,10 +55,7 @@ export const createProvisioner = ({ engine }) => {
         const candidateId = pickVerifierEngine(instances, workerKinds)
         if (candidateId !== null) requestedEngine = candidateId
       }
-      // 用户没指定模型时跟着引擎的默认模型走；写死的厂商模型名不能带到别的引擎上。
-      const requestedModel = member.engineExplicit === true
-        ? member.model
-        : (defaultOf(requestedEngine)?.models?.default ?? '')
+      // 模型是引擎自己的事：成员只声明引擎，模型取这台引擎自己的默认值。
       const mcp = [...(Array.isArray(member.mcp) ? member.mcp : [])]
       if (desktop === true && kindOf(member) === 'executor' && !mcp.some(grant => grant?.server === DESKTOP_MCP_SERVER_NAME)) {
         mcp.push(desktopGrant())
@@ -66,7 +64,10 @@ export const createProvisioner = ({ engine }) => {
         member,
         config: {
           engine: requestedEngine,
-          model: requestedModel,
+          // 基座声明的工具面粒度，跟着这一回合的租约走。
+          scope: instances.find(item => item.id === requestedEngine)?.capabilities?.scope,
+          // 引擎自己的控制面：随租约放行，也写进边界卡。
+          controlHosts: instances.find(item => item.id === requestedEngine)?.capabilities?.controlHosts ?? [],
           soul: mode.memberSoul?.(member) ?? member.prompt,
           ...(policy === null ? {} : { policy }),
           spec: {
@@ -90,6 +91,7 @@ export const createProvisioner = ({ engine }) => {
           ...incarnation.body,
           capabilities: {
             images: instance.capabilities?.images === true,
+            scope: instance.capabilities?.scope,
             tools: {
               read: member.permissions?.read === true,
               write: member.permissions?.write === true,

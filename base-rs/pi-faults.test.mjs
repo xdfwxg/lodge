@@ -61,12 +61,11 @@ try {
   const pi = (await client.probeInstances(['pi'])).instances.find(instance => instance.instanceId === 'pi')
   assert.ok(pi, 'pi is discovered')
   assert.equal(pi.snapshot.state, 'available', 'pi is available')
-  const model = pi.models?.default ?? ''
 
   // 1. 流式中被杀：进程没了就没有人能收尾，基座要自己给出失败终态和原因。
   const killed = (await client.createBot({
     name: '被杀的执行官',
-    modelSelection: { instanceId: 'pi', model },
+    engine: 'pi',
     settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const killedGroup = (await client.createGroup({ name: '杀进程', memberIds: [killed.id] })).group
@@ -95,7 +94,7 @@ try {
   // 2. 挂住不动：预算到点要停下并说清原因；被挂住的进程也要被收掉。
   const hung = (await client.createBot({
     name: '挂住的执行官',
-    modelSelection: { instanceId: 'pi', model },
+    engine: 'pi',
     settings: { lease: { budget: { toolCalls: 50, maxMs: 6_000 }, scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const hungGroup = (await client.createGroup({ name: '挂住', memberIds: [hung.id] })).group

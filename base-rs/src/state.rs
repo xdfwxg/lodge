@@ -13,6 +13,8 @@ pub struct App {
     pub store: Arc<Store>,
     pub events: Arc<EventBus>,
     pub turns: Arc<TurnRegistry>,
+    /// 审批端点单独的监听端口：沙箱只放行这一个端口，引擎碰不到产品 API。
+    pub approval_port: u16,
     /// 群/成员的生命周期与开局互斥：删除和开始不能同时穿过。
     pub lifecycle: std::sync::Mutex<()>,
     /// 出口代理：None 表示显式关闭（LODGE_EGRESS=off）。
@@ -31,6 +33,8 @@ impl App {
         egress: Option<crate::egress::Egress>,
         egress_model: Option<crate::egress::Egress>,
         self_check: SelfCheck,
+        approval_port: u16,
+        turns: Arc<TurnRegistry>,
     ) -> Arc<Self> {
         let store = Arc::new(store);
         // 序号读不到就不启动：从这里出去的每个 seq 都要接在历史后面。
@@ -41,7 +45,8 @@ impl App {
                 std::process::exit(1);
             }
         };
-        let turns = Arc::new(TurnRegistry::default());
+        // 出口代理只拿得到注册表：把总线接上，代理的拒绝才能进时间线。
+        turns.attach_events(events.clone());
         recover(&turns, &store, &events);
         crate::sandbox::clean_stale_scratch();
         sweep_engine_homes(&store);
@@ -52,6 +57,7 @@ impl App {
             store,
             events,
             turns,
+            approval_port,
             lifecycle: std::sync::Mutex::new(()),
             egress,
             egress_model,

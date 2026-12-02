@@ -15,6 +15,13 @@ const fakeCodex = join(dir, 'fake-codex.mjs')
 const port = 21900 + Math.floor(Math.random() * 300)
 const baseUrl = `http://127.0.0.1:${port}`
 const dataDir = mkdtempSync(join(tmpdir(), 'lodge-base-discovery-'))
+// 登录探针只在 pi 有默认模型时才跑：给一个确定的 HOME，别依赖这台机器的 ~/.pi。
+const homeDir = join(dataDir, 'home')
+mkdirSync(join(homeDir, '.pi', 'agent'), { recursive: true })
+writeFileSync(join(homeDir, '.pi', 'agent', 'settings.json'), JSON.stringify({
+  defaultProvider: 'deepseek',
+  defaultModel: 'deepseek-chat',
+}))
 
 // 装了一个我们还没驱动的 Agent：列表要能查到它，但绝不执行它。
 const binDir = join(dataDir, 'bin')
@@ -48,6 +55,7 @@ const waitFor = async (check, label, tries = 100) => {
 const child = spawn(bin, ['--port', String(port), '--db', join(dataDir, 'base.db')], {
   env: {
     ...process.env,
+    HOME: homeDir,
     PATH: `${binDir}:${process.env.PATH}`,
     LODGE_PI_BIN: fakePi,
     LODGE_CLAUDE_BIN: fakeClaude,
@@ -98,6 +106,14 @@ try {
   }
   assert.equal(probed.find(item => item.instanceId === 'pi').snapshot.authenticated, true, 'pi login is probed')
   assert.equal(probed.find(item => item.instanceId === 'pi').capabilities.scope, 'exact')
+  // 两个审批事实分开报：pi 有自己的通道；claude / codex 没有，但外部 MCP 工具由网关先问。
+  assert.equal(probed.find(item => item.instanceId === 'pi').capabilities.approvalReview, true)
+  assert.equal(probed.find(item => item.instanceId === 'pi').capabilities.mcpApproval, true)
+  for (const kind of ['claude', 'codex']) {
+    const instance = probed.find(item => item.instanceId === kind)
+    assert.equal(instance.capabilities.approvalReview, false, `${kind} has no native approval channel`)
+    assert.equal(instance.capabilities.mcpApproval, true, `${kind} external MCP tools go through the gateway`)
+  }
 
   // 记录复用：再读列表不再执行程序，状态保持不变。
   const listedAgain = (await client.instances()).instances

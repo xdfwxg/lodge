@@ -11,10 +11,13 @@ pub mod fake;
 pub mod pi;
 pub mod profiles;
 
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use tokio::io::AsyncBufReadExt;
 use tokio::sync::oneshot;
 
 use crate::events::message_frame;
@@ -22,6 +25,7 @@ use crate::model::{Lease, TurnOutcome, TurnUsage};
 use crate::state::App;
 use crate::store::{now, CardRow};
 use crate::turns::{settle, Decision};
+use crate::sandbox::denial::DenialWatch;
 
 // 驱动的工具活动与提交号：pi 和 claude 共用一份，活动消息的形状只写一次。
 pub(crate) fn step_of(name: &str, input: &str) -> Value {
@@ -141,7 +145,12 @@ pub enum DriverKind {
 /// 一台引擎能表达多细、能做哪些事；由驱动声明，发现时验证过才对外生效。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Capabilities {
+    /// 引擎自己的审批通道：它会为工具调用停下来等人（pi 的扩展、ACP 的权限请求）。
     pub approval_review: bool,
+    /// 外部 MCP 工具调用会先问人：引擎自己没有通道时，由基座网关在转发前问
+    /// （`mcp_gate`）；有原生通道的（pi / ACP）走原生这条，不重复问。
+    /// 它说的是“这类调用会交给人决定”，不是“引擎原生支持审批”。
+    pub mcp_approval: bool,
     pub streaming: bool,
     pub tools: bool,
     /// 能不能把房间声明的契约工具（gate）挂进这一回合。
@@ -149,6 +158,9 @@ pub struct Capabilities {
     pub contracts: bool,
     /// "exact" | "coarse" | "off"：这具身体能多准地表达一个角色面。
     pub scope: &'static str,
+    /// 引擎自己的控制面：它启动或续跑时一定要连的自家服务（codex 的 chatgpt.com）。
+    /// 这不是干活要去的网站；房间等级决定放不放它进来。
+    pub control_hosts: &'static [&'static str],
 }
 
 /// 一台引擎的全部事实，只写一次：怎么找、怎么验、能表达什么。
@@ -243,6 +255,27 @@ pub fn spawn(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
 }
 
 async fn run_driver(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
+    // 越界事件：这一回合开着拒绝捕获时，先把日志流挂上，拒绝一出现就进时间线。
+    let watch = match ctx.sandbox.as_ref().and_then(|sandbox| sandbox.denial_tag()) {
+        Some(tag) => {
+            DenialWatch::start(
+                tag.to_string(),
+                crate::platform::home_dir().map(|path| path.display().to_string()).unwrap_or_default(),
+                app.clone(),
+                ctx.thread_id.clone(),
+                ctx.bot_id.clone(),
+                ctx.turn_id.clone(),
+            )
+            .await
+        }
+        None => None,
+    };
+    // 回合的写授权按这一回合收回；helper 被外部停掉时它自己的 Drop 跑不到，这里是第二道。
+    #[cfg(windows)]
+    let revoke_scratch = ctx
+        .sandbox
+        .as_ref()
+        .map(|sandbox| sandbox.scratch().to_path_buf());
     match kind {
         DriverKind::Fake => fake::run(app, ctx).await,
         DriverKind::Pi => pi::run(app, ctx).await,
@@ -287,6 +320,13 @@ async fn run_driver(app: Arc<App>, kind: DriverKind, ctx: DriverContext) {
                 &TurnUsage::default(),
             );
         }
+    }
+    #[cfg(windows)]
+    if let Some(scratch) = revoke_scratch.as_deref() {
+        crate::sandbox::windows::revoke_turn(scratch);
+    }
+    if let Some(watch) = watch {
+        watch.finish().await;
     }
 }
 
@@ -372,6 +412,26 @@ fn skill_summary(text: &str) -> String {
     String::new()
 }
 
+/// 一张卡属于哪个回合：驱动手里有 `DriverContext`，网关的审批请求只有几个 id，
+/// 两边都用这一份，卡的形状和落库不各写一遍。
+pub(crate) struct AskTarget<'a> {
+    pub thread_id: &'a str,
+    pub bot_id: &'a str,
+    pub turn_id: &'a str,
+    pub lease_id: Option<&'a str>,
+}
+
+impl<'a> AskTarget<'a> {
+    pub(crate) fn of(ctx: &'a DriverContext) -> Self {
+        Self {
+            thread_id: &ctx.thread_id,
+            bot_id: &ctx.bot_id,
+            turn_id: &ctx.turn_id,
+            lease_id: Some(&ctx.lease.id),
+        }
+    }
+}
+
 pub(crate) fn emit_question(
     app: &App,
     ctx: &DriverContext,
@@ -381,20 +441,40 @@ pub(crate) fn emit_question(
     detail: &str,
     options: &[String],
 ) -> bool {
+    ask_card(app, AskTarget::of(ctx), request_id, tool, text, detail, options, None)
+}
+
+/// 卡的唯一形状：落库 + 发事件。谁的通道开出来的都一样。
+/// `host` 只给出口审批用（主机, 端口）；别的卡不写这两个字段。
+pub(crate) fn ask_card(
+    app: &App,
+    target: AskTarget<'_>,
+    request_id: &str,
+    tool: &str,
+    text: &str,
+    detail: &str,
+    options: &[String],
+    host: Option<(&str, u16)>,
+) -> bool {
+    let mut payload = json!({
+        "requestId": request_id,
+        "requestType": "permission",
+        "tool": tool,
+        "subtitle": detail,
+        "options": options,
+    });
+    if let Some((host, port)) = host {
+        payload["host"] = json!(host);
+        payload["port"] = json!(port);
+    }
     if let Err(error) = app.store.save_card(&CardRow {
         request_id: request_id.to_string(),
-        thread_id: ctx.thread_id.clone(),
-        bot_id: ctx.bot_id.clone(),
-        turn_id: ctx.turn_id.clone(),
+        thread_id: target.thread_id.to_string(),
+        bot_id: target.bot_id.to_string(),
+        turn_id: target.turn_id.to_string(),
         tool: tool.to_string(),
-        lease_id: Some(ctx.lease.id.clone()),
-        payload: json!({
-            "requestId": request_id,
-            "requestType": "permission",
-            "tool": tool,
-            "subtitle": detail,
-            "options": options,
-        }),
+        lease_id: target.lease_id.map(str::to_string),
+        payload,
     }) {
         eprintln!("lodge-base-slice: 保存审批卡失败: {error}");
         return false;
@@ -405,19 +485,23 @@ pub(crate) fn emit_question(
         "tool": tool,
         "subtitle": detail,
     });
+    if let Some((host, port)) = host {
+        card["host"] = json!(host);
+        card["port"] = json!(port);
+    }
     if !options.is_empty() {
         card["options"] = json!(options);
     }
     app.events.emit(message_frame(
-        &ctx.thread_id,
+        target.thread_id,
         json!({
             "id": uuid::Uuid::new_v4().to_string(),
             "at": now(),
             "role": "agent",
             "kind": "question",
             "text": text,
-            "turnId": ctx.turn_id,
-            "from": { "botId": ctx.bot_id },
+            "turnId": target.turn_id,
+            "from": { "botId": target.bot_id },
             "card": card,
         }),
     ));
@@ -425,9 +509,9 @@ pub(crate) fn emit_question(
 }
 
 /// 先登记等待者，再发卡：客户端可能在事件到达的同一刻就回答。
-pub(crate) fn prepare_ask(app: &App, request_id: &str) -> oneshot::Receiver<Decision> {
+pub(crate) fn prepare_ask(app: &App, request_id: &str, turn_id: &str) -> oneshot::Receiver<Decision> {
     let (tx, rx) = oneshot::channel();
-    app.turns.register_card(request_id, tx);
+    app.turns.register_card(request_id, turn_id, tx);
     rx
 }
 
@@ -557,6 +641,289 @@ pub(crate) fn thread_context_since(
     (text, watermark)
 }
 
+/// 引擎自己会说“在重试”（网关没回、限流、超时）：把它变成一条事实给房间看。
+/// 只展示，不参与判定——重试的上限和策略归引擎，基座只管把发生的事报出来。
+pub(crate) fn retry_notice(line: &str) -> Option<String> {
+    let lower = line.to_ascii_lowercase();
+    if !(lower.contains("retrying") || lower.contains("no response from the gateway")) {
+        return None;
+    }
+    // 尝试次数：`(6/9)` 或 `6/9`。
+    let attempt = {
+        let mut found = None;
+        let bytes = line.as_bytes();
+        let mut index = 0;
+        while index + 2 < bytes.len() {
+            if bytes[index].is_ascii_digit() && bytes[index + 1] == b'/' && bytes[index + 2].is_ascii_digit() {
+                let mut start = index;
+                while start > 0 && bytes[start - 1].is_ascii_digit() {
+                    start -= 1;
+                }
+                let mut end = index + 2;
+                while end + 1 < bytes.len() && bytes[end + 1].is_ascii_digit() {
+                    end += 1;
+                }
+                found = Some(format!("{}", &line[start..=end]));
+                break;
+            }
+            index += 1;
+        }
+        found
+    };
+    // 原因：去掉“重试”那一段和分隔符，只留人话；没有原因就只说次数。
+    let reason = {
+        let head = line.split('·').next().unwrap_or(line).trim();
+        let cut = head.to_ascii_lowercase().find("retrying");
+        let trimmed = cut.map(|at| head[..at].trim()).unwrap_or(head);
+        trimmed.trim_end_matches(['.', ',', ' ']).to_string()
+    };
+    let reason: String = reason.chars().take(160).collect();
+    let text = match (&attempt, reason.is_empty()) {
+        (Some(attempt), false) => format!("引擎在重试 {attempt}：{reason}"),
+        (Some(attempt), true) => format!("引擎在重试 {attempt}"),
+        (None, false) => format!("引擎在重试：{reason}"),
+        (None, true) => "引擎在重试".to_string(),
+    };
+    Some(text)
+}
+
+/// 收集 stderr 尾巴；顺便把引擎的重试报成 notice 帧（同一条只报一次）。
+pub(crate) fn spawn_stderr_reader(
+    stderr: tokio::process::ChildStderr,
+    tail: Arc<std::sync::Mutex<String>>,
+    app: Arc<App>,
+    thread_id: String,
+    bot_id: String,
+    turn_id: String,
+) {
+    tokio::spawn(async move {
+        let mut last_notice = String::new();
+        let mut lines = tokio::io::BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            if let Ok(mut text) = tail.lock() {
+                text.push_str(&line);
+                text.push('\n');
+                if text.len() > 8_000 {
+                    *text = crate::text::tail_bytes(&text, 8_000).to_string();
+                }
+            }
+            // 回执尾部：脱敏后有界地留几行，引擎挂住时看得出来它在等什么。
+            app.turns.note_output(&turn_id, "stderr", &line);
+            if let Some(notice) = retry_notice(&line) {
+                if notice == last_notice {
+                    continue;
+                }
+                last_notice = notice.clone();
+                let message = json!({
+                    "id": uuid::Uuid::new_v4().to_string(),
+                    "threadId": thread_id,
+                    "at": now(),
+                    "role": "agent",
+                    "authorRef": bot_id,
+                    "kind": "notice",
+                    "text": notice,
+                    "turnId": turn_id,
+                });
+                app.events.emit(message_frame(&thread_id, message));
+            }
+        }
+    });
+}
+
+/// 一次回合的资源上限。保险丝，不是产品旋钮：到线就停，理由进回执。
+pub(crate) struct WatchLimits {
+    pub processes: u32,
+    pub memory: u64,
+    pub disk: u64,
+}
+
+/// 看门狗量到的越界事实；驱动收尾时读它写理由。
+pub(crate) struct WatchFlags {
+    pub processes: Arc<AtomicBool>,
+    pub memory: Arc<AtomicBool>,
+    pub disk: Arc<AtomicBool>,
+    /// 保险丝断掉的第一次事实：哪种上限、量到多少、谁占得最多。
+    /// 基座只交事实，房间里的句子由产品渲染。
+    pub limit: Arc<std::sync::Mutex<Option<serde_json::Value>>>,
+}
+
+impl WatchFlags {
+    /// 没有看门狗可挂时（没有 pid、非 Unix）用这一份：永远不越界。
+    pub(crate) fn idle() -> Self {
+        Self {
+            processes: Arc::new(AtomicBool::new(false)),
+            memory: Arc::new(AtomicBool::new(false)),
+            disk: Arc::new(AtomicBool::new(false)),
+            limit: Arc::new(std::sync::Mutex::new(None)),
+        }
+    }
+
+    /// 取走保险丝事实（只写一次）。
+    pub(crate) fn take_limit(&self) -> Option<serde_json::Value> {
+        self.limit.lock().ok()?.take()
+    }
+}
+
+/// 回合进程树的看门狗：每 2 秒数进程、采内存、查磁盘余量，每 10 秒量一次回合目录的增长。
+/// 超限整组停掉，继续盯着——漏掉的（刚 fork 出来的）下一拍再收。
+///
+/// 采样都在阻塞线程里做：`ps`/`du` 不能让异步 worker 陪着等磁盘。
+/// 工作目录只有在**不含回合临时目录**时才单算：没声明 cwd 时工作目录就是 TMPDIR，
+/// 量它既慢、量的也不是这一回合的账。
+#[cfg(unix)]
+pub(crate) fn watch_tree(
+    pid: u32,
+    limits: WatchLimits,
+    scratch: Option<PathBuf>,
+    work: Option<PathBuf>,
+    cancel: Arc<crate::turns::CancelToken>,
+) -> WatchFlags {
+    let flags = WatchFlags {
+        processes: Arc::new(AtomicBool::new(false)),
+        memory: Arc::new(AtomicBool::new(false)),
+        disk: Arc::new(AtomicBool::new(false)),
+        limit: Arc::new(std::sync::Mutex::new(None)),
+    };
+    let over = flags.processes.clone();
+    let over_mem = flags.memory.clone();
+    let over_disk = flags.disk.clone();
+    let limit = flags.limit.clone();
+    let debug_memory = std::env::var("LODGE_DEBUG_MEMORY").ok().as_deref() == Some("1");
+    tokio::spawn(async move {
+        // 连续几拍数不出来才停：进程表最满的时候连 `ps` 都 fork 不出来；
+        // 偶发一次读不到不该杀掉正常回合，一直读不到就是已经满了。
+        let mut unreadable = 0u32;
+        let mut ticks = 0u32;
+        let mut disk_baseline: Option<u64> = None;
+        loop {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            ticks += 1;
+            if cancel.is_cancelled() {
+                break;
+            }
+            let measure_disk = disk_baseline.is_none() || ticks % 5 == 0;
+            let scratch_for_sample = scratch.clone();
+            let work_for_sample = work.clone();
+            let sample = tokio::task::spawn_blocking(move || {
+                let processes = crate::sandbox::descendant_count(pid);
+                let memory = crate::sandbox::descendant_rss_bytes(pid);
+                let disk_low = scratch_for_sample
+                    .as_deref()
+                    .map(|path| crate::sandbox::low_disk(path).is_some())
+                    .unwrap_or(false);
+                let disk = if measure_disk {
+                    turn_disk_bytes(scratch_for_sample.as_deref(), work_for_sample.as_deref())
+                } else {
+                    None
+                };
+                (processes, memory, disk_low, disk)
+            })
+            .await
+            .ok();
+            let Some((processes, memory, disk_low, disk)) = sample else {
+                continue;
+            };
+            // 排障用：设了 LODGE_DEBUG_MEMORY=1 就把每拍的实测值写进基座日志（默认不写）。
+            if debug_memory {
+                eprintln!(
+                    "lodge-base-slice: memory {} MB · processes {}",
+                    memory.map(|bytes| bytes / (1024 * 1024)).unwrap_or(0),
+                    processes.unwrap_or(0),
+                );
+            }
+            let too_many = match processes {
+                Some(count) => {
+                    unreadable = 0;
+                    count > limits.processes as usize
+                }
+                None => {
+                    unreadable += 1;
+                    unreadable >= 2
+                }
+            };
+            let too_much_memory = memory.map(|bytes| bytes > limits.memory).unwrap_or(false);
+            let mut too_much_disk = disk_low;
+            if let Some(total) = disk {
+                match disk_baseline {
+                    Some(baseline) if total.saturating_sub(baseline) > limits.disk => {
+                        too_much_disk = true;
+                    }
+                    None => disk_baseline = Some(total),
+                    _ => {}
+                }
+            }
+            if too_many || too_much_memory || too_much_disk {
+                if too_many {
+                    over.store(true, Ordering::Relaxed);
+                }
+                if too_much_memory {
+                    over_mem.store(true, Ordering::Relaxed);
+                }
+                if too_much_disk {
+                    over_disk.store(true, Ordering::Relaxed);
+                }
+                // 断的那一拍留一次事实：哪种上限、量到多少、谁占得最多。
+                // 基座不写句子；房间里的文案由产品从这些数字和进程名渲染。
+                let needs_limit = limit.lock().map(|slot| slot.is_none()).unwrap_or(false);
+                if needs_limit {
+                    let facts = if too_many {
+                        serde_json::json!({
+                            "kind": "processes",
+                            "limit": limits.processes,
+                            "count": processes,
+                        })
+                    } else if too_much_memory {
+                        let groups = tokio::task::spawn_blocking(move || {
+                            crate::sandbox::descendant_memory_groups(pid, 3)
+                        })
+                        .await
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|(name, count, bytes)| serde_json::json!({
+                            "name": name,
+                            "count": count,
+                            "bytes": bytes,
+                        }))
+                        .collect::<Vec<_>>();
+                        serde_json::json!({
+                            "kind": "memory",
+                            "limitMb": limits.memory / (1024 * 1024),
+                            "measuredBytes": memory,
+                            "processes": processes,
+                            "groups": groups,
+                        })
+                    } else {
+                        serde_json::json!({
+                            "kind": "disk",
+                            "limitMb": limits.disk / (1024 * 1024),
+                        })
+                    };
+                    if let Ok(mut slot) = limit.lock() {
+                        if slot.is_none() {
+                            *slot = Some(facts);
+                        }
+                    }
+                }
+                crate::sandbox::kill_tree(pid);
+            }
+        }
+    });
+    flags
+}
+
+/// 这一回合量到的磁盘占用：临时目录一定算；工作目录只有不含临时目录时才单算。
+fn turn_disk_bytes(scratch: Option<&std::path::Path>, work: Option<&std::path::Path>) -> Option<u64> {
+    let scratch = scratch?;
+    let scratch_bytes = crate::sandbox::tree_bytes(scratch)?;
+    let work_bytes = match work {
+        Some(work) if !scratch.starts_with(work) => crate::sandbox::tree_bytes(work)?,
+        _ => 0,
+    };
+    Some(scratch_bytes + work_bytes)
+}
+
 /// 进程没有给出终态就退出时的原因：优先用 stderr 尾巴，没有才用兜底句。
 pub(crate) fn stderr_reason(tail: &Arc<std::sync::Mutex<String>>, fallback: &str) -> String {
     let text = tail
@@ -566,7 +933,7 @@ pub(crate) fn stderr_reason(tail: &Arc<std::sync::Mutex<String>>, fallback: &str
     if text.is_empty() {
         fallback.to_string()
     } else {
-        let lines: Vec<&str> = text.lines().collect();
+        let lines: Vec<String> = text.lines().map(crate::redact::line).collect();
         let start = lines.len().saturating_sub(8);
         format!("{fallback}：{}", lines[start..].join(" / "))
     }
@@ -690,6 +1057,27 @@ impl TurnClock {
 }
 
 #[cfg(test)]
+mod retry_notice_tests {
+    use super::retry_notice;
+
+    #[test]
+    fn a_gateway_retry_line_becomes_a_plain_fact() {
+        // 真实现场：客户端界面写着 "No response from the gateway · Retrying (6/9)"。
+        assert_eq!(
+            retry_notice("No response from the gateway · Retrying (6/9)"),
+            Some("引擎在重试 6/9：No response from the gateway".to_string())
+        );
+        assert_eq!(retry_notice("Retrying (2/5)"), Some("引擎在重试 2/5".to_string()));
+    }
+
+    #[test]
+    fn ordinary_stderr_does_not_enter_the_message_flow() {
+        assert_eq!(retry_notice("npm WARN deprecated left-pad"), None);
+        assert_eq!(retry_notice(""), None);
+    }
+}
+
+#[cfg(test)]
 mod clock_tests {
     use super::*;
     use crate::model::TurnBudget;
@@ -750,6 +1138,21 @@ mod clock_tests {
             .wait_until()
             .saturating_duration_since(tokio::time::Instant::now());
         assert!(left <= std::time::Duration::from_millis(30_000));
+    }
+
+    #[test]
+    fn a_shared_work_dir_is_not_counted_against_the_turn() {
+        // 真事：没声明 cwd 时工作目录就是 TMPDIR，`du` 要把整个临时目录扫一遍，
+        // 回合卡在启动前，`du` 自己在磁盘上等。临时目录在 work 里面时只量回合自己那一份。
+        let root = std::env::temp_dir().join(format!("lodge-watch-{}", uuid::Uuid::new_v4()));
+        let scratch = root.join("lodge-turns").join("turn");
+        std::fs::create_dir_all(&scratch).unwrap();
+        std::fs::write(scratch.join("small.bin"), vec![0u8; 256 * 1024]).unwrap();
+        std::fs::write(root.join("shared.bin"), vec![0u8; 1024 * 1024]).unwrap();
+        let counted = super::turn_disk_bytes(Some(&scratch), Some(&root)).expect("scratch is measurable");
+        assert!(counted >= 256 * 1024, "the turn's own scratch counts: {counted}");
+        assert!(counted < 1024 * 1024, "the shared work dir must not count: {counted}");
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

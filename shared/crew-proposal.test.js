@@ -91,7 +91,7 @@ test('every outcome must say how it will be checked', () => {
 
 test('the platform does not judge whether an expect reads like output', () => {
   // 平台只跑命令、比对输出；一句“像描述”的话照样进契约，由运行事实回答对错。
-  // 真房教训的反面：文字规则越长，越像平台在替模型做判断。
+  // 真房教训的反面：文字规则越长，越像平台在替 agent 做判断。
   const prose = proposal({
     contract: {
       ...contract,
@@ -215,7 +215,7 @@ test('a malformed stage or executor is rejected, never silently dropped', () => 
   assert.match(normalizeCrewProposal(droppedStage).error, /第 2 个阶段/)
   const droppedExecutor = proposal()
   droppedExecutor.crew.executors.push({ engine: '', model: 'x' })
-  assert.match(normalizeCrewProposal(droppedExecutor).error, /执行官缺 engine\/model/)
+  assert.match(normalizeCrewProposal(droppedExecutor).error, /执行官缺 engine/)
 })
 
 test('the planner does not open verifiers; the normalized crew is executors only', () => {
@@ -264,13 +264,13 @@ test('only disjoint file-bearing packages can run in parallel', () => {
 })
 
 test('a clause that names a file proves it only after the stage that writes it', () => {
-  // 真房（第 31 轮）：规划师把「lodge-proof.json 可重跑」这条要求放在第 2 步，
+  // 真房（第 31 轮）：规划师把「report.md 可重跑」这条要求放在第 2 步，
   // 但第 2 步的工作包只写 hello.txt 和 tools/check.mjs——执行商照包写，验收员按契约判不通过，白跑一轮。
   const twoStages = plan => ({
     contract: {
       outcomes: [
         { id: 'hello', statement: 'hello.txt 存在', observable: 'cat hello.txt 有内容', acceptance: { kind: 'evidence', example: { input: 'a b', expect: 'a-b' } } },
-        { id: 'proof', statement: 'lodge-proof.json 的 entry 能跑', observable: '跑 entry 退出 0', acceptance: { kind: 'judgment', why: '看平台跑 entry 的结果' } },
+        { id: 'report', statement: 'report.md 的结论成立', observable: 'cat report.md 有结论', acceptance: { kind: 'judgment', why: '读报告判断' } },
       ],
       boundaries: ['只改这些文件'],
       nonGoals: ['不装依赖'],
@@ -282,26 +282,57 @@ test('a clause that names a file proves it only after the stage that writes it',
   const misplaced = normalizeCrewProposal(twoStages([
     {
       title: '落文件',
-      deliverable: 'hello.txt 与证明',
-      clauseIds: ['hello', 'proof'],
-      packages: [{ title: 'a', files: ['hello.txt'], clauseIds: ['hello', 'proof'] }],
+      deliverable: 'hello.txt',
+      clauseIds: ['hello', 'report'],
+      packages: [{ title: 'a', files: ['hello.txt'], clauseIds: ['hello', 'report'] }],
     },
     {
-      title: '证明',
-      deliverable: 'lodge-proof.json',
-      clauseIds: ['proof'],
-      packages: [{ title: 'b', files: ['lodge-proof.json'], clauseIds: ['proof'] }],
+      title: '报告',
+      deliverable: 'report.md',
+      clauseIds: ['report'],
+      packages: [{ title: 'b', files: ['report.md'], clauseIds: ['report'] }],
     },
   ]))
-  assert.match(misplaced.error, /第 1 步的契约要求「proof」提到 lodge-proof\.json/)
+  assert.match(misplaced.error, /第 1 步的契约要求「report」提到 report\.md/)
   assert.match(misplaced.error, /要到第 2 步才写/)
 
   // 同一条要求放在写它的那一步就没事；提到别的目录里的文件也不算错。
   const placed = normalizeCrewProposal(twoStages([
     { title: '落文件', deliverable: 'hello.txt', clauseIds: ['hello'], packages: [{ title: 'a', files: ['hello.txt'], clauseIds: ['hello'] }] },
-    { title: '证明', deliverable: 'lodge-proof.json', clauseIds: ['proof'], packages: [{ title: 'b', files: ['lodge-proof.json'], clauseIds: ['proof'] }] },
+    { title: '报告', deliverable: 'report.md', clauseIds: ['report'], packages: [{ title: 'b', files: ['report.md'], clauseIds: ['report'] }] },
   ]))
   assert.equal(placed.error, undefined)
+})
+
+test('the proof manifest is part of the delivery, never a work package', () => {
+  const planWith = packages => ({
+    contract: {
+      outcomes: [
+        { id: 'hello', statement: 'hello.txt 存在且交付带 lodge-proof.json', observable: 'cat hello.txt 有内容', acceptance: { kind: 'judgment', why: '看交付' } },
+      ],
+      boundaries: ['只改这些文件'],
+      nonGoals: ['不装依赖'],
+      assumptions: ['仓库可写'],
+    },
+    plan: { stages: [{ title: '落文件', deliverable: 'hello.txt', clauseIds: ['hello'], packages }] },
+    crew: { executors: [{ engine: 'pi' }] },
+  })
+  // 证明不能是工作包里的文件，更不能成为单独一步/单独执行官的全部理由。
+  const onlyProof = normalizeCrewProposal(planWith([
+    { title: '证明', files: ['lodge-proof.json'], clauseIds: ['hello'] },
+  ]))
+  assert.match(onlyProof.error, /证明清单/)
+  assert.match(onlyProof.error, /lodge-proof\.json/)
+  const shard = normalizeCrewProposal(planWith([
+    { title: 'hello', files: ['hello.txt'], clauseIds: ['hello'] },
+    { title: '补证明', files: ['lodge-proof/2.json'], clauseIds: ['hello'] },
+  ]))
+  assert.match(shard.error, /证明清单/)
+  // 要求里提到交付会带证明清单，并不要求把证明写进包；包只有真正要改的文件就通过。
+  const real = normalizeCrewProposal(planWith([
+    { title: 'hello', files: ['hello.txt'], clauseIds: ['hello'] },
+  ]))
+  assert.equal(real.error, undefined)
 })
 
 test('a package may cover a directory, not just an exact path', () => {

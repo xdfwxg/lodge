@@ -44,7 +44,7 @@ const child = spawn(
     env: {
       ...process.env,
       LODGE_PI_BIN: fakePi,
-      LODGE_SANDBOX: 'on',
+      LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off',
     },
   },
 )
@@ -62,7 +62,7 @@ try {
   const engine = createEngine({ client })
   const bot = (await client.createBot({
     name: 'pi 成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { soul: '你是小林，先找漏洞，再谈信心。', lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const group = (await client.createGroup({ name: 'pi 契约房', memberIds: [bot.id] })).group
@@ -100,7 +100,7 @@ try {
   // 声明优先：`network: none` 的成员拿不到代理；没声明的成员照常走代理。
   const noNetBot = (await client.createBot({
     name: '断网成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { network: 'none' } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, noNetBot.id] })
@@ -115,11 +115,11 @@ try {
     'the default member keeps the proxy',
   )
 
-  // 每轮把房间最近的对话带给 pi；不是只给它这一条提示。
+  // 每轮把上下文带给 pi；不是只给它这一条提示。
   await client.sendGroupMessage(group.id, '上下文')
   await waitFor(
     () => events.some(event => event.type === 'message'
-      && String(event.message?.text ?? '').includes('房间最近的对话')
+      && String(event.message?.text ?? '').includes('上下文')
       && String(event.message?.text ?? '').includes('fake pi: hello')),
     'thread context reaches pi',
   )
@@ -139,7 +139,7 @@ try {
   )
   const toolBot = (await client.createBot({
     name: '工具成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { soul: '你是执行官', lease: { tools: { native: ['bash', 'read'] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id] })
@@ -171,7 +171,7 @@ try {
   await client.createMcpServer({ name: 'gate', command: process.execPath, args: ['-e', 'x'], enabled: true })
   const mcpBot = (await client.createBot({
     name: '挂载成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { tools: { native: ['read'], deny: ['mcp:gate:hidden', 'native:bash'] }, mcp: { servers: ['gate'] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id] })
@@ -206,7 +206,7 @@ try {
   })
   const urlBot = (await client.createBot({
     name: '远端成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { tools: { native: ['read'] }, mcp: { servers: ['remote'] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, urlBot.id] })
@@ -266,7 +266,8 @@ try {
     && event.message?.turn?.turnId === activity.message.turnId)
   const receipt = receiptTurn.message.turn.receipt
   // pi 的自报模型随终态走：房间拿它核对“写着的”和“实际跑的”。
-  assert.equal(receiptTurn.message.turn.model, 'fake-pi-model')
+  // 模型不进回合公开事实（产品不知道模型）。
+  assert.equal(receiptTurn.message.turn.model, undefined)
   assert.equal(receipt.outcome, 'completed')
   assert.ok(receipt.lease !== undefined, '回执带实际生效的租约')
   assert.ok(
@@ -283,7 +284,7 @@ try {
   // 闭环：租约要求交回，但这一回合没有调用任何提交工具——基座记成 incomplete，不当完成。
   const silentBot = (await client.createBot({
     name: '未交回成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { closure: { mode: 'required', tools: ['submit_work'] }, tools: { native: [] } } },
   })).bot
   const silentGroup = (await client.createGroup({ name: '闭环房', memberIds: [silentBot.id] })).group
@@ -327,7 +328,7 @@ try {
   const ownDir = mkdtempSync(join(tmpdir(), 'lodge-own-cwd-'))
   const cwdBot = (await client.createBot({
     name: '目录成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { cwd: ownDir, lease: { tools: { native: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, cwdBot.id] })
@@ -346,51 +347,72 @@ try {
   writeFileSync(join(siblingDir, 'secret.txt'), 'hidden')
   const siblingBot = (await client.createBot({
     name: '兄弟成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { cwd: siblingDir, lease: { tools: { native: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, cwdBot.id, siblingBot.id] })
-  await client.sendGroupMessage(group.id, `读兄弟:${join(siblingDir, 'secret.txt')}`, { mentions: [cwdBot.id] })
-  await waitFor(
-    () => events.some(event => event.type === 'message'
-      && String(event.message?.text ?? '').startsWith('sibling:denied')),
-    'a sibling worktree is unreadable inside the sandbox',
-  )
-  // 沙箱：pi 和它的子进程只能写自己的副本和临时目录，往真实的 HOME 写要被拒。
-  // 严格档里 HOME 是一次性目录（可写是设计），所以探针点名真实路径，才是这道边界。
-  await client.sendGroupMessage(group.id, `沙箱:${process.env.HOME}`)
-  await waitFor(
-    () => events.some(event => event.type === 'message'
-      && String(event.message?.text ?? '').startsWith('sandbox:denied')),
-    'sandbox blocks writes outside the worktree',
-  )
+  // 读隔离与写边界由平台沙箱提供；别的平台没有后端，不自检失败也不假装测过。
+  if (process.platform === 'darwin') {
+    await client.sendGroupMessage(group.id, `读兄弟:${join(siblingDir, 'secret.txt')}`, { mentions: [cwdBot.id] })
+    await waitFor(
+      () => events.some(event => event.type === 'message'
+        && String(event.message?.text ?? '').startsWith('sibling:denied')),
+      'a sibling worktree is unreadable inside the sandbox',
+    )
+    // 沙箱：pi 和它的子进程只能写自己的副本和临时目录，往真实的 HOME 写要被拒。
+    // 严格档里 HOME 是一次性目录（可写是设计），所以探针点名真实路径，才是这道边界。
+    await client.sendGroupMessage(group.id, `沙箱:${process.env.HOME}`)
+    await waitFor(
+      () => events.some(event => event.type === 'message'
+        && String(event.message?.text ?? '').startsWith('sandbox:denied')),
+      'sandbox blocks writes outside the worktree',
+    )
+  }
 
-  // 出网：沙箱只放行基座代理，代理再按白名单拒绝 example.com。
-  await client.sendGroupMessage(group.id, '出网')
-  await waitFor(
-    () => events.some(event => event.type === 'message'
-      && String(event.message?.text ?? '').startsWith('egress:denied')),
-    'egress proxy refuses hosts outside the allowlist',
-  )
+  // 出网：沙箱只放行基座代理。带回合身份的 curl 会先收到一张 egress 卡（测试替人拒绝）；
+  // 没有卡时静态白名单也会拒绝。两条路径的产物都是「主机没有连上」。
+  if (process.platform === 'darwin') {
+    const beforeEgress = events.length
+    const answeredEgress = new Set()
+    const egressCards = async () => (await client.threadMessages(group.threadId)).messages
+      .filter(message => message.kind === 'question' && message.card?.tool === 'egress')
+    const denyPendingEgress = async () => {
+      for (const card of await egressCards()) {
+        if (answeredEgress.has(card.card.requestId)) continue
+        answeredEgress.add(card.card.requestId)
+        await engine.answerCard({
+          sessionRef: group.threadId,
+          requestId: card.card.requestId,
+          behavior: 'deny',
+        })
+      }
+    }
+    await client.sendGroupMessage(group.id, '出网')
+    await waitFor(async () => {
+      await denyPendingEgress()
+      return events.slice(beforeEgress).some(event => event.type === 'message'
+        && String(event.message?.text ?? '').startsWith('egress:denied'))
+    }, 'a denied host is not connected', 100)
 
-  // 回环不是后门：平台自己的端口不能被成员经代理或直连碰到。
-  await client.sendGroupMessage(group.id, `回环:${port}`)
-  await waitFor(
-    () => events.some(event => event.type === 'message'
-      && String(event.message?.text ?? '').startsWith('loopback:')),
-    'loopback probe reports',
-  )
-  assert.equal(
-    events.some(event => event.type === 'message'
-      && String(event.message?.text ?? '') === 'loopback:leaked'),
-    false,
-    'a member cannot reach the platform control plane over loopback',
-  )
+    // 回环不是后门：平台自己的端口不能被成员经代理或直连碰到。
+    await client.sendGroupMessage(group.id, `回环:${port}`)
+    await waitFor(
+      () => events.some(event => event.type === 'message'
+        && String(event.message?.text ?? '').startsWith('loopback:')),
+      'loopback probe reports',
+    )
+    assert.equal(
+      events.some(event => event.type === 'message'
+        && String(event.message?.text ?? '') === 'loopback:leaked'),
+      false,
+      'a member cannot reach the platform control plane over loopback',
+    )
+  }
 
   // 进程数：声明 4，fork 出 10 个就整组停掉，终态写清原因。
   const processBot = (await client.createBot({
     name: '进程成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { cwd: '/tmp', lease: { tools: { native: [] }, limits: { processes: 4 } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, processBot.id] })
@@ -398,15 +420,21 @@ try {
   await client.sendGroupMessage(group.id, '进程风暴', { mentions: [processBot.id] })
   await waitFor(
     () => events.slice(beforeStorm).some(event => event.type === 'message'
-      && String(event.message?.text ?? '').includes('进程数到上限（4）')),
+      && event.message?.kind === 'turn'
+      && event.message?.turn?.limit?.kind === 'processes'),
     'process count stops the fork storm',
     100,
   )
+  // 基座只交事实：上限和实测值在回合的 limit 里，句子由产品渲染。
+  const stormTurn = events.slice(beforeStorm)
+    .map(event => event.message?.turn)
+    .find(turn => turn?.limit?.kind === 'processes')
+  assert.equal(stormTurn.limit.limit, 4)
 
   // 预算：工具调用到上限就停，终态写清原因；不是无限刷下去。
   const budgetBot = (await client.createBot({
     name: '预算成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { tools: { native: ['read'] }, budget: { toolCalls: 2 } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, budgetBot.id] })
@@ -421,7 +449,7 @@ try {
   // 时间预算：模型不出声也要有时限，不能把回合挂到下次重启。
   const slowBot = (await client.createBot({
     name: '时间预算成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { tools: { native: ['read'] }, budget: { maxMs: 1500 } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, budgetBot.id, slowBot.id] })
@@ -437,7 +465,7 @@ try {
   // 一直不出字：不等墙上预算，空转窗口一到就停，并写清是“没有动静”。
   const idleBot = (await client.createBot({
     name: '沉默预算成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { tools: { native: ['read'] }, budget: { idleMs: 1200, maxMs: 60000 } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, toolBot.id, mcpBot.id, budgetBot.id, slowBot.id, idleBot.id] })
@@ -451,12 +479,13 @@ try {
   )
 
   // 审批卡：真实工具名，回答后回合继续。
+  const beforeAsk = events.length
   await client.sendGroupMessage(group.id, '权限')
   await waitFor(
-    () => events.some(event => event.type === 'message' && event.message?.card?.requestType === 'permission'),
+    () => events.slice(beforeAsk).some(event => event.type === 'message' && event.message?.card?.requestType === 'permission'),
     'pi permission card',
   )
-  const cardEvent = events.find(event => event.type === 'message' && event.message?.card?.requestType === 'permission')
+  const cardEvent = events.slice(beforeAsk).find(event => event.type === 'message' && event.message?.card?.requestType === 'permission')
   assert.equal(cardEvent.message.card.tool, 'bash')
   // 命令要跟着卡进房间，审批桥靠它认出推送、安装、删除这类外部动作。
   assert.equal(cardEvent.message.card.subtitle, 'git push origin main')

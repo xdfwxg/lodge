@@ -41,10 +41,13 @@ export function ApprovalCard({ approval, onDecide, state = 'pending' }) {
         `想${approval.label}`)),
     h('div', { className: 'crew-approval-body' },
       target === '' ? null : h('div', { className: 'crew-approval-target' }, target),
-      consequence === '' && gateNote === ''
+      consequence === '' && gateNote === '' && approval.shapeApplies !== true
         ? null
         : h('div', { className: 'crew-approval-meta' },
           consequence === '' ? null : h('span', null, consequence),
+          approval.shapeApplies === true
+            ? h('span', { className: 'crew-approval-shape' }, '同意后，这一步里同类动作不再挨个问')
+            : null,
           gateNote === ''
             ? null
             : h('span', { className: 'crew-approval-gate', 'data-decision': gate.decision }, gateNote)),

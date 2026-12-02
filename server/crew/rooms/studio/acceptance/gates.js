@@ -34,7 +34,5 @@ export const gateFor = (room, index, messages, evidence, { allowHumanRelease = f
     ok: true,
     stage,
     released: acceptance.released === true,
-    advisoryOnly: acceptance.advisoryOnly === true,
-    signoffReason: acceptance.signoffReason ?? null,
   }
 }

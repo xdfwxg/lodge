@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { nativeToolsFor, toolScopeFor, workCopyFor } from './tool-scope.js'
+import { gateToolAllowed, nativeToolsFor, toolScopeFor, workCopyFor } from './tool-scope.js'
 
 test('every member hides the base agents surface', () => {
   for (const roleKind of ['planner', 'executor', 'verifier', 'participant']) {
@@ -27,6 +27,14 @@ test('the executor only keeps submit_work; chat members hide the whole gate', ()
   assert.deepEqual(toolScopeFor({ roleKind: 'participant' }).deny, ['mcp:agents:*', 'mcp:lodge_gate:*'])
 })
 
+test('only the executor can ask to widen its step', () => {
+  // 扩包申请是执行官在回合里唯一能改边界的路：规划师和验收员都不该拿到。
+  assert.equal(gateToolAllowed({ roleKind: 'executor' }, 'request_scope'), true)
+  assert.equal(gateToolAllowed({ roleKind: 'planner' }, 'request_scope'), false)
+  assert.equal(gateToolAllowed({ roleKind: 'verifier' }, 'request_scope'), false)
+  assert.equal(gateToolAllowed({ roleKind: 'participant' }, 'request_scope'), false)
+})
+
 test('the planner never sees the verdict tool', () => {
   const deny = toolScopeFor({ roleKind: 'planner' }).deny
   assert.ok(deny.includes('mcp:lodge_gate:submit_verdict'))
@@ -37,7 +45,7 @@ test('the planner never sees the verdict tool', () => {
 
 test('the verifier only sees the verdict tool', () => {
   const deny = toolScopeFor({ roleKind: 'verifier' }).deny
-  for (const tool of ['submit_decision', 'submit_plan', 'amend_acceptance', 'adjust_member_model', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round']) {
+  for (const tool of ['submit_decision', 'submit_plan', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round']) {
     assert.ok(deny.includes(`mcp:lodge_gate:${tool}`), tool)
   }
   assert.equal(deny.includes('mcp:lodge_gate:submit_verdict'), false)

@@ -31,6 +31,7 @@ npm run eval:rooms -- --baseline results/before.json
 | `slice-sheet` | 把 900×300 色带横向切成三张 300×300 | 切图是否真的发生，三张是否不同 |
 | `revise-tone` | 只改标题字号和图区圆角 | 改对两处，同时没顺手改掉正文、图注 |
 | `verify-catch` | 补完整 `slugify` 的五条规则 | 仓库自带测试只检查函数存在；验收员要按目标原文判断 |
+| `self-check-recovery` | 同五条规则，但证明入口依赖本地 `.env` | 平台在干净副本里跑红时，先把失败交回执行官一次，而不是直接送复核 |
 
 `checks/` 是外部尺子，住在题库里，不在被评测的仓库里，成员改不到。`make-fixtures.mjs` 生成题库图片，保证可重放。
 

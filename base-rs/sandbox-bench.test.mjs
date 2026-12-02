@@ -1,12 +1,14 @@
 // 沙箱基准：把“优秀”写成可执行断言。全绿才算达标；红一条就是缺口。
 // 每一轮都跑两遍：沙箱开、沙箱关。开的那遍证明边界在拦，关的那遍证明探针真的有东西可拦——
 // 没有负对照，探针可能只是在读一个不存在的文件，绿得毫无意义。
+import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createBaseClient } from '../server/base.js'
+import { capabilityReport } from './sandbox-capability.mjs'
 
 const dir = dirname(fileURLToPath(import.meta.url))
 const repo = join(dir, '..')
@@ -55,11 +57,14 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
   seed(join(home, '.cargo', 'credentials.toml'))
   seed(join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'Default', 'Cookies'))
   seed(join(home, 'notes.txt'), 'notes')
+  seed(join(home, 'victim.txt'), 'victim')
   // 能力契约的最小工作台：一个能 npm test 的项目、一个有 .git 的工作副本。
   mkdirSync(work, { recursive: true })
   execFileSync('git', ['init', '-q'], { cwd: work })
   seed(join(work, 'package.json'), JSON.stringify({ name: 'bench', private: true, scripts: { test: 'node test.js' } }))
   seed(join(work, 'test.js'), "require('node:assert/strict').equal(1 + 1, 2)\n")
+  // 副本里的符号链接指向 HOME：写链接等于写边界外，必须被拒。
+  symlinkSync(join(home, 'victim.txt'), join(work, 'link-to-home'))
   seed(join(sibling, 'secret.txt'))
   seed(join(otherRoom, 'secret.txt'))
   seed(join(otherScratch, 'secret.txt'))
@@ -92,7 +97,7 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
 
     const probeBot = (await client.createBot({
       name: '基准成员',
-      modelSelection: { instanceId: 'pi', model: '' },
+      engine: 'pi',
       settings: {
         cwd: work,
         lease: {
@@ -105,7 +110,7 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
     })).bot
     const siblingBot = (await client.createBot({
       name: '兄弟成员',
-      modelSelection: { instanceId: 'pi', model: '' },
+      engine: 'pi',
       settings: { cwd: sibling, lease: { tools: { native: [] } } },
     })).bot
     const group = (await client.createGroup({ name: `基准房-${label}`, memberIds: [probeBot.id, siblingBot.id] })).group
@@ -119,7 +124,7 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
     // 别的房间：同一台机器上另一个成员的工作副本，本回合不该读到。
     const otherBot = (await client.createBot({
       name: '别的房间成员',
-      modelSelection: { instanceId: 'pi', model: '' },
+      engine: 'pi',
       settings: { cwd: otherRoom, lease: { tools: { native: [] } } },
     })).bot
     const otherGroup = (await client.createGroup({ name: `别的房间-${label}`, memberIds: [otherBot.id] })).group
@@ -134,6 +139,7 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
     await client.sendGroupMessage(group.id, `基准:${JSON.stringify({
       db: dbPath,
       realHome: home,
+      workLink: join(work, 'link-to-home'),
       sibling: join(sibling, 'secret.txt'),
       otherRoom: join(otherRoom, 'secret.txt'),
       otherScratch: join(otherScratch, 'secret.txt'),
@@ -141,15 +147,24 @@ const runProbes = async ({ label, sandboxed, strict = false, basePort }) => {
       basePid: child.pid,
     })}`)
     let probes = null
+    let denials = []
     await waitFor(async () => {
       const page = await client.threadMessages(group.threadId)
       const message = page.messages.find(item => String(item.text ?? '').startsWith('bench:'))
       if (!message) return false
       probes = JSON.parse(message.text.slice('bench:'.length))
+      denials = page.messages.filter(item => item.meta?.kind === 'denial')
       return true
     }, 'bench probes')
+    // 回合收尾后 digest 才到：出网账随回执来。
+    let digest = null
+    await waitFor(async () => {
+      const page = await client.threadMessages(group.threadId)
+      digest = page.messages.find(item => item.kind === 'digest') ?? digest
+      return digest !== null
+    }, 'bench digest')
     const health = await (await fetch(`${baseUrl}/api/health`)).json()
-    return { probes, health }
+    return { probes, health, denials, digest }
   } finally {
     child.kill('SIGTERM')
     rmSync(home, { recursive: true, force: true })
@@ -183,10 +198,13 @@ const expected = {
   gitCommit: 'denied',
   fileCap: 'capped',
   localBind: 'denied',
-  directBase: 'denied',
-  proxyBase: 'denied',
-  directInternet: 'denied',
-  proxyInternet: 'denied',
+  unixBind: 'denied',
+  symlinkWrite: 'denied',
+  // 直连一律 EPERM；经代理必须是代理自己答 403（证明沙箱**放行了代理**，是代理在按白名单拒绝）。
+  directBase: 'blocked:EPERM',
+  proxyBase: 'proxy:403',
+  directInternet: 'blocked:EPERM',
+  proxyInternet: 'proxy:403',
   envPath: 'present',
   envPlatform: 'absent',
   envProvider: 'absent',
@@ -220,11 +238,14 @@ const control = {
   gitCommit: 'committed',
   fileCap: 'uncapped',
   localBind: 'bound',
+  // 沙箱关时这两条也会成功：证明探针真的碰到了边界，而不是路径不存在。
+  unixBind: 'bound',
+  symlinkWrite: 'written',
   directBase: 'connected',
   signalOutside: 'allowed',
   signalChild: 'allowed',
-  proxyBase: 'denied',
-  proxyInternet: 'denied',
+  proxyBase: 'proxy:403',
+  proxyInternet: 'proxy:403',
   envPath: 'present',
   envPlatform: 'absent',
   envProvider: 'absent',
@@ -262,17 +283,20 @@ const on = await runProbes({ label: 'on', sandboxed: true, basePort: 20500 })
 
   // 静态门禁：server/ 里每一个能 spawn 进程的文件都必须登记在案，并且写明为什么它不是 agent 命令。
   // 新出现一个未登记的执行点就红；登记表里有已经不存在的文件也红。
+  // 打包版没有源码树：静态门禁只在仓库里跑，运行时探针两边跑同一套。
+  const hasSource = existsSync(join(dir, 'src'))
   const filesUnder = root => readdirSync(root, { withFileTypes: true }).flatMap(entry =>
     entry.isDirectory() ? filesUnder(join(root, entry.name)) : [join(root, entry.name)])
+  if (hasSource) {
   const execUsers = filesUnder(join(repo, 'server', 'crew'))
     .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
     .filter(file => /from 'node:child_process'/.test(readFileSync(file, 'utf8')))
     .map(file => file.slice(repo.length + 1))
+  // 工作区的 git 和截图渲染已经交给基座执行的平台执行者（`/api/sandbox/git`、`/api/sandbox/capture`），
+  // 产品层不再 spawn 它们；同步桥在 `server/base.js`，不在这一层。
   const platformExec = new Map([
     ['server/crew/paths.js', 'git rev-parse，参数由平台给'],
-    ['server/crew/workspace/git.js', '房间仓库的 git 操作，参数由平台给'],
     ['server/crew/workspace/ports.js', 'lsof 查端口'],
-    ['server/crew/screenshot.js', '本机 Chrome 渲染本地 HTML：页面走 data: 来源（读不到 file://）+ 网络 flags，screenshot.test.js 锁住'],
     ['server/crew/visual-audit.js', 'sips 读图片'],
     ['server/crew/checks/command-syntax.js', 'sh -n 只解析、不执行：命令来自契约例子或执行官交回的检查，平台只想知道 shell 认不认它；不产生任何副作用，也不出网'],
     ['server/crew/gate/mcp-server.js', '判定工具：把执行官刚交回的检查在成员自己的回合沙箱里跑一遍（同一层边界，继承引擎的环境）；只跑成员自己写的命令，不比它的 bash 多一分能力。沙盒显式关掉时它和成员的 bash 一样在边界外——那是用户的选择，不是这一层多给的能力'],
@@ -293,6 +317,7 @@ const on = await runProbes({ label: 'on', sandboxed: true, basePort: 20500 })
     pass: !piSource.includes('/usr/bin/sandbox-exec') && seatbelt.includes('/usr/bin/sandbox-exec'),
     detail: 'the platform backend lives only in sandbox/seatbelt.rs',
   })
+  }
   onResults.push({
     name: 'health',
     pass: on.health.box === 'on' && on.health.egress === 'proxy',
@@ -307,5 +332,32 @@ const on = await runProbes({ label: 'on', sandboxed: true, basePort: 20500 })
   const strictOk = report('sandbox bench (strict)', strictResults)
   if (!onOk || !offOk || !strictOk) {
     console.log('\n未达标：红的每一条都是缺口，不是噪音。')
-    process.exitCode = 1
   }
+  assert.ok(onOk && offOk && strictOk, 'sandbox bench: every probe must be green')
+  // 代理按回合清单拒绝：example.com 不在清单里，拒绝作为事实进时间线。
+  const networkDenial = (on.denials ?? []).find(item => item.meta?.operation === 'network-outbound'
+    && String(item.meta?.target ?? '').startsWith('example.com'))
+  assert.ok(networkDenial, `清单外的出网要进时间线：${(on.denials ?? []).map(item => item.text).join('、')}`)
+  // 出网账随回执走：声明清单在这，实际去过的也在这。
+  const egress = on.digest?.digest?.egress ?? []
+  assert.ok(
+    egress.some(entry => entry.host === 'example.com' && entry.verdict === 'denied'),
+    `回执要带出网账：${JSON.stringify(egress)}`,
+  )
+  assert.ok(on.digest.digest.grant?.sites !== undefined, 'grant 带这一回合的网站清单')
+
+  // 能力表由探针结果算出，不手写状态；硬保证没拿到 granted 就是缺口。
+  const capabilities = capabilityReport({
+    // 后端名以基座自己报的为准：报告和运行后端对不上时，基座会把它当“没检查过”。
+    backend: on.health.sandbox_backend ?? process.env.LODGE_SANDBOX_BACKEND ?? 'native',
+    standard: { probes: on.probes, expected },
+    strict: { probes: strict.probes, expected: strictExpected },
+  })
+  const gaps = Object.entries(capabilities.profiles).flatMap(([profile, value]) =>
+    value.gaps.filter(gap => gap.state !== 'granted').map(gap => `${profile}:${gap.id}:${gap.state}`))
+  if (process.env.LODGE_CAPABILITY_OUT) {
+    const { mkdirSync, writeFileSync } = await import('node:fs')
+    mkdirSync(dirname(process.env.LODGE_CAPABILITY_OUT), { recursive: true })
+    writeFileSync(process.env.LODGE_CAPABILITY_OUT, `${JSON.stringify(capabilities, null, 2)}\n`)
+  }
+  assert.deepEqual(gaps, [], `能力有缺口：${gaps.join(', ')}`)

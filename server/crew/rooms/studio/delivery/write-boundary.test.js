@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addedFilesOf, allowedFilesFor, clauseIdsOf, filesOutsidePackage, ownsProofFileFor, packageOfWorker, reservedFilesFor } from './write-boundary.js'
+import { addedFilesOf, allowedFilesFor, clauseIdsOf, filesOutsidePackage, grantsOf, packageOfWorker, reservedFilesFor, withGrants } from './write-boundary.js'
 
 const room = ({ orchestration = 'parallel' } = {}) => ({
   orchestration,
@@ -158,8 +158,8 @@ test('absolute package paths normalize against the workspace root', () => {
   }), ['src/export.js', 'lodge-proof.json', 'lodge-proof'])
 })
 
-test('the package that owns lodge-proof.json keeps it at the root', () => {
-  // 并行时只有一个包认领证明文件：它留在根目录，别人写的根证明才挪成分片。
+test('every executor can write the manifest, but never a package that claims it', () => {
+  // 证明清单不属于任何包：单执行官整目录放行，并行时只写自己的分片（根证明由平台挪成它那份）。
   const parallel = {
     orchestration: 'parallel',
     members: [{ id: 'a', role: 'worker' }, { id: 'b', role: 'worker' }],
@@ -167,14 +167,13 @@ test('the package that owns lodge-proof.json keeps it at the root', () => {
       assignees: ['a', 'b'],
       packages: [
         { files: ['hello.txt'], clauseIds: ['c1'] },
-        { files: ['lodge-proof.json'], clauseIds: ['c2'] },
+        { files: ['README.md'], clauseIds: ['c2'] },
       ],
     }],
   }
-  assert.equal(ownsProofFileFor({ room: parallel, stage: parallel.stages[0], memberId: 'a' }), false)
-  assert.equal(ownsProofFileFor({ room: parallel, stage: parallel.stages[0], memberId: 'b' }), true)
-  // 单执行官拿走全部包时，他自然拥有证明文件。
-  assert.equal(ownsProofFileFor({ room: { ...parallel, orchestration: 'pipeline' }, stage: parallel.stages[0], memberId: 'a' }), true)
+  const allowed = memberId => allowedFilesFor({ room: parallel, stage: parallel.stages[0], memberId })
+  assert.deepEqual(allowed('a'), ['hello.txt', 'lodge-proof.json', 'lodge-proof/1.json'])
+  assert.deepEqual(allowed('b'), ['README.md', 'lodge-proof.json', 'lodge-proof/2.json'])
 })
 
 test('another package’s proof shard is reserved: naming it in the proof does not excuse it', () => {
@@ -234,4 +233,13 @@ test('the room ledger no longer grants a repair scope: only the handoff does', (
     'src/export.js',
     'lodge-proof/1.json',
   ])
+})
+
+test('an approved scope request counts exactly like the package', () => {
+  // 执行官当场申请到的文件，和包里写的文件一样算数；放行只记在轮次这一处。
+  assert.deepEqual(grantsOf({ room: { scopeGrants: { 1: { b: ['test/check.test.js'] } } }, stageIndex: 1, memberId: 'b' }), ['test/check.test.js'])
+  assert.deepEqual(grantsOf({ room: {}, stageIndex: 0, memberId: 'b' }), [])
+  assert.deepEqual(withGrants(['src/a.js'], ['test/check.test.js', 'src/a.js']), ['src/a.js', 'test/check.test.js'])
+  // 没有包（allowed 为 null）时不限；放行不改变这一点。
+  assert.equal(withGrants(null, ['x']), null)
 })

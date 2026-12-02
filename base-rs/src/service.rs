@@ -92,6 +92,13 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         .bot(&bot_id)
         .map_err(StartError::Internal)?
         .ok_or_else(|| StartError::NotFound("这个群没有可用的成员身体".to_string()))?;
+    // 回合归属：只有群里的成员能替这个群说话。默认应答者也可能指向被移出的身体，
+    // 不因为它在成员表的第一个之前就先信它。
+    if !member_ids.is_empty() && !member_ids.iter().any(|id| id == &bot_id) {
+        return Err(StartError::BadRequest(
+            "这个成员不在这群成员里；先把他加进群，再派任务".to_string(),
+        ));
+    }
 
     // 叫停是投递边界：被 hold 的成员不能被一条消息重新叫起来。
     let held = group
@@ -104,6 +111,10 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     }
 
     let settings = bot.get("settings").cloned().unwrap_or(Value::Null);
+    // 租约写错就拒绝开局，不按默认值猜：拼错的 network/profile/工具选择器都是另一种边界。
+    if let Some(problem) = crate::model::lease_problem(&settings) {
+        return Err(StartError::BadRequest(problem));
+    }
     let lease = Lease::from_settings(&settings);
     if let Some(parent_id) = lease.parent_id.clone() {
         match app.store.lease(&parent_id).map_err(StartError::Internal)? {
@@ -113,6 +124,10 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         }
     }
     app.store.save_lease(&lease).map_err(StartError::Internal)?;
+
+    // 要盯的目录是这一回合的声明：不在声明根里、不是 git 工作区就拒绝开跑，不假装在盯。
+    let watch_roots = crate::work_watch::declared_roots(&crate::model::declared_watch(&settings))
+        .map_err(StartError::BadRequest)?;
 
     let turn_id = Uuid::new_v4().to_string();
     let cancel = CancelToken::new();
@@ -128,6 +143,13 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     if !started {
         return Err(StartError::Conflict("这一轮还在跑；先等它结束".to_string()));
     }
+    // 这一回合能去哪些网站：租约写好了就记下；没有就是空清单，模型主机之外一个也不放行。
+    app.turns.record_sites(&turn_id, crate::model::lease_sites(&settings));
+    // 墙上截止时刻：审批端点的等待不能超过它，回合结束时未答复的卡按拒绝收口。
+    app.turns.record_deadline(
+        &turn_id,
+        crate::store::now().max(0) as u64 + crate::model::budget_of(&settings).max_ms,
+    );
     if let Err(error) = app.store.start_turn(&thread_id, &bot_id, &turn_id) {
         app.turns.cancel(&thread_id);
         return Err(StartError::Internal(error));
@@ -152,12 +174,17 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     }
     app.events.emit(group_frame(busy));
 
+    // 回合活了才开始报目录改动；回合结束（含失败收口）看门自己停。
+    crate::work_watch::spawn(&app, thread_id.clone(), bot_id.clone(), turn_id.clone(), watch_roots);
+
     let model = bot
         .get("modelSelection")
         .and_then(|selection| selection.get("model"))
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    // settings 是产品自己的袋子；基座只读它需要的几项，其余原样保管。
+    // `soul` 是系统提示在这个袋子里的名字：基座只把它交给引擎，不看内容，也不解释角色。
     let system = settings
         .get("soul")
         .and_then(Value::as_str)
@@ -284,19 +311,42 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             Err(error) => eprintln!("lodge-base-slice: 读 MCP 服务器失败: {error}"),
         }
     }
+    // 引擎自己有审批通道的（pi 的扩展、ACP 的权限请求），MCP 工具已经会先问；
+    // 没有通道的，由基座网关在转发前问同一个端点——一视同仁，但不重复问两遍。
+    let kind = driver_kind_of(&bot);
+    let native_approval = match kind {
+        DriverKind::Pi => true,
+        DriverKind::ExecJson(id) | DriverKind::Acp(id) => crate::drivers::profiles::find(id)
+            .map(|profile| profile.capabilities.approval_review)
+            .unwrap_or(false),
+        _ => false,
+    };
+    // 沙箱能连回基座才问得了：network none 时连回环都不通，闸门不装，
+    // 那些工具照旧只跑在“没有网络”的边界里（基座不假装问过谁）。
+    let gate_approval = approval_mode == "ask" && !native_approval && !matches!(network, Network::None);
     // MCP 提供方（比如电脑操作桥）如果在本机回环上，沙箱只放行它的端口；
-    // 端口是声明的一部分，不是另开一个网络。
+    // 端口是声明的一部分，不是另开一个网络。网关要回问基座，只放行审批端口；
+    // 产品 API 端口不进沙箱，引擎碰不到受限执行和文件端点。
     let mut local_ports: Vec<u16> = servers
         .values()
         .filter_map(|server| server.get("url").and_then(Value::as_str))
         .filter_map(loopback_port)
         .collect();
+    if gate_approval {
+        local_ports.push(app.approval_port);
+    }
     local_ports.sort();
     local_ports.dedup();
+    // 同一个审批去处：MCP 网关和 shell 薄壳都用这一份（同一张卡、同一个回答通道）。
+    let approval = gate_approval.then(|| crate::approval::Approval {
+        url: format!("http://127.0.0.1:{}/api/approvals", app.approval_port),
+        thread_id: thread_id.clone(),
+        bot_id: bot_id.clone(),
+        turn_id: turn_id.clone(),
+    });
 
     // 契约工具由 Lodge 声明前缀；基座只做透传，不认“哪个服务器是判定工具”。
     let contract_tools = lease_contract_tools(&settings);
-    let kind = driver_kind_of(&bot);
     // 严格档的读白名单要知道引擎装在哪：pi / claude / codex 各用各的入口。
     let engine_binary = match kind {
         DriverKind::ExecJson(id) | DriverKind::Acp(id) => crate::drivers::profiles::find(id)
@@ -324,7 +374,12 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             // 它在基座数据目录里；沙箱只放开这一份，其余仍读不到。
             session_home: Some(app.store.dir().join("engines").join(&bot_id)),
         }) {
-            Ok(sandbox) => Some(sandbox),
+            Ok(mut sandbox) => {
+                if crate::model::lease_denials(&settings) && cfg!(target_os = "macos") {
+                    sandbox.enable_denials(format!("lodge-deny-{turn_id}"));
+                }
+                Some(sandbox)
+            }
             Err(reason) => {
                 settle(
                     &app.turns,
@@ -404,12 +459,17 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
                 let spec = if platform_owned {
                     server
                 } else {
+                    // 工作区已经同意的提供方（`mcp.auto`）沿用同一份声明：不再逐条问。
+                    let ask = approval
+                        .as_ref()
+                        .filter(|_| !auto_mcp_servers.contains(&name));
                     crate::mcp_gate::wrap_server(
                         &name,
                         &server,
                         &exe,
                         &spill,
                         bridge.as_deref(),
+                        ask,
                     )
                 };
                 (name, spec)
@@ -418,7 +478,9 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         Some(json!({ "mcpServers": wrapped }).to_string())
     };
     // 边界是这一回合的事实，先记进回合账本；落终态时随 digest 进证据。
-    if let Some(grant) = sandbox.as_ref().map(|sandbox| sandbox.grant()) {
+    if let Some(mut grant) = sandbox.as_ref().map(|sandbox| sandbox.grant()) {
+        // 这一回合声明的网站清单也是边界事实：复现包拿它对账“声明 vs 实际”。
+        grant["sites"] = json!(crate::model::lease_sites(&settings));
         app.turns.record_grant(&turn_id, grant);
     }
     // 回执里原样带回这一回合生效的租约：业务对照它就知道实际拿到了什么。

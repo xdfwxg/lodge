@@ -65,6 +65,24 @@ test('a completed tool call replaces the started preview for the same item', () 
   assert.deepEqual(JSON.parse(turns.turns.get('turn-4')[0].input), args)
 })
 
+test('each receipt replaces its own call, not all of them the first one', () => {
+  const turns = state()
+  const clipped = JSON.stringify({ summary: '交回', files: ['a.js'], checks: [{ outcomeId: 'c1', command: 'node -e "import(./src/a.js' }] })
+  const first = JSON.stringify({ summary: '交回一版', files: ['a.js'], checks: [{ outcomeId: 'c1', command: 'node -e "console.log(1)"' }] })
+  const second = JSON.stringify({ summary: '再交一版', files: ['a.js'], checks: [{ outcomeId: 'c1', command: 'node -e "console.log(2)"' }] })
+  turns.trackTool({ kind: 'activity', turnId: 'turn-5', tool: { id: 'c-1', name: 'mcp__lodge_gate__submit_work', input: first } })
+  turns.trackTool({ kind: 'activity', turnId: 'turn-5', tool: { id: 'c-2', name: 'mcp__lodge_gate__submit_work', input: clipped } })
+  turns.applyReceipt('turn-5', {
+    submissions: [
+      { tool: 'mcp__lodge_gate__submit_work', submissionId: 'sub-1', input: first },
+      { tool: 'mcp__lodge_gate__submit_work', submissionId: 'sub-2', input: second },
+    ],
+  })
+  const calls = turns.turns.get('turn-5')
+  assert.equal(JSON.parse(calls[1].input).summary, '再交一版')
+  assert.equal(JSON.parse(calls[1].input).checks[0].command, 'node -e "console.log(2)"')
+})
+
 test('a call without a gate receipt keeps its activity input', () => {
   const turns = state()
   turns.trackTool({

@@ -9,7 +9,7 @@ import { reviewRoomGate } from '../../../gate/index.js'
 import { buildDelivery } from '../delivery/delivery.js'
 import { studioIssuesOf, studioRetroOf } from '../acceptance/issues.js'
 import { initialMessages, studioConstraints } from '../delivery/record.js'
-import { activeDispatchAssignments, transitionAssignment } from '../../../assignments.js'
+import { activeDispatchAssignments, closeAssignment } from '../../../assignments.js'
 import { tasksFrom } from '../../../assignment-projections.js'
 import { ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
 
@@ -125,7 +125,7 @@ export const studioKind = {
     if (stageIndex < 0) return
     for (const assignment of activeDispatchAssignments(store, room.id, stageIndex)) {
       if (assignment.toMemberId !== memberId) continue
-      transitionAssignment(store, assignment.id, 'failed')
+      closeAssignment(store, assignment.id, 'failed')
     }
   },
 

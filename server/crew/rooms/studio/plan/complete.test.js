@@ -62,7 +62,7 @@ const setup = () => {
 
 test('a blocked handoff keeps the delivery conclusion out of the room', () => {
   const ctx = setup()
-  ctx.assignments.push({ id: 'as-work', reason: 'dispatch', status: 'sent' })
+  ctx.assignments.push({ id: 'as-work', reason: 'dispatch', })
   const done = ctx.completeRoom(ctx.room())
   assert.equal(done.workRound.status, 'active')
   assert.equal(ctx.messages.filter(message => message.kind === 'conclusion').length, 0)
@@ -72,10 +72,10 @@ test('a blocked handoff keeps the delivery conclusion out of the room', () => {
 
 test('a summary handoff closes once and the delivery conclusion is written once', () => {
   const ctx = setup()
-  ctx.assignments.push({ id: 'as-summary', reason: 'summary', status: 'sent' })
+  ctx.assignments.push({ id: 'as-summary', reason: 'summary', })
   const first = ctx.completeRoom(ctx.room())
   assert.equal(first.workRound.status, 'completed')
-  assert.equal(ctx.assignments[0].status, 'passed')
+  assert.equal(ctx.assignments[0].closeReason, 'passed')
   assert.equal(ctx.messages.filter(message => message.kind === 'conclusion').length, 1)
   assert.equal(ctx.wrote(), true)
 

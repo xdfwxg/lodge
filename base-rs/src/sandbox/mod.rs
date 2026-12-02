@@ -12,8 +12,33 @@
 mod engine_home;
 mod plan;
 pub(crate) mod win_plan;
-#[cfg(target_os = "macos")]
+// 规则渲染是纯字符串，任何平台都能编译和测试；只有真正包命令的地方按平台启用。
 mod seatbelt;
+#[cfg(feature = "mxc-sandbox")]
+pub(crate) mod mxc;
+pub mod capability;
+// 拒绝捕获靠 macOS 的统一日志（`log stream` + `sandbox-exec` 标记）；别的平台没有这条事实来源。
+#[cfg(target_os = "macos")]
+pub(crate) mod denial;
+#[cfg(not(target_os = "macos"))]
+pub(crate) mod denial {
+    /// 非 macOS 平台的空实现：没有统一日志可读，就不假装能捕获拒绝。
+    pub struct DenialWatch;
+    impl DenialWatch {
+        pub async fn start(
+            _tag: String,
+            _home: String,
+            _app: std::sync::Arc<crate::state::App>,
+            _thread_id: String,
+            _bot_id: String,
+            _turn_id: String,
+        ) -> Option<Self> {
+            None
+        }
+
+        pub async fn finish(self) {}
+    }
+}
 #[cfg(windows)]
 pub mod windows;
 
@@ -57,6 +82,15 @@ pub const ENV_KEEP: &[&str] = &[
     "PROCESSOR_ARCHITECTURE",
 ];
 
+/// 代理 URL：带回合身份时把 turn id 放在 userinfo 里，出口代理据此找到回合；
+/// 不带身份就退回原来的白名单行为。
+fn proxy_url(port: u16, auth: Option<&str>) -> String {
+    match auth.filter(|auth| !auth.is_empty()) {
+        Some(auth) => format!("http://{auth}@127.0.0.1:{port}"),
+        None => format!("http://127.0.0.1:{port}"),
+    }
+}
+
 /// 回合孩子和受限执行共用同一份环境策略：先清空，再只放行声明过的几样。
 pub fn scrub_env(command: &mut tokio::process::Command) {
     command.env_clear();
@@ -69,6 +103,19 @@ pub fn scrub_env(command: &mut tokio::process::Command) {
 
 /// `/api/health` 的 box 字段：本机现在能不能给沙箱，不猜。
 pub fn state() -> &'static str {
+    if backend() == "mxc" {
+        if std::env::var("LODGE_SANDBOX").map(|value| value == "off").unwrap_or(false) {
+            return "off";
+        }
+        #[cfg(feature = "mxc-sandbox")]
+        {
+            return if mxc::available() { "on" } else { "off" };
+        }
+        #[cfg(not(feature = "mxc-sandbox"))]
+        {
+            return "off";
+        }
+    }
     #[cfg(target_os = "macos")]
     {
         if std::env::var("LODGE_SANDBOX").map(|value| value == "off").unwrap_or(false) {
@@ -86,6 +133,19 @@ pub fn state() -> &'static str {
     }
 }
 
+/// 后端选择：`LODGE_SANDBOX_BACKEND` 显式指定；没指定时按平台走。
+/// MXC 只在带 `mxc-sandbox` feature 构建的实验基座里可用；没有后端就是 "none"，不假装有。
+pub fn backend() -> &'static str {
+    match std::env::var("LODGE_SANDBOX_BACKEND").ok().as_deref() {
+        Some("mxc") if cfg!(feature = "mxc-sandbox") => "mxc",
+        Some("seatbelt") if cfg!(target_os = "macos") => "seatbelt",
+        Some("windows") if cfg!(windows) => "windows",
+        _ if cfg!(target_os = "macos") => "seatbelt",
+        _ if cfg!(windows) => "windows",
+        _ => "none",
+    }
+}
+
 /// 沙箱开着时，回合必须真的落在边界里；关着是显式选择，健康检查会如实说。
 pub(crate) fn enabled() -> bool {
     state() == "on"
@@ -94,10 +154,12 @@ pub(crate) fn enabled() -> bool {
 impl TurnSandbox {
     /// 把边界落到命令上：代理环境变量、沙箱里的引擎目录、平台包装。
     /// 落不下来就返回原因，调用方必须让回合失败，不能降级裸跑。
-    pub fn apply(&self, mut command: Command) -> Result<Command, String> {
+    /// `proxy_auth` 是这一回合在代理里的身份（turn id）：出口代理靠它找到回合，
+    /// 把非模型连接交给人决定；没有身份时退回原来的白名单。turn id 是 UUID，无需转义。
+    pub fn apply(&self, mut command: Command, proxy_auth: Option<&str>) -> Result<Command, String> {
         // 出网只走基座代理：引擎和它拉起的工具都从 HTTP(S)_PROXY 走，DNS 交给代理。
         if let Network::Proxy { port } = self.network() {
-            let proxy = format!("http://127.0.0.1:{port}");
+            let proxy = proxy_url(*port, proxy_auth);
             for key in [
                 "HTTP_PROXY",
                 "HTTPS_PROXY",
@@ -117,51 +179,42 @@ impl TurnSandbox {
         if !enabled() {
             return Ok(command);
         }
-        // 沙箱里的引擎目录：两个平台都用同一条环境变量指过去。
-        let engine_home = self
-            .engine_home()
-            .ok_or_else(|| "沙箱里的引擎目录没有建好".to_string())?;
-        command.env("PI_CODING_AGENT_DIR", engine_home);
+        self.prepare_environment(&mut command)?;
+        if backend() == "mxc" {
+            #[cfg(feature = "mxc-sandbox")]
+            {
+                return mxc::apply(self, command);
+            }
+            #[cfg(not(feature = "mxc-sandbox"))]
+            {
+                return Err("这个基座没有编进 MXC 后端；用 --features mxc-sandbox 构建，或改用平台后端。".to_string());
+            }
+        }
         #[cfg(target_os = "macos")]
         {
             let profile = self.scratch().join("sandbox.sb");
             std::fs::write(
                 &profile,
-                seatbelt::render(
-                    self.writable(),
-                    self.read_deny(),
-                    self.read_allow(),
-                    self.read_ancestors(),
-                    self.scratch_deny(),
-                    self.scratch_allow(),
-                    self.git_deny(),
-                    self.late_allow(),
-                    self.network(),
-                    self.local_ports(),
-                ),
+                seatbelt::render(seatbelt::RenderInputs {
+                    writable: self.writable(),
+                    read_deny: self.read_deny(),
+                    read_allow: self.read_allow(),
+                    read_ancestors: self.read_ancestors(),
+                    scratch_deny: self.scratch_deny(),
+                    scratch_allow: self.scratch_allow(),
+                    git_deny: self.git_deny(),
+                    late_allow: self.late_allow(),
+                    network: self.network(),
+                    services: self.services(),
+                    local_ports: self.local_ports(),
+                    unix_bind: self.unix_bind(),
+                    mach_register: self.mach_register(),
+                    late_allow_ancestors: self.late_allow_ancestors(),
+                    broad_mach: self.broad_mach(),
+                    denial_tag: self.denial_tag(),
+                }),
             )
             .map_err(|error| format!("沙箱配置写不出来：{error}"))?;
-            // 只改引擎目录，不动 HOME：登录的密钥在系统钥匙串里，跟着 HOME 走会找不到。
-            // 严格档：HOME 换成回合里的一次性目录，工具缓存和配置都落在边界内。
-            if self.is_strict() {
-                let home = self.scratch().join("home");
-                let _ = std::fs::create_dir_all(home.join("Library"));
-                // 钥匙串客户端按 HOME 找 ~/Library/Keychains；假 HOME 里链回真实钥匙串（读白名单只放行这个目录）。
-                if let Some(real_home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
-                    let real = real_home.join("Library").join("Keychains");
-                    let link = home.join("Library").join("Keychains");
-                    if real.is_dir() && !link.exists() {
-                        let _ = std::os::unix::fs::symlink(&real, &link);
-                    }
-                }
-                command.env("HOME", &home);
-                // 严格档不读真实 HOME 里的 git 配置：给一份空配置，状态查询照常。
-                let gitconfig = self.scratch().join("gitconfig");
-                let _ = std::fs::write(&gitconfig, "");
-                command
-                    .env("GIT_CONFIG_GLOBAL", &gitconfig)
-                    .env("GIT_CONFIG_NOSYSTEM", "1");
-            }
             let mut wrapped = seatbelt::wrap(command, &profile);
             set_file_limit(&mut wrapped, self.file_bytes());
             return Ok(wrapped);
@@ -195,6 +248,42 @@ impl TurnSandbox {
             Err("这个平台还没有沙箱后端".to_string())
         }
     }
+
+    /// 通用环境：引擎目录、临时目录、严格档的一次性 HOME。后端无关。
+    fn prepare_environment(&self, command: &mut Command) -> Result<(), String> {
+        let engine_home = self
+            .engine_home()
+            .ok_or_else(|| "沙箱里的引擎目录没有建好".to_string())?;
+        command.env("PI_CODING_AGENT_DIR", engine_home);
+        // 临时目录也归这一回合：CLI 用 os.tmpdir() 时不能落到 /tmp（那里不在声明的根里，
+        // 会被沙箱拦成 EPERM——真事：claude 在 /tmp/claude-501 建目录失败，回合直接废）。
+        for key in ["TMPDIR", "TMP", "TEMP"] {
+            command.env(key, self.scratch());
+        }
+        // 只改引擎目录，不动 HOME：登录的密钥在系统钥匙串里，跟着 HOME 走会找不到。
+        // 严格档：HOME 换成回合里的一次性目录，工具缓存和配置都落在边界内。
+        #[cfg(unix)]
+        if self.is_strict() {
+            let home = self.scratch().join("home");
+            let _ = std::fs::create_dir_all(home.join("Library"));
+            // 钥匙串客户端按 HOME 找 ~/Library/Keychains；假 HOME 里链回真实钥匙串（读白名单只放行这个目录）。
+            if let Some(real_home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
+                let real = real_home.join("Library").join("Keychains");
+                let link = home.join("Library").join("Keychains");
+                if real.is_dir() && !link.exists() {
+                    let _ = std::os::unix::fs::symlink(&real, &link);
+                }
+            }
+            command.env("HOME", &home);
+            // 严格档不读真实 HOME 里的 git 配置：给一份空配置，状态查询照常。
+            let gitconfig = self.scratch().join("gitconfig");
+            let _ = std::fs::write(&gitconfig, "");
+            command
+                .env("GIT_CONFIG_GLOBAL", &gitconfig)
+                .env("GIT_CONFIG_NOSYSTEM", "1");
+        }
+        Ok(())
+    }
 }
 
 /// 单文件上限落在最外层命令上，随 fork/exec 继承到整棵进程树。
@@ -220,24 +309,33 @@ fn set_file_limit(command: &mut Command, bytes: u64) {
 /// 枚举本身要 fork `/bin/ps`；进程表满的时候这一步也会失败，所以返回 `None`，
 /// 由调用方当成“停不下来”处理——把它当 0 就等于在机器最满的时候放行。
 #[cfg(unix)]
-pub fn descendant_pids(root: u32) -> Option<Vec<u32>> {
-    use std::collections::HashMap;
-    let Ok(output) = std::process::Command::new("/bin/ps")
-        .args(["-Ao", "pid=,ppid="])
+fn process_table() -> Option<Vec<(u32, u32, u64)>> {
+    // 一次 ps 同时拿 pid、父进程和常驻内存（KB）：进程数和内存上限共用同一份采样。
+    let output = std::process::Command::new("/bin/ps")
+        .args(["-Ao", "pid=,ppid=,rss="])
         .output()
-    else {
-        return None;
-    };
+        .ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
-    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut rows = Vec::new();
     for line in text.lines() {
         let mut fields = line.split_whitespace();
-        let (Some(pid), Some(ppid)) = (fields.next(), fields.next()) else {
+        let (Some(pid), Some(ppid), Some(rss)) = (fields.next(), fields.next(), fields.next()) else {
             continue;
         };
-        let (Ok(pid), Ok(ppid)) = (pid.parse::<u32>(), ppid.parse::<u32>()) else {
+        let (Ok(pid), Ok(ppid), Ok(rss)) = (pid.parse::<u32>(), ppid.parse::<u32>(), rss.parse::<u64>()) else {
             continue;
         };
+        rows.push((pid, ppid, rss));
+    }
+    Some(rows)
+}
+
+#[cfg(unix)]
+pub fn descendant_pids(root: u32) -> Option<Vec<u32>> {
+    use std::collections::HashMap;
+    let rows = process_table()?;
+    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    for (pid, ppid, _) in rows {
         children.entry(ppid).or_default().push(pid);
     }
     let mut found = Vec::new();
@@ -249,6 +347,211 @@ pub fn descendant_pids(root: u32) -> Option<Vec<u32>> {
         }
     }
     Some(found)
+}
+
+/// 一回合允许写掉多少磁盘（按这一回合目录的增长量算）。默认 2 GiB，可用 `LODGE_TURN_DISK_BYTES` 调。
+/// 不用 statfs 的余量差：APFS 会把可清理空间算进 free，写了几百 MB 余量不一定动。
+pub fn turn_disk_limit() -> u64 {
+    std::env::var("LODGE_TURN_DISK_BYTES")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|bytes| *bytes >= 64 * 1024 * 1024)
+        .unwrap_or(2 * 1024 * 1024 * 1024)
+}
+
+/// 一回合进程树的内存上限（字节）。默认 2 GiB，可用 `LODGE_TURN_MEMORY_BYTES` 调。
+/// 这是保险丝，不是产品旋钮：上限到了整组停掉，理由进回执。
+pub fn turn_memory_limit() -> u64 {
+    std::env::var("LODGE_TURN_MEMORY_BYTES")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|bytes| *bytes >= 64 * 1024 * 1024)
+        .unwrap_or(2 * 1024 * 1024 * 1024)
+}
+
+/// 一个目录当前占多少字节（KB 的 `du`，macOS/Linux 都有）。读不到就不猜。
+/// 看门狗每 10 秒才调一次：比 statfs 准，比每次 tick 都遍历便宜。
+///
+/// `du` 自带 2 秒时限：工作目录可能是共享的大目录（没声明目录时就是 TMPDIR），
+/// 一次采样不能把看门狗卡在磁盘上。超时就杀掉、返回 `None`——宁可这一拍不量，也不挂住。
+pub fn tree_bytes(path: &std::path::Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        let mut child = std::process::Command::new("du")
+            .args(["-sk"])
+            .arg(path)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()?;
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                _ => {
+                    // SIGKILL 对正在做磁盘 IO 的进程要等 IO 回来才生效：收一秒钟，收不掉就放手，
+                    // 让下一次采样重新来——不能在这里无限等，那正是这次要修的病。
+                    let _ = child.kill();
+                    let reap = std::time::Instant::now() + Duration::from_secs(1);
+                    while std::time::Instant::now() < reap {
+                        match child.try_wait() {
+                            Ok(Some(_)) | Err(_) => break,
+                            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                        }
+                    }
+                    return None;
+                }
+            }
+        }
+        let output = child.wait_with_output().ok()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let kb: u64 = text.split_whitespace().next()?.parse().ok()?;
+        return Some(kb * 1024);
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// 回合标记的环境变量名：驱动给引擎写一行，收尾按它扫进程。名字只在这里写一次。
+pub const TURN_TAG_ENV: &str = "LODGE_TURN_TAG";
+
+/// 给这一回合的命令盖上标记：脱离进程树的子孙也认得出是谁的。
+pub fn tag_turn(command: &mut tokio::process::Command, turn_id: &str) {
+    command.env(TURN_TAG_ENV, turn_id);
+}
+
+/// 收掉带着这个回合标记的进程。它们可能已经双 fork 过继给 launchd，不在回合的进程树里：
+/// 配额数不到，`kill_tree` 也收不到，回合结束后会留着。标记是驱动启动引擎时写进环境的一行；
+/// 沙箱仍然随进程走（读写、网络都还拦着），这一步只是不留活口。读不到进程表就不猜。
+#[cfg(unix)]
+pub fn kill_tagged(tag: &str) -> usize {
+    if tag.is_empty() {
+        return 0;
+    }
+    let marker = format!("{TURN_TAG_ENV}={tag}");
+    let Ok(output) = std::process::Command::new("/bin/ps")
+        .args(["eww", "-Ao", "pid=,command="])
+        .output()
+    else {
+        return 0;
+    };
+    let self_pid = std::process::id();
+    let mut killed = 0;
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        if !line.contains(&marker) {
+            continue;
+        }
+        let Some(pid) = line
+            .split_whitespace()
+            .next()
+            .and_then(|value| value.parse::<i32>().ok())
+        else {
+            continue;
+        };
+        if pid <= 1 || pid as u32 == self_pid {
+            continue;
+        }
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+        killed += 1;
+    }
+    killed
+}
+
+#[cfg(not(unix))]
+pub fn kill_tagged(_tag: &str) -> usize {
+    0
+}
+
+/// 整棵树的常驻内存（字节）。macOS 没有 cgroup：配额只能按采样做，读不到就不猜。
+#[cfg(unix)]
+pub fn descendant_rss_bytes(root: u32) -> Option<u64> {
+    let rows = process_table()?;
+    let pids = descendant_pids_from(&rows, root);
+    let kb: u64 = rows
+        .iter()
+        .filter(|(pid, _, _)| pids.contains(pid))
+        .map(|(_, _, rss)| *rss)
+        .sum();
+    Some(kb * 1024)
+}
+
+/// 越界那一刻，内存都花在谁身上：读一次带进程名的表，按可执行文件短名分组求和。
+/// 同一个程序会拉出一串小进程（浏览器、测试 runner），逐个列只会看到一群几十 MB 的名字，
+/// 分组后才看得见“谁 ×几个、一共多少”。只在保险丝断了时调用，名字不带命令参数（参数里可能有密钥）。
+#[cfg(unix)]
+pub fn descendant_memory_groups(root: u32, limit: usize) -> Option<Vec<(String, usize, u64)>> {
+    let rows = process_table()?;
+    let pids: std::collections::HashSet<u32> = descendant_pids_from(&rows, root).into_iter().collect();
+    let output = std::process::Command::new("/bin/ps")
+        .args(["-Ao", "pid=,rss=,comm="])
+        .output()
+        .ok()?;
+    let mut groups: std::collections::HashMap<String, (usize, u64)> = std::collections::HashMap::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let Some((pid, rss, comm)) = process_row_with_comm(line) else {
+            continue;
+        };
+        if !pids.contains(&pid) {
+            continue;
+        }
+        let name = comm.rsplit('/').next().unwrap_or(comm).trim();
+        if name.is_empty() {
+            continue;
+        }
+        let group = groups.entry(name.to_string()).or_insert((0, 0));
+        group.0 += 1;
+        group.1 += rss * 1024;
+    }
+    let mut out: Vec<(String, usize, u64)> = groups
+        .into_iter()
+        .map(|(name, (count, bytes))| (name, count, bytes))
+        .collect();
+    out.sort_by(|a, b| b.2.cmp(&a.2));
+    out.truncate(limit.max(1));
+    Some(out)
+}
+
+#[cfg(not(unix))]
+pub fn descendant_memory_groups(_root: u32, _limit: usize) -> Option<Vec<(String, usize, u64)>> {
+    None
+}
+
+/// `ps -Ao pid=,rss=,comm=` 的一行：前两个数是 pid 和常驻内存（KB），剩下的是可执行路径。
+/// `comm` 里可能有空格（macOS 给的是完整路径），所以不能按空格切成三段。
+#[cfg(unix)]
+fn process_row_with_comm(line: &str) -> Option<(u32, u64, &str)> {
+    let line = line.trim_start();
+    let pid_end = line.find(char::is_whitespace)?;
+    let pid = line[..pid_end].parse::<u32>().ok()?;
+    let rest = line[pid_end..].trim_start();
+    let rss_end = rest.find(char::is_whitespace)?;
+    let rss = rest[..rss_end].parse::<u64>().ok()?;
+    Some((pid, rss, rest[rss_end..].trim_start()))
+}
+
+fn descendant_pids_from(rows: &[(u32, u32, u64)], root: u32) -> Vec<u32> {
+    use std::collections::HashMap;
+    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    for (pid, ppid, _) in rows {
+        children.entry(*ppid).or_default().push(*pid);
+    }
+    let mut found = Vec::new();
+    let mut stack = vec![root];
+    while let Some(pid) = stack.pop() {
+        for child in children.get(&pid).into_iter().flatten() {
+            found.push(*child);
+            stack.push(*child);
+        }
+    }
+    found
 }
 
 /// 进程树里有多少进程；枚举失败返回 `None`（不当作 0）。Windows 用 Job Object 计数。
@@ -352,5 +655,78 @@ mod tree_tests {
         let _ = child.kill();
         let _ = child.wait();
         assert!(pids.len() >= 1, "孙子进程也算：{pids:?}");
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::{descendant_rss_bytes, turn_disk_limit, turn_memory_limit};
+
+    #[cfg(unix)]
+    #[test]
+    fn the_tree_memory_sample_reads_this_process() {
+        // 采样读不到就不猜；读得到时，这个进程自己的常驻内存必须非零。
+        let rss = descendant_rss_bytes(std::process::id()).expect("ps readable");
+        assert!(rss > 1024 * 1024, "rss={rss}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_memory_groups_read_names_without_guessing() {
+        use super::{descendant_memory_groups, process_row_with_comm};
+        // macOS 的 comm 是完整路径且带空格：只切前两个数字，后面整段都算名字。
+        let line = "  4321   65536 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+        let (pid, rss, comm) = process_row_with_comm(line).expect("row");
+        assert_eq!((pid, rss), (4321, 65536));
+        assert_eq!(comm.rsplit('/').next(), Some("Google Chrome"));
+        // 分组只交事实（名字、个数、字节）；房间里的句子由产品渲染。
+        let groups = vec![
+            ("node".to_string(), 30, 1_610_612_736),
+            ("pi".to_string(), 1, 79 * 1024 * 1024),
+        ];
+        assert_eq!(groups[0].1, 30);
+        assert_eq!(groups[1].0, "pi");
+        // 读不到进程表时返回 None，不拿空清单冒充“没有大户”。
+        assert!(descendant_memory_groups(std::process::id(), 3).is_some());
+    }
+
+    #[test]
+    fn the_disk_fuse_has_a_default_and_ignores_nonsense() {
+        let saved = std::env::var("LODGE_TURN_DISK_BYTES").ok();
+        std::env::remove_var("LODGE_TURN_DISK_BYTES");
+        assert_eq!(turn_disk_limit(), 2 * 1024 * 1024 * 1024);
+        std::env::set_var("LODGE_TURN_DISK_BYTES", "1");
+        assert_eq!(turn_disk_limit(), 2 * 1024 * 1024 * 1024, "低于 64 MB 的荒谬值不生效");
+        if let Some(saved) = saved {
+            std::env::set_var("LODGE_TURN_DISK_BYTES", saved);
+        } else {
+            std::env::remove_var("LODGE_TURN_DISK_BYTES");
+        }
+    }
+
+    #[test]
+    fn the_memory_fuse_has_a_default_and_ignores_nonsense() {
+        let saved = std::env::var("LODGE_TURN_MEMORY_BYTES").ok();
+        std::env::remove_var("LODGE_TURN_MEMORY_BYTES");
+        assert_eq!(turn_memory_limit(), 2 * 1024 * 1024 * 1024);
+        std::env::set_var("LODGE_TURN_MEMORY_BYTES", "1");
+        assert_eq!(turn_memory_limit(), 2 * 1024 * 1024 * 1024, "低于 64 MB 的荒谬值不生效");
+        if let Some(saved) = saved {
+            std::env::set_var("LODGE_TURN_MEMORY_BYTES", saved);
+        } else {
+            std::env::remove_var("LODGE_TURN_MEMORY_BYTES");
+        }
+    }
+}
+
+#[cfg(test)]
+mod proxy_url_tests {
+    use super::proxy_url;
+
+    #[test]
+    fn the_proxy_url_carries_the_turn_when_known() {
+        assert_eq!(proxy_url(8899, Some("turn-1")), "http://turn-1@127.0.0.1:8899");
+        assert_eq!(proxy_url(8899, None), "http://127.0.0.1:8899");
+        assert_eq!(proxy_url(8899, Some("")), "http://127.0.0.1:8899");
     }
 }

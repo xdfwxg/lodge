@@ -96,6 +96,18 @@ const run = (store, body, engine = fakeEngine(), workspace = null, parentRoom = 
   intoRoom,
 })
 
+test('a studio room is refused when the base sandbox is off', async () => {
+  // 工作室的边界靠沙箱；后台明确关掉时，建房这一步就说清，不假装有边界。
+  const store = createStore({ dataDir: temp('lodge-sandbox-off-data-') })
+  const engine = {
+    ...fakeEngine(),
+    readiness: async () => ({ state: 'ok', sandbox: 'off', skillsLibrary: false }),
+  }
+  const result = await run(store, { goal: '做事', roomType: 'studio', verify: 'manual' }, engine)
+  assert.equal(result.ok, false)
+  assert.match(result.error, /沙箱没有打开/)
+})
+
 test('creation fails closed when the runtime cannot wake members with @', async () => {
   const store = createStore({ dataDir: temp('lodge-mentions-data-') })
   const engine = fakeEngine()
@@ -145,6 +157,14 @@ test('a studio starts with the planner alone and only the alignment stage', asyn
 test('a new studio applies its room policy to the member bodies', async () => {
   const { store } = completedRoom(temp('lodge-policy-data-'))
   const engine = fakeEngine()
+  // “只连模型”要看基座声明的工具面粒度，不再按引擎名字猜。
+  engine.instances = async () => [{
+    id: 'pi',
+    engine: 'pi',
+    available: true,
+    models: { default: 'pi/x', options: [] },
+    capabilities: { approvalReview: true, tools: true, contracts: true, scope: 'exact' },
+  }]
   const result = await run(store, {
     goal: '把启动说明写清楚',
     verify: 'manual',
@@ -570,10 +590,10 @@ test('studio and chat both close member reply mentions', async () => {
   assert.equal(mainRoom('chat goal')?.followMentions, false)
 })
 
-test('chat speakers can pin their own engine and model', async () => {
+test('chat speakers can pin their own engine; the model stays the engine\'s business', async () => {
   const { store } = completedRoom(temp('lodge-chat-member-model-'))
   const result = await run(store, {
-    goal: '聊聊模型选择',
+    goal: '聊聊说话的人',
     roomType: 'chat',
     members: [
       { role: 'worker', name: '甲', engine: 'pi', model: 'deepseek/deepseek-flash' },
@@ -584,7 +604,8 @@ test('chat speakers can pin their own engine and model', async () => {
   assert.equal(result.ok, true)
   const members = result.body.room.members
   assert.equal(members[0].body.engine, 'pi')
-  assert.equal(members[0].body.model, 'deepseek/deepseek-flash')
+  // 请求里带的模型不再进入产品：成员只记引擎，模型取引擎自己的默认值（这台测试引擎没有默认值）。
+  assert.notEqual(members[0].body.model, 'deepseek/deepseek-flash')
   assert.equal(members[0].name, '甲')
 })
 

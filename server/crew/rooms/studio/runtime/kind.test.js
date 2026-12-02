@@ -19,7 +19,7 @@ const messageOf = independence => roomKinds
 test('a fallback that keeps a different verifier vendor stays independent', () => {
   const text = messageOf('vendor')
   assert.match(text, /实际跑的是 Claude/)
-  assert.match(text, /仍由另一家模型独立复核/)
+  assert.match(text, /仍由另一个程序独立复核/)
   assert.doesNotMatch(text, /不是独立复核/)
 })
 
@@ -46,7 +46,7 @@ test('reworking a step clears its old review timeout', () => {
   assert.equal(stopOf(room, [evidence, timeout]).kind, 'review-timeout')
   const rework = { id: 'r1', kind: 'rework', seq: 3, ts: 3000, meta: { stage: 0 } }
   // 重做已经派出去：平台手上有活，旧的复核超时不再算待办。
-  const dispatched = { ...room, assignments: [{ stageIndex: 0, reason: 'rework', status: 'sent', toMemberId: 'worker' }] }
+  const dispatched = { ...room, assignments: [{ stageIndex: 0, reason: 'rework', toMemberId: 'worker' }] }
   assert.equal(stopOf(dispatched, [evidence, timeout, rework]), null)
 })
 
@@ -61,7 +61,7 @@ test('a rework the platform already dispatched is not a card for the user', () =
       { id: 'v1', name: '验收员', role: 'verifier' },
     ],
     // 退回之后平台已经把重做派出去了：这几秒里房间在做事，不在等人。
-    assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', status: 'sent', reason: 'rework' }],
+    assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', reason: 'rework' }],
   }
   const messages = [
     { id: 'e1', kind: 'evidence', seq: 1, ts: 1000, meta: { stage: 0, kind: 'result' } },
@@ -95,7 +95,7 @@ test('a handoff nobody picked up stops counting as work in progress', () => {
     busyMembers: [],
   }
   const sent = {
-    id: 'a1', stageIndex: 0, toMemberId: 'worker', status: 'sent', reason: 'dispatch',
+    id: 'a1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch',
     sentAt: now - 5 * 60_000, createdAt: now - 5 * 60_000,
   }
   assert.equal(stopOf({ ...room, assignments: [sent] }, [])?.kind, 'stalled')
@@ -112,7 +112,7 @@ test('a handoff nobody picked up stops counting as work in progress', () => {
     { id: 'm1', kind: 'chat', authorId: 'worker', ts: now - 4 * 60_000, meta: {} },
   ])?.kind, 'stalled')
   // 问规划师的那一拍没人接（真房晾了十八分钟）：同样当场说出来。
-  const asked = { id: 'd1', stageIndex: 0, toMemberId: 'planner', status: 'sent', reason: 'decision', sentAt: now - 4 * 60_000 }
+  const asked = { id: 'd1', stageIndex: 0, toMemberId: 'planner', reason: 'decision', sentAt: now - 4 * 60_000 }
   assert.equal(stopOf({ ...room, assignments: [asked] }, [])?.kind, 'stalled')
 })
 
@@ -212,6 +212,8 @@ test('a stage whose handoff failed hands the room back instead of sitting on 待
       toMemberId: 'executor',
       reason: 'dispatch',
       status: 'failed',
+      closedAt: 1001,
+      closeReason: 'failed',
       createdAt: 1000,
     }],
   }
@@ -231,7 +233,7 @@ test('a stage whose handoff failed hands the room back instead of sitting on 待
     stageIndex: 0,
     toMemberId: 'executor',
     reason: 'rework',
-    status: 'sent',
+    sentAt: Date.now(),
     // 真实时间戳：交接有到期时间，刚派出去的不算“丢了”。
     createdAt: Date.now(),
   })
@@ -239,7 +241,7 @@ test('a stage whose handoff failed hands the room back instead of sitting on 待
 
   // 返工那一拍已经交回、平台正要催它补交：旧那一拍的失败也不该冒成“没跑完”。
   // 真实评测 verify-catch：返工回合结束后被误判成停住，无人值守的运行就此收工。
-  room.assignments.at(-1).status = 'reported'
+  room.assignments.at(-1).submittedAt = Date.now()
   assert.notEqual(stopOf(room, [])?.kind, 'blocked')
 })
 
@@ -253,7 +255,7 @@ test('a review that never started says so instead of "the verifier is looking"',
       { id: 'worker', name: '执行官', role: 'worker' },
       { id: 'v1', name: '验收员', role: 'verifier' },
     ],
-    assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', status: 'reported', reason: 'dispatch' }],
+    assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', submittedAt: 1000, reason: 'dispatch' }],
   }
   const evidence = { id: 'e1', kind: 'evidence', seq: 1, ts: 1000, meta: { stage: 0, kind: 'result' } }
   // 有结果、没有判定、也没有任何复核交接在外面：这不是“在看”，是“没开始”。
@@ -264,7 +266,7 @@ test('a review that never started says so instead of "the verifier is looking"',
   // 复核真的派出去了才算“在看”。
   const reviewing = {
     ...room,
-    assignments: [...room.assignments, { id: 'a2', stageIndex: 0, toMemberId: 'v1', status: 'sent', reason: 'review' }],
+    assignments: [...room.assignments, { id: 'a2', stageIndex: 0, toMemberId: 'v1', sentAt: Date.now(), reason: 'review' }],
   }
   // 复核真的在跑时不是一张卡：平台手上还有活。
   assert.equal(stopOf(reviewing, [evidence]), null)
@@ -277,17 +279,21 @@ test('a result that just landed does not flash "review never started"', () => {
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
     verifiers: ['v1'],
     members: [{ id: 'worker', name: '执行官', role: 'worker' }, { id: 'v1', name: '验收员', role: 'verifier' }],
-    assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', status: 'reported', reason: 'dispatch' }],
+    assignments: [{ id: 'a1', stageIndex: 0, toMemberId: 'worker', submittedAt: Date.now(), reason: 'dispatch' }],
   }
   const fresh = { id: 'e1', kind: 'evidence', seq: 1, ts: Date.now(), meta: { stage: 0, kind: 'result' } }
   // 刚落地：等待复核启动的宽限期内不制造假停（从结果证据推，不靠标记）。
   assert.equal(stopOf(room, [fresh]), null)
   // 超过等待上限还是一次复核尝试都没有：如实说“复核没开始”。
-  assert.equal(stopOf(room, [{ ...fresh, ts: Date.now() - 90_000 }])?.label, '我没能把这步验收完')
+  const old = {
+    ...room,
+    assignments: room.assignments.map(item => ({ ...item, submittedAt: Date.now() - 90_000 })),
+  }
+  assert.equal(stopOf(old, [{ ...fresh, ts: Date.now() - 90_000 }])?.label, '我没能把这步验收完')
   // 复核交接已经发出去（哪怕还没回报）：平台手上有活，不是待办。
   const sent = {
     ...room,
-    assignments: [...room.assignments, { id: 'a2', stageIndex: 0, toMemberId: 'v1', status: 'sent', reason: 'review', createdAt: Date.now() }],
+    assignments: [...room.assignments, { id: 'a2', stageIndex: 0, toMemberId: 'v1', reason: 'review', createdAt: Date.now() }],
   }
   assert.equal(stopOf(sent, [fresh]), null)
 })
@@ -309,7 +315,7 @@ test('an active step with nobody working and nothing waiting is a visible stall,
 
   // 有人在跑就不算停住。
   assert.equal(stopOf({ ...room, busyMembers: ['worker'] }, []), null)
-  assert.equal(stopOf({ ...room, assignments: [{ stageIndex: 0, reason: 'dispatch', status: 'sent', toMemberId: 'worker' }] }, []), null)
+  assert.equal(stopOf({ ...room, assignments: [{ stageIndex: 0, reason: 'dispatch', toMemberId: 'worker' }] }, []), null)
 })
 
 test('a turn that just ended is not called stalled while the platform folds its result', () => {

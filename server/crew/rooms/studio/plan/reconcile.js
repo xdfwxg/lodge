@@ -1,5 +1,6 @@
 import * as log from '../../../log.js'
 import { ROOM_STATE } from '../../../../../shared/states.js'
+import { isOpenAssignment } from '../../../assignments.js'
 import { lostAssignmentOf } from '../../../in-flight.js'
 import { stuckDeliverableStage } from '../runtime/state-guard.js'
 import { workspaceOf } from '../runtime/workspace.js'
@@ -40,7 +41,7 @@ export const reconcileRoom = ({
   if (room?.roomType !== 'studio' || room?.state !== ROOM_STATE.active) {
     return { lost: null, copies: [], stalledStage: null }
   }
-  const open = assignments.filter(item => ['created', 'sent', 'working'].includes(item?.status))
+  const open = assignments.filter(isOpenAssignment)
   const lost = lostAssignmentOf({ ...room, assignments: open }, messages, now)
   // 丢了的那一拍不算“在做”：后面判“这一步有没有人管”时把它排除掉。
   const live = assignments.filter(item => lost === null || item.id !== lost.id)
@@ -50,7 +51,7 @@ export const reconcileRoom = ({
       .map(([memberId, path]) => ({ memberId, path, state: probe(room, path) }))
       .filter(item => item.state === 'missing' || item.state === 'broken'),
     stalledStage: lost === null
-      ? stuckDeliverableStage({ ...room, assignments: live }, { now, idleMs })
+      ? stuckDeliverableStage({ ...room, assignments: live }, { now, idleMs, messages })
       : null,
   }
 }

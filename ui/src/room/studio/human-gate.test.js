@@ -32,6 +32,7 @@ const load = async () => {
 const room = () => ({
   state: 'active',
   stages: [{ title: '查机票', state: 'active' }],
+  needsYou: { kind: 'decision', stage: 0 },
   lastPlannerDecision: {
     stage: 0,
     kind: 'human',
@@ -69,28 +70,3 @@ test('A/B text alone does not become buttons', async () => {
   assert.equal(humanGateOf(next).options.length, 0)
 })
 
-test('the last vote with no qualified verifier becomes a signoff gate with two choices', async () => {
-  const { humanGateOf } = await load()
-  const gate = humanGateOf({
-    state: 'active',
-    stages: [{ title: '写一份说明', state: 'active' }],
-    pendingSignoff: { stage: 0 },
-  })
-  assert.equal(gate.signoff, true)
-  assert.equal(gate.options.length, 2)
-  assert.equal(gate.options[0].action, 'accept')
-  assert.equal(gate.options[1].action, 'rework')
-  assert.match(gate.title, /没有实测记录/)
-  assert.equal(gate.rejected, false)
-})
-
-test('a high-risk signoff gate explains the missing independent review', async () => {
-  const { humanGateOf } = await load()
-  const gate = humanGateOf({
-    state: 'active',
-    stages: [{ title: '升级依赖', state: 'active' }],
-    pendingSignoff: { stage: 0, reason: 'independence' },
-  })
-  assert.match(gate.title, /高风险/)
-  assert.match(gate.reason, /独立复核/)
-})

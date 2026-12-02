@@ -12,10 +12,9 @@ test('a conflict is a state, not a loose field', () => {
   assert.equal(state.versions.length, 1)
 })
 
-test('merging comes before conflict and resolved after it', () => {
-  assert.equal(mergeStateOf({ mergeInProgress: { stage: 0 } }).state, MERGE_STATE.MERGING)
-  assert.equal(mergeStateOf({ mergeResolved: { stage: 0 } }).state, MERGE_STATE.RESOLVED)
+test('merge is conflict or nothing; resolved is not a UI state', () => {
   assert.equal(mergeStateOf({}).state, MERGE_STATE.NONE)
+  assert.equal(mergeStateOf({ mergeResolved: { stage: 0 } }).state, MERGE_STATE.NONE)
 })
 
 test('a stage asks only about its own merge', () => {

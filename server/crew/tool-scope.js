@@ -7,18 +7,19 @@ const GATE_TOOLS = [
   'submit_decision',
   'submit_plan',
   'amend_acceptance',
-  'adjust_member_model',
   'ask_decision',
   'ask_question',
   'rewind_stage',
   'stop_round',
   'resume_round',
+  'request_scope',
 ]
 const GATE_DENIED_BY_ROLE = Object.freeze({
   // 规划和验收不交工作结果；执行官只交工作结果，不碰方案和判定。
-  planner: ['submit_verdict', 'submit_work'],
+  planner: ['submit_verdict', 'submit_work', 'request_scope'],
   verifier: GATE_TOOLS.filter(tool => tool !== 'submit_verdict'),
-  executor: GATE_TOOLS.filter(tool => tool !== 'submit_work'),
+  // 执行官只留交回和自己申请扩包这两件：边界在它手里是可申请的，不是偷偷改的。
+  executor: GATE_TOOLS.filter(tool => tool !== 'submit_work' && tool !== 'request_scope'),
   participant: ['*'],
 })
 
@@ -39,9 +40,9 @@ export const gateToolAllowed = (member, tool) => {
   return name !== undefined && !denied.includes(name)
 }
 
-// 只有支持按成员收窄工具面的驱动，才可以靠“直接做”省掉逐次审批；
-// 其他驱动只能让审批桥继续裁决，否则角色权限会被绕过。
-export const supportsToolScoping = engineId => engineId === 'pi'
+// 只有基座声明了 exact（能按成员收窄工具面）的驱动，才可以靠“直接做”省掉逐次审批；
+// 其他驱动只能让审批桥继续裁决，否则角色权限会被绕过。不按引擎 id 猜。
+export const supportsToolScoping = scope => scope === 'exact'
 
 export const toolScopeFor = member => {
   const kind = member?.roleKind ?? member?.role

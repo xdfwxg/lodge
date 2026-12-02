@@ -3,7 +3,10 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { prepareRoom } from './direct.js'
+import * as direct from './direct.js'
+
+const { prepareRoom } = direct
+const requireDirect = () => direct
 
 test('direct-mode verifier snapshots never receive env secrets', () => {
   const source = mkdtempSync(join(tmpdir(), 'lodge-direct-src-'))
@@ -34,4 +37,17 @@ test('direct-mode verifier snapshots never receive env secrets', () => {
     rmSync(source, { recursive: true, force: true })
     rmSync(copies, { recursive: true, force: true })
   }
+})
+
+test('a plain directory lets one executor work in place, and refuses a second', () => {
+  // 消息一直写着“只能有一个”，代码以前把第一位也挡了：那是评测房间里执行官开不出来的原因。
+  const { addMember } = requireDirect()
+  const room = { sourceRepo: '/tmp/source', members: [], ports: {} }
+  const first = addMember({ room, member: { id: 'a', role: 'worker', roleKind: 'executor' } })
+  assert.equal(first.kind, 'direct')
+  room.members.push({ id: 'a', role: 'worker', roleKind: 'executor' })
+  assert.throws(
+    () => addMember({ room, member: { id: 'b', role: 'worker', roleKind: 'executor' } }),
+    /只能有一个执行官/,
+  )
 })

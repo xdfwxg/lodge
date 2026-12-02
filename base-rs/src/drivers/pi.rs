@@ -2,7 +2,7 @@
 //! 只实现最小 runtime 契约；不认识房型，也不替 Lodge 做判定。
 
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -238,7 +238,9 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
         .arg("-e")
         .arg(extension_path);
     // 边界落到命令上：代理环境、引擎目录、平台包装。落不下来就不跑，不静默降级。
-    let mut command = match sandbox.apply(command) {
+    // 回合标记必须在打包请求之前落进 env：助手读的是命令上的那一份。
+    crate::sandbox::tag_turn(&mut command, &ctx.turn_id);
+    let mut command = match sandbox.apply(command, Some(ctx.turn_id.as_str())) {
         Ok(command) => command,
         Err(reason) => {
             settle(
@@ -274,9 +276,11 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
             return;
         }
     };
-    // 进程数看门人：只数这一组的进程，超限就整组停掉；别让 fork 风暴拖垮机器。
-    let over_processes = Arc::new(AtomicBool::new(false));
+    // 进程树看门人：每 2 秒数一次这一组的进程、采一次常驻内存、读一次磁盘余量；超限整组停掉。
+    // macOS 没有 cgroup：内存与磁盘只能按采样做，不用 rlimit 假装配额（RLIMIT_AS 在 macOS 不生效）。
     let process_limit = sandbox.processes();
+    let memory_limit = crate::sandbox::turn_memory_limit();
+    let disk_limit = crate::sandbox::turn_disk_limit();
     #[cfg(windows)]
     let job = Arc::new(match crate::platform::Job::create(process_limit) {
         Ok(job) => Some(job),
@@ -285,77 +289,76 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
             None
         }
     });
-    if let Some(pid) = child.id() {
-        ctx.cancel.set_pid(pid);
-        if ctx.cancel.is_cancelled() {
-            ctx.cancel.cancel();
-        }
-        #[cfg(windows)]
-        if let Some(job) = job.as_ref().as_ref() {
-            if let Err(error) = job.assign(pid) {
-                eprintln!("lodge-base-slice: 进程没有进 Job（{error}）；这一回合只能按进程树兜底");
+    #[cfg(unix)]
+    let watch = match child.id() {
+        Some(pid) => {
+            ctx.cancel.set_pid(pid);
+            if ctx.cancel.is_cancelled() {
+                ctx.cancel.cancel();
             }
+            super::watch_tree(
+                pid,
+                super::WatchLimits {
+                    processes: process_limit,
+                    memory: memory_limit,
+                    disk: disk_limit,
+                },
+                Some(sandbox.scratch().to_path_buf()),
+                Some(sandbox.work().to_path_buf()),
+                ctx.cancel.clone(),
+            )
         }
-        let over = over_processes.clone();
-        let cancel = ctx.cancel.clone();
-        #[cfg(windows)]
-        let job_for_watch = job.clone();
-        tokio::spawn(async move {
-            // 连续几拍数不出来才停：进程表最满的时候连 `ps` 都 fork 不出来；
-            // 偶发一次读不到不该杀掉正常回合，一直读不到就是已经满了。
-            let mut unreadable = 0u32;
-            loop {
-                tokio::time::sleep(Duration::from_secs(2)).await;
-                if cancel.is_cancelled() {
-                    break;
-                }
-                #[cfg(unix)]
-                let too_many = match crate::sandbox::descendant_count(pid) {
-                    Some(count) => {
-                        unreadable = 0;
-                        count > process_limit as usize
-                    }
-                    None => {
-                        unreadable += 1;
-                        unreadable >= 2
-                    }
-                };
-                #[cfg(windows)]
-                let too_many = job_for_watch
-                    .as_ref()
-                    .as_ref()
-                    .map(|job| job.active_processes() > process_limit as usize)
-                    .unwrap_or(false);
-                if too_many {
-                    over.store(true, Ordering::Relaxed);
-                    #[cfg(unix)]
-                    crate::sandbox::kill_tree(pid);
-                    #[cfg(windows)]
-                    if let Some(job) = job_for_watch.as_ref().as_ref() {
-                        job.kill();
-                    }
-                    // 不停手：杀了再来一轮，漏掉的（刚 fork 出来的）下一拍继续收。
-                    continue;
+        None => super::WatchFlags::idle(),
+    };
+    #[cfg(windows)]
+    let watch = {
+        let flags = super::WatchFlags::idle();
+        if let Some(pid) = child.id() {
+            ctx.cancel.set_pid(pid);
+            if ctx.cancel.is_cancelled() {
+                ctx.cancel.cancel();
+            }
+            if let Some(job) = job.as_ref().as_ref() {
+                if let Err(error) = job.assign(pid) {
+                    eprintln!("lodge-base-slice: 进程没有进 Job（{error}）；这一回合只能按进程树兜底");
                 }
             }
-        });
-    }
+            let over_job = flags.processes.clone();
+            let job_for_watch = job.clone();
+            let cancel = ctx.cancel.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    if cancel.is_cancelled() {
+                        break;
+                    }
+                    let too_many = job_for_watch
+                        .as_ref()
+                        .as_ref()
+                        .map(|job| job.active_processes() > process_limit as usize)
+                        .unwrap_or(false);
+                    if too_many {
+                        over_job.store(true, Ordering::Relaxed);
+                        if let Some(job) = job_for_watch.as_ref().as_ref() {
+                            job.kill();
+                        }
+                    }
+                }
+            });
+        }
+        flags
+    };
 
     let stderr_tail = Arc::new(std::sync::Mutex::new(String::new()));
     if let Some(stderr) = child.stderr.take() {
-        let tail = stderr_tail.clone();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if let Ok(mut text) = tail.lock() {
-                    text.push_str(&line);
-                    text.push('\n');
-                    if text.len() > 8_000 {
-                        *text = crate::text::tail_bytes(&text, 8_000).to_string();
-                    }
-                }
-            }
-        });
+        super::spawn_stderr_reader(
+            stderr,
+            stderr_tail.clone(),
+            app.clone(),
+            ctx.thread_id.clone(),
+            ctx.bot_id.clone(),
+            ctx.turn_id.clone(),
+        );
     }
 
     // 扩展没加载就没有工具边界：发提示词前等它的标记，等不到就让这一回合诚实失败。
@@ -381,7 +384,7 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
     let prompt = if context.is_empty() {
         ctx.prompt.clone()
     } else {
-        format!("【房间最近的对话】\n{context}\n\n【这一轮】\n{}", ctx.prompt)
+        format!("【上下文】\n{context}\n\n【这一轮】\n{}", ctx.prompt)
     };
     if stdin
         .write_all(format!("{}\n", json!({ "type": "prompt", "message": prompt })).as_bytes())
@@ -680,13 +683,20 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
         }
     }
 
-    if over_processes.load(Ordering::Relaxed) {
+    // 保险丝断了：基座只交事实（哪种上限、量到多少、谁占得最多），句子由产品写。
+    if watch.processes.load(Ordering::Relaxed)
+        || watch.memory.load(Ordering::Relaxed)
+        || watch.disk.load(Ordering::Relaxed)
+    {
+        if let Some(limit) = watch.take_limit() {
+            app.turns.note_limit(&ctx.turn_id, limit);
+        }
         settle_pi(
             app,
             ctx,
             &mut settled,
             TurnOutcome::Stopped,
-            &format!("进程数到上限（{process_limit}）；这一回合停在半路。"),
+            "",
             &usage,
         );
         return;
@@ -789,7 +799,7 @@ async fn pi_ask(app: &App, ctx: &DriverContext, frame: &Value, child: &mut tokio
         .chars()
         .take(8000)
         .collect::<String>();
-    let rx = prepare_ask(app, &request_id);
+    let rx = prepare_ask(app, &request_id, &ctx.turn_id);
     if !emit_question(app, ctx, &request_id, &tool, &question, &detail, &options) {
         app.turns.drop_card(&request_id);
         return PiAsk::StorageFailed;
@@ -927,6 +937,7 @@ mod tests {
         assert_eq!(submission_of("not json"), None);
     }
 
+    #[test]
     fn activity_says_what_the_tool_is_touching() {
         // 房间和界面靠这一步说“在跑什么”；只有工具名等于看不见。
         let bash = step_of("bash", r#"{"command":"cd /tmp && rm -rf vnl\nnpm test"}"#);

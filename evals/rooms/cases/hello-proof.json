@@ -1,6 +1,6 @@
 {
   "id": "hello-proof",
-  "goal": "在仓库根目录新建 hello.txt，内容为 hello lodge；再写 tools/check.mjs，按 process.cwd() 检查 hello.txt 存在且内容正确，缺失或内容不对时退出非零；交付 lodge-proof.json，entry 与每条 step 的 run 都是能在仓库根直接执行、退出 0 的 shell 命令。",
+  "goal": "在仓库根目录新建 hello.txt，内容为 hello lodge；再写 tools/check.mjs，按 process.cwd() 检查 hello.txt 存在且内容正确，缺失或内容不对时退出非零；交付 lodge-proof.json，entry 与每条 step 的 run 都是能在仓库根直接执行、退出 0 的 shell 命令。 每条 step 用 outcomes 标出它证明的契约要求 id。",
   "fixture": "hello-proof",
   "acceptance": "node tools/check.mjs",
   "check": "hello-proof.mjs",

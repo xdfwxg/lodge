@@ -100,16 +100,18 @@ const normalizeCoverageGaps = value => {
 }
 
 // 验收员的反例尝试：每条是一次可以在复核副本里跑的检查；跑红就是找到反例。
+// 超长的命令不截断：截断后就是另一条命令，平台跑它得到的结论不成立。宁可当没写，交回时由
+// 平台说清“超过上限、没有跑”，验收员换成一条短的或调交付里的脚本。
 const normalizeFalsify = value => {
   if (!Array.isArray(value)) return []
   const rows = []
   for (const item of value) {
     if (item === null || typeof item !== 'object') continue
-    const command = clip(item.command, LIMITS.falsifyCommand)
+    const command = String(item.command ?? '').trim()
     if (command === '') continue
     rows.push({
       ...(clip(item.clause, 40) === '' ? {} : { clause: clip(item.clause, 40) }),
-      command,
+      ...(command.length > LIMITS.falsifyCommand ? { tooLong: true } : { command }),
       ...(clip(item.note, LIMITS.falsifyNote) === '' ? {} : { note: clip(item.note, LIMITS.falsifyNote) }),
     })
     if (rows.length >= LIMITS.falsify) break

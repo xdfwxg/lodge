@@ -47,6 +47,59 @@ test('a plan that never lands leaves the room waiting visibly, not "running"', a
   assert.equal(store.readRoom('room-1').blocked?.reason, 'setup')
 })
 
+test('a plan that fails after the round ended does not take the service down', async () => {
+  // 真实现场：组队还没落地，人把房间归档了（轮次结束）；失败收尾再写轮次被守卫拒绝，
+  // 异常从异步回调里抛出，整个 Lodge 退出。竞态不能让服务崩。
+  const room = makeRoom({
+    stages: [{ title: '目标对齐', kind: 'decision', spine: true, state: 'active' }],
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-planner', name: 'Planner' } },
+    ],
+    workers: [],
+  })
+  const store = fakeStore(room)
+  // 组队落地的那一刻轮次已经结束：之后任何写轮次的收尾都必须失败（真实 store 会抛）。
+  let roundEnded = false
+  const writeRound = store.updateRound
+  store.updateRound = (roomId, mutate) => {
+    if (roundEnded) throw new Error('已结束的轮次不能再改')
+    return writeRound(roomId, mutate)
+  }
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+    applyPlan: async () => {
+      roundEnded = true
+      throw new Error('The operation was aborted due to timeout')
+    },
+  })
+  turns.trackTool({
+    kind: 'activity',
+    turnId: 't-plan',
+    tool: {
+      id: 'call-plan',
+      name: 'mcp__lodge_gate__submit_plan',
+      input: JSON.stringify({
+        contract: {
+          outcomes: [{ id: 'run', statement: '能跑', observable: '测试退出码为 0' }],
+          boundaries: [], nonGoals: [],
+        },
+        plan: { stages: [{ title: '实现', deliverable: 'tests pass', clauseIds: ['run'], packages: [{ title: '实现', files: ['src/index.js'], clauseIds: ['run'] }] }] },
+        crew: { executors: [{ engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
+      }),
+    },
+  })
+  await turns.captureTurn({ reply: '方案已提交', turnId: 't-plan', toolCalls: 1 }, 'bot-planner')
+  await new Promise(resolve => setImmediate(resolve))
+  await new Promise(resolve => setImmediate(resolve))
+  // 收尾写不进去，但“组队没能开始”的事实要留下；进程不能因为这一笔退出。
+  assert.ok(store.messages.some(message => String(message.text ?? '').includes('组队没能开始')))
+})
+
 test('a changed config file must be acknowledged; test changes are covered by mutation', async () => {
   const room = makeRoom({ verifiers: ['verifier'] })
   const store = fakeStore(room)
@@ -143,29 +196,6 @@ test('turn usage accumulates on the room and keeps unknown costs visible', async
   }, 'bot-exec')
   assert.equal(room.usage.costStatus, 'partial')
   assert.equal(room.usage.costMicroUsd, 2000)
-})
-
-test('a turn that reports a different model than the room declares leaves a trace', async () => {
-  // 房间写着 deepseek-flash，引擎自己报的是另一个：这条事实以前平台没有，没人知道。
-  const room = makeRoom({})
-  room.members[0].body.model = 'deepseek-flash'
-  const store = fakeStore(room)
-  const turns = createLiveTurns({
-    store,
-    roomId: 'room-1',
-    emit: () => {},
-    sendToMember: async () => ({ messageId: null }),
-    commands: { run: async () => ({}) },
-    files: { exists: () => false, read: () => Buffer.from('') },
-  })
-  await turns.captureTurn({ turnId: 't-model-1', reply: '', toolCalls: 0, model: 'claude-sonnet-4-5' }, 'bot-exec')
-  const drift = store.messages.filter(message => message.meta?.kind === 'model_drift')
-  assert.equal(drift.length, 1)
-  assert.match(drift[0].text, /实际用的是 claude-sonnet-4-5，不是房间里写的 deepseek-flash/)
-  assert.ok(store.events.some(event => event.type === 'member.model_drift'))
-  // 同一对只报一次，不刷屏。
-  await turns.captureTurn({ turnId: 't-model-2', reply: '', toolCalls: 0, model: 'claude-sonnet-4-5' }, 'bot-exec')
-  assert.equal(store.messages.filter(message => message.meta?.kind === 'model_drift').length, 1)
 })
 
 test('the same worker reply replayed under another turn id lands once', async () => {
@@ -287,11 +317,9 @@ test('a late turn from an older attempt is dropped before it touches evidence', 
     toMemberId: 'executor',
     reason: 'dispatch',
     brief: {},
-    status: 'sent',
     sentAt: 10_000,
     context: {},
-    flags: {},
-  })
+    })
   const turns = createLiveTurns({
     store,
     roomId: 'room-1',
@@ -350,8 +378,7 @@ test('the first activity cancels the member clock before evidence arrives', asyn
   store.readWork = () => [{ id: 'assignment-lease:room-1:as-live', status: 'pending' }]
   store.writeAssignment({
     id: 'as-live', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'sent', context: {}, flags: {},
-  })
+    brief: {}, sentAt: 1, context: {}, })
   const turns = createLiveTurns({
     store,
     roomId: 'room-1',
@@ -390,8 +417,7 @@ test('a worker turn cancels the member clock before its 8-minute expiry', async 
     store.readWork = () => work.map(item => ({ status: 'pending', ...item }))
     store.writeAssignment({
       id: 'as-live', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-      brief: {}, status: 'sent', context: {}, flags: {},
-    })
+      brief: {}, sentAt: 1, context: {}, })
     const turns = createLiveTurns({
       store,
       roomId: 'room-1',
@@ -436,8 +462,7 @@ test('a turn that lands on a closed assignment leaves a late-terminal diagnostic
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-done', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'passed', turnId: 't-old', context: {}, flags: {},
-  })
+    brief: {}, sentAt: 1, closedAt: 2000, closeReason: 'passed', context: {} })
   const turns = createLiveTurns({
     store,
     roomId: 'room-1',
@@ -446,7 +471,7 @@ test('a turn that lands on a closed assignment leaves a late-terminal diagnostic
     commands: { run: async () => ({}) },
     files: { exists: () => false, read: () => Buffer.from('') },
   })
-  await turns.captureTurn({ turnId: 't-old', reply: '旧回合结果', toolCalls: 0 }, 'bot-exec')
+  await turns.captureTurn({ turnId: 't-old', at: 1500, durationMs: 1000, reply: '旧回合结果', toolCalls: 0 }, 'bot-exec')
   assert.ok(store.events.some(event => (
     event.type === 'turn.late_terminal' &&
     event.payload.turnId === 't-old' &&
@@ -459,8 +484,7 @@ test('restart wakes an assignment that never reported', async () => {
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-open', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'sent', context: {}, flags: {},
-  })
+    brief: {}, sentAt: 1, context: {}, })
   const sent = []
   const turns = createLiveTurns({
     store,
@@ -489,7 +513,7 @@ test('an incomplete turn gets one reminder and keeps the assignment open', async
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-1', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'sent', context: {}, flags: {}, sentAt: Date.now() - 60_000,
+    brief: {}, sentAt: 1, context: {}, sentAt: Date.now() - 60_000,
   })
   const sent = []
   const turns = createLiveTurns({
@@ -505,17 +529,84 @@ test('an incomplete turn gets one reminder and keeps the assignment open', async
   })
   await turns.captureTurn({ reply: '做完了，没交', turnId: 't-inc-1', toolCalls: 2, stopReason: 'incomplete' }, 'bot-exec')
   // 先提醒一次，不立刻判死。
-  assert.equal(store.readAssignment('as-1').status, 'sent')
-  assert.equal(store.readAssignment('as-1').flags.closureNudge, true)
-  assert.equal(typeof store.readAssignment('as-1').flags.closureNudgeAt, 'number')
+  assert.equal(typeof store.readAssignment('as-1').sentAt, 'number')
   assert.ok(sent.some(item => item.memberId === 'executor' && /submit_work/.test(item.prompt)))
   assert.ok(store.messages.some(message => /已经提醒它/.test(message.text ?? '')))
-  assert.equal(store.readAssignment('as-1').flags.stalled, undefined)
+  assert.equal(store.messages.some(message => message.meta?.stall !== undefined), false)
 
   // 第二次还不交：按“没有交回”结算，房间亮出退回重做的卡。
   await turns.captureTurn({ reply: '还是没交', turnId: 't-inc-2', toolCalls: 2, stopReason: 'incomplete' }, 'bot-exec')
-  assert.equal(store.readAssignment('as-1').status, 'failed')
-  assert.equal(store.readAssignment('as-1').flags.stalled, true)
+  assert.equal(store.readAssignment('as-1').closeReason, 'failed')
+  assert.ok(store.messages.some(message => message.meta?.stall?.stage === 0))
+  assert.ok(store.messages.some(message => /没有交回结果/.test(message.text ?? '')))
+})
+
+test('a supplement turn on a delivered assignment gets its own reminder', async () => {
+  // 真房：平台让执行官补证明；补交那一回合做完却忘了 submit_work。
+  // 交接已经是 reported，提醒不能因为“这个交接早前提醒过一次”就沉默。
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+    ],
+    workers: ['executor'],
+  })
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-1', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    brief: {}, submittedAt: Date.now() - 60_000, context: {}, sentAt: Date.now() - 60_000,
+  })
+  const sent = []
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({ reply: '补了证明，忘了交', turnId: 't-sup-1', toolCalls: 9, stopReason: 'incomplete', at: Date.now(), durationMs: 1000 }, 'bot-exec')
+  assert.equal(typeof store.readAssignment('as-1').submittedAt, 'number')
+  assert.ok(sent.some(item => item.memberId === 'executor' && /submit_work/.test(item.prompt)))
+})
+
+test('a supplement turn that still does not submit marks the delivery stalled', async () => {
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+    ],
+    workers: ['executor'],
+    // 真房：这一阶段已经重派过一次，补交回合再没交回时不能再靠重派。
+    dispatchRetries: { 0: 1 },
+  })
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-1', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    brief: {}, submittedAt: Date.now() - 60_000, context: {}, sentAt: Date.now() - 60_000,
+  })
+  // 这一拍已经提醒过一次：提醒的消息本身就是要读的事实。
+  store.appendMessage('room-1', {
+    kind: 'system', ts: Date.now(), text: '上次没有交回',
+    meta: { kind: 'turn_incomplete', assignmentId: 'as-1' },
+  })
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: 'm1' }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({ reply: '还是没交', turnId: 't-sup-2', toolCalls: 9, stopReason: 'incomplete', at: Date.now(), durationMs: 1000 }, 'bot-exec')
+  // 交付还在，不能把它判死；但这一步已经没人推，要亮卡。
+  assert.equal(typeof store.readAssignment('as-1').submittedAt, 'number')
+  assert.ok(store.messages.some(message => message.meta?.stall?.stage === 0))
   assert.ok(store.messages.some(message => /没有交回结果/.test(message.text ?? '')))
 })
 

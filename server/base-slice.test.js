@@ -17,6 +17,8 @@ const SLICE = [
   /^\/api\/instances(\/|$)/,
   /^\/api\/mcp\/servers(\/|$)/,
   /^\/api\/sandbox\/run$/,
+  /^\/api\/sandbox\/git$/,
+  /^\/api\/sandbox\/capture$/,
   /^\/api\/skills-library(\/|$)/,
   /^\/api\/threads\//,
 ]

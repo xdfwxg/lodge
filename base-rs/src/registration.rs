@@ -60,7 +60,7 @@ pub async fn register(
             .into_iter()
             .find(|item| item.kind == kind)
             .ok_or_else(|| "画像写好了，但发现层还没有看到它".to_string())?;
-        return Ok(Registration { instance: discovered.to_instance() });
+        return Ok(Registration { instance: discovered.to_public_instance() });
     }
 
     let mut attempts = Vec::new();
@@ -173,6 +173,8 @@ pub async fn register(
         "models": { "default": "", "source": "cli" },
         "capabilities": {
             "approvalReview": false,
+            // 没有原生审批通道的一次性 CLI：能挂 MCP 时，外部工具由基座网关先问。
+            "mcpApproval": mcp_mode != "none",
             "streaming": false,
             "tools": tools && dialect != "plain-text",
             "contracts": contracts,
@@ -194,7 +196,7 @@ pub async fn register(
         .find(|item| item.kind == kind)
         .ok_or_else(|| "画像写好了，但发现层还没有看到它".to_string())?;
     Ok(Registration {
-        instance: discovered.to_instance(),
+        instance: discovered.to_public_instance(),
     })
 }
 
@@ -381,6 +383,8 @@ fn acp_profile(kind: &str, display: &str, binary: &Path, args: &'static [&'stati
         "models": { "source": "cli" },
         "capabilities": {
             "approvalReview": true,
+            // ACP 的 session/request_permission 也覆盖 MCP 工具调用。
+            "mcpApproval": true,
             "streaming": true,
             "tools": true,
             "contracts": true,

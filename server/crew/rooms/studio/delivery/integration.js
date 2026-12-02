@@ -6,7 +6,7 @@ import { memberDisplayName } from '../../../members/labels.js'
 import { systemNotice } from '../../../notices.js'
 import { BLOCKED_REASON, STAGE_STATE } from '../../../../../shared/states.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
-import { activeDispatchAssignments, transitionAssignment, updateAssignment } from '../../../assignments.js'
+import { closeAssignment } from '../../../assignments.js'
 import { dispatchOf } from '../../../assignment-projections.js'
 import { runProof } from './proof-runner.js'
 import { CONFLICT_REPAIR_LIMIT } from './conflict-repair.js'
@@ -17,6 +17,11 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
   // 合并、集成验收都串行执行，避免多个回合同时动集成 worktree。
   const enqueue = task => {
     chain = chain.then(task).catch(error => {
+      // 基座旧了不会自己变好：说清是哪件事、下一步做什么，不再当成临时故障反复重试。
+      if (error?.code === 'base-outdated') {
+        systemNotice({ store, roomId, text: '这一步合不进去：后台服务比应用旧，缺一项它要用的能力。更新并重启后台服务后，再让它继续。', error })
+        return
+      }
       systemNotice({ store, roomId, text: '合改动时出了点问题；待处理。', error })
     })
     return chain
@@ -27,7 +32,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
       .filter(item => item.toMemberId === member && ['dispatch', 'rework', 'retry'].includes(item.reason))
       .at(-1)
     if (assignment === undefined) return null
-    if (failed) transitionAssignment(store, assignment.id, 'failed', { turnId })
+    if (failed) closeAssignment(store, assignment.id, 'failed')
     store.appendEvent(roomId, failed ? 'stage.member_failed' : 'stage.member_done', { stage: assignment.stageIndex, member, turnId })
     const dispatch = dispatchOf(store, roomId, assignment.stageIndex)
     if (dispatch === null || dispatch.pending.length > 0) return null
@@ -59,9 +64,6 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
     if (typeof head !== 'string' || head === '') {
       systemNotice({ store, roomId, text: '合并结果没有留下提交；待处理。' })
       return
-    }
-    for (const item of activeDispatchAssignments(store, roomId, stageIndex)) {
-      updateAssignment(store, item.id, { flags: { ...(item.flags ?? {}), integrated: true } })
     }
     // 回合采集已经送过审时不再写第二份证据，否则验收员会收到两次复核请求。
     // 同一个 head 已经有结果时也一样：单执行官的回合采集先落了结果，集成又跑了一遍，

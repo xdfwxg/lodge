@@ -1,20 +1,27 @@
 import { createBaseClient } from './base.js'
+import { runSandboxSelfCheck } from './engine-selfcheck.js'
 import { traceRetire } from './crew/retire-trace.js'
 import { RUNTIME_EVENT } from './crew/runtime-port.js'
 import { actionForTool } from '../shared/tool-action.js'
 import { frameThread } from '../shared/base-contract.js'
+import { limitCopyOf } from '../shared/limit-copy.js'
 
 // Engine 适配器：把具体基座翻译成 crew 的 runtime 端口与规范化事件。
 // 这是 Lodge 与基座之间唯一的 HTTP/词汇边界。基座冻结：不改基座本体；
 // 新能力先加到 crew/runtime-port.js，再由这里适配。以后换自己的 runtime，
 // 实现同一份端口并跑同一组契约测试即可。
-const normalizeRoom = (group, responderName) => ({
+const normalizeRoom = (group, responderName, runningBots = null) => {
+  // 回合跑在成员自己的 bot 线程上，群上的 working 标记未必跟着动。
+  // 以回合事件为准把“这位成员的回合还在跑”补进忙碌态，别让长命令被当成没接上。
+  const runningMembers = (Array.isArray(group.memberIds) ? group.memberIds : [])
+    .filter(id => runningBots?.has(id))
+  return {
   id: group.id,
   name: group.name,
   sessionRef: group.threadId,
   goal: group.tasks?.[0]?.title ?? group.bulletin ?? group.name ?? '',
-  working: group.working === true,
-  busyRef: typeof group.busyBotId === 'string' ? group.busyBotId : null,
+  working: group.working === true || runningMembers.length > 0,
+  busyRef: typeof group.busyBotId === 'string' ? group.busyBotId : (runningMembers[0] ?? null),
   queue: Array.isArray(group.queue)
     ? group.queue.map(item => ({
       memberRef: item.botId,
@@ -46,7 +53,8 @@ const normalizeRoom = (group, responderName) => ({
         }
       : {}),
   },
-})
+  }
+}
 
 const normalizeActivity = (label, responderName) => (
   responderName === '' ? label : label.split(`${responderName}'s `).join('').split(responderName).join('执行')
@@ -54,7 +62,7 @@ const normalizeActivity = (label, responderName) => (
 
 // 语义动作的映射在 shared/tool-action.js；适配器只负责协议转换。
 
-const normalizeMessage = (raw, responderName) => {
+export const normalizeMessage = (raw, responderName) => {
   if (raw === null || typeof raw !== 'object') return null
   const common = {
     id: raw.id,
@@ -113,6 +121,7 @@ const normalizeMessage = (raw, responderName) => {
   }
   if (raw.kind === 'digest') {
     const digest = raw.digest ?? {}
+    const limit = digest.limit ?? null
     return {
       ...common,
       kind: 'turn',
@@ -120,19 +129,22 @@ const normalizeMessage = (raw, responderName) => {
         turnId: digest.turnId,
         at: digest.at ?? raw.at ?? common.at,
         durationMs: digest.durationMs,
-        reply: digest.reply ?? '',
+        // 保险丝断掉的事实由基座交，句子由产品写；没有事实才用基座的文字。
+        reply: (limit === null ? '' : limitCopyOf(limit)) || (digest.reply ?? ''),
         // 终态是基座的事实，Lodge 只读：stopped/failed 的回合不是交付结果。
         ...(typeof digest.stopReason === 'string' && digest.stopReason !== '' ? { stopReason: digest.stopReason } : {}),
         toolCalls: digest.toolCalls,
         tools: digest.tools ?? [],
         usage: digest.usage,
-        // 引擎自己报的模型（有就带）：房间拿它核对“写着的”和“实际跑的”。
-        ...(typeof digest.model === 'string' && digest.model !== '' ? { model: digest.model } : {}),
         hookCoverage: digest.hookCoverage,
         // 平台实际落下去的边界：随回合事实一起进房间，复核员能看到它。
         ...(digest.grant === undefined ? {} : { grant: digest.grant }),
+        // 这一回合实际去过的远程主机（声明清单在 grant.sites 里）：交付凭它说清“只连过谁”。
+        ...(digest.egress === undefined ? {} : { egress: digest.egress }),
         // 回合回执：生效的租约、工具调用、判定提交。业务读这一份，不拼活动文本。
         ...(digest.receipt === undefined ? {} : { receipt: digest.receipt }),
+        // 保险丝事实：哪种上限、量到多少、谁占得最多（文案由产品渲染）。
+        ...(limit === null ? {} : { limit }),
       },
     }
   }
@@ -167,7 +179,7 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
       const responderId = group.defaultResponder?.botId ?? group.memberIds?.[0] ?? ''
       const responderName = responders.find(item => item.id === responderId)?.name ?? ''
       if (typeof group.threadId === 'string') responderNames.set(group.threadId, responderName)
-      return normalizeRoom(group, responderName)
+      return normalizeRoom(group, responderName, runningBots)
     })
     return list
   }
@@ -247,15 +259,69 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     }
   }
 
-  // 基座特性开关是数据，不是端口常量；打开技能库后 Lodge 才能挂技能。
-  const features = async () => {
+  // 基座交回的三件事只有这一份解析：沙箱开关、能力报告（没有就是 null）、实际后端。
+  const baseFactsOf = base => ({
+    // 沙箱是显式事实：on / off（`LODGE_SANDBOX=off` 或平台不支持时是 off）。
+    sandbox: typeof base?.box === 'string' ? base.box : 'unknown',
+    // 报告的新鲜度由基座判（后端不符时基座自己交 null）；这里只做形状归一。
+    capabilities: base?.sandbox_capabilities !== null && typeof base?.sandbox_capabilities === 'object'
+      ? base.sandbox_capabilities
+      : null,
+    sandboxBackend: typeof base?.sandbox_backend === 'string' ? base.sandbox_backend : null,
+  })
+
+  // 就绪事实只有这一份：和后台握手一次（配置 + 受控 git 端点），缓存成三态。
+  // ok 以外的两种都是部署/连接事实，调用方据此在建房、开回合之前就停下并说清原因。
+  //   ok         后台在线，且能力齐全
+  //   outdated   后台比应用旧（缺端点）——更新并重启才能继续
+  //   unreachable 没连上——先确认它在运行
+  // 30 秒后重新握一次：后台刚重启过时，房间不必跟着 Lodge 重启。
+  const READINESS_TTL_MS = 30_000
+  let readinessCache = null
+  const readiness = async ({ refresh = false } = {}) => {
+    if (refresh !== true && readinessCache !== null && Date.now() - readinessCache.at < READINESS_TTL_MS) {
+      return readinessCache
+    }
+    const at = Date.now()
+    let config = null
     try {
-      const config = await client.config()
-      return {
-        skillsLibrary: config?.features?.skillsLibrary === true,
+      config = await client.config()
+    } catch (error) {
+      readinessCache = { state: 'unreachable', at, detail: String(error?.message ?? error) }
+      return readinessCache
+    }
+    const git = typeof client.sandboxGitState === 'function' ? await client.sandboxGitState() : 'ok'
+    if (git === 'outdated' || git === 'unreachable') {
+      readinessCache = { state: git, at, skillsLibrary: config?.features?.skillsLibrary === true, detail: git === 'outdated' ? '缺受控 git 端点' : '受控 git 没有响应' }
+      return readinessCache
+    }
+    // 沙箱开没开、这台机器的保护检查过没有，都是基座的显式事实：
+    // 工作室建房和交方案前就要读到同一份，不从声明的策略反推。
+    let facts = { sandbox: 'unknown', capabilities: null, sandboxBackend: null }
+    if (typeof client.health === 'function') {
+      try {
+        facts = baseFactsOf(await client.health())
+      } catch {
+        facts = { sandbox: 'unknown', capabilities: null, sandboxBackend: null }
       }
-    } catch {
-      return { skillsLibrary: false }
+    }
+    readinessCache = {
+      state: 'ok',
+      at,
+      skillsLibrary: config?.features?.skillsLibrary === true,
+      sandbox: facts.sandbox,
+      capabilities: facts.capabilities,
+      sandboxBackend: facts.sandboxBackend,
+    }
+    return readinessCache
+  }
+
+  // 兼容旧调用方：特性开关从同一份就绪事实派生，不再单独探一次。
+  const features = async () => {
+    const ready = await readiness()
+    return {
+      skillsLibrary: ready.skillsLibrary === true,
+      sandboxGit: ready.state !== 'outdated',
     }
   }
 
@@ -285,40 +351,30 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
         ok: true,
         rooms: (bootstrap.groups ?? []).length,
         networkModes: Array.isArray(base?.network_modes) ? base.network_modes : [],
+        ...baseFactsOf(base),
       }
     } catch (error) {
       return { ok: false, error: String(error?.message ?? error) }
     }
   }
 
-  const defaultModelSelection = async () => {
-    const override = process.env.CREW_MODEL_INSTANCE && process.env.CREW_MODEL
-      ? { instanceId: process.env.CREW_MODEL_INSTANCE, model: process.env.CREW_MODEL }
-      : null
+  // 产品只认引擎：没点名时用基座默认 bot 的引擎，其次用第一台能用的引擎。
+  // 模型是引擎自己的事，这里不选、不看、不带。
+  const defaultEngineSelection = async () => {
     const bootstrap = await client.bootstrap()
-    const bot = (bootstrap.bots ?? []).find(item => item.hidden !== true && item.modelSelection)
-    if (override !== null) {
-      // 显式设置的运维开关要赢；基座默认 bot 只在没设的时候生效。
-      // 两者不一致必须说出来，否则一次对照会静默跑在别的模型上。
-      if (bot?.modelSelection
-        && (bot.modelSelection.instanceId !== override.instanceId || bot.modelSelection.model !== override.model)) {
-        console.warn(`[lodge] CREW_MODEL_INSTANCE 覆盖基座默认模型：${bot.modelSelection.instanceId}/${bot.modelSelection.model} → ${override.instanceId}/${override.model}`)
-      }
-      return override
-    }
-    if (bot?.modelSelection) return bot.modelSelection
-    // 要有身体才谈得上默认模型：没检查过的引擎在这一刻检查一次（列表本身从不执行程序）。
+    const bot = (bootstrap.bots ?? []).find(item => item.hidden !== true && typeof item.engine === 'string' && item.engine !== '')
+    if (typeof bot?.engine === 'string' && bot.engine !== '') return { instanceId: bot.engine }
     const pick = async () => {
       const list = await instances().catch(() => [])
       const ready = list.find(item => item.available === true && item.authenticated !== false)
-      return ready === undefined ? null : { instanceId: ready.id, model: ready.models?.default ?? '' }
+      return ready === undefined ? null : { instanceId: ready.id }
     }
     const first = await pick()
     if (first !== null) return first
     await probe().catch(() => [])
     const second = await pick()
     if (second !== null) return second
-    throw new Error('还没有可用的模型；先在 Agent 里配置一个。')
+    throw new Error('还没有可用的 Agent；先安装或登录一个。')
   }
 
   const ENGINE_ALIASES = {
@@ -347,13 +403,14 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     reason: item.snapshot?.reason ?? '',
     // 基座已经探测过登录；undefined 表示这个驱动没有这项信息，不当成“已登录”。
     authenticated: item.snapshot?.authenticated === true ? true : item.snapshot?.authenticated,
-    models: item.models ?? { default: '', options: [] },
     capabilities: item.capabilities ?? {},
     login: item.login ?? null,
     // 诊断页要回答“装的是哪个、在哪、什么时候检查过”。
     ...(typeof item.version === 'string' && item.version !== '' ? { version: item.version } : {}),
     ...(typeof item.binary === 'string' && item.binary !== '' ? { binary: item.binary } : {}),
     ...(item.snapshot?.checkedAt === undefined ? {} : { checkedAt: item.snapshot.checkedAt }),
+    // 最近一次跑通的回合是这台引擎在边界里能起来的证据；自检和席位选择读同一份事实。
+    ...(item.snapshot?.lastTurn === undefined ? {} : { lastTurn: item.snapshot.lastTurn }),
   })
 
   const instances = async () => {
@@ -382,10 +439,10 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     return instance === undefined ? instances() : [toInstance(instance), ...(await instances()).filter(item => item.id !== toInstance(instance).id)]
   }
 
-  // 成员声明的是引擎类别；绑定到基座可用的具体 instance/model，找不到才显式降级。
-  const resolveMemberEngine = async (requested, requestedModel = '') => {
+  // 成员只声明引擎；绑定到基座可用的具体 instance。模型不在这里：那是引擎自己的身体。
+  const resolveMemberEngine = async requested => {
     if (typeof requested !== 'string' || requested === '') {
-      const selection = await defaultModelSelection()
+      const selection = await defaultEngineSelection()
       return { selection, engine: selection.instanceId, requested: '', fallback: false, reason: '' }
     }
     const wanted = ENGINE_ALIASES[requested] ?? requested
@@ -399,39 +456,9 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
       item?.snapshot?.state === 'available' &&
       (item.instanceId === requested || item.driverKind === wanted)
     ))
-    const offered = Array.isArray(instance?.models?.options) ? instance.models.options : []
-    const defaultModel = instance?.models?.default || offered[0]?.id || ''
-    const explicit = typeof requestedModel === 'string' ? requestedModel.trim() : ''
-    // 模型由 CLI 自己配置的引擎（claude）列不出可选模型：显式给的名字原样交给 CLI（`--model`），
-    // 对不对由 CLI 当场说实话。以前把它当成“不在可选列表”，会悄悄换到别的引擎上——
-    // 真房：按风险给 claude 派快的 deepseek-flash，验收员实际跑在了 pi 上，房间还写着 Claude Code。
-    const cliModeled = instance?.models?.source === 'cli' || instance?.models?.fast === explicit
-    const explicitOffered = explicit === '' || explicit === defaultModel ||
-      offered.some(option => option?.id === explicit) || cliModeled
-    if (instance !== undefined && explicit !== '' && !explicitOffered) {
-      return defaultModel === ''
-        ? {
-          // 同一个引擎没有默认模型可用：如实说明，不换引擎。
-          selection: { instanceId: instance.instanceId, model: '' },
-          engine: instance.instanceId,
-          requested,
-          fallback: true,
-          reason: `模型 ${explicit} 不在 ${requested} 的可选列表，且该引擎没有默认模型`,
-        }
-        : {
-          selection: { instanceId: instance.instanceId, model: defaultModel },
-          engine: instance.instanceId,
-          requested,
-          fallback: true,
-          reason: `模型 ${explicit} 不在 ${requested} 的可选列表，已回退 ${defaultModel}`,
-        }
-    }
-    const model = explicit || defaultModel
-    // 可选模型为空的 CLI 引擎（例如 claude）用自己配置里的默认模型：空 model 是合法选择，
-    // 驱动会省掉 --model，不由 Lodge 猜一个厂商模型名。
-    if (instance !== undefined && (model !== '' || offered.length === 0)) {
+    if (instance !== undefined) {
       return {
-        selection: { instanceId: instance.instanceId, model },
+        selection: { instanceId: instance.instanceId },
         engine: instance.instanceId,
         requested,
         fallback: false,
@@ -439,16 +466,10 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
         capabilities: instance.capabilities ?? {},
       }
     }
-    const selection = await defaultModelSelection()
+    // 点名的引擎不可用：不拿别的引擎顶上，把原因退回。
     const unavailable = list.find(item => item.instanceId === requested || item.driverKind === wanted)
     const detail = typeof unavailable?.snapshot?.reason === 'string' ? unavailable.snapshot.reason.trim() : ''
-    return {
-      selection,
-      engine: selection.instanceId,
-      requested,
-      fallback: true,
-      reason: detail === '' ? `${requested} 不可用` : `${requested} 不可用：${detail.slice(0, 180)}`,
-    }
+    return { error: detail === '' ? `${requested} 现在不可用` : `${requested} 现在不可用：${detail.slice(0, 180)}` }
   }
 
   // 一回合的授权只有一个对象（工具面、副本读写、MCP、预算、档位、网络、审批）。
@@ -458,8 +479,9 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     ...(lease !== null && typeof lease === 'object' && !Array.isArray(lease) ? { lease } : {}),
   })
 
-  const createMemberBot = async ({ name, soul, description, cwd = '', lease = null, engine, model }) => {
-    const resolved = await resolveMemberEngine(engine, model)
+  const createMemberBot = async ({ name, soul, description, cwd = '', lease = null, engine }) => {
+    const resolved = await resolveMemberEngine(engine)
+    if (resolved.error !== undefined) throw new Error(resolved.error)
     const selection = resolved.selection
     const settings = leaseSettings(lease, {
       ...(typeof soul === 'string' && soul !== '' ? { soul } : {}),
@@ -467,7 +489,8 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
       // 工作副本跟着成员走：房间群聊可能被几个人共用，不能拿其中一个人的目录当所有人的 cwd。
       ...(typeof cwd === 'string' && cwd !== '' ? { cwd } : {}),
     })
-    const created = await client.createBot({ name, modelSelection: selection, settings })
+    // 只点名引擎（实例 id）：模型是基座的内部事实，由它从这台引擎的画像里补。
+    const created = await client.createBot({ name, engine: selection.instanceId, settings })
     const bot = created?.bot ?? created
     if (typeof bot?.id !== 'string') throw new Error('基座没有返回 bot')
     return {
@@ -475,7 +498,6 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
       name: bot.name,
       threadId: typeof bot.threadId === 'string' ? bot.threadId : null,
       engine: selection.instanceId,
-      model: selection.model,
       requestedEngine: resolved.requested,
       fallback: resolved.fallback,
       reason: resolved.reason,
@@ -483,19 +505,20 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     }
   }
 
-  // 原地换身体：基座支持在同一个 bot/thread 上换模型和设定，历史不用重开。
-  const patchMemberBot = async (botId, { soul, description, lease = null, modelSelection }) => {
+  // 原地换身体：基座支持在同一个 bot/thread 上换引擎和设定，历史不用重开。
+  // 只有点名了引擎才带 engine；只改授权/说明时不动它。模型由基座补。
+  const patchMemberBot = async (botId, { soul, description, lease = null, engine = null }) => {
+    const named = typeof engine === 'string' && engine !== ''
     const body = await client.patchBot(botId, leaseSettings(lease, {
       ...(typeof soul === 'string' && soul !== '' ? { soul } : {}),
       ...(typeof description === 'string' && description !== '' ? { description } : {}),
-      modelSelection,
+      ...(named ? { engine } : {}),
     }))
     const bot = body?.bot ?? body
     return {
       id: bot?.id ?? botId,
       threadId: typeof bot?.threadId === 'string' ? bot.threadId : null,
-      engine: bot?.modelSelection?.instanceId ?? null,
-      model: bot?.modelSelection?.model ?? null,
+      engine: named ? engine : null,
     }
   }
 
@@ -582,6 +605,8 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
   // 以前每间房、每条成员线程各开一条连接、各自从 0 重放并把整条火线解析一遍；
   // 房间一多，同一帧就被解析 N 次，重连和去重也在 N 条流上各算一次。
   const hub = { controller: null, subs: new Map(), nextId: 1, sinceAtStart: null }
+  // 正在跑的回合：回合事件是基座的事实；群上的 working 标记只覆盖群线程，不覆盖成员的 bot 线程。
+  const runningBots = new Set()
   const broadcastState = state => {
     for (const sub of hub.subs.values()) {
       try {
@@ -592,6 +617,10 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     }
   }
   const routeFrame = frame => {
+    if (frame.kind === 'runtime' && typeof frame.event?.botId === 'string') {
+      if (frame.event.type === 'turn.started') runningBots.add(frame.event.botId)
+      if (frame.event.type === 'turn.completed') runningBots.delete(frame.event.botId)
+    }
     // “这帧属于哪个线程”只有一份规则（shared/base-contract.js），基座按同一份过滤。
     const thread = frameThread(frame)
     for (const sub of hub.subs.values()) {
@@ -643,6 +672,8 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
       onHello: hello => {
         if (hello?.resumed === true) return
         if (hub.sinceAtStart === null) return
+        // 流断过：这一段的 turn.started/completed 可能没看到，不能让旧的“在跑”一直挂着。
+        runningBots.clear()
         // 同一次重连会被每个订阅各报一回；缺口是连接的事，给它一个身份，
         // 房间记录里就只留一条（hello 的游标每次连接都不同）。认不出来就不去重。
         const cursor = typeof hello?.cursor === 'string' && hello.cursor !== '' ? hello.cursor : null
@@ -703,7 +734,7 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
         return
       }
       if (frame.kind === 'group' && frame.group?.id === roomId) {
-        onEvent({ type: RUNTIME_EVENT.room, room: normalizeRoom(frame.group, responderNameFor(frame.group.threadId)) })
+        onEvent({ type: RUNTIME_EVENT.room, room: normalizeRoom(frame.group, responderNameFor(frame.group.threadId), runningBots) })
       }
     }
     const id = hub.nextId
@@ -731,6 +762,12 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     history,
     instances,
     probe,
+    // 在真实边界里跑一个最小回合：起不来就不该占席位。由适配层提供，
+    // 业务只问结果；测试里的假引擎没有这一项，自然不会触发。
+    selfCheck: instance => runSandboxSelfCheck({
+      engine: { createMemberBot, createRoom, sendTurn, history, deleteRoom, deleteMemberBot },
+      instance,
+    }),
     register,
     sendTurn,
     steerRoomQueue,
@@ -738,6 +775,7 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     answerCard,
     cancelTurn,
     capabilities,
+    readiness,
     features,
     health,
     createMemberBot,

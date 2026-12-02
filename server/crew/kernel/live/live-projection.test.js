@@ -17,6 +17,24 @@ test('base notices stay system lines, not fake chat', () => {
   assert.match(stored.text, /Paused/)
 })
 
+test('a denial stays a system line and keeps what was blocked and the turn', () => {
+  const stored = projector.toStored('room-1', {
+    id: 'd1',
+    kind: 'notice',
+    role: 'agent',
+    text: '被运行限制挡住：试过读 /Users/x/.ssh/id_ed25519',
+    turnId: 'turn-9',
+    meta: { kind: 'denial', operation: 'file-read-data', target: '/Users/x/.ssh/id_ed25519' },
+  })
+  assert.equal(stored.kind, 'system')
+  // 基座交的是事实；房间里的措辞来自 shared/denial-copy.js，一处定义。
+  assert.equal(stored.text, '被运行限制挡住：试过读 /Users/x/.ssh/id_ed25519')
+  assert.equal(stored.turnId, 'turn-9')
+  assert.equal(stored.meta.kind, 'denial')
+  assert.equal(stored.meta.operation, 'file-read-data')
+  assert.equal(stored.meta.target, '/Users/x/.ssh/id_ed25519')
+})
+
 test('empty trailing base messages never become empty chat bubbles', () => {
   assert.equal(projector.toStored('room-1', { id: 'm2', kind: 'text', role: 'bot', authorRef: 'bot-1', text: '' }), null)
   assert.equal(projector.toStored('room-1', { id: 'm3', kind: 'text', role: 'bot', authorRef: 'bot-1', text: '  ' }), null)
@@ -274,4 +292,23 @@ test('tool activity keeps what it is doing for the room status', () => {
   assert.equal(stored.meta.action, 'exec')
   assert.equal(stored.meta.target, 'pip')
   assert.match(stored.meta.detail, /opencv/)
+})
+
+test('a fuse stop is rendered from the facts the base reports', () => {
+  const stored = projector.toStored('room-1', {
+    id: 's1',
+    kind: 'stopped',
+    role: 'agent',
+    text: '',
+    limit: {
+      kind: 'memory',
+      limitMb: 2048,
+      measuredBytes: 3_221_225_472,
+      processes: 41,
+      groups: [{ name: 'node', count: 30, bytes: 1_610_612_736 }],
+    },
+  })
+  assert.equal(stored.kind, 'system')
+  assert.match(stored.text, /内存上限（2048 MB）/)
+  assert.match(stored.text, /占得最多：node ×30 1\.5 GB/)
 })

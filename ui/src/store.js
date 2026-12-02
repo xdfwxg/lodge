@@ -356,8 +356,9 @@ export function createStore() {
 
   const activeRoom = () => state.rooms.find(room => room.id === state.activeId)
 
-  const swapBodyIn = async (roomId, memberId, engine, model, spec = {}) => {
-    const data = await post(`/api/rooms/${roomId}/swap-body`, { memberId, engine, model, ...spec })
+  const swapBodyIn = async (roomId, memberId, engine, spec = {}) => {
+    // 只换引擎：模型由引擎自己决定，不让界面传进来。
+    const data = await post(`/api/rooms/${roomId}/swap-body`, { memberId, engine, ...spec })
     if (data?.room === undefined) return { ok: false, error: failureText('没能保存') }
     // 不假设这块面板一定属于当前选中的房间。
     if (data.room.id === state.activeId) acceptRoom(data.room)
@@ -484,7 +485,11 @@ export function createStore() {
     },
     humanChoice: (stage, choice, note = '') => post(`/api/rooms/${state.activeId}/human-choice`, { stage, choice, note }),
     rework: (stage, note) => post(`/api/rooms/${state.activeId}/rework`, { stage, note }),
+    // 人看过已交付的结果之后要求退回：已交付的房间会重新打开。
+    rewind: (stage, note) => post(`/api/rooms/${state.activeId}/rewind`, { stage, note }),
     retry: (stage, note) => post(`/api/rooms/${state.activeId}/retry`, { stage, note }),
+    // 边界外的网站：加进这间房的边界（带理由）；重试由界面在同一动作里接着发起。
+    allowSite: (host, reason, stage) => post(`/api/rooms/${state.activeId}/allow-site`, { host, reason, stage }),
     continueChat: note => post(`/api/rooms/${state.activeId}/chat-continue`, { note }),
     resumeChat: () => post(`/api/rooms/${state.activeId}/chat-resume`, {}),
     reviewChatConclusion: conclusionId => post(`/api/rooms/${state.activeId}/chat-review`, { conclusionId }),
@@ -546,8 +551,8 @@ export function createStore() {
       await load()
       return { ok: true, id: data.id }
     },
-    addMember: async (name, role, engine, model, spec = {}) => {
-      const data = await post(`/api/rooms/${state.activeId}/add-member`, { name, role, engine, model, ...spec })
+    addMember: async (name, role, engine, spec = {}) => {
+      const data = await post(`/api/rooms/${state.activeId}/add-member`, { name, role, engine, ...spec })
       if (data?.room === undefined) return { ok: false, error: failureText('没能添加成员') }
       acceptRoom(data.room)
       return { ok: true, room: data.room }
@@ -559,8 +564,8 @@ export function createStore() {
       return { ok: true, room: data.room }
     },
     swapBodyIn,
-    swapBody: (memberId, engine, model, spec = {}) =>
-      swapBodyIn(state.activeId, memberId, engine, model, spec),
+    swapBody: (memberId, engine, spec = {}) =>
+      swapBodyIn(state.activeId, memberId, engine, spec),
     activeRoom,
     readArtifact: (roomId, path) => get(`/api/rooms/${roomId}/artifact?path=${encodeURIComponent(path)}`),
     workspaceMemory: async path => {

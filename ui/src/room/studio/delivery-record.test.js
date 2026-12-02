@@ -87,40 +87,24 @@ test('an unfinished room still reads honestly', () => {
   assert.match(text, /没有验收结论/)
 })
 
-test('the record says who judged, on what record, and whether it was independent', () => {
+test('the record says who judged and whether it was independent', () => {
   const text = deliveryRecord({
     name: '交付',
     goal: '写 hello.txt',
     state: 'idle',
     workRound: { status: 'completed' },
-    independenceLabel: '模型自查',
-    humanSignoff: { 0: { reason: 'independence' } },
+    independenceLabel: '同源复核',
     stages: [{ title: '实现', state: 'passed', deliverable: 'hello.txt' }],
     members: [{ id: 'verifier', name: '验收员' }],
     messages: [{
       kind: 'verdict',
       authorId: 'verifier',
       text: '通过',
-      meta: { stage: 0, pass: true, reviewBasis: { basis: 'eligible' } },
+      meta: { stage: 0, pass: true },
     }],
   })
-  assert.match(text, /复核方式：模型自查/)
-  assert.match(text, /验收依据：实测过/)
-  assert.match(text, /高风险，验收没有独立复核，由人确认/)
-})
-
-test('a human-confirmed advisory signoff is recorded', () => {
-  const text = deliveryRecord({
-    name: '交付',
-    goal: '写 hello.txt',
-    state: 'idle',
-    workRound: { status: 'completed' },
-    humanSignoff: { 0: { reason: 'advisory' } },
-    stages: [{ title: '实现', state: 'passed', deliverable: 'hello.txt' }],
-    members: [{ id: 'verifier', name: '验收员' }],
-    messages: [{ kind: 'verdict', authorId: 'verifier', text: '通过', meta: { stage: 0, pass: true } }],
-  })
-  assert.match(text, /验收员没有实测记录，由人确认/)
+  assert.match(text, /复核方式：同源复核/)
+  assert.match(text, /通过 · 验收员/)
 })
 
 test('an active next round is not recorded as delivered because of the previous one', () => {
@@ -135,4 +119,64 @@ test('an active next round is not recorded as delivered because of the previous 
   })
   assert.match(text, /状态：进行中/)
   assert.doesNotMatch(text, /状态：已交付/)
+})
+
+
+test('the delivery record states the limits each result ran in', () => {
+  const record = deliveryRecord({
+    name: '设置页保存',
+    goal: '保存后刷新仍生效',
+    state: 'idle',
+    workRound: { status: 'completed' },
+    stages: [{ title: '实现', state: 'passed' }],
+    messages: [{
+      kind: 'evidence',
+      meta: {
+        stage: 0,
+        kind: 'result',
+        grant: {
+          work: 'read-write',
+          network: 'none',
+          capabilities: { gaps: [{ id: 'local-listen', label: '本地监听' }] },
+        },
+      },
+    }],
+  })
+  assert.match(record, /## 运行限制/)
+  assert.match(record, /只写这个包 · 不出网 · 1 项保护不完整：本地监听/)
+})
+
+test('the delivery record repeats the denials the platform reported', () => {
+  const record = deliveryRecord({
+    name: '设置页保存',
+    goal: '保存后刷新仍生效',
+    state: 'idle',
+    workRound: { status: 'completed' },
+    stages: [{ title: '实现', state: 'passed' }],
+    messages: [
+      {
+        kind: 'evidence',
+        meta: { stage: 0, kind: 'result', grant: { work: 'read-write', network: 'none', capabilities: { gaps: [] } } },
+      },
+      {
+        kind: 'notice',
+        text: '被运行限制挡住：试过读 /Users/x/.ssh/id_ed25519',
+        meta: { kind: 'denial', operation: 'file-read-data', target: '/Users/x/.ssh/id_ed25519' },
+      },
+    ],
+  })
+  assert.match(record, /## 越界/)
+  assert.match(record, /- 被运行限制挡住：试过读 \/Users\/x\/\.ssh\/id_ed25519/)
+})
+
+test('a delivery without denials has no boundary-alert block', () => {
+  const record = deliveryRecord({
+    name: '设置页保存',
+    goal: '保存后刷新仍生效',
+    state: 'idle',
+    workRound: { status: 'completed' },
+    stages: [{ title: '实现', state: 'passed' }],
+    messages: [{ kind: 'evidence', meta: { stage: 0, kind: 'result', grant: { work: 'read-write', network: 'none', capabilities: { gaps: [] } } } }],
+  })
+  assert.doesNotMatch(record, /## 越界/)
 })

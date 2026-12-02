@@ -6,13 +6,13 @@ import { memberDisplayName } from '../../../members/labels.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { OPEN_ROUND_STATUSES, STAGE_STATE } from '../../../../../shared/states.js'
-import { amendAcceptanceOf, askDecisionOf, askQuestionOf, modelAdjustmentOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
+import { amendAcceptanceOf, askDecisionOf, askQuestionOf, resumeRequestOf, rewindRequestOf, stopRequestOf, submitPlanOf } from '../../../../../shared/gate.js'
 import { dispatchOf } from '../../../assignment-projections.js'
+import { isOpenAssignment, markSubmitted } from '../../../assignments.js'
 import { hasLaterWorkStage } from '../acceptance/review-policy.js'
 import { systemNotice } from '../../../notices.js'
 import { deliverableStageIndex } from './turn-utils.js'
 import { leadMemberOf, isExecutor } from '../../../room-members.js'
-import { transitionAssignment } from '../../../assignments.js'
 
 // 规划师把这一回合用掉了：派给它的那份答复交接也就结束了。
 // 不结掉的话，界面会一直以为“平台手上还有活”，这一步停住也不亮卡（真房：例子没对上停了 18 分钟）。
@@ -21,11 +21,11 @@ export const closeDecisionHandoff = ({ store, roomId, stageIndex, memberId, turn
     .filter(item => (
       item.reason === 'decision' &&
       item.toMemberId === memberId &&
-      ['created', 'sent', 'working'].includes(item.status)
+      isOpenAssignment(item)
     ))
     .at(-1)
   if (pending !== undefined) {
-    transitionAssignment(store, pending.id, 'reported', { turnId, resultText: '规划师给了答复' })
+    markSubmitted(store, pending.id)
   }
 }
 
@@ -60,7 +60,7 @@ const askedForExampleOutput = ({ store, roomId, stageIndex, sendToMember, lead }
 export const handlePlannerTurn = async (deps) => {
   const {
     store, roomId, emit, state, room, memberId, turn, turnId, calls, role, leadTurn,
-    sendToMember, planNudges, resumeRound, adviseStop, rewindStage, applyPlan, adjustModel,
+    sendToMember, planNudges, resumeRound, adviseStop, rewindStage, applyPlan,
     setMembers, confirmStage, roundOpen, amendAcceptance,
   } = deps
   const leadId = deps.leadId
@@ -154,26 +154,22 @@ export const handlePlannerTurn = async (deps) => {
         void Promise.resolve(applyPlan(roomId, proposal)).catch(error => {
           systemNotice({ store, roomId, text: '组队没能开始；待处理。', error })
           // 方案没落地就没有人会动：如实停成“等人再试”，别让房间挂着“进行中”。
-          const stuck = store.updateRound(roomId, current => {
-            const index = Array.isArray(current.stages)
-              ? current.stages.findIndex(stage => stage.state === STAGE_STATE.active)
-              : -1
-            if (index < 0 || current.blocked?.reason === 'setup') return null
-            current.blocked = { stage: index, reason: 'setup', at: Date.now() }
-            return { events: [{ type: 'stage.blocked', payload: { stage: index, reason: 'setup' } }] }
-          })
+          // 但方案落地期间轮次可能已经结束（人停了、房归档了）：这时没有要停的步骤，
+          // 写轮次会被守卫拒绝。这是竞态，不是编程错误；收尾写失败不能让整个服务退出。
+          let stuck = null
+          try {
+            stuck = store.updateRound(roomId, current => {
+              const index = Array.isArray(current.stages)
+                ? current.stages.findIndex(stage => stage.state === STAGE_STATE.active)
+                : -1
+              if (index < 0 || current.blocked?.reason === 'setup') return null
+              current.blocked = { stage: index, reason: 'setup', at: Date.now() }
+              return { events: [{ type: 'stage.blocked', payload: { stage: index, reason: 'setup' } }] }
+            })
+          } catch {
+            stuck = null
+          }
           if (stuck !== null) emit?.('room', stuck)
-        })
-        return
-      }
-    }
-    if (role === 'lead' && memberId !== null && memberId === leadMemberOf(room)?.id) {
-      const modelChange = modelAdjustmentOf(calls)
-      if (modelChange !== null && typeof adjustModel === 'function') {
-        state.capturedTurns.add(turnId)
-        state.recordTurn(true)
-        void Promise.resolve(adjustModel(roomId, modelChange)).catch(error => {
-          systemNotice({ store, roomId, text: '换模型没成功；待处理。', error })
         })
         return
       }

@@ -39,6 +39,13 @@ export const tail = (text, limit) => {
 export const PARALLEL_TIMEOUT = 15 * 60_000
 export const ASSIGNMENT_LEASE = 8 * 60_000
 export const REVIEW_TIMEOUT = 10 * 60_000
-// 证据落地到复核真正开始之间的等待上限：超过它才算“复核没有开始”。
-export const REVIEW_START_TIMEOUT = 60_000
+// REVIEW_START_TIMEOUT 由生命周期投影拥有（server/crew/work-state.js），这里不再定义第二份。
 export const REVIEW_REMINDER = 2 * 60_000
+
+// 结果和边界都从这个回合真正干活的成员副本里取，不能拿房间的集成目录顶替。
+// 写边界（交回时）和看门人（回合中）读同一份，避免两处各写一个“谁在哪”。
+export const repoPathOf = (room, memberId) => {
+  const memberPath = typeof memberId === 'string' ? room?.worktrees?.[memberId] : null
+  if (typeof memberPath === 'string' && memberPath !== '') return memberPath
+  return typeof room?.repoPath === 'string' && room.repoPath !== '' ? room.repoPath : null
+}

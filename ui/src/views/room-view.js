@@ -193,10 +193,13 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
     rooms: state.rooms,
     send: (text, options) => store.send(text, options),
     rework: (stage, note) => store.rework(stage, note),
+    // 看过已交付的结果之后要求退回：房间会重新打开，记录写清改什么。
+    rewind: (stage, note) => store.rewind(stage, note),
     chooseHuman: (stage, choice, note) => store.humanChoice(stage, choice, note),
     answerDecision: (decisionId, optionId, text) => store.answerDecision(decisionId, optionId, text),
     readArtifact: readArtifact,
     retry: (stage, note) => store.retry(stage, note),
+    allowSite: (host, reason, stage) => store.allowSite(host, reason, stage),
     notice: text => store.notice(text),
     verify: stage => store.verify(stage),
     resumeChat: () => store.resumeChat(),
@@ -406,7 +409,7 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
         onConfirm: async input => {
           setSwapBusy(true)
           setSwapError(null)
-          const result = await store.swapBody(swapId, input.engine, input.model, input)
+          const result = await store.swapBody(swapId, input.engine, input)
           setSwapBusy(false)
           if (result?.ok !== true) {
             setSwapError(result?.error ?? '没能保存')

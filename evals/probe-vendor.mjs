@@ -12,6 +12,12 @@ const hostOf = url => {
   }
 }
 
+// 开发服务器只接受带动作令牌的写请求；探针共用这一个口子。
+export const actionHeaders = () => {
+  const token = typeof process.env.LODGE_ACTION_TOKEN === 'string' ? process.env.LODGE_ACTION_TOKEN.trim() : ''
+  return token === '' ? {} : { 'x-lodge-action': token }
+}
+
 export const vendorOf = () => {
   let settings = null
   try {

@@ -23,9 +23,7 @@ const dispatchAssignment = flags => ({
   stageIndex: 1,
   toMemberId: 'worker',
   reason: 'dispatch',
-  status: 'working',
   context: { parallel: true },
-  flags,
 })
 
 const evidence = (seq = 10) => ({ id: 'e-10', kind: 'evidence', seq, meta: { stage: 1, kind: 'result' } })
@@ -195,15 +193,18 @@ test('recent activity does not hide a planner handoff', () => {
 })
 
 test('a timed-out or stalled parallel assignment asks the human', () => {
-  const timedOut = room({ assignments: [dispatchAssignment({ timedOut: true })] })
-  assert.deepEqual(roomNeedsYou(timedOut, []), {
+  const at = Date.now()
+  const timedOut = room({ assignments: [{ ...dispatchAssignment({}), createdAt: at, sentAt: at }] })
+  assert.deepEqual(roomNeedsYou(timedOut, [{ kind: 'system', ts: at, meta: { timeout: { stage: 1 } } }]), {
     kind: 'parallel',
     stage: 1,
     label: '执行官超时了',
     detail: '再试一次，或者退回重做这一步。',
   })
-  const stalled = room({ assignments: [dispatchAssignment({ stalled: true })] })
-  assert.deepEqual(roomNeedsYou(stalled, []), {
+  const now = Date.now()
+  const stalled = room({ assignments: [{ ...dispatchAssignment({}), createdAt: now, sentAt: now }] })
+  const stallMessage = { kind: 'system', ts: now, meta: { stall: { stage: 1 } } }
+  assert.deepEqual(roomNeedsYou(stalled, [stallMessage]), {
     kind: 'parallel',
     stage: 1,
     label: '执行官没有产出',
@@ -286,20 +287,3 @@ test('an open decision card asks the user with the planner question', () => {
   })
 })
 
-test('the last vote with no qualified verifier waits for the person', () => {
-  const needs = roomNeedsYou(room({ pendingSignoff: { stage: 1, evidenceId: 'e-10' } }), [evidence()])
-  assert.equal(needs.kind, 'decision')
-  assert.equal(needs.pendingSignoff, true)
-  assert.match(needs.label, /没有实测记录/)
-  assert.match(needs.detail, /按结果完成/)
-  assert.equal(copyIssueOf(needs.label), null)
-  assert.equal(copyIssueOf(needs.detail), null)
-})
-
-test('a high-risk completion asks the person about independent review', () => {
-  const needs = roomNeedsYou(room({ pendingSignoff: { stage: 1, reason: 'independence' } }), [evidence()])
-  assert.equal(needs.kind, 'decision')
-  assert.match(needs.label, /高风险/)
-  assert.match(needs.label, /独立复核/)
-  assert.equal(copyIssueOf(needs.label), null)
-})

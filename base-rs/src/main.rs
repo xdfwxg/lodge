@@ -4,6 +4,7 @@
 //! 还有一个 `--supervise` 模式：驱动进程外面套一层看门人，基座被 SIGKILL 时
 //! 它会被过继给 launchd，发现父进程没了就杀掉整组子进程，不留孤儿。
 
+mod approval;
 mod discovery;
 mod drivers;
 mod egress;
@@ -12,7 +13,9 @@ mod http;
 mod mcp_gate;
 mod model;
 mod platform;
+mod redact;
 mod registration;
+mod render;
 mod sandbox;
 mod selfcheck;
 mod service;
@@ -20,6 +23,7 @@ mod state;
 mod store;
 mod text;
 mod turns;
+mod work_watch;
 
 use std::path::PathBuf;
 #[cfg(unix)]
@@ -71,6 +75,18 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("--mcp-gate") {
         std::process::exit(mcp_gate::run());
     }
+    // MXC 后端助手：在调用方的 stdio 上跑一个 workload，不碰 HTTP，也不进 tokio 运行时。
+    if args.get(1).map(String::as_str) == Some("--mxc-exec") {
+        #[cfg(feature = "mxc-sandbox")]
+        {
+            std::process::exit(sandbox::mxc::exec_entry(&args[2..]));
+        }
+        #[cfg(not(feature = "mxc-sandbox"))]
+        {
+            eprintln!("lodge-base-slice: 这个基座没有编进 MXC 后端");
+            std::process::exit(2);
+        }
+    }
     #[cfg(unix)]
     if args.get(1).map(String::as_str) == Some("--supervise") {
         supervise(&args[2..]);
@@ -119,6 +135,32 @@ async fn server(args: Vec<String>) {
             std::process::exit(1);
         }
     };
+    // 回合注册表先建：出口代理要靠它把隧道的 turn id 认回回合。
+    let turns = Arc::new(turns::TurnRegistry::default());
+    // 先绑定 HTTP 端口：审批端点的地址要交给出口代理（端口 0 时由系统分配）。
+    let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("lodge-base-slice: 端口 {port} 绑定失败: {error}");
+            std::process::exit(1);
+        }
+    };
+    let port = listener
+        .local_addr()
+        .map(|address| address.port())
+        .unwrap_or(port);
+    // 审批端点单独监听：沙箱只放行这一个端口，引擎碰不到产品 API（受限执行、文件、群）。
+    let approval_listener = match tokio::net::TcpListener::bind(("127.0.0.1", 0)).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("lodge-base-slice: 审批端口绑定失败: {error}");
+            std::process::exit(1);
+        }
+    };
+    let approval_port = approval_listener
+        .local_addr()
+        .map(|address| address.port())
+        .unwrap_or(0);
     // 出口代理：白名单之外一律拒绝。要沙箱却起不来时同样 fail closed。
     let egress_mode = std::env::var("LODGE_EGRESS").unwrap_or_else(|_| "proxy".to_string());
     // Windows 沙箱的 WFP 只放行固定端口区间，所以 Windows 上代理默认绑 8899/8898；
@@ -136,7 +178,9 @@ async fn server(args: Vec<String>) {
     let (egress, egress_model) = if egress_mode == "off" {
         (None, None)
     } else {
-        let proxy = match egress::start_at(egress::allowlist(), proxy_port).await {
+        // 模型主机自动放行；其余主机只看这一回合的网站清单（开工前写进租约），
+        // 不在清单里当场拒绝，运行中不再逐条询问。没有回合身份的连接仍按静态白名单。
+        let proxy = match egress::start_at_with(egress::allowlist(), proxy_port, Some(turns.clone())).await {
             Ok(proxy) => proxy,
             Err(error) => {
                 eprintln!("lodge-base-slice: 出口代理起不来，拒绝启动: {error}");
@@ -150,7 +194,8 @@ async fn server(args: Vec<String>) {
             proxy.local_ports
         );
         // 只连模型的房间走第二个代理：只放行模型厂商，额外网站一律不认。
-        let model = match egress::start_at(egress::provider_allowlist(), model_port).await {
+        // 模型代理也接账本：模型主机的实际连接同样进这一回合的出网账。
+        let model = match egress::start_at_with(egress::provider_allowlist(), model_port, Some(turns.clone())).await {
             Ok(proxy) => proxy,
             Err(error) => {
                 eprintln!("lodge-base-slice: 模型出口代理起不来，拒绝启动: {error}");
@@ -165,19 +210,20 @@ async fn server(args: Vec<String>) {
         (Some(proxy), Some(model))
     };
     let self_check = selfcheck::run(fake).await;
-    let app = App::new(store, fake, egress, egress_model, self_check);
+    let app = App::new(store, fake, egress, egress_model, self_check, approval_port, turns);
     let router = http::router(Arc::clone(&app));
-    let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
-        Ok(listener) => listener,
-        Err(error) => {
-            eprintln!("lodge-base-slice: 端口 {port} 绑定失败: {error}");
-            std::process::exit(1);
+    let approval_router = http::approval_router(Arc::clone(&app));
+    // 审批端点的独立监听：网关、薄壳、出口代理只走这一个端口。
+    tokio::spawn(async move {
+        if let Err(error) = axum::serve(approval_listener, approval_router).await {
+            eprintln!("lodge-base-slice: 审批服务退出: {error}");
         }
-    };
+    });
     println!(
         "lodge-base-slice on http://127.0.0.1:{port} db={} fake={fake}",
         db.display()
     );
+    eprintln!("lodge-base-slice: approvals on 127.0.0.1:{approval_port}");
 
     // 正常退出清掉所有驱动；Unix 收 SIGTERM/SIGINT，Windows 收 Ctrl-C/关闭事件。
     let shutdown_app = Arc::clone(&app);

@@ -60,7 +60,8 @@ export const STUDIO_COMMANDS = Object.freeze([
   {
     id: 'rewind',
     by: [COMMAND_BY.YOU, COMMAND_BY.LEAD],
-    room: [ROOM_STATE.active],
+    // 已交付的房间也能退回：人只事后否决，结果摆出来之后才看得清要不要重做。
+    room: [ROOM_STATE.active, ROOM_STATE.idle],
     kind: ['deliverable', 'decision'],
     state: [STAGE_STATE.active, STAGE_STATE.passed],
     // 退回这一步；后面的步骤全部重来。

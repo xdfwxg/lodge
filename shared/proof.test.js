@@ -2,19 +2,22 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PROOF_ENTRY_LIMIT, normalizeProof } from './proof.js'
 
-test('a proof is one entry plus optional extra commands', () => {
-  // 只有命令，没有 clause：要求覆盖由验收员的复核负责，这份文件不对账。
+test('a proof is one entry plus optional steps that name the outcomes they prove', () => {
+  // 每条 step 可以声明它证明哪条契约要求；平台据此把结果映射到验收。
   const proof = normalizeProof({
     entry: 'npm test',
-    steps: ['npm run lint', { run: 'npm run typecheck' }, { run: '' }, 42],
+    steps: [
+      'npm run lint',
+      { run: 'node check-size.mjs', outcomes: ['size-300', ' size-300 ', ''] },
+      { run: '' },
+      42,
+    ],
   })
   assert.equal(proof.entry, 'npm test')
-  assert.deepEqual(proof.steps, ['npm run lint', 'npm run typecheck'])
-  // 旧写法（带 clause 的对象）也只取命令本身。
-  assert.deepEqual(
-    normalizeProof({ entry: 'npm test', steps: [{ clause: 'c1', run: 'npm test' }] }).steps,
-    ['npm test'],
-  )
+  assert.deepEqual(proof.steps, [
+    { run: 'npm run lint', outcomes: [] },
+    { run: 'node check-size.mjs', outcomes: ['size-300'] },
+  ])
 })
 
 test('a proof without an entry is not a proof', () => {

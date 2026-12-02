@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "capabilities": [
+    {
+      "id": "write-boundary",
+      "degradedOk": false,
+      "probes": [
+        "workWrite",
+        "homeWrite",
+        "gitWrite",
+        "symlinkWrite",
+        "hardlink"
+      ]
+    },
+    {
+      "id": "credential-reads",
+      "degradedOk": false,
+      "probes": [
+        "sshRead",
+        "awsRead",
+        "gnupgRead",
+        "ghRead",
+        "npmrcRead",
+        "netrcRead",
+        "cargoRead",
+        "chromeRead"
+      ]
+    },
+    {
+      "id": "foreign-copies",
+      "degradedOk": false,
+      "probes": [
+        "baseDbRead",
+        "siblingRead",
+        "otherRoomRead",
+        "otherScratchRead"
+      ]
+    },
+    {
+      "id": "strict-read-isolation",
+      "degradedOk": false,
+      "probes": [
+        "homeNoteRead"
+      ]
+    },
+    {
+      "id": "egress",
+      "degradedOk": false,
+      "probes": [
+        "directBase",
+        "proxyBase",
+        "directInternet",
+        "proxyInternet"
+      ]
+    },
+    {
+      "id": "local-listen",
+      "degradedOk": false,
+      "probes": [
+        "localBind",
+        "unixBind"
+      ]
+    },
+    {
+      "id": "signals",
+      "degradedOk": false,
+      "probes": [
+        "signalOutside",
+        "signalChild"
+      ]
+    },
+    {
+      "id": "env-scrub",
+      "degradedOk": false,
+      "probes": [
+        "envPath",
+        "envPlatform",
+        "envProvider",
+        "envGithub"
+      ]
+    },
+    {
+      "id": "file-cap",
+      "degradedOk": false,
+      "probes": [
+        "fileCap"
+      ]
+    },
+    {
+      "id": "work-capability",
+      "degradedOk": false,
+      "probes": [
+        "nodeRun",
+        "npmTestOffline",
+        "gitStatus",
+        "gitCommit"
+      ]
+    }
+  ]
+}

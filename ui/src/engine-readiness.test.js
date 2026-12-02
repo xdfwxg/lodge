@@ -39,12 +39,11 @@ test('a chat room can use a logged-in engine without tools', () => {
   assert.equal(engineReady(readiness.installed[0]), true)
 })
 
-test('an engine with no configured model is not ready', () => {
-  const noModel = engine('pi', { models: { default: '', options: [] } })
-  const readiness = engineReadiness([noModel])
+test('an engine the base reports as unavailable is not ready', () => {
+  const absent = engine('pi', { available: false, reason: '找不到命令' })
+  const readiness = engineReadiness([absent])
   assert.equal(readiness.canStart, false)
-  assert.deepEqual(readiness.noModels.map(item => item.id), ['pi'])
-  assert.equal(engineBlockReason(noModel), '没有配置模型')
+  assert.equal(engineBlockReason(absent), '找不到命令')
 })
 
 test('no installed engine still offers a refresh', () => {

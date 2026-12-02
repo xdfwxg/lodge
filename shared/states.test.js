@@ -4,9 +4,6 @@ import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
-  ASSIGNMENT_STATUS,
-  ASSIGNMENT_TERMINAL,
-  ASSIGNMENT_TRANSITIONS,
   CHAT_PHASE,
   CHAT_TRANSITIONS,
   ROOM_STATUS,
@@ -14,6 +11,7 @@ import {
   ROUND_TRANSITIONS,
   STAGE_STATUS,
   STATE_GROUPS,
+  roundTargetOf,
 } from './states.js'
 import { chatStatusOf, roomStatusOf, roundStatusOf, stageStatusOf } from './room-status.js'
 
@@ -34,20 +32,12 @@ test('round transitions only reference known states', () => {
   }
 })
 
-test('assignment transitions only reference known states', () => {
-  for (const [from, row] of Object.entries(ASSIGNMENT_TRANSITIONS)) {
-    assert.ok(values(ASSIGNMENT_STATUS).includes(from), from)
-    for (const to of row) assert.ok(values(ASSIGNMENT_STATUS).includes(to), to)
-  }
-  for (const status of ASSIGNMENT_TERMINAL) {
-    assert.ok(values(ASSIGNMENT_STATUS).includes(status), status)
-    // 终态只能停在终态里（rejected 可以再标成 failed）；送达失败是唯一例外：
-    // 同一拍重新投递成功后回到 sent，不新建一条。
-    for (const to of ASSIGNMENT_TRANSITIONS[status] ?? []) {
-      const retried = status === 'failed' && to === 'sent'
-      assert.ok(retried || ASSIGNMENT_TERMINAL.has(to), `${status} -> ${to}`)
-    }
-  }
+test('a round event target is derived from the one transition table', () => {
+  assert.equal(roundTargetOf('complete'), ROUND_STATUS.completed)
+  assert.equal(roundTargetOf('reject'), ROUND_STATUS.rejected)
+  assert.equal(roundTargetOf('stop'), ROUND_STATUS.stopped)
+  assert.equal(roundTargetOf('resume'), ROUND_STATUS.active)
+  assert.equal(roundTargetOf('nope'), undefined)
 })
 
 test('chat transitions only reference known phases', () => {

@@ -28,14 +28,10 @@ export function ChatPrimaryFields({
 }) {
   const readiness = engineReadiness(engines)
   if (readiness.canStart) return null
-  const missingNames = readiness.noModels.map(item => item.name ?? item.id).join('、')
-  const needsLogin = readiness.loginTargets.length + readiness.manualLogin.length > 0
   return h('div', { className: 'crew-field' },
     readiness.installed.length === 0
       ? h('p', { className: 'crew-field-hint', role: 'status' }, '先安装一个 Agent，再点“刷新”。')
-      : !needsLogin && readiness.noModels.length > 0
-        ? h('p', { className: 'crew-field-hint', role: 'status' }, `${missingNames}没有配置模型；先在 Agent 里配置一个模型。`)
-        : null,
+      : null,
     h(EngineLogin, {
       readiness,
       busyId: loginBusyId,

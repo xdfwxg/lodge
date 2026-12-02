@@ -17,7 +17,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 const child = spawn(bin, ['--port', String(port), '--db', join(dataDir, 'base.db')], {
   stdio: ['ignore', 'inherit', 'inherit'],
-  env: { ...process.env, LODGE_PI_BIN: stubbornPi, LODGE_SANDBOX: 'on' },
+  env: { ...process.env, LODGE_PI_BIN: stubbornPi, LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off' },
 })
 
 const waitFor = async (check, label, tries = 120) => {
@@ -36,7 +36,7 @@ try {
   }, 'health')
   const created = await client.createBot({
     name: '边界成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { soul: '你是执行官' },
   })
   const bot = created.bot

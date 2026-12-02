@@ -13,6 +13,9 @@ import { DEFAULT_HUMAN_NAME } from '../../../shared/human-profile.js'
 // 交接链上的系统消息要显示；其余系统小字不占时间线。
 // 只留让人安心、知道下一步的交接；技术性提醒留在交付卡里，不占时间线。
 const CHAIN_KINDS = new Set(['gate', 'handoff', 'stage'])
+// 一次停下只留一张收据：复核没跑完时，整轮收口那一张进时间线，逐次经过收在它自己的“经过”里。
+// 单回合的停止记录仍留在账本里，不单独占一行。
+const RECEIPT_KINDS = new Set(['review_timeout'])
 
 export const isChainMessage = message => {
   // 交接是系统发的，落库时会带 authorKind；新入口按这个标记判，不靠猜。
@@ -23,6 +26,7 @@ export const isChainMessage = message => {
   if (message?.meta?.kind === 'handoff' && message?.meta?.to === 'planner'
     && /^(全部验收员通过|验收通过：)/.test(String(message?.text ?? ''))) return false
   if (CHAIN_KINDS.has(message?.meta?.kind)) return true
+  if (RECEIPT_KINDS.has(message?.meta?.kind)) return true
   // 需要人处理的错误要看得见；自动重试和后台噪音不显示。
   return message?.meta?.kind === 'notice' && message.meta.show === true
 }
@@ -64,12 +68,19 @@ export const renderSharedMessage = ({
   if (message.kind === 'system' || message.kind === 'child_result') {
     // 条件已经恢复的提示不再占时间线：房间里只留还需要人处理的事。
     if (message.meta?.resolved === true) return null
+    const attempts = Array.isArray(message.meta?.attempts) ? message.meta.attempts : []
     return h('div', {
       key: message.id,
       className: 'crew-system',
       'data-chain': message.meta?.kind === 'handoff' ? 'handoff' : undefined,
     },
-    h(MentionText, { text: message.text, mentions: mentionNames }))
+    h(MentionText, { text: message.text, mentions: mentionNames }),
+    // 逐次现场属于这张收据的详情：谁、什么时候、怎么停的，说一遍就够。
+    attempts.length === 0
+      ? null
+      : h('details', { className: 'crew-fold crew-system-attempts' },
+        h('summary', null, '经过'),
+        h('ul', null, attempts.map((attempt, index) => h('li', { key: `${attempt.at ?? index}:${index}` }, attempt.text ?? '')))))
   }
   if (message.kind === 'activity') return h(ActivityLine, { key: message.id, message })
   if (message.kind === 'rework' && message.meta?.auto === true) {

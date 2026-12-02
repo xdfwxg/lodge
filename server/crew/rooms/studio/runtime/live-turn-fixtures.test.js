@@ -121,7 +121,7 @@ export const fakeStore = room => {
 
     appendMessage: (_roomId, message) => {
 
-      const stored = { id: `m${messages.length + 1}`, ...message }
+      const stored = { id: `m${messages.length + 1}`, ts: Date.now(), ...message }
 
       messages.push(stored)
 

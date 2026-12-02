@@ -1,7 +1,8 @@
 import * as log from './log.js'
-import { resolve, sep } from 'node:path'
+import { resolve } from 'node:path'
 import { CHAT_PHASE, ROOM_STATE, STAGE_STATE } from '../../shared/states.js'
 import { stagesCompletedOf } from '../../shared/room-status.js'
+import { isWithin } from './workspace/paths.js'
 import { createRealRoom } from './rooms/create/create.js'
 import { created, fail, ok } from './result.js'
 import { createRoomCompleter } from './rooms/studio/plan/complete.js'
@@ -9,6 +10,7 @@ import { startRound } from './rounds/start.js'
 import { reconcileCompletions } from './rounds/recovery.js'
 import { failRound, rejectRound, resumeRound, stopRound, supersedeRound } from './rounds/lifecycle.js'
 import { createRoomActions } from './actions/room-actions.js'
+import { createStudioMessageHandler } from './rooms/studio/runtime/facade.js'
 import { forgetAcceptanceSuite } from './rooms/studio/acceptance/suite.js'
 import { createPromiseRunner } from './promise/runtime.js'
 import { promiseOf } from './promise/contract.js'
@@ -359,23 +361,6 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
     memberRemove,
     sendToMember: (roomId, memberId, text) => live.sendToMember?.(roomId, memberId, text, { intent: 'align' }),
   }))
-  live.setAdjustModel?.((roomId, request) => {
-    const room = store.readRoom(roomId)
-    if (room === null) return
-    const member = (room.members ?? []).find(item => item.id === request.member || item.name === request.member)
-    if (member === undefined) {
-      systemNotice({ store, roomId, text: `没有找到成员 ${request.member}。` })
-      return
-    }
-    return Promise.resolve(live.swapBody(room, { memberId: member.id, engine: request.engine, model: request.model }))
-      .then(result => {
-        if (result?.ok !== true) {
-          systemNotice({ store, roomId, text: `换模型没成功：${result?.error ?? '再试一次'}` })
-          return
-        }
-        store.appendMessage(roomId, { kind: 'system', text: `${member.name} 换成了 ${request.model}。` })
-      })
-  })
   live.setPromiseRunner?.(createPromiseRunner({ store, live, emit, startRound, roomFiles }))
   live.setEmailRunner?.(createEmailRunner({ store, emit }))
 
@@ -400,6 +385,8 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
     memberRemove,
     stages,
     chat,
+    // 房型处理器在组合根装配；通用动作层不认识具体房型。
+    studioMessageHandler: createStudioMessageHandler,
     recordMemory,
     createRoom,
     executeRoom,
@@ -558,7 +545,8 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
         .filter(root => typeof root === 'string' && root !== '')
       const resolved = real(resolve(target))
       if (resolved === null) return fail('not_found', '没有这个文件')
-      if (!roots.some(root => resolved === root || resolved.startsWith(`${root}${sep}`))) {
+      // 路径包含只有一份规则（workspace/paths.js）。
+      if (!roots.some(root => isWithin(root, resolved))) {
         return fail('invalid', '这个文件不在房间工作区')
       }
       if (ports.files?.exists?.(resolved) !== true) return fail('not_found', '没有这个文件')

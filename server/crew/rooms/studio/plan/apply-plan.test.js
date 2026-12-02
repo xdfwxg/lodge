@@ -8,7 +8,7 @@ import { createPlanApplier } from './apply-plan.js'
 const setup = (instances = [
   { id: 'claude', engine: 'claude', name: 'Claude', available: true, models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
   { id: 'pi', engine: 'pi', name: 'Pi', available: true, models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
-], options = {}) => {
+], engineOver = {}) => {
   const room = {
     id: 'room-1',
     roomType: 'studio',
@@ -45,12 +45,14 @@ const setup = (instances = [
   const memberAdd = {
     add: async (current, body) => {
       const id = `${body.role}-${(count += 1)}`
+      // 真实 add 只认引擎：模型取这台引擎自己的默认值。
+      const instance = instances.find(item => item.id === body.engine)
       current.members.push({
         id,
         name: body.name === '' ? id : body.name,
         role: body.role,
         roleKind: body.role === 'worker' ? 'executor' : 'verifier',
-        body: { engine: body.engine, model: body.model },
+        body: { engine: body.engine, model: instance?.models?.default ?? '' },
       })
       return { ok: true, body: { memberId: id } }
     },
@@ -61,7 +63,12 @@ const setup = (instances = [
       return { ok: true }
     },
   }
-  const engine = { instances: async () => instances }
+  // 真实基座总会交一份能力报告；测试默认给一份全绿的，个别用例再覆盖成“没检查过”。
+  const engine = {
+    instances: async () => instances,
+    readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: healthyReport(), sandboxBackend: 'seatbelt' }),
+    ...engineOver,
+  }
   const live = { startStage: async (_room, index) => { started.push(index) } }
   const applier = createPlanApplier({
     store,
@@ -70,7 +77,6 @@ const setup = (instances = [
     emit: () => {},
     memberAdd,
     memberRemove,
-    verifierPool: options.verifierPool ?? null,
     sendToMember: async (roomId, memberId, text) => { sent.push({ roomId, memberId, text }) },
   })
   return { room, store, messages, started, sent, applier }
@@ -93,16 +99,6 @@ const proposal = (over = {}) => ({
   },
 })
 
-// 高风险入口只认实测过的验收员；这些用例把池里的候选模型标成 eligible。
-const eligiblePool = {
-  version: 1,
-  models: {
-    'claude:x': { status: 'eligible', defectSamples: 10, cleanSamples: 5, falsePassRate: 0 },
-    'pi:y': { status: 'eligible', defectSamples: 10, cleanSamples: 5, falsePassRate: 0 },
-    'kimi:z': { status: 'eligible', defectSamples: 10, cleanSamples: 5, falsePassRate: 0 },
-  },
-}
-
 test('a package that omits a file named in the goal is refused before anyone is opened', async () => {
   const ctx = setup()
   ctx.room.goal = '在仓库根目录新建 hello.txt；再写 tools/check.mjs；不要改 package.json。'
@@ -117,26 +113,6 @@ test('a package that omits a file named in the goal is refused before anyone is 
   assert.deepEqual(ctx.started, [])
 })
 
-test('a contract example the shell cannot parse is refused before anyone is opened', async () => {
-  const ctx = setup()
-  await ctx.applier('room-1', proposal({
-    contract: {
-      version: 1,
-      outcomes: [{
-        id: 'out',
-        statement: '导出按钮能用',
-        observable: '点导出会下载 CSV',
-        acceptance: { kind: 'evidence', examples: [{ input: 'grep -c "导出 src/export.js', expect: '1' }] },
-      }],
-    },
-  }))
-  // 例子是平台以后要原样重跑的命令：解析不了就现在退回，不等执行官干完再发现。
-  const told = ctx.sent.find(item => /例子写错了/.test(item.text ?? ''))
-  assert.ok(told)
-  assert.match(told.text, /syntax error|unexpected|unterminated/i)
-  assert.deepEqual(ctx.room.members.map(member => member.role), ['lead'])
-  assert.deepEqual(ctx.started, [])
-})
 
 test('a file that already exists is an input, not a missing deliverable', async () => {
   // 真房：切图目标里点名了原图和检查脚本，两者本来就在仓库里，方案因此被连退两次。
@@ -203,13 +179,14 @@ test('a file that already exists is an input, not a missing deliverable', async 
 test('a plan that covers every file named in the goal opens the crew', async () => {
   const ctx = setup()
   ctx.room.goal = '新建 hello.txt；写 tools/check.mjs；交付 lodge-proof.json。'
-  const files = ['hello.txt', 'tools/check.mjs', 'lodge-proof.json']
+  // 证明清单是交付的一部分，不用写进工作包：目标提到它，也不会把方案退回。
+  const files = ['hello.txt', 'tools/check.mjs']
   await ctx.applier('room-1', proposal({
     plan: {
       done: ['能跑'],
       stages: [{
         title: '实现',
-        deliverable: '三个文件齐备',
+        deliverable: '两个文件齐备，交付带证明',
         clauseIds: ['out'],
         packages: [{ title: '全部', files, clauseIds: ['out'] }],
       }],
@@ -230,6 +207,142 @@ test('a valid plan opens the crew and starts the first work stage', async () => 
   assert.deepEqual(ctx.started, [1])
   assert.match(ctx.messages.at(-1).text, /队伍已经开好/)
   assert.deepEqual(ctx.sent, [])
+  // 开工前的边界卡读的是同一份事实：计划写哪些文件、能读仓库、怎么出网、本机检查过没有。
+  assert.deepEqual(ctx.room.workRound.boundary.steps, [{
+    index: 0,
+    title: '实现',
+    files: ['src/export.js', 'lodge-proof.json', 'lodge-proof'],
+  }])
+  assert.equal(ctx.room.workRound.boundary.reads, 'repo')
+  assert.equal(ctx.room.workRound.boundary.network, 'proxy')
+  assert.equal(ctx.room.workRound.boundary.checked, true)
+  assert.deepEqual(ctx.room.workRound.boundary.gaps, [])
+})
+
+test('an engine that needs its own control plane is swapped by the platform in a model-only room', async () => {
+  // 真房教训：规划师点了 Codex CLI，房间是最稳（只连模型），codex 启动要连 chatgpt.com，
+  // 回合根本起不来，房间白停两分钟。引擎归平台：换一台能开工的，并说清换了谁。
+  const ctx = setup([
+    { id: 'pi', engine: 'pi', name: 'Pi', available: true, models: { default: 'y', options: ['y'] }, capabilities: { tools: true, contracts: true } },
+    {
+      id: 'codex',
+      engine: 'codex',
+      name: 'Codex CLI',
+      available: true,
+      models: { default: 'z', options: ['z'] },
+      capabilities: { tools: true, contracts: true, controlHosts: ['chatgpt.com', 'ab.chatgpt.com'] },
+    },
+    { id: 'claude', engine: 'claude', name: 'Claude', available: true, models: { default: 'x', options: ['x'] }, capabilities: { tools: true, contracts: true } },
+  ])
+  ctx.room.policy = { files: 'confirm', network: 'model', external: 'ask' }
+  await ctx.applier('room-1', proposal({
+    crew: { executors: [{ engine: 'codex', model: 'z', name: '执行官甲' }] },
+  }))
+  const executor = ctx.room.members.find(member => member.role === 'worker')
+  assert.equal(executor.body.engine, 'pi', '只连模型的房间里换一台不需要自己控制面的引擎')
+  assert.deepEqual(ctx.started, [1])
+  assert.deepEqual(ctx.room.workRound.boundary.engineSites, [])
+  assert.ok(ctx.messages.some(message => /规划师点的 Codex CLI.*只连模型.*改用 Pi/.test(message.text ?? '')))
+})
+
+test('an engine control plane is written on the boundary, apart from the work sites', async () => {
+  // codex 在标准房里能用；它启动要连的自家服务要写在边界卡上，别让人以为这一步要访问它。
+  const ctx = setup([
+    { id: 'pi', engine: 'pi', name: 'Pi', available: true, models: { default: 'y', options: ['y'] }, capabilities: { tools: true, contracts: true } },
+    {
+      id: 'codex',
+      engine: 'codex',
+      name: 'Codex CLI',
+      available: true,
+      models: { default: 'z', options: ['z'] },
+      capabilities: { tools: true, contracts: true, controlHosts: ['chatgpt.com', 'ab.chatgpt.com'] },
+    },
+    { id: 'claude', engine: 'claude', name: 'Claude', available: true, models: { default: 'x', options: ['x'] }, capabilities: { tools: true, contracts: true } },
+  ])
+  await ctx.applier('room-1', proposal({
+    crew: { executors: [{ engine: 'codex', model: 'z', name: '执行官甲' }] },
+  }))
+  const executor = ctx.room.members.find(member => member.role === 'worker')
+  assert.equal(executor.body.engine, 'codex')
+  assert.deepEqual(ctx.room.workRound.boundary.engineSites, ['chatgpt.com', 'ab.chatgpt.com'])
+  assert.ok(ctx.room.workRound.boundary.sites.includes('github.com'))
+  assert.ok(!ctx.room.workRound.boundary.sites.includes('chatgpt.com'), '控制面不算干活要去的网站')
+})
+
+const healthyReport = () => ({
+  backend: 'seatbelt',
+  version: 1,
+  profiles: { standard: { gaps: [] }, strict: { gaps: [] } },
+})
+
+const machineReport = backend => ({
+  backend,
+  profiles: {
+    standard: { gaps: [] },
+    strict: {
+      gaps: [{
+        id: 'strict-read-isolation',
+        label: '严格档读隔离',
+        hard: true,
+        state: 'unsupported',
+        reasons: [{ probe: 'homeNoteRead', actual: 'readable', expected: 'denied' }],
+      }],
+    },
+  },
+})
+
+test('a descriptive expectation is not mistaken for a shell command', async () => {
+  // 期望归规划师：它可以是人话，平台不执行；可执行命令由执行官交回。
+  const ctx = setup()
+  const plan = proposal()
+  plan.proposal.contract.outcomes[0].acceptance = {
+    kind: 'evidence',
+    examples: [{ input: '字号从 14px 变成 28px', expect: '看到 28px 的标题' }],
+  }
+  await ctx.applier('room-1', plan)
+  assert.deepEqual(ctx.started, [1])
+  assert.deepEqual(ctx.sent, [])
+})
+
+test('a machine that cannot keep a hard guarantee stops before anyone is opened', async () => {
+  const ctx = setup(undefined, {
+    readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: machineReport('seatbelt'), sandboxBackend: 'seatbelt' }),
+  })
+  await ctx.applier('room-1', proposal())
+  // 这是机器的问题，退回给规划师只会再撞一次：只留一条人说得出下文的提示，等修好再继续。
+  assert.deepEqual(ctx.room.members.map(member => member.role), ['lead'])
+  assert.deepEqual(ctx.started, [])
+  assert.deepEqual(ctx.sent, [], '不把机器的问题派给规划师')
+  const notice = ctx.messages.find(message => message.kind === 'system' && /硬保证/.test(message.text ?? ''))
+  assert.ok(notice, '时间线上要说清是哪条保证')
+  assert.match(notice.text, /严格档读隔离/)
+  assert.equal(ctx.room.workRound.openQuestion, '这台机器的沙箱保护不完整：修好后再继续。')
+  assert.equal(ctx.room.workRound.boundary, undefined, '被拦下的方案不写边界')
+})
+
+test('a machine that was never checked stops the plan instead of running blind', async () => {
+  const ctx = setup(undefined, {
+    readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: null, sandboxBackend: 'seatbelt' }),
+  })
+  await ctx.applier('room-1', proposal())
+  assert.deepEqual(ctx.room.members.map(member => member.role), ['lead'])
+  assert.deepEqual(ctx.started, [])
+  assert.deepEqual(ctx.sent, [])
+  const notice = ctx.messages.find(message => message.kind === 'system' && /还没检查过/.test(message.text ?? ''))
+  assert.ok(notice, '时间线上要说清是没检查过')
+  assert.equal(ctx.room.workRound.openQuestion, '这台机器的保护还没检查过：检查完成后在这里回复继续。')
+  assert.equal(ctx.room.workRound.boundary, undefined)
+})
+
+test('freshness is the base health contract; the plan trusts the report it is handed', async () => {
+  // 后端是否相符由基座 health 判（不符时它交 null）。产品不再各判一遍，只消费这份事实。
+  const report = { backend: 'mxc', version: 1, profiles: { standard: { gaps: [] }, strict: { gaps: [] } } }
+  const ctx = setup(undefined, {
+    readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: report, sandboxBackend: 'seatbelt' }),
+  })
+  await ctx.applier('room-1', proposal())
+  assert.equal(ctx.room.workRound.boundary.checked, true)
+  assert.deepEqual(ctx.room.workRound.boundary.gaps, [])
 })
 
 test('a writing stage is applied with its deliverable, not a check', async () => {
@@ -306,7 +419,7 @@ test('a machine with one model may still deliver, marked as self-review', async 
     },
   }))
   assert.equal(ctx.room.members.length, 3)
-  assert.ok(ctx.messages.some(message => /模型自查/.test(message.text ?? '')))
+  assert.ok(ctx.messages.some(message => /同源复核/.test(message.text ?? '')))
   assert.deepEqual(ctx.started, [1])
 })
 
@@ -324,7 +437,7 @@ test('a parallel plan writes orchestration through the round instead of the room
     { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
     { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
     { id: 'kimi', engine: 'kimi', available: true, name: 'Kimi', models: { default: 'z', options: ['z'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
-  ], { verifierPool: eligiblePool })
+  ])
   await ctx.applier('room-1', proposal({
     plan: {
       done: ['两块都完成'],
@@ -358,7 +471,7 @@ test('a high-risk stage gets two verifiers from different vendors', async () => 
     { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x', 'x2'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
     { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'y', options: ['y'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
     { id: 'kimi', engine: 'kimi', available: true, name: 'Kimi', models: { default: 'z', options: ['z'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
-  ], { verifierPool: eligiblePool })
+  ])
   await ctx.applier('room-1', proposal({
     plan: {
       done: ['依赖更新'],
@@ -374,7 +487,7 @@ test('a high-risk stage gets two verifiers from different vendors', async () => 
 test('a high-risk stage on a single-vendor machine is labelled self-review', async () => {
   const ctx = setup([
     { id: 'claude', engine: 'claude', available: true, name: 'Claude', models: { default: 'x', options: ['x'] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
-  ], { verifierPool: eligiblePool })
+  ])
   await ctx.applier('room-1', proposal({
     plan: {
       done: ['依赖更新'],
@@ -384,10 +497,11 @@ test('a high-risk stage on a single-vendor machine is labelled self-review', asy
   assert.equal(ctx.room.stages[1].state, 'active')
   assert.equal(ctx.room.members.filter(member => member.role === 'verifier').length, 1)
   assert.ok(ctx.messages.some(message => /高风险/.test(message.text ?? '') && /现有成员/.test(message.text ?? '')))
-  assert.ok(ctx.messages.some(message => /模型自查/.test(message.text ?? '')))
+  assert.ok(ctx.messages.some(message => /同源复核/.test(message.text ?? '')))
 })
 
-test('a high-risk stage without a tested verifier is stopped before work starts', async () => {
+test('a high-risk stage starts without any probe record', async () => {
+  // 接入即胜任：没有“测过”的记录不拦派活，也不降级——按结构开人，照常开工。
   const ctx = setup()
   await ctx.applier('room-1', proposal({
     plan: {
@@ -395,23 +509,9 @@ test('a high-risk stage without a tested verifier is stopped before work starts'
       stages: [{ title: '升级依赖', deliverable: '锁文件已更新', clauseIds: ['out'], packages: [{ title: '升级', files: ['package.json'], clauseIds: ['out'] }] }],
     },
   }))
-  assert.deepEqual(ctx.started, [])
-  assert.equal(ctx.room.workRound.planRejections, 1)
-  assert.ok(ctx.sent.some(item => /高风险/.test(item.text) && /实测记录/.test(item.text)))
-})
-
-test('a verifier model kept out of the probe pool is not opened; another usable model is', async () => {
-  const ctx = setup(undefined, {
-    verifierPool: {
-      version: 1,
-      models: { 'pi:y': { status: 'excluded', defectSamples: 10, falsePassRate: 0.2 } },
-    },
-  })
-  await ctx.applier('room-1', proposal())
-  const verifier = ctx.room.members.find(member => member.role === 'verifier')
-  assert.equal(verifier.body.engine, 'claude')
-  assert.ok(ctx.messages.some(message => /模型自查/.test(message.text ?? '')))
   assert.deepEqual(ctx.started, [1])
+  assert.equal(ctx.room.members.filter(member => member.role === 'verifier').length, 2)
+  assert.equal(ctx.room.workRound.planRejections ?? 0, 0)
 })
 
 test('rejected plans count toward the retry limit on the round', async () => {
@@ -440,39 +540,31 @@ test('an unknown engine is refused with the engines this machine actually has', 
   assert.deepEqual(ctx.started, [])
   const told = ctx.sent.at(-1).text
   assert.match(told, /找不到引擎 deepseek/)
-  assert.match(told, /pi（默认模型 y）/)
-  assert.match(told, /claude（默认模型 x）/)
+  assert.match(told, /这台机器上能用的是/)
+  assert.match(told, /pi/)
+  assert.match(told, /claude/)
   assert.match(told, /engine 只填引擎名/)
 })
 
-test('a model given as { id, label } is accepted, and a wrong name is replaced by the engine default', async () => {
-  // 真房教训：可选模型是对象时，旧的 includes(member.model) 连合法 id 都判错，
-  // 退回消息还把对象拼成 [object Object]。模型名是机器配置，不该让规划猜。
+test('a model the planner writes is ignored; the engine uses its own default', async () => {
+  // 模型是引擎自己的身体：规划师写什么模型都不该进入产品，也不该让它写错后返工。
   const ctx = setup([
-    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash', label: 'Flash' }, { id: 'deepseek/deepseek-pro', label: 'Pro' }] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
+    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash' }] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
   ])
   await ctx.applier('room-1', proposal({
-    crew: {
-      executors: [{ engine: 'pi', model: 'deepseek/deepseek-pro', name: '执行官甲' }],
-      verifiers: [{ engine: 'pi', model: 'deepseek/deepseek-pro', name: '验收员' }],
-    },
-  }))
-  assert.equal(ctx.room.members.length, 3, '对象形式的可选模型要认 id')
-
-  const second = setup([
-    { id: 'pi', engine: 'pi', available: true, name: 'Pi', models: { default: 'deepseek/deepseek-flash', options: [{ id: 'deepseek/deepseek-flash', label: 'Flash' }] }, capabilities: { approvalReview: true, tools: true, contracts: true } },
-  ])
-  await second.applier('room-1', proposal({
     crew: {
       executors: [{ engine: 'pi', model: 'pi/claude-sonnet-4-5', name: '执行官甲' }],
       verifiers: [{ engine: 'pi', model: 'deepseek/deepseek-flash', name: '验收员' }],
     },
   }))
-  assert.equal(second.room.members.length, 3, '写错模型不该退一轮')
-  assert.match(second.messages.map(message => message.text ?? '').join('\n'), /按这台机器补上了/)
+  // 队伍照常开出来；成员记的是引擎自己的默认模型，不是规划师写的那串。
+  assert.equal(ctx.room.members.length, 3)
+  const executor = ctx.room.members.find(member => member.roleKind === 'executor' || member.role === 'worker')
+  assert.equal(executor.body.engine, 'pi')
+  assert.equal(executor.body.model, 'deepseek/deepseek-flash')
 })
 
-test('on a single-engine machine a made-up engine name becomes that engine', async () => {
+test('a made-up engine name is refused with the engines this machine has, even on a single-engine machine', async () => {
   // 真房教训：规划师写 google/gemini、OpenAI 这类这台机器没有的名字，退回三次后房间只能停下。
   // 只有一台引擎时没有选择，直接改对并说清楚。
   const ctx = setup([
@@ -484,8 +576,11 @@ test('on a single-engine machine a made-up engine name becomes that engine', asy
       verifiers: [{ engine: 'google', model: 'gemini-2.5-pro', name: '验收员' }],
     },
   }))
-  assert.equal(ctx.room.members.length, 3)
-  assert.match(ctx.messages.map(message => message.text ?? '').join('\n'), /按这台机器补上了/)
+  // 只有一台引擎也不代改：引擎是规划的选择，退回并列出可用的那一台。
+  assert.deepEqual(ctx.started, [])
+  const told = ctx.sent.at(-1).text
+  assert.match(told, /找不到引擎 openai/)
+  assert.match(told, /这台机器上能用的是 pi/)
 })
 
 test('two concurrent plan submissions open the crew once', async () => {
@@ -510,4 +605,18 @@ test('a second plan in the same round is refused out loud, not dropped', async (
   await ctx.applier('room-1', { proposal: {} })
   assert.equal(ctx.messages.filter(message => String(message.text ?? '').includes('这一轮的方案已经定过')).length, 1)
   assert.equal(ctx.sent.length, 1)
+})
+
+test('an engine written as its CLI name is recognised from the machine, not guessed', async () => {
+  // 规划师常写 claude-code / pi-cli：按这台机器的实例清单前缀归一化；对不上仍然是退回。
+  const ctx = setup([
+    { id: 'claude', engine: 'claude', name: 'Claude', available: true, authenticated: true, models: { source: 'cli', default: '' }, capabilities: { tools: true, contracts: true } },
+  ])
+  await ctx.applier('room-1', proposal({
+    crew: {
+      executors: [{ engine: 'claude-code', name: '执行官甲' }],
+      verifiers: [{ engine: 'claude', name: '验收员' }],
+    },
+  }))
+  assert.equal(ctx.room.members.some(member => member.body?.engine === 'claude'), true)
 })

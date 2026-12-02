@@ -67,7 +67,7 @@ const child = spawn(
       LODGE_CODEX_BIN: fakeCodex,
       LODGE_CODEX_KEY_FILE: keyFile,
       LODGE_PI_BIN: fakePi,
-      LODGE_SANDBOX: 'on',
+      LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off',
     },
   },
 )
@@ -90,8 +90,8 @@ try {
   const instance = (await client.probeInstances(['codex'])).instances.find(item => item.instanceId === 'codex')
   assert.equal(instance.snapshot.state, 'available')
   assert.equal(instance.driverKind, 'codex')
-  assert.equal(instance.models.default, 'deepseek-chat')
-  assert.equal(instance.models.options[0]?.id, 'deepseek-chat')
+  // 模型不进公开形状。
+  assert.equal(instance.models, undefined)
   assert.equal(instance.capabilities?.approvalReview, false, 'v1 has no approval cards')
   assert.equal(instance.capabilities?.streaming, false, 'v1 has no content deltas')
   assert.equal(instance.capabilities?.tools, true, '能改文件、跑命令')
@@ -102,7 +102,7 @@ try {
   await client.createMcpServer({ name: 'probe', command: 'node', args: ['/tmp/probe.js'], enabled: true })
   const bot = async (name, settings = {}) => (await client.createBot({
     name,
-    modelSelection: { instanceId: 'codex', model: 'deepseek-chat' },
+    engine: 'codex',
     settings: { ...baseSettings, ...settings },
   })).bot
   const echoBot = await bot('codex 聊天成员', { soul: '你是小陈，说话简短。' })
@@ -191,7 +191,12 @@ try {
   await waitSince(from, list => list.some(message => message.kind === 'text' && String(message.text).startsWith('args:')), 'command shape')
   const args = JSON.parse(String((await messages()).slice(from).find(message => String(message.text ?? '').startsWith('args:')).text).slice(5))
   assert.equal(args.model, 'deepseek-chat')
-  assert.equal(args.sandbox, 'danger-full-access', 'the base sandbox is the boundary; codex must not nest its own')
+  // 基座有沙箱时它才是边界，codex 不再套自己的；没有基座沙箱（如 Linux CI）时，codex 用自己的只读档。
+  assert.equal(
+    args.sandbox,
+    process.platform === 'darwin' ? 'danger-full-access' : 'read-only',
+    'codex nests its own sandbox only when the base provides none',
+  )
 
   assert.equal(args.json, true, 'events are JSONL')
   assert.equal(args.skipGitRepoCheck, true)
@@ -234,7 +239,7 @@ try {
   from = (await messages()).length
   await send('上下文', echoBot)
   await waitSince(from, list => list.some(message => message.kind === 'text'
-    && String(message.text).includes('【房间最近的对话】')
+    && String(message.text).includes('【上下文】')
     && String(message.text).includes('codex: hello')), 'thread context reaches codex')
 
   // 4. 凭据：从 0600 文件读出、去掉尾换行，只注入给 codex 子进程。
@@ -260,7 +265,12 @@ try {
   await waitSince(from, list => list.some(message => message.kind === 'notice'
     && String(message.text).includes('codex 没有给出终态就退出了')
     && String(message.text).includes('connection reset before turn.completed')), 'no-terminal stderr reaches the terminal')
-  assert.equal((await digestSince(from)).digest.stopReason, 'failed')
+  const noTerminal = (await digestSince(from)).digest
+  assert.equal(noTerminal.stopReason, 'failed')
+  // 引擎自己的输出尾部随回执走：卡住时能直接看到最后几句话。
+  assert.ok(noTerminal.outputTail?.stderr?.some(line => line.includes('connection reset before turn.completed')),
+    'stderr tail rides in the digest')
+  assert.ok(noTerminal.outputTail?.stdout?.length > 0, 'stdout tail rides in the digest')
 
   // 8. 时间预算：静默回合到点停，终态写清原因，进程组收干净。
   from = (await messages()).length

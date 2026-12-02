@@ -1,6 +1,7 @@
 // 规划师提交的“方案 + 队伍”只在这里归一化形状；模型是否存在、厂商是否独立、
 // 工作区能不能并行，都由服务端再校验，不把 structuredContent 当授权。
 import { MAX_EXAMPLE_FIELD, clauseIdOf, contractExampleTooLongOf, normalizeContract } from './contract.js'
+import { isProofPath } from './proof.js'
 import { isTestPath } from './test-paths.js'
 
 const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
@@ -51,11 +52,11 @@ const stageOf = (raw, index) => {
   }
 }
 
+// 成员只声明引擎：模型是引擎自己的身体，产品不选、不写、不验。
 const memberOf = raw => {
   const engine = text(raw?.engine, 80)
-  const model = text(raw?.model, 160)
-  if (engine === '' || model === '') return null
-  return { engine, model, ...(text(raw?.name, 32) === '' ? {} : { name: text(raw?.name, 32) }) }
+  if (engine === '') return null
+  return { engine, ...(text(raw?.name, 32) === '' ? {} : { name: text(raw?.name, 32) }) }
 }
 
 export const normalizeCrewProposal = input => {
@@ -108,6 +109,12 @@ export const normalizeCrewProposal = input => {
       if (absolute.length > 0) {
         return { error: `第 ${index + 1} 步第 ${packageIndex + 1} 个工作包写了绝对路径：${absolute.join('、')}。文件要写仓库根相对路径——执行官在自己的工作副本里没有规划师那条路径。` }
       }
+      // 证明清单是交付的一部分，不是工作包：它由执行官随交付一起写（并行时每包一份分片）。
+      // 写进包会让规划师把“证明”当成一件产出，拆出一个只交证明的执行官，契约要求反而没人写。
+      const claimedProof = pkg.files.filter(isProofPath)
+      if (claimedProof.length > 0) {
+        return { error: `第 ${index + 1} 步第 ${packageIndex + 1} 个工作包把证明清单写成了包里的文件：${claimedProof.join('、')}。证明清单不用规划：执行官交回时会随交付写 lodge-proof.json（并行阶段每个包写自己那份 lodge-proof/<n>.json），平台在交付副本里跑它；把证明从工作包里去掉，也不用为它单开一步。` }
+      }
       if (pkg.clauseIds.length === 0) {
         return { error: `第 ${index + 1} 步第 ${packageIndex + 1} 个工作包没有 clauseIds：每条契约要求都要落到一个包` }
       }
@@ -137,7 +144,8 @@ export const normalizeCrewProposal = input => {
       .filter(Boolean))
     for (const clause of contract.outcomes) {
       if (!stage.clauseIds.includes(clause.id)) continue
-      for (const path of pathsOf(`${clause.statement}；${clause.observable}`)) {
+      // 证明清单不属于任何一步的工作包；要求里提到它，不构成“这一步要写它”。
+      for (const path of pathsOf(`${clause.statement}；${clause.observable}`).filter(item => !isProofPath(item))) {
         if (writesPath(writesAt(index), path)) continue
         const laterIndex = rawStages.findIndex((_other, at) => at > index && writesPath(writesAt(at), path))
         if (laterIndex >= 0) {
@@ -165,7 +173,7 @@ export const normalizeCrewProposal = input => {
   if (rawExecutors.length > 3) return { error: '执行官最多 3 位' }
   const executors = rawExecutors.map(memberOf)
   if (executors.length === 0) return { error: '队伍里没有执行官' }
-  if (executors.some(member => member === null)) return { error: '执行官缺 engine/model' }
+  if (executors.some(member => member === null)) return { error: '执行官缺 engine（写这台机器上的引擎名）' }
   // 验收员不在这里：开几位、开谁由平台按阶段结构派生——普通一位，高风险两位，
   // 优先和执行官不同厂商。规划师只决定谁干活，不替平台算检票规则。
   const names = executors.map(member => (member.name ?? '').toLowerCase()).filter(Boolean)

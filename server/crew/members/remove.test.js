@@ -94,7 +94,7 @@ test('the main bot cannot be removed', async () => {
 
 test('an unfinished handoff keeps the member in the room', async () => {
   const { remove, calls } = harness({
-    assignments: [{ id: 'a1', status: 'sent', toMemberId: 'worker', fromMemberId: 'lead' }],
+    assignments: [{ id: 'a1', sentAt: 1, toMemberId: 'worker', fromMemberId: 'lead' }],
   })
   const result = await remove.remove(roomOf(), { memberId: 'worker' })
   assert.equal(result.ok, false)

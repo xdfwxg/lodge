@@ -4,7 +4,7 @@ import { gateRefusalsOf, gateSubmissionOf } from '../../../../../../shared/gate.
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
 import { memberOf } from '../../../../room-members.js'
 import { memberDisplayName } from '../../../../members/labels.js'
-import { transitionAssignment } from '../../../../assignments.js'
+import { closeAssignment } from '../../../../assignments.js'
 import { lateReviewStillValid } from '../review-policy.js'
 import { verdictRetryPrompt } from '../review-prompts.js'
 import { REVIEW_CHECKS } from './checks/index.js'
@@ -161,9 +161,6 @@ export const consumeVerdict = async ({
   const pass = judgment.decision === 'pass'
   // PASS 缺覆盖表在前面已经被退回；这里留一条记录，防止别的入口塞进无效判定。
   const coverageMissing = pass && (Array.isArray(judgment.coverage) ? judgment.coverage.length : 0) === 0
-  // 这位验收员的身体有没有探针证据：没有时结论标成参考，交付前由人决定，而不是悄悄不算数。
-  const reviewBasis = room?.workRound?.reviewBasis?.[pending.verifier] ?? null
-  const advisory = reviewBasis !== null && reviewBasis.basis !== 'eligible'
   const independent = room?.independence === 'vendor'
   const name = memberDisplayName(room, memberId)
   const spec = memberOf(room, pending.verifier)
@@ -185,8 +182,6 @@ export const consumeVerdict = async ({
       review: true,
       independent,
       verifier: pending.verifier,
-      ...(reviewBasis === null ? {} : { reviewBasis }),
-      ...(advisory ? { advisory: true } : {}),
       turnId,
       simulated: false,
       // 平台跑过的契约检查留在判定上：签收时用它证明这次改动被绑定了，
@@ -211,14 +206,6 @@ export const consumeVerdict = async ({
       ...(late ? { late: true } : {}),
     },
   })
-  if (advisory) {
-    // 派了就用它的结论，同时把“这是哪个依据下的结论”说清：交付前由人决定要不要自己再核。
-    store.appendMessage(roomId, {
-      kind: 'system',
-      text: `${name} 的验收还没有可靠的过往记录；这次判定只作参考——交付前你可以自己核一次。`,
-      meta: { kind: 'review-advisory', stage: pending.stage, basis: reviewBasis.basis },
-    })
-  }
   if (late) {
     store.appendMessage(roomId, {
       kind: 'system',
@@ -239,15 +226,12 @@ export const consumeVerdict = async ({
       meta: { kind: 'coverage', stage: pending.stage },
     })
   }
-  store.appendEvent(roomId, 'verifier.verdict', { stage: pending.stage, verifier: pending.verifier, pass, independent, turnId, late, ...(advisory ? { basis: reviewBasis.basis } : {}) })
+  store.appendEvent(roomId, 'verifier.verdict', { stage: pending.stage, verifier: pending.verifier, pass, independent, turnId, late })
   const reviewAssignment = store.readAssignments(roomId, { stage: pending.stage, limit: 500 })
     .filter(item => item.reason === 'review' && item.toMemberId === pending.verifier)
     .at(-1)
   if (reviewAssignment !== undefined) {
-    transitionAssignment(store, reviewAssignment.id, pass ? 'passed' : 'rejected', {
-      turnId,
-      verdictIds: [...(reviewAssignment.verdictIds ?? []), verdictMessage.id],
-    })
+    closeAssignment(store, reviewAssignment.id, pass ? 'passed' : 'rejected')
   }
   if (pass) round.passed = (round.passed ?? 0) + 1
   else round.rejects = (round.rejects ?? 0) + 1

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { heldMessageCountsOf, heldMembersOf, memberQueueOf, memberActivityOf } from './member-activity.js'
+import { heldMembersOf, memberQueueOf, memberActivityOf } from './member-activity.js'
 
 const toMember = ref => ({ 'bot-a': 'lead', 'bot-b': 'worker', 'bot-c': 'verifier' }[ref] ?? ref)
 
@@ -41,11 +41,9 @@ test('the shared projection publishes the queue and holds', () => {
       { memberRef: 'bot-c', state: 'queued', position: 2, of: 2, waitingForRef: 'bot-a' },
     ],
     holds: { 'bot-b': { at: 1 } },
-    heldMessages: { 'bot-b': [{ threadId: 't1', messageId: 'm1' }, { threadId: 't1', messageId: 'm2' }] },
   }, toMember)
   assert.deepEqual(out.turnQueue.map(item => [item.memberId, item.state]), [['lead', 'running'], ['verifier', 'queued']])
   assert.deepEqual(out.heldMembers, ['worker'])
-  assert.deepEqual(out.heldMessages, { worker: 2 })
 })
 
 test('holds map onto members and ignore unknown members', () => {
@@ -53,16 +51,3 @@ test('holds map onto members and ignore unknown members', () => {
   assert.deepEqual(heldMembersOf({ toMember }), [])
 })
 
-test('held messages count per member and drop empty members', () => {
-  assert.deepEqual(
-    heldMessageCountsOf({
-      toMember,
-      heldMessages: {
-        'bot-a': [{ messageId: 'm1' }],
-        'bot-b': [],
-        'bot-x': [{ messageId: 'm2' }],
-      },
-    }),
-    { lead: 1, 'bot-x': 1 },
-  )
-})

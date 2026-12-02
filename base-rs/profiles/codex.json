@@ -22,10 +22,12 @@
   },
   "capabilities": {
     "approvalReview": false,
+    "mcpApproval": true,
     "streaming": false,
     "tools": true,
     "contracts": true,
-    "scope": "coarse"
+    "scope": "coarse",
+    "controlHosts": ["chatgpt.com", "ab.chatgpt.com"]
   },
   "dialect": "codex-exec-json",
   "mcp": "codex-config",

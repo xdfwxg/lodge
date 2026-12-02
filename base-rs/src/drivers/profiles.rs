@@ -224,6 +224,10 @@ fn parse(text: &str) -> Option<&'static Profile> {
             .and_then(|caps| caps.get("approvalReview"))
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        mcp_approval: capabilities
+            .and_then(|caps| caps.get("mcpApproval"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         streaming: capabilities
             .and_then(|caps| caps.get("streaming"))
             .and_then(Value::as_bool)
@@ -245,6 +249,8 @@ fn parse(text: &str) -> Option<&'static Profile> {
             "coarse" => "coarse",
             _ => "off",
         },
+        // 引擎自己声明启动要连哪些自家服务；没有就是不需要。
+        control_hosts: leak_list(strings(capabilities.and_then(|caps| caps.get("controlHosts")))),
     };
     let driver = match value.get("driver").and_then(Value::as_str).unwrap_or("exec-json") {
         "pi-rpc" => ProfileDriver::PiRpc,
@@ -416,4 +422,19 @@ fn leak_credentials(
     pairs: Vec<(&'static str, &'static str, &'static str)>,
 ) -> &'static [(&'static str, &'static str, &'static str)] {
     Box::leak(pairs.into_boxed_slice())
+}
+
+#[cfg(test)]
+mod control_plane_tests {
+    use super::find;
+
+    #[test]
+    fn an_engine_declares_whether_it_needs_its_own_control_plane() {
+        // 启动要连自家服务的引擎，把主机写进画像；不写的引擎按“不需要”处理。
+        let codex = find("codex").expect("codex 画像");
+        assert!(codex.capabilities.control_hosts.contains(&"chatgpt.com"));
+        assert!(codex.capabilities.control_hosts.contains(&"ab.chatgpt.com"));
+        let pi = find("pi").expect("pi 画像");
+        assert!(pi.capabilities.control_hosts.is_empty());
+    }
 }

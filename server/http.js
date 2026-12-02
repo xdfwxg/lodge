@@ -257,7 +257,6 @@ const HANDLERS = {
     const stage = url.searchParams.get('stage')
     const page = pageAssignments(store, params.roomId, {
       stage: stage === null || stage === '' ? null : Number(stage),
-      status: url.searchParams.get('status'),
       before: url.searchParams.get('before'),
       limit: Number(url.searchParams.get('limit') ?? 50),
     })

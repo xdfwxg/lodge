@@ -6,10 +6,9 @@ import { errorSuffix } from '../../error-text.js'
 import { artifactKindOf } from '../../../../shared/artifact.js'
 import { ChecksLine, uniqueChecksOf } from './checks-view.js'
 import { stripAttachmentTags } from '../../../../shared/attachments.js'
-import { verifierBasisLabel } from '../../../../shared/verifier-pool.js'
 import { IconAction } from '../../primitives.js'
 import { ChatIcon } from '../type-icons.js'
-import { DownloadIcon, InfoIcon, MoreIcon } from '../../icons.js'
+import { DownloadIcon, MoreIcon } from '../../icons.js'
 
 const isAbsolutePath = value => value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value)
 const joinPath = (base, file) => isAbsolutePath(file) ? file : `${base.replace(/\/$/, '')}/${file}`
@@ -80,13 +79,36 @@ function ArtifactThumb({ roomId, artifact, onRead, onOpen }) {
 }
 
 // 交付是房间的最后一次发言：外壳与聊天结论卡一致，完整明细收在卡内。
-export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onKeepPromise = null, onDownload = null, onRead = null }) {
+export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onKeepPromise = null, onDownload = null, onDownloadRepro = null, onRead = null,
+  onRewind = null,
+}) {
   const delivery = goalDelivery
   const stages = delivery.stages ?? []
   const verdicts = stages.flatMap(stage => stage.verdicts ?? [])
   // 结果卡只重复最后一轮交付的检查：前面各步在自己的判定卡里已经说过。
   const deliveredStage = [...stages].reverse().find(stage => (stage.verdicts ?? []).length > 0)
+    ?? [...stages].reverse().find(stage => (stage.results ?? []).length > 0)
   const deliveredChecks = uniqueChecksOf(deliveredStage?.verdicts ?? [])
+  // 这一轮实际跑在什么限制里：结果卡只说用户能感知的三件事。
+  const deliveredResult = (deliveredStage?.results ?? []).at(-1) ?? null
+  const deliveredGrant = deliveredResult?.grant ?? null
+  const grantGaps = Array.isArray(deliveredGrant?.capabilities?.gaps) ? deliveredGrant.capabilities.gaps : []
+  const boundaryText = deliveredGrant === null
+    ? ''
+    : `运行限制：${[
+      deliveredGrant.work === 'read-write' ? '只写这个包' : '只能读',
+      deliveredGrant.network === 'none' ? '不出网' : deliveredGrant.network === 'proxy' ? '只走代理' : '可出网',
+      ...(grantGaps.length > 0 ? [`${grantGaps.length} 项保护不完整`] : []),
+    ].join(' · ')}`
+  // 这一回合实际去过的远程主机：平台报上来的事实，不补。
+  const usedHosts = [...new Set((Array.isArray(deliveredResult?.egress) ? deliveredResult.egress : [])
+    .filter(entry => entry !== null && typeof entry === 'object' && entry.verdict !== 'denied' && typeof entry.host === 'string' && entry.host !== '')
+    .map(entry => entry.host))]
+  const egressText = usedHosts.length === 0
+    ? ''
+    : `这轮只连过 ${usedHosts.slice(0, 4).join('、')}${usedHosts.length > 4 ? ` 等 ${usedHosts.length} 个网站` : ''}`
+  // 中途真被边界挡过什么：只列平台报上来的拒绝，不补。
+  const deliveredDenials = Array.isArray(delivery.denials) ? delivery.denials : []
   // 一个人只算一位；同一验收员的多次判定不能把“几位通过”抬高。
   const byAuthor = list => [...new Map(list.map(verdict => [
     verdict.authorId ?? verdict.id ?? '',
@@ -96,6 +118,9 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
   const failedVerdicts = byAuthor(verdicts.filter(verdict => verdict.pass !== true))
   const firstVerdict = passedVerdicts.find(verdict => typeof verdict.text === 'string' && verdict.text.trim() !== '') ?? null
   const [openError, setOpenError] = useState(null)
+  // 已交付之后人看过才决定退回：要写清改什么，退回才有意义。
+  const [rewindOpen, setRewindOpen] = useState(false)
+  const [rewindNote, setRewindNote] = useState('')
   const [openNotice, setOpenNotice] = useState(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
@@ -133,21 +158,11 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
   const cost = usage === null
     ? ''
     : usage.costStatus === 'unknown'
-      ? '费用未知'
+      // 这一行左边已经写了“费用”，值不再重复这个词。
+      ? '未知'
       : usage.costStatus === 'partial' ? `至少 ${money}` : money
   const metrics = fileCount > 0 ? `${fileCount} 个文件` : ''
   const signoff = delivery.independenceLabel ?? ''
-  // 没有过往记录的验收员，结论只作参考：这句话属于“凭什么是这个结果”，要留在结果旁。
-  const advisoryNames = [...new Set(verdicts
-    .filter(verdict => verdict.advisory === true)
-    .map(verdict => delivery.memberNames?.[verdict.authorId] ?? verdict.authorId ?? '验收员'))]
-  // 完成关：这一次没有实测记录的验收员/高风险没有独立复核，人看过结果后确认完成；结果旁要说清。
-  const humanSignoff = deliveredStage === undefined ? undefined : delivery.humanSignoff?.[deliveredStage.index]
-  const humanText = humanSignoff === undefined
-    ? ''
-    : humanSignoff.reason === 'independence'
-      ? '这一步是高风险，验收没有独立复核；由你确认完成。'
-      : '这次验收没有实测记录；由你确认完成。'
   const artifacts = delivery.artifacts ?? []
   // 平台截的渲染图优先上桌：先看结果，再看文件和规格。
   const primaryArtifact = artifacts.find(artifact => artifact.role === 'render') ??
@@ -242,6 +257,14 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                 : '结果已交付'),
             h(ChecksLine, { checks: deliveredChecks }))
           : null,
+        boundaryText === '' ? null : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, boundaryText),
+        egressText === '' ? null : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, egressText),
+        deliveredDenials.length === 0 ? null : h('details', { className: 'crew-fold' },
+          h('summary', null, `中途被运行限制挡住 ${deliveredDenials.length} 次`),
+          h('ul', null, deliveredDenials.map(fact => h('li', { key: fact.id }, fact.text)))),
+        grantGaps.length === 0 ? null : h('details', { className: 'crew-fold' },
+          h('summary', null, '哪些保护不完整'),
+          h('ul', null, grantGaps.map(gap => h('li', { key: gap.id ?? gap.label }, gap.label ?? gap.id)))),
         metrics === '' || hasPreview ? null : h('p', { className: 'crew-delivery-metrics' }, metrics),
         (() => {
           const vision = delivery.vision ?? null
@@ -255,12 +278,6 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                 : ''
           return text === '' ? null : h('p', { className: 'crew-field-hint' }, text)
         })(),
-        advisoryNames.length === 0
-          ? null
-          : h('p', { className: 'crew-field-hint' }, `${advisoryNames.join('、')} 的验收还没有可靠的过往记录；这次验收只作参考。`),
-        humanText === ''
-          ? null
-          : h('p', { className: 'crew-field-hint' }, humanText),
         gallery.length > 0
           ? h('div', { className: 'studio-delivery-gallery', role: 'group', 'aria-label': '结果图片' },
             gallery.map(artifact => h(ArtifactThumb, {
@@ -315,7 +332,8 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
           open: detailsOpen || undefined,
           onToggle: event => setDetailsOpen(event.currentTarget.open),
         },
-          h('summary', { className: 'visually-hidden' }, '详情'),
+          // 详情是卡上的普通折叠，不藏在 hover 才出现的图标后面：复现包在这里。
+          h('summary', null, '详情'),
           delivery.completedAt || delivery.commit || cost !== '' || delivery.workspacePath || signoff !== ''
             ? h('div', { className: 'studio-delivery-detail-meta' },
               delivery.completedAt
@@ -339,6 +357,11 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                 ? null
                 : h('div', { className: 'crew-kv' }, h('span', null, '复核方式'), h('span', null, signoff)))
             : null,
+          // 复现包是给排查和复核的 JSON：藏在详情里，不抢结果的位置。
+          onDownloadRepro === null
+            ? null
+            : h('div', { key: 'repro', className: 'studio-delivery-row' },
+              h('button', { type: 'button', className: 'crew-link', onClick: onDownloadRepro }, '下载复现包')),
           delivery.artifacts?.length > 0
             ? h('div', { className: 'crew-delivery-artifacts' },
               h('div', { className: 'studio-delivery-file-head' },
@@ -388,15 +411,10 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                       stage.proof.status !== 'verified'
                         ? '没通过'
                         : stage.proof.weak === true ? '改动前也绿' : '通过')),
-                ...(stage.verdicts ?? []).map(verdict => {
-                  const basis = verdict.reviewBasis === undefined || verdict.reviewBasis === null
-                    ? ''
-                    : ` · ${verifierBasisLabel(verdict.reviewBasis.basis)}`
-                  return h('div', { key: verdict.id, className: 'crew-delivery-fact' },
-                    h('span', null, '验收'),
-                    h('span', null, delivery.memberNames?.[verdict.authorId] ?? verdict.authorId),
-                    h('b', { 'data-pass': verdict.pass }, `${verdict.pass ? '通过' : '退回'}${basis}`))
-                }),
+                ...(stage.verdicts ?? []).map(verdict => h('div', { key: verdict.id, className: 'crew-delivery-fact' },
+                  h('span', null, '验收'),
+                  h('span', null, delivery.memberNames?.[verdict.authorId] ?? verdict.authorId),
+                  h('b', { 'data-pass': verdict.pass }, verdict.pass ? '通过' : '退回'))),
                 stage.changedFiles?.length
                   ? h('details', { className: 'crew-fold' },
                     h('summary', null, `改动文件 ${stage.changedFiles.length}`),
@@ -418,6 +436,22 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                   : null))))
             : null,
           )),
+      rewindOpen && onRewind !== null
+        ? h('div', { className: 'studio-delivery-rewind-form' },
+          h('input', {
+            type: 'text',
+            value: rewindNote,
+            placeholder: '要改什么？',
+            'aria-label': '要改什么',
+            onChange: event => setRewindNote(event.currentTarget.value),
+          }),
+          h('button', {
+            type: 'button',
+            className: 'crew-link',
+            disabled: rewindNote.trim() === '',
+            onClick: () => { onRewind(rewindNote.trim()); setRewindOpen(false); setRewindNote('') },
+          }, '退回这一步'))
+        : null,
       h('div', { className: 'crew-card-foot crew-delivery-foot' },
         h('div', { className: 'crew-hover-actions crew-delivery-actions' },
           onDownload === null
@@ -426,9 +460,15 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
           onDiscussChat === null
             ? null
             : h(IconAction, { icon: ChatIcon, label: '聊一聊这次成果', onClick: onDiscussChat }),
+          onRewind === null
+            ? null
+            : h('button', {
+              type: 'button',
+              className: 'crew-link studio-delivery-rewind',
+              onClick: () => setRewindOpen(value => !value),
+            }, '退回重做'),
           moreNode === null
             ? null
-            : footerIcon(MoreIcon, '交付说明', moreOpen, () => setMoreOpen(value => !value)),
-          footerIcon(InfoIcon, '详情', detailsOpen, () => setDetailsOpen(value => !value)))))
+            : footerIcon(MoreIcon, '交付说明', moreOpen, () => setMoreOpen(value => !value)))))
   )
 }

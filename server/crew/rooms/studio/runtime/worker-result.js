@@ -4,6 +4,7 @@ import { evidenceStageOf, evidenceView } from '../../../evidence.js'
 import { createHash } from 'node:crypto'
 import { memberDisplayName } from '../../../members/labels.js'
 import { workSubmissionOf } from '../../../../../shared/gate.js'
+import { isOpenAssignment, markSubmitted } from '../../../assignments.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { dispatchOf } from '../../../assignment-projections.js'
@@ -11,11 +12,9 @@ import { isWorkStage } from './turn-utils.js'
 import { vcsOf, workspaceOf } from './workspace.js'
 import { systemNotice } from '../../../notices.js'
 import { cancelAssignmentLease } from '../plan/assignment-lease.js'
-import { transitionAssignment } from '../../../assignments.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
 import { parkPackageProof } from '../delivery/proof-assembly.js'
 import { enforceWriteBoundary } from './result.js'
-import { ownsProofFileFor } from '../delivery/write-boundary.js'
 import { packageProofFile } from '../../../../../shared/proof.js'
 
 export const captureWorkerResult = async (deps) => {
@@ -44,7 +43,7 @@ export const captureWorkerResult = async (deps) => {
     }
 
     // 成员交回第一个新的证据回合就算有进展：停掉成员自己的计时，后面的长回合交给阶段截止兜底。
-    if (assignment !== null && ['sent', 'working'].includes(assignment.status)) {
+    if (assignment !== null && isOpenAssignment(assignment) && assignment.sentAt != null) {
       cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
     }
 
@@ -98,7 +97,7 @@ export const captureWorkerResult = async (deps) => {
         capturedAt: new Date().toISOString(),
         // 结果挂在工作项上：提交、判定和退回都以它为单位，不再靠消息反推。
         ...(assignment === null || assignment === undefined ? {} : { workItemId: assignment.id }),
-        ...(work === null ? {} : { submittedFiles: work.files, claimedOutcomes: work.outcomes, checks: work.checks }),
+        ...(work === null ? {} : { submittedFiles: work.files, claimedOutcomes: work.outcomes }),
         // 这一步实际跑在什么边界里：平台自己的事实，随结果一起进证据。
         ...(turn.grant === undefined ? {} : { grant: turn.grant }),
       },
@@ -126,11 +125,10 @@ export const captureWorkerResult = async (deps) => {
         })
         // 读不到改动：边界已经把人叫停了，这一拍不再提交候选、不进证据。
         if (outOfBounds?.unread === true) return
-        // 并行阶段一个包一份证明：认领了 lodge-proof.json 的那个包留在根目录（交付里就一个写者），
-        // 没认领的包如果写了根证明才挪成它这一包的分片——两个包才不会在同一路径上撞车。
+        // 并行阶段一个包一份证明：执行官写的根证明一律挪成它这一包的分片——
+        // 证明不属于任何一个包，两个包的根证明合并时才会撞同一路径。
         const workerIndex = Math.max(0, (dispatch?.workers ?? []).indexOf(memberId))
-        const owns = ownsProofFileFor({ room: current, stage: current.stages?.[stage], memberId })
-        if (!owns && worktree !== undefined && parkPackageProof({ path: worktree, index: workerIndex })) {
+        if (worktree !== undefined && parkPackageProof({ path: worktree, index: workerIndex })) {
           store.appendEvent(roomId, 'proof.parked', { stage, memberId, file: packageProofFile(workerIndex) })
         }
         let candidate = null
@@ -164,7 +162,7 @@ export const captureWorkerResult = async (deps) => {
           },
         })
         if (assignment !== null) {
-          transitionAssignment(store, assignment.id, 'reported', { turnId, evidenceIds: [stored.id], ...(candidate === null ? {} : { candidate }) })
+          markSubmitted(store, assignment.id, { evidenceIds: [stored.id] })
           cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
         }
         writeTurn('evidence', {
@@ -207,7 +205,7 @@ export const captureWorkerResult = async (deps) => {
 
     const storedEvidence = store.appendMessage(roomId, evidence)
     if (assignment !== null) {
-      transitionAssignment(store, assignment.id, 'reported', { turnId, evidenceIds: [storedEvidence.id] })
+      markSubmitted(store, assignment.id, { evidenceIds: [storedEvidence.id] })
       cancelAssignmentLease({ store, roomId, assignmentId: assignment.id })
       writeTurn('evidence', {
         evidenceIds: [storedEvidence.id],
@@ -222,7 +220,10 @@ export const captureWorkerResult = async (deps) => {
       const key = `${stage}:${turnId}`
       if (target?.kind === 'deliverable' && target.state === STAGE_STATE.active && !state.resultRuns.has(key)) {
         state.resultRuns.add(key)
-        void markResultReady(room, stage, turnId, worked, turn?.reply ?? '', memberId ?? '', turn?.grant ?? null, { scope: assignment?.context?.repairScope ?? [] }).catch(error => {
+        void markResultReady(room, stage, turnId, worked, turn?.reply ?? '', memberId ?? '', turn?.grant ?? null, {
+          scope: assignment?.context?.repairScope ?? [],
+          egress: turn?.egress ?? null,
+        }).catch(error => {
           systemNotice({ store, roomId, text: '这一步的结果没能固定下来；待处理。', error })
         })
       }

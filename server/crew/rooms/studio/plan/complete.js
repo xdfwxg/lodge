@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { persistenceKind } from '../../../service-policy.js'
-import { transitionAssignment } from '../../../assignments.js'
-import { ASSIGNMENT_STATUS, ASSIGNMENT_TERMINAL, ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
+import { ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
+import { closeAssignment, isClosedAssignment } from '../../../assignments.js'
 
 export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
   const { readMessages, readAssignments, appendMessage, appendEvent } = store
@@ -14,15 +14,15 @@ export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
       return room
     }
     const open = readAssignments(room.id, { limit: 500 })
-      .filter(assignment => !ASSIGNMENT_TERMINAL.has(assignment.status))
+      .filter(assignment => !isClosedAssignment(assignment))
     // 收尾交接只是请规划师说两句，不是交付的一部分；验收通过后它不该把整轮卡住。
     for (const summary of open.filter(assignment => assignment.reason === 'summary')) {
-      transitionAssignment(store, summary.id, ASSIGNMENT_STATUS.passed)
+      closeAssignment(store, summary.id, 'passed')
     }
     // 阶段已经 passed，名下的交接就是历史：暂停、重启或重试留下的 open 状态不能卡住整轮。
     const stagePassed = assignment => room.stages?.[assignment.stageIndex]?.state === STAGE_STATE.passed
     for (const stale of open.filter(assignment => assignment.reason !== 'summary' && stagePassed(assignment))) {
-      transitionAssignment(store, stale.id, ASSIGNMENT_STATUS.passed)
+      closeAssignment(store, stale.id, 'passed')
     }
     if (open.some(assignment => assignment.reason !== 'summary' && !stagePassed(assignment))) {
       appendMessage(room.id, { kind: 'system', text: '还有交接没有收口，这一轮先不能结束。' })

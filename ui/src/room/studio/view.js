@@ -100,6 +100,16 @@ export const studioView = {
       onReadArtifact: actions.readArtifact,
       onReworkStage: (stage) => actions.rework(stage, ''),
       onApproval: actions.approval,
+      onAllowSite: async (host, reason, stage) => {
+        const result = await actions.allowSite(host, reason, stage)
+        if (result?.ok === false) {
+          actions.notice?.(result?.error ?? '边界没能改')
+          return result
+        }
+        // 边界改完再跑这一步：复核没拿到结论就再叫复核，其它按当前目标重试。
+        if (room.needsYou?.needs === 'review-timeout') return actions.verify(stage)
+        return actions.retry(stage, '')
+      },
       onForgetMemory: actions.forgetMemory,
       onAnswerCard: actions.answerCard,
       onCancelQueue: actions.cancelQueue,
@@ -110,6 +120,8 @@ export const studioView = {
           schedule: DEFAULT_PROMISE_SCHEDULE,
         })
         : null,
+      // 样例房不接退回：它是给人看的成品，不是一个真的能改的房间。
+      onRewind: room.demo === true ? null : (stage, note) => actions.rewind(stage, note),
       onDiscussChat: (() => {
         const seed = returnToChatSeed(room)
         return seed === null ? null : () => actions.startChat(seed)

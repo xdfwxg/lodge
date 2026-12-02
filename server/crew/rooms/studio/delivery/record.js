@@ -4,8 +4,8 @@ export const studioConstraints = ({ plan, verifiers, independence }) => [
   ...(verifiers.length === 0
     ? ['这个房间没有独立验收员，由你凭证据确认']
     : [independence === 'vendor'
-      ? '执行与验收已绑定不同厂商；验收员在独立副本里自行验证'
-      : '当前只有同一家模型可用：复核和执行来自同一家，独立复核会打折']),
+      ? '执行和验收用的是不同的程序；验收员在独立副本里自行验证'
+      : '执行和复核用的是同一个程序：独立复核会打折']),
 ]
 
 const ENGINE_LABEL = {
@@ -69,8 +69,8 @@ export const initialMessages = ({ room, workspaces, engineFallbacks, approvalGat
     messages.push({
       kind: 'system',
       text: room?.independence === 'vendor'
-        ? `${text}。验收仍由另一家模型独立复核，交付卡会按实际模型标注。`
-        : `${text}。这次不是独立复核，验收卡会按实际模型标注。`,
+        ? `${text}。验收仍由另一个程序独立复核，交付卡会按实际程序标注。`
+        : `${text}。这次不是独立复核，交付卡会照实标注。`,
     })
   }
   const notice = approvalNotice(room, approvalGates)

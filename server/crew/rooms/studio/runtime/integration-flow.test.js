@@ -180,9 +180,8 @@ test('the integrator settles the last worker and turns queue failures into room 
       toMemberId: worker,
       reason: 'dispatch',
       brief: {},
-      status: 'reported',
+      submittedAt: 1,
       context: { base: 'base' },
-      flags: {},
       createdAt: 1,
       updatedAt: 1,
     })
@@ -195,9 +194,9 @@ test('the integrator settles the last worker and turns queue failures into room 
     requestReview: async () => {},
     run: async () => ({ exit: 0 }),
   })
-  store.updateAssignment('as-b', assignment => { assignment.status = 'sent'; return true })
+  store.updateAssignment('as-b', assignment => { assignment.submittedAt = null; assignment.sentAt = 1; return true })
   assert.equal(integrator.settle('a', 't1', false), null)
-  store.updateAssignment('as-b', assignment => { assignment.status = 'reported'; return true })
+  store.updateAssignment('as-b', assignment => { assignment.submittedAt = 2; return true })
   const done = integrator.settle('b', 't2', false)
   assert.deepEqual(done.workers, ['a', 'b'])
   assert.equal(done.base, 'base')
@@ -244,7 +243,7 @@ test('parallel dispatch wakes every assignee and tracks pending seats', async ()
   assert.match(prompts[1].prompt, /自己的 worktree/)
   const assignments = store.readAssignments('room-1')
   assert.deepEqual(assignments.map(assignment => assignment.toMemberId), ['executor', 'executor-2'])
-  assert.deepEqual(assignments.filter(assignment => assignment.status === 'sent').map(assignment => assignment.toMemberId), ['executor', 'executor-2'])
+  assert.deepEqual(assignments.filter(assignment => assignment.sentAt != null && assignment.submittedAt == null && assignment.closedAt == null).map(assignment => assignment.toMemberId), ['executor', 'executor-2'])
   assert.equal(assignments[0].context.base, 'base')
   assert.equal(room.stageDispatch, undefined)
 })
@@ -268,12 +267,10 @@ test('retrying one branch revives the cancelled sibling on the same stage', asyn
   const store = fakeStore(room)
   store.writeAssignment({
     id: 'as-a', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
-    brief: {}, status: 'failed', context: { parallel: true }, flags: {},
-  })
+    brief: {},  closedAt: 1, closeReason: 'failed', context: { parallel: true }, })
   store.writeAssignment({
     id: 'as-b', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor-2', reason: 'dispatch',
-    brief: {}, status: 'cancelled', context: { parallel: true }, flags: {},
-  })
+    brief: {},  closedAt: 1, closeReason: 'cancelled', context: { parallel: true }, })
   const prompts = []
   const sendToMember = async (memberId, prompt, options = {}) => {
     prompts.push({ memberId, prompt, options })

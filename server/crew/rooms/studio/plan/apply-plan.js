@@ -3,18 +3,20 @@ import { join } from 'node:path'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { engineReady } from '../../../../../shared/engine-readiness.js'
 import { executorsNeeded, pathsOf, writesPath } from '../../../../../shared/crew-proposal.js'
+import { isProofPath } from '../../../../../shared/proof.js'
 import { buildStages } from '../../../room-types/studio.js'
 import { workspaceOf } from '../runtime/workspace.js'
 import { systemNotice } from '../../../notices.js'
 import { leadMemberOf } from '../../../room-members.js'
 import { memberDisplayName } from '../../../members/labels.js'
-import { verifierPoolIssue } from '../../../../../shared/verifier-pool.js'
 import { planVerifierCrew } from './verifier-crew.js'
 import { activateStage } from './stage-transitions.js'
-import { readVerifierPool } from '../../../verifier-pool.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
 import { instancesAtNeed } from '../../../instances.js'
-import { firstSyntaxErrorOf } from '../../../checks/command-syntax.js'
+import { boundaryOf, sandboxFactsOf, unsupportedGapsOf } from '../../../../../shared/round-boundary.js'
+import { roomPolicyOf } from '../../../../../shared/room-policy.js'
+import { controlHostsOf, engineFitReason, engineFitsRoom } from '../../../../../shared/engine-fit.js'
+import { normalizeSites } from '../../../../../shared/egress-scope.js'
 
 // 退回是平台在教规划师改：给三次机会再停下来问人。三次都改不对，说明不是措辞问题。
 const rejectionLimit = 3
@@ -27,7 +29,7 @@ export const goalPathsOf = goal => pathsOf(goal)
 
 // 规划师提交的方案与队伍：先校验策略，再开通成员，最后把阶段接上并派第一步。
 // 任何一步失败都不半建：已经开出来的成员撤掉，对齐继续等下一版。
-export const createPlanApplier = ({ store, engine, live, emit, memberAdd, memberRemove, sendToMember = null, verifierPool = undefined }) => {
+export const createPlanApplier = ({ store, engine, live, emit, memberAdd, memberRemove, sendToMember = null }) => {
   const applying = new Set()
   const apply = async (roomId, result) => {
   const room = store.readRoom(roomId)
@@ -57,6 +59,18 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     })
     return
   }
+  const instances = await instancesAtNeed(engine)
+  const byId = new Map(instances.map(item => [item.id, item]))
+  // 退回时说清这台机器上能用什么：只说“找不到”会让同一个错再犯一次。
+  // 只讲引擎：模型是引擎自己的事，列出来只会让它再写一遍。
+  const offered = () => instances
+    .filter(item => item?.available !== false)
+    .map(item => item.id)
+    .join('、')
+  // 普通目录不能合并、也不能原地开第二位执行官：这是工作文件夹的事实，退回时一并给。
+  const workspaceFact = () => (workspaceOf(room).capabilities().merge === true
+    ? ''
+    : '这个工作文件夹是普通目录：一步只能有一位执行官，工作包不能再拆。')
   const reject = async (message) => {
     const current = store.readRoom(roomId) ?? room
     const round = current.workRound ?? {}
@@ -68,7 +82,8 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     const lead = leadMemberOf(current)
     const clean = String(message).replace(/[。．.]+$/u, '')
     if (count < rejectionLimit && lead !== null && typeof sendToMember === 'function') {
-      void sendToMember(roomId, lead.id, `队伍或方案还不合规：${clean}。改一版，再用 submit_plan 提交。`).catch(() => {})
+      // 退回的时候把事实再给一遍：重试那一回合看不到开场的引擎清单，只写“不合规”它会再猜一次。
+      void sendToMember(roomId, lead.id, `队伍或方案还不合规：${clean}。这台机器上能用的是 ${offered()}。engine 只填引擎名，模型不用写。${workspaceFact()}改一版，再用 submit_plan 提交。`).catch(() => {})
       return
     }
     systemNotice({
@@ -92,21 +107,56 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     return
   }
   const proposal = result.proposal
-  // 契约例子是平台以后要交给基座原样跑的命令：shell 解析不了的那条永远跑不出结果。
-  // 门禁工具在提交时已经拦过一次；这里兜住文本回退那条路，不让两条路给出不同的判定。
-  const syntaxBroken = firstSyntaxErrorOf(
-    (proposal.contract?.outcomes ?? []).flatMap(outcome => (
-      (outcome?.acceptance?.examples ?? []).map(example => example?.input ?? '')
-    )),
-  )
-  if (syntaxBroken !== null) {
-    await reject(`契约里这条例子写错了：「${syntaxBroken.command}」—— shell 说：${syntaxBroken.error}。例子是平台要原样重跑的命令，引号、括号要配平；改对再提交。`)
-    return
-  }
   // 方案只能在“对齐这一步正等人交方案”时落地：状态和身份由命令目录判定。
   const refusal = commandRefusal({ command: 'submit_plan', room, by: COMMAND_BY.LEAD, stageIndex: 0 })
   if (refusal !== null) {
     await reject(refusal.text)
+    return
+  }
+  // 这台机器明确做不到的硬保证，退回给规划师只会再撞一次：说清楚，停在这里等人修。
+  const stopForGaps = async gaps => {
+    const labels = gaps.map(gap => gap.label ?? gap.id).join('、')
+    systemNotice({
+      store,
+      roomId,
+      text: `这台机器缺少 ${gaps.length} 项硬保证：${labels}。工作室不能在没有这些保证的情况下开跑；这一轮先停在这里，修好沙箱后再继续。`,
+    })
+    const waiting = store.updateRound(roomId, current => {
+      if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
+      current.openQuestion = '这台机器的沙箱保护不完整：修好后再继续。'
+      return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
+    })
+    if (waiting !== null) emit?.('room', waiting)
+  }
+  // 没有报告（或报告来自别的后端）：不是“做不到”，但也不是“检查过”。先停，等机器检查完。
+  const stopForUnchecked = async () => {
+    systemNotice({
+      store,
+      roomId,
+      text: '这台机器的保护还没检查过：工作室不在没有检查的机器上开跑；这一轮先停在这里，检查完成后再继续。',
+    })
+    const waiting = store.updateRound(roomId, current => {
+      if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
+      current.openQuestion = '这台机器的保护还没检查过：检查完成后在这里回复继续。'
+      return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
+    })
+    if (waiting !== null) emit?.('room', waiting)
+  }
+  // 边界事实只有一份：计划决定能写哪些文件，房间策略决定出网，机器的保护检查决定哪条保证不完整。
+  const sandboxReady = typeof engine?.readiness === 'function' ? await engine.readiness().catch(() => null) : null
+  const facts = sandboxFactsOf({
+    capabilities: sandboxReady?.capabilities ?? null,
+    backend: sandboxReady?.sandboxBackend ?? null,
+  })
+  const boundary = boundaryOf({ plan: proposal.plan, room, facts })
+  const blockedBy = unsupportedGapsOf(boundary)
+  if (blockedBy.length > 0) {
+    await stopForGaps(blockedBy)
+    return
+  }
+  // 没检查过不是“没问题”：工作室不在没有检查的机器上开跑，等检查落盘再继续。
+  if (boundary.checked !== true) {
+    await stopForUnchecked()
     return
   }
   // 目标点名的文件必须有一个归属：要么是这一步的产出（在工作包里），要么是输入（写进 plan.inputs）。
@@ -122,8 +172,9 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     await reject(`plan.inputs 里这些文件在仓库里找不到：${missingInputs.join('、')}；输入必须已经存在，路径按仓库根写。`)
     return
   }
+  // 证明清单不是产出也不是输入：执行官随交付写，规划师不用把它放进包或 inputs。
   const named = goalPathsOf(room.goal).filter(path => (
-    !declaredInputs.some(input => path === input || path.startsWith(`${input}/`))
+    !isProofPath(path) && !declaredInputs.some(input => path === input || path.startsWith(`${input}/`))
   ))
   const planned = new Set(proposal.plan.stages.flatMap(stage => (
     Array.isArray(stage.packages) ? stage.packages : []
@@ -134,64 +185,56 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     await reject(`目标里点名的这些文件既不在工作包里，也没写进 plan.inputs：${missingFiles.join('、')}。要写的放进工作包（包就是写边界），只读的写进 inputs；系统不猜。`)
     return
   }
-  // 给规划师列可选模型之前先检查一遍：不检查就没有模型可选。
-  const instances = await instancesAtNeed(engine)
-  const byId = new Map(instances.map(item => [item.id, item]))
-  // 退回时说清这台机器上能用什么：只说“找不到”会让同一个错再犯一次。
-  const offered = () => instances
-    .filter(item => item?.available !== false && (
-      (typeof item?.models?.default === 'string' && item.models.default !== '') ||
-      item?.models?.source === 'cli'
-    ))
-    .map(item => `${item.id}（${item.models?.default ? `默认模型 ${item.models.default}` : '模型由 CLI 决定'}）`)
-    .join('；')
-  // 模型名是这台机器的配置，不是规划的决定：写错或没写就用引擎的默认模型，直接改对，
-  // 不为此退一轮。只有引擎找不到才退回——那会改变队伍本身。
-  const modelNotes = new Map()
-  const normalizeModel = member => {
-    const instance = byId.get(member.engine)
-    const optionIds = (Array.isArray(instance.models?.options) ? instance.models.options : [])
-      .map(option => (typeof option === 'string' ? option : option?.id))
-      .filter(id => typeof id === 'string' && id !== '')
-    const defaultModel = typeof instance.models?.default === 'string' ? instance.models.default : ''
-    const given = typeof member.model === 'string' ? member.model.trim() : ''
-    if (given !== '' && (given === defaultModel || optionIds.includes(given))) return given
-    const chosen = defaultModel !== '' ? defaultModel : (optionIds[0] ?? '')
-    if (chosen !== '' && given !== chosen) {
-      member.model = chosen
-      modelNotes.set(member.name ?? member.engine, `${member.name ?? member.engine} 用 ${member.engine}/${chosen}`)
-    }
-    return chosen
-  }
-  // 这台机器只有一台能干活的引擎时，引擎名写错也直接改对：没有第二条路可选，
-  // 退一轮只是多烧一次模型。有多台时引擎是规划真正的选择，写错要退。
-  // “能干活的引擎”按同一份可用性规则算：装了但没有工具面或不会先问人的（claude/codex v1）不算。
+  // 引擎是规划真正的选择：写错就退回并列出这台机器上能用的，平台不代改（哪怕只有一台）。
+  // 模型不在这里：每台引擎用自己的默认模型，产品不选、不验、不纠正。
   const ready = instances.filter(item => item?.available !== false && engineReady(item, { requireActing: true }))
   const workable = member => {
     const instance = byId.get(member.engine)
     return instance !== undefined && ready.includes(instance)
   }
-  for (const member of proposal.crew.executors) {
-    // 名字写错、或者写的是装了但这一版还不能动手的引擎（claude/codex v1），都按同一件事处理：
-    // 这台机器只有一条路时直接改对并说明；有多条路时引擎是规划真正的选择，要退回。
-    if (!workable(member)) {
-      if (ready.length === 1) {
-        member.engine = ready[0].id
-        modelNotes.set(member.name ?? member.engine, `${member.name ?? member.engine} 用 ${ready[0].id}`)
-      } else {
-        await reject(`${byId.get(member.engine) === undefined ? `找不到引擎 ${member.engine}` : `${byId.get(member.engine).name ?? member.engine} 这一版还不能在工作室干活`}；这台机器上能用的是 ${offered()}。engine 只填引擎名，模型由引擎的默认值决定`)
-        return
-      }
-    }
-    normalizeModel(member)
+  // 规划师常把引擎写成 CLI 的名字（claude-code、pi-cli）：按这台机器上的实例清单归一化，
+  // 前缀对得上且只有一台算认出来；对不上或对出两台就退回，仍然不猜。
+  const canonicalEngine = name => {
+    const text = String(name ?? '').trim()
+    if (text === '' || byId.has(text)) return text
+    const hits = instances.filter(item => {
+      const id = String(item?.id ?? '')
+      return id !== '' && (text.startsWith(`${id}-`) || text.startsWith(`${id}_`) || id.startsWith(`${text}-`))
+    })
+    return hits.length === 1 ? hits[0].id : text
   }
-  const pool = verifierPool === undefined ? readVerifierPool() : verifierPool
+  // 引擎归平台：规划师点名的是“我想用谁”，能不能用由房间等级和这台机器的事实决定。
+  // 点得对就照用；点得不对（比如只连模型的房间里点了一台要连自家控制面的引擎）由平台换一台能开工的，
+  // 并在时间线里说清换了谁、为什么——不悄悄换，也不为一件平台能决定的事退回规划师。
+  const policy = roomPolicyOf(room)
+  const swaps = []
+  const fits = instance => engineFitsRoom(instance, policy, { role: 'worker' })
+  for (const member of proposal.crew.executors) {
+    member.engine = canonicalEngine(member.engine)
+    if (!workable(member)) {
+      await reject(`${byId.get(member.engine) === undefined ? `找不到引擎 ${member.engine}` : `${byId.get(member.engine).name ?? member.engine} 这一版还不能在工作室干活`}；这台机器上能用的是 ${offered()}。engine 只填引擎名`)
+      return
+    }
+    const chosen = byId.get(member.engine)
+    if (fits(chosen)) continue
+    const replacement = ready.find(fits)
+    if (replacement === undefined) {
+      await reject(`${engineFitReason(chosen, policy, { role: 'worker' })}；这台机器上没有能在这一档开工的引擎。把房间等级改成标准，或换一台不需要自己控制面的引擎。`)
+      return
+    }
+    swaps.push({ from: chosen.name ?? chosen.id, to: replacement.name ?? replacement.id, reason: engineFitReason(chosen, policy, { role: 'worker' }) })
+    member.engine = replacement.id
+  }
   // 装好了但这一版还不能动手的引擎也是事实：说“只装了一家”会骗人。
   const idleNames = instances
     .filter(item => item?.available === true && !ready.includes(item))
     .map(item => item.name ?? item.id)
   const idleText = idleNames.length === 0 ? '' : `${idleNames.join('、')} 已装好，但现在还不能在工作室干活。`
   const needed = executorsNeeded(proposal.plan.stages)
+  if (workspaceOf(room).capabilities().merge !== true && proposal.crew.executors.length > 1) {
+    await reject('这个工作文件夹是普通目录：一步只能有一位执行官；把工作包并成一位能做的一步')
+    return
+  }
   if (proposal.crew.executors.length !== needed) {
     await reject(needed === 1
       ? '这一版只有一块独立工作包，只留一位执行官。'
@@ -202,13 +245,12 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     await reject('这个工作文件夹不能合并改动；把工作包并成一位执行官能做的一步。')
     return
   }
-  // 验收员由平台按阶段结构开：普通一位，高风险两位，优先和执行官不同厂商。
+  // 验收员由平台按阶段结构开：普通一位，高风险两位，优先和执行官不同的程序。
   // 规划师不再选，少一次猜、少一轮退回，也不会出现“两位却互相抵消”的局面。
   const verifierPlan = planVerifierCrew({
     stages: proposal.plan.stages,
     executors: proposal.crew.executors,
     instances,
-    pool,
     prefer: room.verifierPreference ?? null,
   })
   if (verifierPlan.error !== undefined) {
@@ -216,6 +258,11 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     return
   }
   const verifierCrew = verifierPlan.verifiers
+  // 边界卡上“引擎自己的控制面”这一行：只列这一轮真会用到的引擎，去重后交给同一份边界事实。
+  const engineSites = normalizeSites([
+    ...proposal.crew.executors.flatMap(member => controlHostsOf(byId.get(member.engine))),
+    ...verifierCrew.flatMap(item => controlHostsOf(byId.get(item.engine))),
+  ])
   // 点名要用的验收员用不上时说出来，不悄悄换一个（评测会以为量的是那个模型）。
   const wantedVerifier = room.verifierPreference ?? null
   if (wantedVerifier !== null && !verifierCrew.some(item => item.engine === wantedVerifier.engine)) {
@@ -223,24 +270,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       kind: 'system',
       text: `点名要用的验收员（${wantedVerifier.engine}）在这台机器上用不了；这一轮按规则挑了别的。`,
     })
-  }
-  const poolWarnings = []
-  for (const verifier of verifierCrew) {
-    // 平台按风险自己挑的小快模型不需要“没测过”的提醒：那是它的默认值，不是人的决定。
-    const issue = verifierPoolIssue({
-      pool,
-      engine: verifier.engine,
-      model: verifier.model,
-      declared: verifier.fast === true,
-    })
-    if (issue.error !== undefined) { await reject(issue.error); return }
-    if (issue.warning !== undefined) poolWarnings.push(issue.warning)
-  }
-  // 高风险入口：没有一位实测过的验收员，不在这一步上开工。
-  // 探针是 qualify 的唯一来源；没有记录就先准备一位，或把这一步拆成低风险。
-  if (verifierPlan.slots > 1 && !verifierCrew.some(verifier => verifier.basis === 'eligible')) {
-    await reject('这一步是高风险，需要一位有实测记录的验收员；先准备一位，或把这一步拆成低风险。')
-    return
   }
   if (verifierCrew.length < verifierPlan.slots) {
     store.appendMessage(roomId, {
@@ -251,28 +280,43 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   if (verifierPlan.selfReview) {
     store.appendMessage(roomId, {
       kind: 'system',
-      text: `验收员和执行官来自同一厂商；这一轮是模型自查，不算独立复核。${idleText}`,
+      text: `验收员和执行官用的是同一个程序；这一轮照实记成同源复核，不算独立复核。${idleText}`,
     })
   }
-  for (const warning of poolWarnings) store.appendMessage(roomId, { kind: 'system', text: warning })
+
+  // 组队发生在规划师自己的回合里：它自己在跑不算“房间在忙”。
+  const ignoreBusy = [leadMemberOf(room)?.id].filter(id => typeof id === 'string' && id !== '')
 
   const added = []
   const rollback = async () => {
     for (const memberId of added.reverse()) {
       try {
         const current = store.readRoom(roomId)
-        if (current !== null) await memberRemove.remove(current, { memberId })
+        if (current !== null) await memberRemove.remove(current, { memberId }, { ignore: ignoreBusy })
       } catch {}
     }
   }
+  // 名字是给人看的标签：规划师不写时用引擎自己的名字；重名加序号，房间才分得清谁是谁。
+  const takenNames = new Set((store.readRoom(roomId)?.members ?? []).map(member => String(member.name ?? '').toLowerCase()))
+  const nameFor = executor => {
+    const base = String(executor.name ?? '').trim() || String(byId.get(executor.engine)?.name ?? executor.engine)
+    let name = base
+    let index = 2
+    while (takenNames.has(name.toLowerCase())) {
+      name = `${base}${index}`
+      index += 1
+    }
+    takenNames.add(name.toLowerCase())
+    return name
+  }
   const crew = []
+  // 组队发生在规划师自己的回合里：它自己在跑不算“房间在忙”。
   for (const executor of proposal.crew.executors) {
     const addedResult = await memberAdd.add(store.readRoom(roomId), {
       role: 'worker',
-      name: executor.name ?? '',
+      name: nameFor(executor),
       engine: executor.engine,
-      model: executor.model,
-    })
+    }, { ignore: ignoreBusy })
     if (addedResult?.ok !== true) {
       await rollback()
       await reject(addedResult?.error ?? '执行官没能开出来')
@@ -286,10 +330,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       role: 'verifier',
       name: verifier.name ?? '',
       engine: verifier.engine,
-      model: verifier.model,
-      // 低风险步骤派快模型验收：记在成员上，复核没跑完时平台要换回强模型再来。
-      ...(verifier.fast === true ? { fast: true } : {}),
-    })
+    }, { ignore: ignoreBusy })
     if (verifierResult?.ok !== true) {
       await rollback()
       await reject(verifierResult?.error ?? '验收员没能开出来')
@@ -299,17 +340,9 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     crew.push({ role: '验收员', ...verifier, memberId: verifierResult.body.memberId })
   }
 
-  // 复核依据落成事实：哪一位验收员对应哪一类探针证据（实测过 / 次数不够 / 没有记录）。
-  // 判定时按它标注“参考”，交付前由人决定要不要自己再核一次——不是派了又说它不算数。
-  const reviewBasis = {}
-  for (const verifier of crew) {
-    if (verifier.role !== '验收员' || typeof verifier.basis !== 'string') continue
-    reviewBasis[verifier.memberId] = { engine: verifier.engine, model: verifier.model, basis: verifier.basis }
-  }
-  // 风险等级随队伍一起落库：完成关要用它判“高风险有没有独立复核”。
+  // 风险等级随队伍一起落库：开几位验收员由它决定。
   store.updateRound(roomId, current => {
     current.highRisk = verifierPlan.slots > 1
-    if (Object.keys(reviewBasis).length > 0) current.reviewBasis = reviewBasis
     return { events: [] }
   })
 
@@ -361,6 +394,9 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   store.updateRound(roomId, round => {
     round.plan = planForStages
     round.stages = stages
+    // 开工前的边界卡：计划能写什么、这台机器的保护检查过没有，随轮次保存，界面和回执读同一份。
+    // 引擎自己的控制面和开发网站分开写：它是引擎启动要连的，不是这轮干活要去的。
+    round.boundary = { ...boundary, engineSites }
     if (workIndex >= 0) activateStage(round, workIndex)
     return { events: [{ type: 'plan.applied', payload: { members: crew.map(item => item.memberId), stages: stages.length } }] }
   })
@@ -369,14 +405,13 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     current.orchestration = needed > 1 ? 'parallel' : current.orchestration
     return { events: [] }
   })
-  const crewText = crew.map(item => `${item.role} ${memberDisplayName(store.readRoom(roomId), item.memberId)}（${item.model}）`).join('、')
+  const crewText = crew.map(item => `${item.role} ${memberDisplayName(store.readRoom(roomId), item.memberId)}（${item.engine}）`).join('、')
   store.appendMessage(roomId, { kind: 'system', text: `队伍已经开好：${crewText}。` })
-  if (modelNotes.size > 0) {
-    // 引擎和模型不是规划的决定：补成这台机器的实际值时说出来，别让房间以为原样生效了。
-    store.appendMessage(roomId, { kind: 'system', text: `引擎和模型按这台机器补上了：${[...modelNotes.values()].join('、')}。` })
-  }
-  for (const warning of poolWarnings) {
-    store.appendMessage(roomId, { kind: 'system', text: warning })
+  for (const swap of swaps) {
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: `规划师点的 ${swap.from} 在这间房里起不来：${swap.reason}；执行官改用 ${swap.to}。`,
+    })
   }
   emit?.('room', store.readRoom(roomId))
   if (workIndex >= 0) {

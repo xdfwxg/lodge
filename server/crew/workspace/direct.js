@@ -88,7 +88,11 @@ export const prepareRoom = ({ source, short, members }) => {
 }
 
 export const addMember = ({ room, member }) => {
-  if (isExecutor(member)) throw new Error('普通目录原地修改只能有一个执行官')
+  // 原地目录只够一个人动手：第一位执行官可以在这份目录上直接干；
+  // 已经有执行官时再开第二位才是冲突（消息一直是这个意思，代码以前把第一位也挡了）。
+  if (isExecutor(member) && (room?.members ?? []).some(item => isExecutor(item) && item.id !== member.id)) {
+    throw new Error('普通目录原地修改只能有一个执行官')
+  }
   const source = room?.sourceRepo
   const used = Math.max(0, ...Object.values(room?.ports ?? {}).filter(value => Number.isFinite(value)))
   if (member.role === 'verifier' || member.role === 'lead') {

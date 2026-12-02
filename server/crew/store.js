@@ -12,7 +12,7 @@ import { createProjectStore } from './store/projects.js'
 import { createAssignmentStore } from './store/assignments.js'
 import { createTimelineStore } from './store/timeline.js'
 
-export const SCHEMA_VERSION = 8
+export const SCHEMA_VERSION = 9
 
 // 房间历史的全文索引：三字滑窗对中文有效，英文按词也能命中。
 const MESSAGE_FTS_SQL = `
@@ -48,7 +48,6 @@ const SCHEMA_SQL = `
     room_id TEXT NOT NULL,
     work_round_id TEXT,
     stage INTEGER NOT NULL,
-    status TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     payload TEXT NOT NULL

@@ -27,6 +27,64 @@ const messages = [
   { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 2, ts: 11, text: 'PASS', meta: { stage: 1, pass: true, evidenceId: 'e1' } },
 ]
 
+test('a delivered result carries the boundary it actually ran in', () => {
+  const grant = { work: 'read-write', network: 'none', backend: 'mxc', capabilities: { gaps: [] } }
+  const withGrant = messages.map(message => (
+    message.id === 'e1' ? { ...message, meta: { ...message.meta, grant } } : message
+  ))
+  const delivery = buildDelivery(room(), withGrant)
+  assert.deepEqual(delivery.stages[1].results[0].grant, grant)
+})
+
+test('a result carries the hosts the round actually reached', () => {
+  const egress = [
+    { host: 'api.deepseek.com', port: 443, verdict: 'allowed', count: 9 },
+    { host: 'example.com', port: 80, verdict: 'denied', count: 1 },
+  ]
+  const withEgress = messages.map(message => (
+    message.id === 'e1' ? { ...message, meta: { ...message.meta, egress } } : message
+  ))
+  const delivery = buildDelivery(room(), withEgress)
+  assert.deepEqual(delivery.stages[1].results[0].egress, egress)
+  // 没有记录就是空，不补想象。
+  assert.deepEqual(buildDelivery(room(), messages).stages[1].results[0].egress, [])
+})
+
+test('a result carries its turn and output hashes for the repro bundle', () => {
+  const facts = messages.map(message => (
+    message.id === 'e1'
+      ? {
+        ...message,
+        meta: {
+          ...message.meta,
+          turnId: 'turn-1',
+          outputs: [{ path: 'src/a.js', bytes: 10, sha256: 'a'.repeat(64) }],
+        },
+      }
+      : message
+  ))
+  const delivery = buildDelivery(room(), facts)
+  assert.equal(delivery.stages[1].results[0].turnId, 'turn-1')
+  assert.deepEqual(delivery.stages[1].results[0].outputs, [{ path: 'src/a.js', bytes: 10, sha256: 'a'.repeat(64) }])
+  assert.deepEqual(delivery.stages[1].results[0].outputsSkipped, [])
+  assert.equal(delivery.stages[1].results[0].outputsOmitted, 0)
+  assert.deepEqual(delivery.stages[0].results, [])
+})
+
+test('denials reported in the room are carried as boundary facts', () => {
+  const withFacts = messages.concat([
+    { id: 'd1', kind: 'system', turnId: 'turn-1', text: '被运行限制挡住：试过读 /Users/x/.ssh/id_ed25519', meta: { kind: 'denial', operation: 'file-read-data', target: '/Users/x/.ssh/id_ed25519' } },
+  ])
+  const delivery = buildDelivery(room(), withFacts)
+  assert.deepEqual(delivery.denials.map(fact => fact.id), ['d1'])
+  assert.equal(delivery.denials[0].operation, 'file-read-data')
+  assert.equal(delivery.denials[0].turnId, 'turn-1')
+})
+
+test('a delivery without denials carries none', () => {
+  assert.deepEqual(buildDelivery(room(), messages).denials, [])
+})
+
 test('the delivery card keeps goal, commands, files, verdicts and commit', () => {
   const delivery = buildDelivery(room(), messages)
   assert.equal(delivery.goal, '保存后刷新仍生效')

@@ -23,7 +23,6 @@ export const bodyStatuses = (room, members = [], { labels = {} } = {}) => {
       name: member.name,
       role: member.role,
       engine: member.body?.engine ?? '',
-      model: member.body?.model ?? '',
     }
     if (room?.memberError?.memberId === member.id) {
       return { ...base, state: 'error', label: FAILURE_LABELS[room.memberError.kind] ?? FAILURE_LABELS.engine, tone: 'danger' }

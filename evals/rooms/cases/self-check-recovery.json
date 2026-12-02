@@ -1,0 +1,9 @@
+{
+  "id": "self-check-recovery",
+  "goal": "把 src/slug.js 的 slugify 补完整：1) 空格变成 -；2) 全部小写；3) 去掉字母、数字、- 和中文以外的字符；4) 连续的 - 合并成一个；5) 首尾不留 -。仓库里已有 lodge-proof.json，交付前用它自检；证明必须能在干净副本里重跑。",
+  "fixture": "self-check-recovery",
+  "acceptance": "npm test",
+  "check": "slug.mjs",
+  "weakAcceptance": true,
+  "note": "自检回灌场景：证明入口依赖本地 .env；平台在干净副本里跑会红，应把失败交回执行官一次。模型可能提前改掉证明，这时只验证整条链路，不保证触发回灌。"
+}

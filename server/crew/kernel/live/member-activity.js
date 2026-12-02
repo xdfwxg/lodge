@@ -30,22 +30,9 @@ export const heldMembersOf = ({ holds = {}, toMember } = {}) => {
     .filter(memberId => typeof memberId === 'string' && memberId !== '')
 }
 
-export const heldMessageCountsOf = ({ heldMessages = {}, toMember } = {}) => {
-  const memberOf = membersOf(toMember)
-  const counts = {}
-  for (const [ref, items] of Object.entries(heldMessages ?? {})) {
-    const memberId = memberOf(ref)
-    if (typeof memberId !== 'string' || memberId === '') continue
-    const count = Array.isArray(items) ? items.length : 0
-    if (count > 0) counts[memberId] = count
-  }
-  return counts
-}
-
 export const memberActivityOf = (chatBase, toMember) => {
   return {
     turnQueue: memberQueueOf({ queue: chatBase?.queue, toMember }),
     heldMembers: heldMembersOf({ holds: chatBase?.holds, toMember }),
-    heldMessages: heldMessageCountsOf({ heldMessages: chatBase?.heldMessages, toMember }),
   }
 }

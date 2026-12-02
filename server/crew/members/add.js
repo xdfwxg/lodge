@@ -1,6 +1,6 @@
 import { isExecutor } from '../room-members.js'
 import { instancesAtNeed } from '../instances.js'
-import { availableEngines, engineBlockReason, engineReady, modelBlockReason, resolveEngine } from '../../../shared/engine-readiness.js'
+import { availableEngines, engineBlockCopy, engineBlockReason, engineReady, resolveEngine } from '../../../shared/engine-readiness.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../shared/desktop-mcp.js'
 import { desktopGrant } from '../../desktop-mcp.js'
 import { supportsToolScoping } from '../tool-scope.js'
@@ -32,12 +32,12 @@ const uniqueId = (room, role) => {
 // 添加 Bot 不是新增全局实体：往 room.members 追加一条带 body 的成员。
 export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, browserMcp = null, desktopMcp = null }) => {
   const bodies = createBodyFactory({ engine })
-  const add = async (room, body = {}) => {
+  const add = async (room, body = {}, options = {}) => {
     if (roomModeOfRoom(room)?.supportsMemberAdd !== true) return fail('invalid', '这间房不能添加成员')
     if (stagesCompletedOf(room)) {
       return fail('conflict', '房间已经交付，不能再加成员；要改成员，开一间新房')
     }
-    const blocked = bodyChangeBlocker(room, '加成员')
+    const blocked = bodyChangeBlocker(room, '加成员', options)
     if (blocked !== null) return fail('conflict', blocked)
     const role = ROLE_ALIASES[typeof body.role === 'string' ? body.role : '']
     if (role === undefined) return fail('invalid', '只能添加执行官或验收员')
@@ -58,26 +58,14 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
     // 加成员是真实需要：没检查过的引擎先检查一次，再决定谁来干。
     const instances = await instancesAtNeed(engine)
     const requested = typeof body.engine === 'string' ? body.engine.trim() : ''
-    const requestedModel = typeof body.model === 'string' ? body.model.trim() : ''
-    const instance = requested !== '' || requestedModel !== ''
-      ? resolveEngine(instances, requested, requestedModel)
+    const instance = requested !== ''
+      ? resolveEngine(instances, requested)
       : instances.find(item => engineReady(item, { requireActing: true }))
     // 没有工具面的引擎（claude / codex v1）根本做不了工作室的活：这一条先于审批讲。
     const issue = engineBlockReason(instance, { requireActing: true })
     if (issue !== '') {
-      if (issue === '登录失效') return fail('invalid', '这个 Agent 还没登录。')
-      if (issue === '还不能改文件、跑命令') return fail('invalid', '这个模型这一版还不能改文件、跑命令。')
-      if (issue === '还没接交回结果的工具') return fail('invalid', '这个模型还交不回结果，工作室用不了。')
-      if (issue === '没有这个 Agent') {
-        const available = availableEngines(instances)
-        return fail('invalid', `这个 Agent 现在不可用；可用：${available === '' ? '没有' : available}`)
-      }
-      return fail('invalid', `这个 Agent 现在不可用：${issue}`)
+      return fail('invalid', engineBlockCopy(issue, { available: availableEngines(instances) }))
     }
-    const modelIssue = modelBlockReason(instance, requestedModel)
-    if (modelIssue !== '') return fail('invalid', modelIssue)
-    const model = requestedModel !== '' ? requestedModel : (instance.models?.default ?? '')
-
     const template = membersFor('delivery-triad').find(member => member.role === role)
     const id = uniqueId(room, role)
     const defaultPrompt = template.prompt
@@ -94,13 +82,10 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
       id,
       name,
       engine: instance.id,
-      model,
       prompt: bodySpec.prompt,
       skills: bodySpec.skills,
       mcp: bodySpec.mcp,
       engineExplicit: true,
-      // 低风险步骤派快模型验收：标记留在成员上，复核没跑完时平台要换回强模型。
-      ...(body.fast === true ? { fast: true } : {}),
     }
     const granted = (browserReady ? grantBrowserToAll([spec]) : stripBrowser([spec]))[0]
     spec.mcp = granted.mcp
@@ -125,7 +110,16 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
       memberWorkspace = provider.addMember({ room, member: spec })
       incarnation = await bodies.incarnate({
         member: spec,
-        config: { engine: instance.id, model, soul, spec: bodySpec, ...(policy === null ? {} : { policy }) },
+        room,
+        config: {
+          engine: instance.id,
+          scope: instance.capabilities?.scope,
+          // 引擎自己的控制面：随租约放行，也写进边界卡。
+          controlHosts: instance.capabilities?.controlHosts ?? [],
+          soul,
+          spec: bodySpec,
+          ...(policy === null ? {} : { policy }),
+        },
         thread: {
           name: `${room.name} · ${name}`,
           goal: room.goal,
@@ -133,6 +127,11 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
           cwd: memberWorkspace.path,
         },
       })
+      // 工具面粒度是基座声明的事实：房间按成员权限收窄时读它。
+      incarnation.body = {
+        ...incarnation.body,
+        capabilities: { ...(incarnation.body.capabilities ?? {}), scope: instance.capabilities?.scope },
+      }
       workspace.writeMemberEnv({ room: { id: room.id }, memberId: id, path: memberWorkspace.path, port: memberWorkspace.port })
       const refs = [...(room.members ?? []).map(member => member.body?.ref), incarnation.body.ref]
       sharedUpdated = await bodies.join({ room, refs })
@@ -151,7 +150,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
           toolSurface: template.toolSurface,
           approval: policy === null
             ? template.approval
-            : (supportsToolScoping(instance.id) ? approvalOf(policy) : 'ask'),
+            : (supportsToolScoping(instance.capabilities?.scope) ? approvalOf(policy) : 'ask'),
           body: incarnation.body,
         }]
         current.worktrees = { ...(current.worktrees ?? {}), [id]: memberWorkspace.path }
@@ -162,7 +161,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
         return {
           events: [{
             type: 'member.added',
-            payload: { memberId: id, role, engine: incarnation.body.engine, model: incarnation.body.model },
+            payload: { memberId: id, role, engine: incarnation.body.engine },
           }],
         }
       })
@@ -182,7 +181,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
       const actualInstance = (Array.isArray(instances) ? instances : []).find(item => item?.id === actual.engine) ?? instance
       store.appendMessage(room.id, {
         kind: 'system',
-        text: `给房间加了一位${ROLE_LABEL[role]}：${name}（${actualInstance?.name ?? actualInstance?.id ?? actual.engine}${actual.model === undefined || actual.model === '' ? '' : ` · ${actual.model}`}）。`,
+        text: `给房间加了一位${ROLE_LABEL[role]}：${name}（${actualInstance?.name ?? actualInstance?.id ?? actual.engine}）。`,
       })
       if (incarnation.fallback === true && typeof incarnation.reason === 'string' && incarnation.reason !== '') {
         store.appendMessage(room.id, {

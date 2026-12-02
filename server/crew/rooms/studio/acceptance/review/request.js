@@ -3,8 +3,9 @@ import * as log from '../../../../log.js'
 import { appendHandoffProjection } from '../../runtime/projection.js'
 import { handoffText } from '../../runtime/handoff-text.js'
 import { reject } from '../../../../result.js'
-import { REVIEW_REMINDER, REVIEW_TIMEOUT } from '../../runtime/turn-utils.js'
-import { LIMITS, verdictPassed } from '../../../../../../shared/judgment.js'
+import { REVIEW_REMINDER } from '../../runtime/turn-utils.js'
+import { TIME_WINDOWS } from '../../../../../../shared/time-windows.js'
+import { JUDGMENT_VERSION, LIMITS, validateJudgment, verdictPassed } from '../../../../../../shared/judgment.js'
 import { beginWriteGuard } from '../../../../workspace/guard.js'
 import { applyProbePatch } from '../../delivery/probe-patch.js'
 import { runProof } from '../../delivery/proof-runner.js'
@@ -12,8 +13,8 @@ import { evidenceChecksOf, runAcceptance, uncheckedOutcomesOf } from '../accepta
 import { runCheck } from '../../checks/runner.js'
 import { acceptanceCheck } from './checks/acceptance.js'
 import { settleReview } from './settle.js'
-import { CHECK_RED, CHECK_UNRUN, EXAMPLE_RED } from '../proofs.js'
-import { deliversProofOf, deliveryFactsOf, requiresProofOf } from '../acceptance.js'
+import { CHECK_RED, CHECK_UNRUN } from '../proofs.js'
+import { deliveryFactsOf, requiresProofOf } from '../acceptance.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
 import { existingTestChangesOf, protectedFilesOf } from '../../../../protected-files.js'
 import { roomStatusOf } from '../../../../../../shared/room-status.js'
@@ -42,7 +43,7 @@ export const reviewBeatOf = ({ evidenceId, verifier, retried = false, amendedAt 
   { evidence: `review:${evidenceId}:${verifier}:${retried ? 'retry' : 'first'}${amendedAt > 0 ? `:a${amendedAt}` : ''}` }
 )
 
-export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null }) => {
+export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, attempts = [], advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null, interrupt = null }) => {
   const room = store.readRoom(roomId)
   // 谁能发起、阶段和房间在什么状态，只有命令目录说了算。
   const refusal = commandRefusal({ command: 'verify', room: { ...room, state: roomStatusOf(room) }, by: COMMAND_BY.YOU, stageIndex })
@@ -92,7 +93,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       })
       const text = [
         ...(missed.length === 0 ? [] : [`这一步交回的结果没有认领全部契约要求：${missed.join('、')}。做到的那几条，在 lodge_gate_submit_work 的 outcomes 里写上契约 id。`]),
-        ...(unchecked.length === 0 ? [] : [`这几条要求还没有检查：${unchecked.join('、')}。每条 evidence 要求在 checks 里给一条命令，在改动前会失败、在交付上通过。`]),
+        ...(unchecked.length === 0 ? [] : [`这几条要求还没有检查：${unchecked.join('、')}。把它们写进交付里的 lodge-proof.json 的 steps，用 outcomes 标出证明的是哪条要求；平台在交付副本里跑。`]),
         '确实没做到的，说明卡在哪，不要硬认领，也不要硬凑检查。',
         INTERNAL_PROMPT_MARKER,
       ].join('\n')
@@ -157,19 +158,16 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         exit: item.exit,
         vacuous: item.vacuous === true,
         mutation: item.mutation ?? 'unknown',
-        // 契约例子跑没跑、对没对上：复核没拿到结论时，记录里也要查得到。
-        example: item.exampleProbe?.status ?? null,
       })),
     })
   }
   // 平台已经能把话说死时，不再起一回合模型复核——验收员的价值在于判断没有机械事实的部分：
   // 红检查是执行官的问题；检查全绿、只有契约例子没对上，两份证明在打架，交契约的主人。
   const redChecks = acceptance.filter(CHECK_RED)
-  const redExamples = acceptance.filter(item => !CHECK_RED(item) && EXAMPLE_RED(item))
   // 平台自己没跑成：检查没红也没绿，这一轮没有事实可判。
   // 不叫验收员（它判不出平台没跑的东西），也不让谁返工（改什么都不会让执行端口好起来）。
   const unrunChecks = acceptance.filter(CHECK_UNRUN)
-  if (unrunChecks.length > 0 && redChecks.length === 0 && redExamples.length === 0) {
+  if (unrunChecks.length > 0 && redChecks.length === 0) {
     store.appendEvent(roomId, 'review.platform_stalled', {
       stage: stageIndex,
       evidenceId: evidence.id,
@@ -186,13 +184,39 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     })
     return { requested: false, stage: stageIndex, reason: 'platform' }
   }
-  if (redChecks.length > 0 || redExamples.length > 0) {
+  if (redChecks.length > 0) {
     const rejection = acceptanceCheck({ pending: { acceptance }, judgment: { decision: 'pass', reason: '' } })
-    const platformJudgment = rejection?.replace ?? {
+    // 检查给的替身只带决策和理由；落库前补齐完整判定契约（version/type/stage/…），
+    // 否则下游 judgmentOf 认不出这条判定，规划师的决定就没人处理（真房：交接停摆）。
+    // platformRejected 是平台自己的路由字段，原样留在判定上。
+    const platformJudgment = {
+      version: JUDGMENT_VERSION,
+      type: 'verdict',
       decision: 'reject',
-      reason: redChecks.length > 0 ? '交付的检查没有跑绿。' : '检查都绿了，但契约例子没对上。',
-      platformRejected: redChecks.length > 0 ? 'acceptance' : 'example',
+      reason: '交付的检查没有跑绿。',
       findings: [],
+      stage: stageIndex,
+      evidenceId: evidence.id,
+      actorId: null,
+      at: Date.now(),
+      source: 'policy',
+      ...(rejection?.replace ?? {
+        decision: 'reject',
+        reason: '交付的检查没有跑绿。',
+        platformRejected: 'acceptance',
+        findings: [],
+      }),
+    }
+    // 交回时点名、却没进交付的文件：这是指挥官能当场修的事，写进退回理由里。
+    const missingSubmitted = Array.isArray(evidence.meta?.missingSubmittedFiles)
+      ? evidence.meta.missingSubmittedFiles.filter(file => typeof file === 'string' && file !== '')
+      : []
+    if (missingSubmitted.length > 0) {
+      platformJudgment.reason = `${platformJudgment.reason}\n这些文件交回时点过名，但不在这次的交付提交里：${missingSubmitted.join('、')}；检查依赖它们就跑不起来。把它们放进这一步的工作包并提交，或改检查。`
+    }
+    // 自检：补齐后的判定必须是完整契约，否则下游按“没有判定”处理。
+    if (validateJudgment(platformJudgment) === null) {
+      return { requested: false, stage: stageIndex, reason: 'invalid-judgment' }
     }
     const verdictMessage = store.appendMessage(roomId, {
       kind: 'verdict',
@@ -216,16 +240,14 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
           exit: item.exit,
           vacuous: item.vacuous === true,
           mutation: item.mutation ?? 'unknown',
-          ...(item.exampleProbe === undefined ? {} : { exampleProbe: item.exampleProbe }),
         })),
       },
     })
     store.appendEvent(roomId, 'review.short_circuit', {
       stage: stageIndex,
       evidenceId: evidence.id,
-      reason: redChecks.length > 0 ? 'red-check' : 'example-mismatch',
-      ...(redChecks.length > 0 ? { red: redChecks.map(item => item.id) } : {}),
-      ...(redChecks.length > 0 ? {} : { examples: redExamples.map(item => item.id) }),
+      reason: 'red-check',
+      red: redChecks.map(item => item.id),
     })
     // 一拍只有一位“平台验收员”的结论：settle 按同一套事实分路——红检查回执行官，例子打架交规划师。
     session.begin({
@@ -257,12 +279,12 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     return {
       requested: false,
       stage: stageIndex,
-      reason: redChecks.length > 0 ? 'red-check' : 'example-mismatch',
+      reason: 'red-check',
     }
   }
   // 契约只换了例子、交付没变：验收员对这份交付已经给过通过，平台按新例子复跑也过了，
   // 沿用那一票——验收没有少，只是没对同一份东西验两遍。
-  if (reusePass && acceptance.length > 0 && !acceptance.some(item => CHECK_RED(item) || EXAMPLE_RED(item))) {
+  if (reusePass && acceptance.length > 0 && !acceptance.some(item => CHECK_RED(item))) {
     const prior = [...messages].reverse().find(message => (
       message.kind === 'verdict' &&
       (message.meta?.stage ?? 0) === stageIndex &&
@@ -335,6 +357,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     passed: recheck ? 0 : outcome.verdicts.filter(verdictPassed).length,
     rejects: recheck ? 0 : outcome.verdicts.filter(message => !verdictPassed(message)).length,
     requests: new Map(),
+    // 前面几拍停下的经过带进来：最后一张收据要能说清“谁、试过什么”。
+    attempts: Array.isArray(attempts) ? attempts : [],
     // 平台已经替这一拍自动重发过一次：再失败就交给人，不再自己重试。
     retried: alreadyRetried,
   }
@@ -452,9 +476,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     })
 
     const facts = deliveryFactsOf({ evidence })
-    const requireProof = requiresProofOf({ room, stage, stageIndex })
-    // 这一步自己交证明文件时，“证明偏弱”不成立（文件本来就是这一步才有的）。
-    const proofIsDeliverable = deliversProofOf(stage)
+    const requireProof = requiresProofOf({ stage })
     // 证明由平台在**验收员自己的复核副本**里重跑一次：重跑是副作用，不该交给模型复述命令。
     // 跑出来的事实替换交付方自述的那份，后面的判定只看这一次。
     const reviewProof = requireProof
@@ -482,7 +504,6 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       // 证明那一项在有要求时换成平台在复核副本里实跑出来的结果。
       facts: { ...facts, proof: proofFacts },
       requireProof,
-      proofIsDeliverable,
       changedFiles: facts.changedFiles,
       proofStatus: proofFacts.status,
       proofError: proofFacts.error,
@@ -492,16 +513,14 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       acceptance,
       privateRoom: blind,
       requestedAt: Date.now(),
-      timer: null,
       reminder: null,
+      noProgress: null,
     }
     nextRound.requests.set(verifier, request)
     request.reminder = setTimeout(() => {
       if (!session.isCurrent(nextRound) || session.requestOf(verifier) !== request) return
       void session.deliver(request, REVIEW_REMINDER_PROMPT).catch(() => {})
     }, REVIEW_REMINDER).unref()
-    // 超时量的是沉默，不是干活：验收员还在跑命令（房间里能看到它自己的动静），
-    // 就按最后一次动静重新起算；真停住了才结束这一拍。回合本身另有基座的预算上限。
     const lastSignOfLife = () => {
       const latest = [...store.readMessages(roomId)].reverse().find(message => (
         message.authorId === verifier &&
@@ -511,19 +530,16 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       ))
       return latest?.ts ?? 0
     }
-    const armTimer = () => {
-      request.timer = setTimeout(() => {
-        if (!session.isCurrent(nextRound) || session.requestOf(verifier) !== request) return
-        const latest = lastSignOfLife()
-        if (latest > 0 && Date.now() - latest < REVIEW_TIMEOUT) {
-          armTimer()
-          return
-        }
-        session.expire(request, `${verifierName} 复核超时，没有收到验收结论；这一轮仍未通过。`)
-      }, REVIEW_TIMEOUT)
-      request.timer.unref?.()
-    }
-    armTimer()
+    // 复核不按时间收口：判定只来自它自己启动的回合，外层唯一保险丝是阶段截止。
+    // 只做一件计时的事——90 秒里验收员一次动静都没有，就停下这个回合让复核重试。
+    // 只要这一轮有过动静，就不再按“安静”打断：模型思考的间隔不是没进展，
+    // 回合自己的预算（基座的空闲 / 工具 / 整回合时限）会收口（真房：验收员想了两分钟被判没进展）。
+    request.noProgress = setTimeout(() => {
+      if (!session.isCurrent(nextRound) || session.requestOf(verifier) !== request) return
+      if (lastSignOfLife() > 0) return
+      if (typeof interrupt === 'function') void Promise.resolve(interrupt(verifier)).catch(() => {})
+    }, TIME_WINDOWS.review.noProgressMs)
+    request.noProgress.unref?.()
     const source = evidenceView(messages).forStage(stageIndex, { kind: 'turn' })?.authorId
     const parent = activeDispatchAssignments(store, roomId, stageIndex)
       .filter(item => item.toMemberId === (source ?? evidence.authorId))

@@ -11,6 +11,8 @@ import { actionForTool } from '../../../../shared/tool-action.js'
 import { isInternalPrompt } from '../../internal-prompts.js'
 import { roomPresentationOfRoom } from '../../rooms/kinds.js'
 import { attemptScopeOf } from '../../../../shared/attempt.js'
+import { denialTextOf } from '../../../../shared/denial-copy.js'
+import { limitCopyOf } from '../../../../shared/limit-copy.js'
 
 export const memberNameOf = memberDisplayName
 
@@ -62,7 +64,9 @@ export const createMessageProjector = ({ store }) => {
     if (isInternalPrompt(message.text)) return null
     const memberId = memberForRef(room, message.authorRef)
     const common = { id: message.id, roomId, ts: message.at }
-    const text = toDisplayText(room, message.text)
+    // 保险丝断掉的消息：基座给的 text 是空的，句子由产品从事实渲染。
+    const limitText = message.limit === undefined ? '' : limitCopyOf(message.limit)
+    const text = limitText !== '' ? limitText : toDisplayText(room, message.text)
     // 基座会在一条回答后再补一条空 text；它不是一句话，不该变成空气泡。
     if (String(text ?? '').trim() === '') return null
     if (message.role === 'user') return { ...common, kind: 'chat', authorId: 'you', text }
@@ -129,7 +133,23 @@ export const createMessageProjector = ({ store }) => {
     // digest 是基座的上下文摘要，不是成员说的话；notice 等是运行提示，归系统，不伪装成聊天。
     if (message.kind === 'digest') return null
     if (['notice', 'lookup', 'resumed', 'cut', 'stopped', 'done'].includes(message.kind)) {
-      return text === '' ? null : { ...common, kind: 'system', text }
+      if (text === '') return null
+      // 边界拒绝是事实：留下发生了什么和回合身份，交付回执按回合归属，不靠文字猜。
+      if (message.meta?.kind === 'denial') {
+        // 基座报事实，房间说人话：措辞只在 shared/denial-copy.js 一处。
+        return {
+          ...common,
+          kind: 'system',
+          text: denialTextOf({ operation: message.meta.operation, target: message.meta.target }),
+          ...(typeof message.turnId === 'string' && message.turnId !== '' ? { turnId: message.turnId } : {}),
+          meta: {
+            kind: 'denial',
+            ...(typeof message.meta.operation === 'string' ? { operation: message.meta.operation } : {}),
+            ...(typeof message.meta.target === 'string' ? { target: message.meta.target } : {}),
+          },
+        }
+      }
+      return { ...common, kind: 'system', text }
     }
     // 回合身份留在消息上：同一个成员的一次回答若被拆成几条，房间只留最后一条。
     const turnMeta = typeof message.turnId === 'string' && message.turnId !== ''

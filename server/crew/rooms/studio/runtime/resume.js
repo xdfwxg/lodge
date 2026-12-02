@@ -4,7 +4,8 @@ import { hasLaterWorkStage } from '../acceptance/review-policy.js'
 import { isWorkStage } from './turn-utils.js'
 import {
   activeDispatchAssignments as activeDispatch,
-  transitionAssignment,
+  closeAssignment,
+  isOpenAssignment,
   updateAssignment,
 } from '../../../assignments.js'
 import { dispatchOf } from '../../../assignment-projections.js'
@@ -60,18 +61,12 @@ export const createResume = ({
 
     if (dispatch?.stage === stageIndex) {
       if (dispatch.stalled === true) return
-      if (dispatch.timedOut === true) {
-        for (const item of activeDispatch(store, roomId, stageIndex)) {
-          if (item.flags?.timedOut !== true) continue
-          updateAssignment(store, item.id, { flags: { ...(item.flags ?? {}), timedOut: false } })
-        }
-      }
       const reported = new Set(
         evidence.filter(message => message.meta?.kind === 'turn').map(message => message.authorId),
       )
       // 只补叫醒还没交回回合的交接；已经交回的成员不再收到第二次唤醒。
       const openDispatch = activeDispatch(store, roomId, stageIndex)
-        .filter(item => ['created', 'sent', 'working'].includes(item.status))
+        .filter(isOpenAssignment)
       const missing = openDispatch.filter(item => !reported.has(item.toMemberId))
       if (missing.length > 0) {
         // 重启后按“有没有产生副作用”决定续接方式：动过工具就只续接，不要再从头跑一遍。
@@ -107,13 +102,13 @@ export const createResume = ({
             }
             continue
           }
-          if (item.flags?.resumed === true) {
+          if (item.resumedAt != null) {
             // 零产出重启过一次还是没有产出：停下来交给人，不再无限重发。
-            transitionAssignment(store, item.id, 'failed', { resultText: '零产出重启后仍没有结果' })
+            closeAssignment(store, item.id, 'failed')
             systemNotice({ store, roomId, text: '这一步重启后仍然没有产出；待处理。' })
             continue
           }
-          updateAssignment(store, item.id, { flags: { ...(item.flags ?? {}), resumed: true } })
+          updateAssignment(store, item.id, { resumedAt: Date.now() })
           try {
             await sendToMember(item.toMemberId, prompt, {
               intent: item.reason === 'review' ? 'review' : 'handoff',
@@ -138,10 +133,12 @@ export const createResume = ({
       ])]
       const workers = (dispatch.workers ?? []).filter(worker => reported.has(worker) && !failed.includes(worker))
       if (workers.length === 0) {
-        for (const item of activeDispatch(store, roomId, stageIndex)) {
-          updateAssignment(store, item.id, { flags: { ...(item.flags ?? {}), stalled: true } })
-        }
-        systemNotice({ store, roomId, text: '上次没做完的这一步仍然没有产出；待处理。' })
+        systemNotice({
+          store,
+          roomId,
+          text: '上次没做完的这一步仍然没有产出；待处理。',
+          meta: { stall: { stage: stageIndex } },
+        })
         emit?.('room', store.readRoom(roomId))
         return
       }

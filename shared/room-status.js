@@ -1,4 +1,4 @@
-import { AUTO_CHECK_STATUS, CHAT_PHASE, CHAT_STATUS, OPEN_ROUND_STATUSES, PAUSE_REASON, PLANNER_DECISION_KIND, ROOM_STATE, ROOM_STATUS, ROUND_STATUS, STAGE_STATUS } from './states.js'
+import { CHAT_PHASE, CHAT_STATUS, OPEN_ROUND_STATUSES, PAUSE_REASON, PLANNER_DECISION_KIND, ROOM_STATE, ROOM_STATUS, ROUND_STATUS, STAGE_STATUS } from './states.js'
 
 // 房间状态和轮次状态是两层事实；界面不再用一个 complete 同时表示两者。
 export const roomStatusOf = room => {
@@ -17,14 +17,22 @@ export const inputLocked = room => {
 }
 
 // “这一轮是不是在跑”只有一处判断：停止键、岛的动画、行内状态都读它。
-// 严格按“有回合真的在动”算：基座执行工具时可能不报 working，未结束的交接同样算在跑；
-// 房间已经暂停/停止就不算，哪怕上一拍的信号还没清干净。
+// 工作室读 workState：有人真在跑，或者一件派出去的活还在等；卡住、等人、丢掉的派工都不算在动。
+// 聊天室读自己的轮次阶段。房间已经暂停/停止就不算，哪怕上一拍的信号还没清干净。
 export const roomBusy = room => {
   if (roomStatusOf(room) !== ROOM_STATUS.active) return false
-  if (room?.working === true) return true
+  if (room?.roomType === 'studio' && room?.workState !== undefined && room?.workState !== null) {
+    const phase = room.workState.phase
+    const waiting = room.workState.waitingOn?.kind
+    if (phase === 'acting') return true
+    if (phase === 'waiting' && (waiting === 'worker' || (waiting === 'verifier' && room.workState.waitingOn?.reason === 'review-requested'))) return true
+    return (Array.isArray(room?.turnQueue) ? room.turnQueue : []).some(item => item?.state === 'queued')
+  }
   if (Array.isArray(room?.busyMembers) && room.busyMembers.length > 0) return true
   if ((Array.isArray(room?.turnQueue) ? room.turnQueue : []).some(item => item?.state === 'queued')) return true
-  if ((Array.isArray(room?.assignments) ? room.assignments : []).some(item => item?.status === 'sent' || item?.status === 'working')) return true
+  if ((Array.isArray(room?.assignments) ? room.assignments : []).some(item => (
+    item?.sentAt != null && item?.submittedAt == null && item?.closedAt == null
+  ))) return true
   return ['selecting', 'running', 'summarizing', 'thinking'].includes(chatStatusOf(room))
 }
 
@@ -59,7 +67,6 @@ export const stageStatusOf = (room, index) => {
   if (room?.mergeConflict?.stage === index) return STAGE_STATUS.blocked
   if (room?.blocked?.stage === index) return STAGE_STATUS.blocked
   if (typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '') return STAGE_STATUS.waiting
-  if (room?.autoCheck?.stage === index && [AUTO_CHECK_STATUS.blocked, AUTO_CHECK_STATUS['limit-reached']].includes(room.autoCheck.status)) return STAGE_STATUS.waiting
   if (room?.lastPlannerDecision?.stage === index && room.lastPlannerDecision.kind === PLANNER_DECISION_KIND.human) return STAGE_STATUS.waiting
   return STAGE_STATUS.active
 }

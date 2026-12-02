@@ -1,0 +1,9 @@
+anthropics/sandbox-runtime — Apache License, Version 2.0
+https://github.com/anthropics/sandbox-runtime
+
+The macOS Seatbelt rule set in `base-rs/src/sandbox/seatbelt.rs` (explicit
+Mach service list, IPC, IOKit classes, AF_SYSTEM system socket, explicit
+sysctl-read list, device ioctl rules) was derived from this project's
+macOS profile. No source code is bundled; only rule strings are adapted.
+The Apache License, Version 2.0 text in `OpenMausBot-LICENSE.txt` covers
+this notice.

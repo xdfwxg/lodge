@@ -99,7 +99,7 @@ test('a room policy reaches every member and is saved', async () => {
       roleKind: 'planner',
       station: '拆解',
       permissions: { read: true },
-      body: { ref: 'bot-lead', engine: 'pi', model: 'm', spec: { prompt: '你是规划师', mcp: [] } },
+      body: { ref: 'bot-lead', engine: 'pi', model: 'm', capabilities: { scope: 'exact' }, spec: { prompt: '你是规划师', mcp: [] } },
     }],
   })
   const result = await ctx.actions.permissions({
@@ -124,7 +124,7 @@ test('model-only is refused when the base cannot enforce it', async () => {
       roleKind: 'planner',
       station: '拆解',
       permissions: { read: true },
-      body: { ref: 'bot-lead', engine: 'pi', model: 'm', spec: { prompt: '你是规划师', mcp: [] } },
+      body: { ref: 'bot-lead', engine: 'pi', model: 'm', capabilities: { scope: 'exact' }, spec: { prompt: '你是规划师', mcp: [] } },
     }],
   }, { health: async () => ({ ok: true, networkModes: ['proxy', 'none'] }) })
   const result = await ctx.actions.permissions({
@@ -144,7 +144,14 @@ const memberOf = engine => ({
   roleKind: 'planner',
   station: '拆解',
   permissions: { read: true },
-  body: { ref: 'bot-lead', engine, model: 'm', spec: { prompt: '你是规划师', mcp: [] } },
+  body: {
+    ref: 'bot-lead',
+    engine,
+    model: 'm',
+    // 基座声明的工具面粒度：pi exact，其余 coarse。
+    capabilities: { scope: engine === 'pi' ? 'exact' : 'coarse' },
+    spec: { prompt: '你是规划师', mcp: [] },
+  },
 })
 
 test('an engine that cannot scope tools keeps asking even when the room says direct', async () => {
@@ -186,7 +193,7 @@ test('a member that cannot be patched leaves the old policy in place', async () 
       roleKind: 'planner',
       station: '拆解',
       permissions: { read: true },
-      body: { ref: 'bot-lead', engine: 'pi', model: 'm', spec: { prompt: '你是规划师', mcp: [] } },
+      body: { ref: 'bot-lead', engine: 'pi', model: 'm', capabilities: { scope: 'exact' }, spec: { prompt: '你是规划师', mcp: [] } },
     }],
   }, { patchMemberBot: async () => { throw new Error('基座没应答') } })
   const result = await ctx.actions.permissions({
@@ -200,8 +207,8 @@ test('a member that cannot be patched leaves the old policy in place', async () 
 
 test('a partial patch rolls the patched members back', async () => {
   const members = [
-    { ...memberOf('pi'), id: 'a', name: '甲', body: { ref: 'bot-a', engine: 'pi', model: 'm', spec: { prompt: 'a', mcp: [] } } },
-    { ...memberOf('pi'), id: 'b', name: '乙', body: { ref: 'bot-b', engine: 'pi', model: 'm', spec: { prompt: 'b', mcp: [] } } },
+    { ...memberOf('pi'), id: 'a', name: '甲', body: { ref: 'bot-a', engine: 'pi', model: 'm', capabilities: { scope: 'exact' }, spec: { prompt: 'a', mcp: [] } } },
+    { ...memberOf('pi'), id: 'b', name: '乙', body: { ref: 'bot-b', engine: 'pi', model: 'm', capabilities: { scope: 'exact' }, spec: { prompt: 'b', mcp: [] } } },
   ]
   const seen = []
   const ctx = setup({

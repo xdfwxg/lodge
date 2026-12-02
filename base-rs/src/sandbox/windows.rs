@@ -88,11 +88,16 @@ struct Rule {
 }
 
 /// 一个回合的参数包：真正的命令和参数太长，塞不进沙箱启动器的命令行。
+/// `writable` 是这一回合授予过写权限的路径，回合结束要按这张表收回。
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Package {
     program: String,
     args: Vec<String>,
     cwd: String,
+    #[serde(default)]
+    user: String,
+    #[serde(default)]
+    writable: Vec<String>,
 }
 
 /// `/api/health` 的 box 字段：装好了才算 on；装了一半、或显式要求沙箱时也报 on，
@@ -163,11 +168,14 @@ pub fn apply(boundary: &Boundary, engine_binary: Option<&Path>, command: Command
         // 祖先只给 traverse；失败不致命（权限可能本来就有），真挡路时下面的授权会报错。
         let _ = grant(&path, &boundary.user, "(X)");
     }
+    // 回合结束要收回的写授权：只记录真正授过的路径，别把没建的目录写进清理表。
+    let mut writable_grants: Vec<String> = Vec::new();
     for path in &boundary.writable {
         if !path.exists() {
             continue;
         }
         grant(path, &boundary.user, "(OI)(CI)M")?;
+        writable_grants.push(path.to_string_lossy().to_string());
     }
     // 引擎常常装在当前用户的目录里（%APPDATA%\npm 之类），专用账户默认读不到；
     // 只给引擎入口的读执行，不给整个用户目录的写。
@@ -186,7 +194,10 @@ pub fn apply(boundary: &Boundary, engine_binary: Option<&Path>, command: Command
     }
     for dir in [&home, &temp] {
         grant(dir, &boundary.user, "(OI)(CI)M")?;
+        writable_grants.push(dir.to_string_lossy().to_string());
     }
+    writable_grants.sort();
+    writable_grants.dedup();
 
     let package = Package {
         program: command.as_std().get_program().to_string_lossy().to_string(),
@@ -201,6 +212,8 @@ pub fn apply(boundary: &Boundary, engine_binary: Option<&Path>, command: Command
             .unwrap_or(boundary.work.as_path())
             .to_string_lossy()
             .to_string(),
+        user: boundary.user.clone(),
+        writable: writable_grants,
     };
     let package_path = boundary.scratch.join("exec.json");
     std::fs::write(&package_path, serde_json::to_vec(&package).map_err(|error| error.to_string())?)
@@ -282,6 +295,14 @@ fn flag_value(args: &[String], name: &str) -> Option<String> {
 }
 
 fn launch_bootstrap(user: &str, package: &Path) -> Result<i32, String> {
+    // 授权在 apply() 里已经加上了；从这里开始，无论成功、失败还是提前返回，都要收回。
+    // helper 被外部杀掉时 Drop 不一定跑得到，基座的 revoke_turn 是第二道。
+    let writable = std::fs::read(package)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Package>(&bytes).ok())
+        .map(|package| package.writable)
+        .unwrap_or_default();
+    let _revoke = RevokeOnDrop { user: user.to_string(), paths: writable };
     let password = read_secret()?;
     let password: Vec<u16> = password.encode_utf16().chain(std::iter::once(0)).collect();
     let user_wide: Vec<u16> = user.encode_utf16().chain(std::iter::once(0)).collect();
@@ -697,6 +718,48 @@ fn grant(path: &Path, user: &str, rights: &str) -> Result<(), String> {
     let value = format!("{user}:{rights}");
     run("icacls", &[path.to_string_lossy().as_ref(), "/grant", &value, "/C", "/Q"])
         .map_err(|error| format!("授权 {} 给 {user} 失败：{error}", path.display()))
+}
+
+/// 回合结束收回写授权：只撤这一回合显式授予的写 ACE。
+/// 引擎目录和祖先目录上的读/执行是跨回合共享的只读授权，不在这里动。
+fn revoke_grants(user: &str, paths: &[String]) {
+    if user.is_empty() {
+        return;
+    }
+    for path in paths {
+        let _ = run("icacls", &[path.as_str(), "/remove:g", user, "/C", "/Q"]);
+    }
+}
+
+struct RevokeOnDrop {
+    user: String,
+    paths: Vec<String>,
+}
+
+impl Drop for RevokeOnDrop {
+    fn drop(&mut self) {
+        revoke_grants(&self.user, &self.paths);
+    }
+}
+
+/// 基座的第二道：helper 被外部停掉时 Drop 不一定跑得到，按这一回合的参数包收回写授权。
+pub fn revoke_turn(scratch: &Path) {
+    let path = scratch.join("exec.json");
+    let Ok(bytes) = std::fs::read(&path) else {
+        return;
+    };
+    let Ok(package) = serde_json::from_slice::<Package>(&bytes) else {
+        return;
+    };
+    if package.writable.is_empty() {
+        return;
+    }
+    let user = if package.user.is_empty() {
+        super::win_plan::user_name()
+    } else {
+        package.user
+    };
+    revoke_grants(&user, &package.writable);
 }
 
 // ---- WFP ----

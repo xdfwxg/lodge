@@ -26,9 +26,6 @@ export const createRoomRefresher = ({ store, engine, emit }) => {
         const updated = store.updateRoom(entry.roomId, current => {
           const toMember = ref => (typeof ref === 'string' ? memberForRef(current, ref) ?? ref : ref)
           const toMembers = map => Object.fromEntries(Object.entries(map ?? {}).map(([ref, value]) => [toMember(ref), value]))
-          const sameBusy = Array.isArray(current.busyMembers) &&
-            current.busyMembers.length === busyMembers.length &&
-            current.busyMembers.every((memberId, index) => memberId === busyMembers[index])
           current.busyMembers = busyMembers
           // 成员运行态归共享投影：谁在跑、谁在等，两套房型拿到同一份数据。
           const activity = memberActivityOf(chatBase, toMember)
@@ -37,13 +34,6 @@ export const createRoomRefresher = ({ store, engine, emit }) => {
           current.heldMembers = memberSet.size === 0
             ? activity.heldMembers
             : activity.heldMembers.filter(memberId => memberSet.has(memberId))
-          current.heldMessages = memberSet.size === 0
-            ? activity.heldMessages
-            : Object.fromEntries(Object.entries(activity.heldMessages).filter(([memberId]) => memberSet.has(memberId)))
-          // 状态行的计时锚点：同一批成员连续工作时不清零。
-          current.busySince = busyMembers.length === 0
-            ? null
-            : sameBusy ? (current.busySince ?? now) : now
           Object.assign(current, roomPresentationOfRoom(current)?.refresh(chatBase, toMember, toMembers) ?? {})
           return { events: [] }
         })

@@ -124,10 +124,8 @@ test('the platform-run contract checks and their failure output reach the verifi
   assert.match(prompt, /test -f a · 跑绿了 · 退出码 0 · 改动前也绿/)
   assert.match(prompt, /node survived\.mjs · 跑绿了 · 退出码 0 · 把实现退回后仍绿/)
   assert.match(prompt, /node killed\.mjs · 跑绿了 · 退出码 0 · 把实现退回后会红/)
-  // 契约自己那份证明：对上了、没对上、跑不起来，三种都如实交给验收员。
-  assert.match(prompt, /契约例子没对上 1\/1 条（期望 ab1c中，实际 a-b-1-c中）/)
-  assert.match(prompt, /契约例子跑不起来/)
-  assert.match(prompt, /任何一条没跑绿、或契约例子没对上，判通过会被平台直接改判退回/)
+  // 规划师的期望不再由平台执行：prompt 只把执行官的检查事实交给验收员。
+  assert.match(prompt, /任何一条没跑绿，判通过会被平台直接改判退回/)
 })
 
 test('a human decision is shared with the verifier, even in a blind review', () => {

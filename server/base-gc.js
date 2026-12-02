@@ -1,5 +1,6 @@
 import { homedir } from 'node:os'
 import { dirname, parse, resolve } from 'node:path'
+import { isWithin } from './crew/workspace/paths.js'
 
 // 基座是跨 Lodge 数据集常驻的；清掉 .data 后旧房间的 bot/群不会自己消失。
 // 这里只回收能确认属于 Lodge 旧房间、且当前房间记录没有引用的资源。
@@ -15,9 +16,9 @@ const isLodgeBot = bot => {
   return LODGE_STATIONS.has(bot?.description) || name.startsWith('LodgeHost')
 }
 
+// 路径包含只有一份规则（workspace/paths.js）；基座资源回收也读同一份。
 const underRoot = (path, roots) => (
-  typeof path === 'string' && path !== '' &&
-  roots.some(root => path === root || path.startsWith(`${root}/`))
+  typeof path === 'string' && path !== '' && roots.some(root => isWithin(root, path))
 )
 
 const isLodgeGroup = (group, roots) => (

@@ -3,7 +3,8 @@ import { evidenceView } from '../../../evidence.js'
 // 工作室的状态守卫：状态是事实的投影，写入前对照事实和结构。
 // 现在是影子模式（只记诊断，不拦）；影子一段都干净后，再把 strict 打开。
 
-import { APPROVAL_STATE, ROOM_STATE, ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
+import { ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
+import { workStateOf } from '../../../work-state.js'
 
 // stopped 不算终态：停下的一轮可以接回来，进行中的阶段就是接回来的位置。
 // 把它当终态会让「停下 → 继续」这条正常路在影子里报一条假告警。
@@ -14,26 +15,11 @@ const TERMINAL = new Set([
   ROUND_STATUS.superseded,
 ])
 
-const OPEN_ASSIGNMENT = new Set(['created', 'sent', 'working', 'reported'])
-
-// 卡住：交付阶段在做，可没有任何在跑或等人的东西。这类状态不会自己写库，
-// 只能靠定期审计发现；它不改变规则，只回答“是不是没人管了”。
-export const stuckDeliverableStage = (room, { now = Date.now(), idleMs = 120_000 } = {}) => {
-  if (room?.roomType !== 'studio' || room?.state !== ROOM_STATE.active) return null
-  const stages = Array.isArray(room?.stages) ? room.stages : []
-  const index = stages.findIndex(stage => stage?.kind === 'deliverable' && stage?.state === STAGE_STATE.active)
-  if (index < 0) return null
-  if (room.blocked?.stage === index) return null
-  if (room.mergeConflict?.stage === index) return null
-  if (room.pendingSignoff?.stage === index) return null
-  if (room.pendingDecision?.status === 'open') return null
-  const pendingApproval = (room.approvals ?? []).some(item => item?.state === APPROVAL_STATE.pending)
-  if (pendingApproval) return null
-  const open = (room.assignments ?? []).some(item => item?.stageIndex === index && OPEN_ASSIGNMENT.has(item?.status))
-  if (open) return null
-  const last = Number(room.lastProgressAt ?? room.workRound?.updatedAt ?? 0)
-  if (last > 0 && now - last < idleMs) return null
-  return index
+// 卡住只有一个答案：work-state 的投影。这里只把“可交付阶段”这一层过滤出来。
+export const stuckDeliverableStage = (room, { now = Date.now(), idleMs = 120_000, messages = [] } = {}) => {
+  const state = workStateOf({ room, assignments: room?.assignments, messages, now, idleMs })
+  if (state.stuck !== true || state.stage === null) return null
+  return room?.stages?.[state.stage]?.kind === 'deliverable' ? state.stage : null
 }
 
 // 结构不变量：任何写者、任何入口写进来的房间都必须满足。

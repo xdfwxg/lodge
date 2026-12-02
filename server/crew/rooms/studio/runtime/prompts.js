@@ -86,6 +86,7 @@ export const studioWorkerPrompt = ({
     ...(packageClauses.length === 0
       ? []
       : [`你这个包负责的契约要求：${packageClauses.map(id => `[${sanitizeUntrusted(id, 40)}]`).join('、')}。这些要求由验收员逐条核，你只需要把东西做出来、并给出能重跑的检查。`]),
+    '动手前先调用 lodge_gate_claim_task 认领这一步：next 写你打算做的下一步，files 写打算改的文件（只能在派的包里）；没有认领，submit_work 会被拒。',
     `交付时写 \`${proofFile}\`：\`{"entry":"一条能重跑的命令"}\`，需要的话再给 \`"steps":["另外几条命令"]\`。平台会在干净副本里原样执行；跑绿就算可重跑，跑红就不算。证明只说明交付能重跑，不负责对账契约要求。辅助脚本必须放进交付的仓库（例如 tools/），不要用 .lodge/、临时目录或工作区外的文件——干净副本里没有它们。`,
     preserve
       ? '这一步要保持原有行为：证明在改动前后都应该通过，不能为了让它变红而改坏旧行为。'
@@ -97,14 +98,18 @@ export const studioWorkerPrompt = ({
       : []),
     // 实现和测试一起犯错时测试会跟着绿：期望值只能来自目标原话，不能从自己的实现倒推。
     '先把目标或契约的每句话翻成具体的「输入 → 期望输出」，再把它们写成测试；测试写目标，不写实现。目标说“去掉/删除 X”，就是结果里不出现 X，也不要拿别的字符顶替；验收会按这句话亲手跑。',
+    // note 不只是“上轮做错了”：平台重派时的补充（比如上一回合被写边界停下、改了哪些文件）
+    // 也要原样交到这一回合，否则它只会照着同样的做法再撞一次。
     rework
       ? `${humanLabelOf()}说上一轮结果不对：${note === '' ? '没有补充说明，请重新对照目标。' : sanitizeUntrusted(note, 2000)}。先重读目标、done 和约束；如果目标理解有误，先在回复里指出并停止；否则按新要求重做。`
-      : '',
+      : note === ''
+        ? ''
+        : `平台补充：${sanitizeUntrusted(note, 2000)}`,
     workPackage === null
       ? ''
       : Array.isArray(workPackage)
-        ? `你的工作包：${workPackage.map(item => `${item.title}（${(item.files ?? []).join('、') || '未指定文件'}；clauseIds：${(item.clauseIds ?? []).join('、') || '未指定'}）`).join('；')}。按顺序做完，只改这些文件。`
-        : `你的工作包：${workPackage.title}；只改 ${(workPackage.files ?? []).join('、') || '这一步需要的文件'}；负责的 clauseIds：${(workPackage.clauseIds ?? []).join('、') || '未指定'}。`,
+        ? `你的工作包：${workPackage.map(item => `${item.title}（${(item.files ?? []).join('、') || '未指定文件'}；clauseIds：${(item.clauseIds ?? []).join('、') || '未指定'}）`).join('；')}。按顺序做完，只改这些文件；包外还要动的，先调用 lodge_gate_request_scope 申请，不要直接改。`
+        : `你的工作包：${workPackage.title}；只改 ${(workPackage.files ?? []).join('、') || '这一步需要的文件'}；负责的 clauseIds：${(workPackage.clauseIds ?? []).join('、') || '未指定'}。包外还要动的，先调用 lodge_gate_request_scope 申请，不要直接改。`,
     ...stageGuidance({ readOnly }),
     buildMemberHandoff({ room, messages, memberId }),
     workspace.parallel === true

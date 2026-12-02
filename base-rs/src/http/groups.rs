@@ -70,11 +70,12 @@ fn delete_locked(app: &App, id: &str) -> Result<(), ApiError> {
                 crate::turns::settle_forced(
                     &app.store,
                     &app.events,
+                    &app.turns,
                     &handle.thread_id,
                     &handle.bot_id,
                     &handle.turn_id,
                     crate::model::TurnOutcome::Stopped,
-                    "房间已删除",
+                    "群已删除",
                     &crate::model::TurnUsage::default(),
                 );
             }

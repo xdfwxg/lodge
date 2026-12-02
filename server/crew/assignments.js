@@ -1,16 +1,24 @@
 import * as log from './log.js'
 import { randomUUID } from 'node:crypto'
-import { ASSIGNMENT_STATUS, ASSIGNMENT_STATUSES, ASSIGNMENT_TERMINAL, ASSIGNMENT_TRANSITIONS } from '../../shared/states.js'
 
 // Assignment 是房间内的一次交接：谁把什么交给谁，交付证据是什么。
 // Member 是长期身份；Assignment 只引用 memberId 或子房 id，不复制成员属性。
 const WORK_REASONS = Object.freeze(['dispatch', 'rework', 'retry'])
 
-const canTransition = (from, to) => (
-  from === to || (ASSIGNMENT_TRANSITIONS[from] ?? []).includes(to)
-)
-
 export const isWorkAssignment = assignment => WORK_REASONS.includes(assignment?.reason)
+
+// 交接的阶段从事实推：没发/发了没交 → open；交了没判 → submitted；判了 → closed。
+export const assignmentPhaseOf = assignment => {
+  if (assignment?.closedAt) return 'closed'
+  if (assignment?.submittedAt) return 'submitted'
+  return 'open'
+}
+export const isOpenAssignment = assignment => assignmentPhaseOf(assignment) === 'open'
+export const isSubmittedAssignment = assignment => assignmentPhaseOf(assignment) === 'submitted'
+export const isClosedAssignment = assignment => assignmentPhaseOf(assignment) === 'closed'
+export const closeReasonOf = assignment => (
+  assignment?.closedAt ? (assignment.closeReason ?? 'failed') : null
+)
 
 const now = () => Date.now()
 
@@ -24,13 +32,6 @@ const assertTarget = ({ store, roomId, toMemberId, toRoomId }) => {
   }
 }
 
-const nextAttempt = (store, roomId, stageIndex, toMemberId) => {
-  if (typeof toMemberId !== 'string' || toMemberId === '') return 1
-  const prior = assignmentsForStage(store, roomId, stageIndex)
-    .filter(item => isWorkAssignment(item) && item.toMemberId === toMemberId)
-  return prior.reduce((max, item) => Math.max(max, Number(item.attempt) || 0), 0) + 1
-}
-
 export const createAssignment = ({
   store,
   roomId,
@@ -42,10 +43,8 @@ export const createAssignment = ({
   brief = {},
   parentAssignmentId = null,
   context = {},
-  status = ASSIGNMENT_STATUS.created,
   evidenceIds = [],
   id = null,
-  attempt = null,
 }) => {
   // 同一个 id 永远对应同一次交接：存在就返回原记录，不覆盖证据和结果。
   if (id !== null) {
@@ -65,23 +64,17 @@ export const createAssignment = ({
     toMemberId,
     toRoomId,
     reason,
-    attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : nextAttempt(store, roomId, stageIndex, toMemberId),
     brief,
-    status,
-    sendId: null,
-    messageId: null,
-    turnId: null,
     evidenceIds: Array.isArray(evidenceIds) ? evidenceIds : [],
-    verdictIds: [],
-    candidate: null,
-    resultText: '',
     parentAssignmentId,
     context,
     lease: null,
-    flags: {},
     createdAt: at,
     sentAt: null,
-    finishedAt: null,
+    submittedAt: null,
+    closedAt: null,
+    closeReason: null,
+    deliveryFailedAt: null,
     updatedAt: at,
   })
 }
@@ -94,24 +87,20 @@ export const activeDispatchAssignments = (store, roomId, stageIndex) => (
   assignmentsForStage(store, roomId, stageIndex).filter(isWorkAssignment)
 )
 
-export const assignmentForTurn = (store, roomId, stageIndex, memberId, turnId, startedAt = null) => {
+export const assignmentForTurn = (store, roomId, stageIndex, memberId, startedAt = null) => {
   const list = activeDispatchAssignments(store, roomId, stageIndex)
     .filter(item => item.toMemberId === memberId)
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
-  const matched = list.find(item => turnId !== undefined && item.turnId === turnId)
-  if (matched !== undefined) return matched
+  // 回合归属只看时间窗：回执和证据里已经有 turnId，交接不再记第二份。
   // 迟到回合按“开始时哪次交接在场”归因；拿不到开始时间才退回唯一一条未收口交接。
   if (Number.isFinite(startedAt)) {
     const active = list
       .filter(item => Number.isFinite(item.sentAt) && item.sentAt <= startedAt)
-      .filter(item => !Number.isFinite(item.finishedAt) || startedAt <= item.finishedAt)
+      .filter(item => !Number.isFinite(item.closedAt) || startedAt <= item.closedAt)
       .sort((a, b) => (b.sentAt ?? 0) - (a.sentAt ?? 0))
     if (active.length > 0) return active[0]
   }
-  const open = list.filter(item => (
-    [ASSIGNMENT_STATUS.sent, ASSIGNMENT_STATUS.working].includes(item.status) &&
-    (item.turnId === undefined || item.turnId === null)
-  ))
+  const open = list.filter(item => isOpenAssignment(item) && item.sentAt != null)
   return open.length === 1 ? open[0] : null
 }
 
@@ -123,48 +112,83 @@ export const latestDispatchAssignment = (store, roomId, stageIndex, memberId = n
     ?? null
 )
 
-export const updateAssignment = (store, id, patch) => {
-  // 状态只走 transitionAssignment；这个口子只改 flags、brief、context 之类的附带字段。
-  if (Object.prototype.hasOwnProperty.call(patch, 'status')) {
-    throw new Error('assignment status must go through transitionAssignment')
-  }
-  return store.updateAssignment(id, assignment => {
+export const updateAssignment = (store, id, patch) => (
+  store.updateAssignment(id, assignment => {
     Object.assign(assignment, patch)
     return true
   })
+)
+
+// 事实是真相：发送、交回、关闭各自只写一次；submittedAt 是“最近一次交回”，
+// 关闭后不再接受新事实。没有 status 字段。
+const applyFact = (assignment, fact = {}) => {
+  if (fact.sentAt !== undefined) {
+    if (assignment.closedAt) return false
+    if (!assignment.sentAt) assignment.sentAt = fact.sentAt
+  }
+  if (fact.deliveryFailedAt !== undefined) {
+    if (!assignment.deliveryFailedAt) assignment.deliveryFailedAt = fact.deliveryFailedAt
+  }
+  if (fact.submittedAt !== undefined) {
+    if (assignment.closedAt) return false
+    assignment.submittedAt = fact.submittedAt
+    assignment.lease = null
+  }
+  if (fact.closedAt !== undefined) {
+    if (assignment.closedAt) return assignment.closedAt === fact.closedAt
+    assignment.closedAt = fact.closedAt
+    assignment.closeReason = fact.closeReason ?? 'failed'
+    assignment.lease = null
+  }
+  return true
 }
 
-// 状态只从这里改：校验和写入在同一个事务里，非法跃迁返回 null。
-// 状态落库后补一条审计事件；事件写失败不回滚业务状态。
-export const transitionAssignment = (store, id, status, patch = {}) => {
-  if (!ASSIGNMENT_STATUSES.has(status)) return null
-  const from = typeof store.readAssignment === 'function' ? (store.readAssignment(id)?.status ?? null) : null
-  const updated = store.updateAssignment(id, assignment => {
-    if (!canTransition(assignment.status, status)) return false
-    // failed → sent 只属于“送达失败”的那一拍；工作失败不能借这个口子回到进行中。
-    if (assignment.status === ASSIGNMENT_STATUS.failed && status === ASSIGNMENT_STATUS.sent && assignment.deliveryFailed !== true) return false
-    Object.assign(assignment, patch, { status })
-    if (status === ASSIGNMENT_STATUS.sent && assignment.sentAt === null) assignment.sentAt = now()
-    if (status === ASSIGNMENT_STATUS.reported || ASSIGNMENT_TERMINAL.has(status)) assignment.lease = null
-    if (ASSIGNMENT_TERMINAL.has(status) && assignment.finishedAt === null) assignment.finishedAt = now()
-    return true
-  })
-  if (updated !== null && typeof store.appendEvent === 'function') {
-    try {
-      store.appendEvent(updated.roomId, `assignment.${status}`, {
-        assignmentId: id,
-        roundId: updated.workRoundId ?? null,
-        stage: updated.stageIndex ?? 0,
-        from,
-        to: status,
-        ...(updated.toMemberId === undefined ? {} : { memberId: updated.toMemberId }),
-        ...(updated.reason === undefined ? {} : { reason: updated.reason }),
-        ...(updated.turnId === undefined ? {} : { turnId: updated.turnId }),
-        ...(updated.messageId === undefined ? {} : { messageId: updated.messageId }),
-      })
-    } catch (error) {
-      log.warn(`[lodge] assignment event failed: ${error?.message ?? error}`)
-    }
+const factEventOf = fact => {
+  if (fact.closedAt !== undefined) return 'assignment.closed'
+  if (fact.submittedAt !== undefined) return 'assignment.submitted'
+  if (fact.sentAt !== undefined) return 'assignment.sent'
+  if (fact.deliveryFailedAt !== undefined) return 'assignment.delivery_failed'
+  return null
+}
+
+const emitAssignmentEvent = (store, updated, event, extra = {}) => {
+  if (updated === null || event === null || typeof store.appendEvent !== 'function') return
+  try {
+    store.appendEvent(updated.roomId, event, {
+      assignmentId: updated.id,
+      roundId: updated.workRoundId ?? null,
+      stage: updated.stageIndex ?? 0,
+      ...(updated.toMemberId === undefined ? {} : { memberId: updated.toMemberId }),
+      ...(updated.reason === undefined ? {} : { reason: updated.reason }),
+      ...extra,
+    })
+  } catch (error) {
+    log.warn(`[lodge] assignment event failed: ${error?.message ?? error}`)
   }
+}
+
+// 新写点只记事实；返回 null 表示这一笔与已有事实冲突。
+export const recordFact = (store, id, fact = {}, patch = {}) => {
+  if (Object.prototype.hasOwnProperty.call(patch, 'status')) {
+    throw new Error('assignment status must not be written directly')
+  }
+  const updated = store.updateAssignment(id, assignment => {
+    Object.assign(assignment, patch)
+    return applyFact(assignment, fact)
+  })
+  emitAssignmentEvent(store, updated, factEventOf(fact), {
+    ...(fact.closeReason === undefined ? {} : { closeReason: fact.closeReason }),
+  })
   return updated
 }
+
+// 写点的语义入口：发送、交回、关闭、送达失败各说各的事，不碰状态字符串。
+export const markSent = (store, id, patch = {}) => recordFact(store, id, { sentAt: patch.sentAt ?? now() }, patch)
+export const markSubmitted = (store, id, patch = {}) => recordFact(store, id, { submittedAt: now() }, patch)
+export const markDeliveryFailed = (store, id, patch = {}) => (
+  recordFact(store, id, { deliveryFailedAt: now() }, patch)
+)
+export const closeAssignment = (store, id, closeReason, patch = {}) => (
+  recordFact(store, id, { closedAt: now(), closeReason }, patch)
+)
+

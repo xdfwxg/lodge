@@ -66,7 +66,7 @@ try {
   console.error('STEP launch')
   const startup = await launch()
   add('冷启动到 /api/health', `${startup} ms`)
-  const created = await client.createBot({ name: '成绩单成员', modelSelection: { instanceId: 'pi', model: '' }, settings: { soul: '你是执行官' } })
+  const created = await client.createBot({ name: '成绩单成员', engine: 'pi', settings: { soul: '你是执行官' } })
   const bot = created.bot
   const group = await client.createGroup({ name: '成绩单', memberIds: [bot.id] })
   const threadId = group.group.threadId ?? bot.threadId

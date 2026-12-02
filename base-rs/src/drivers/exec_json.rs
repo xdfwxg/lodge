@@ -179,7 +179,9 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
         }
     }
     // 边界落到命令上：代理环境、平台包装。落不下来就不跑，不静默降级。
-    let mut command = match sandbox.apply(command) {
+    // 回合标记必须在打包请求之前落进 env：助手读的是命令上的那一份。
+    crate::sandbox::tag_turn(&mut command, &ctx.turn_id);
+    let mut command = match sandbox.apply(command, Some(ctx.turn_id.as_str())) {
         Ok(command) => command,
         Err(reason) => {
             settle_turn(
@@ -193,6 +195,7 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
             return;
         }
     };
+    // 回合标记：脱离进程树的子孙也认得出是谁的，收尾时一个不留。
     // 沙箱包装层默认把 stdin 接成管道；一次性 CLI 会等 stdin 的 EOF 才开跑。
     command.stdin(Stdio::null());
     #[cfg(windows)]
@@ -212,28 +215,50 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
             return;
         }
     };
-    if let Some(pid) = child.id() {
-        ctx.cancel.set_pid(pid);
-        if ctx.cancel.is_cancelled() {
-            ctx.cancel.cancel();
+    // 进程树看门人：数进程、采内存、读磁盘余量，超限整组停掉；理由进回执。
+    let process_limit = ctx.sandbox.as_ref().map(|sandbox| sandbox.processes()).unwrap_or(128);
+    let memory_limit = crate::sandbox::turn_memory_limit();
+    let disk_limit = crate::sandbox::turn_disk_limit();
+    let watch = {
+        #[cfg(unix)]
+        {
+            match child.id() {
+                Some(pid) => {
+                    ctx.cancel.set_pid(pid);
+                    if ctx.cancel.is_cancelled() {
+                        ctx.cancel.cancel();
+                    }
+                    super::watch_tree(
+                        pid,
+                        super::WatchLimits {
+                            processes: process_limit,
+                            memory: memory_limit,
+                            disk: disk_limit,
+                        },
+                        ctx.sandbox.as_ref().map(|sandbox| sandbox.scratch().to_path_buf()),
+                        ctx.sandbox.as_ref().map(|sandbox| sandbox.work().to_path_buf()),
+                        ctx.cancel.clone(),
+                    )
+                }
+                None => super::WatchFlags::idle(),
+            }
         }
-    }
+        #[cfg(not(unix))]
+        {
+            super::WatchFlags::idle()
+        }
+    };
 
     let stderr_tail = Arc::new(std::sync::Mutex::new(String::new()));
     if let Some(stderr) = child.stderr.take() {
-        let tail = stderr_tail.clone();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if let Ok(mut text) = tail.lock() {
-                    text.push_str(&line);
-                    text.push('\n');
-                    if text.len() > 8_000 {
-                        *text = crate::text::tail_bytes(&text, 8_000).to_string();
-                    }
-                }
-            }
-        });
+        super::spawn_stderr_reader(
+            stderr,
+            stderr_tail.clone(),
+            app.clone(),
+            ctx.thread_id.clone(),
+            ctx.bot_id.clone(),
+            ctx.turn_id.clone(),
+        );
     }
 
     let Some(stdout) = child.stdout.take() else {
@@ -249,10 +274,10 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     };
     match profile.dialect {
         Dialect::CodexExecJson => {
-            read_codex_stream(app, ctx, profile, stdout, stderr_tail).await;
+            read_codex_stream(app, ctx, profile, stdout, stderr_tail, watch.processes.clone(), watch.memory.clone(), watch.disk.clone(), watch.limit.clone()).await;
         }
         Dialect::ClaudeStreamJson => {
-            read_claude_stream(app, ctx, profile, stdout, stderr_tail, watermark, session.is_some()).await;
+            read_claude_stream(app, ctx, profile, stdout, stderr_tail, watermark, session.is_some(), watch.processes.clone(), watch.memory.clone(), watch.disk.clone(), watch.limit.clone()).await;
         }
         Dialect::PlainText => {
             read_plain_text(app, ctx, profile, stdout).await;
@@ -337,7 +362,7 @@ fn prompt_text(profile: &Profile, system: &str, context: &str, turn: &str) -> St
         prompt.push('\n');
     }
     if !context.is_empty() {
-        prompt.push_str("【房间最近的对话】\n");
+        prompt.push_str("【上下文】\n");
         prompt.push_str(context);
         prompt.push_str("\n\n");
     }
@@ -594,12 +619,38 @@ async fn read_plain_text(
     settle_turn(app, ctx, profile, TurnOutcome::Completed, text.trim_end(), &TurnUsage::default());
 }
 
+/// 看门狗停了这一回合：只回答“保险丝断没断”，事实随 digest 走，句子由产品写。
+fn limit_reached(
+    over: &Arc<std::sync::atomic::AtomicBool>,
+    over_mem: &Arc<std::sync::atomic::AtomicBool>,
+    over_disk: &Arc<std::sync::atomic::AtomicBool>,
+) -> bool {
+    use std::sync::atomic::Ordering;
+    over.load(Ordering::Relaxed) || over_mem.load(Ordering::Relaxed) || over_disk.load(Ordering::Relaxed)
+}
+
+/// 把保险丝事实交给回执；取走一次就清掉。
+fn note_limit(app: &App, ctx: &DriverContext, limit: &Arc<std::sync::Mutex<Option<serde_json::Value>>>) {
+    if let Some(facts) = limit.lock().ok().and_then(|mut slot| slot.take()) {
+        app.turns.note_limit(&ctx.turn_id, facts);
+    }
+}
+
+/// 连续三次“等待网络”且一次工具都没用，才算起不来；偶发一次重连不打断。
+fn network_wait_is_fatal(count: u32, tool_calls: u64, elapsed: std::time::Duration) -> bool {
+    count >= 3 && tool_calls == 0 && elapsed <= std::time::Duration::from_secs(60)
+}
+
 async fn read_codex_stream(
     app: &App,
     ctx: &DriverContext,
     profile: &Profile,
     stdout: tokio::process::ChildStdout,
     stderr_tail: Arc<std::sync::Mutex<String>>,
+    over: Arc<std::sync::atomic::AtomicBool>,
+    over_mem: Arc<std::sync::atomic::AtomicBool>,
+    over_disk: Arc<std::sync::atomic::AtomicBool>,
+    limit: Arc<std::sync::Mutex<Option<serde_json::Value>>>,
 ) {
     let mut lines = BufReader::new(stdout).lines();
     let mut text = String::new();
@@ -609,13 +660,20 @@ async fn read_codex_stream(
     let mut tool_items: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut usage = TurnUsage::default();
     let mut clock = TurnClock::start(&ctx.budget);
+    // 引擎连不上网络时会一直重连；等空闲窗口会白等两分钟。连续几次、一次工具都没动，
+    // 就按“这一回合起不来”收口，并如实说原因（真房：出口代理被拒/TLS 不可用）。
+    let mut network_waits: Option<(u32, std::time::Instant)> = None;
 
     loop {
         if ctx.cancel.is_cancelled() {
             return;
         }
         let line = match tokio::time::timeout_at(clock.wait_until(), lines.next_line()).await {
-            Ok(Ok(Some(line))) => line,
+            Ok(Ok(Some(line))) => {
+                // 原始行进回执尾部（脱敏在基座一处做）：引擎挂住时能看到它最后在说什么。
+                app.turns.note_output(&ctx.turn_id, "stdout", &line);
+                line
+            }
             Ok(Ok(None)) => break,
             Ok(Err(error)) => {
                 let reason = format!("{} 输出中断：{error}", profile.display);
@@ -716,6 +774,23 @@ async fn read_codex_stream(
                     if !message.trim().is_empty() {
                         last_error = message.chars().take(300).collect();
                     }
+                    if message.contains("waiting for network") || message.contains("Reconnecting") {
+                        let now = std::time::Instant::now();
+                        let (count, since) = network_waits.unwrap_or((0, now));
+                        let count = count + 1;
+                        network_waits = Some((count, since));
+                        if network_wait_is_fatal(count, tool_calls, now.duration_since(since)) {
+                            settle_turn(
+                                app,
+                                ctx,
+                                profile,
+                                TurnOutcome::Failed,
+                                "引擎连不上网络：它一直在重连（出口代理或 TLS 没有就绪）；这一回合先停下，检查这台机器的边界后再试。",
+                                &TurnUsage::default(),
+                            );
+                            return;
+                        }
+                    }
                 }
             }
             _ => {}
@@ -723,6 +798,11 @@ async fn read_codex_stream(
     }
 
     if ctx.cancel.is_cancelled() {
+        return;
+    }
+    if limit_reached(&over, &over_mem, &over_disk) {
+        note_limit(app, ctx, &limit);
+        settle_turn(app, ctx, profile, TurnOutcome::Stopped, "", &TurnUsage::default());
         return;
     }
     let reason = if !last_error.is_empty() {
@@ -743,6 +823,10 @@ async fn read_claude_stream(
     stderr_tail: Arc<std::sync::Mutex<String>>,
     watermark: Option<String>,
     resumed: bool,
+    over: Arc<std::sync::atomic::AtomicBool>,
+    over_mem: Arc<std::sync::atomic::AtomicBool>,
+    over_disk: Arc<std::sync::atomic::AtomicBool>,
+    limit: Arc<std::sync::Mutex<Option<serde_json::Value>>>,
 ) {
     let mut lines = BufReader::new(stdout).lines();
     let mut text = String::new();
@@ -758,7 +842,11 @@ async fn read_claude_stream(
             return;
         }
         let line = match tokio::time::timeout_at(clock.wait_until(), lines.next_line()).await {
-            Ok(Ok(Some(line))) => line,
+            Ok(Ok(Some(line))) => {
+                // 原始行进回执尾部（脱敏在基座一处做）：引擎挂住时能看到它最后在说什么。
+                app.turns.note_output(&ctx.turn_id, "stdout", &line);
+                line
+            }
             Ok(Ok(None)) => break,
             Ok(Err(error)) => {
                 let reason = format!("{} 输出中断：{error}", profile.id);
@@ -882,6 +970,11 @@ async fn read_claude_stream(
     }
 
     if ctx.cancel.is_cancelled() {
+        return;
+    }
+    if limit_reached(&over, &over_mem, &over_disk) {
+        note_limit(app, ctx, &limit);
+        settle_turn(app, ctx, profile, TurnOutcome::Stopped, "", &TurnUsage::default());
         return;
     }
     let reason = stderr_reason(&stderr_tail, &format!("{} 没有给出终态就退出了", profile.id));
@@ -1114,6 +1207,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repeated_network_waits_without_a_single_tool_call_are_fatal() {
+        use std::time::Duration;
+        assert!(!network_wait_is_fatal(1, 0, Duration::from_secs(1)));
+        assert!(!network_wait_is_fatal(3, 1, Duration::from_secs(1)), "已经在动就不算起不来");
+        assert!(network_wait_is_fatal(3, 0, Duration::from_secs(10)));
+        assert!(!network_wait_is_fatal(3, 0, Duration::from_secs(120)), "慢慢重连不算");
+    }
+
+    #[test]
     fn a_tool_item_is_recognised_by_its_type() {
         let mcp = serde_json::json!({
             "id": "item_1",
@@ -1140,7 +1242,7 @@ mod tests {
     }
 
     #[test]
-    fn room_mcp_servers_become_codex_config_overrides() {
+    fn group_mcp_servers_become_codex_config_overrides() {
         let text = r#"{"mcpServers":{"probe":{"command":"node","args":["server.mjs"],"env":{"ID":"r-1"}},"odd.name":{"command":"x","args":[]}}}"#;
         let settings = codex_mcp_settings(text);
         assert!(settings.contains(&"mcp_servers.probe.command=\"node\"".to_string()));

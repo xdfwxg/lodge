@@ -4,6 +4,7 @@ import { ChevronDownIcon } from './goal-island/glyphs.js'
 import { checkEngines, chooseDirectory as pickProjectDirectory } from './system.js'
 import { useEngineLogin } from './engine-login.js'
 import { engineBlockReason, engineReadiness } from '../../shared/engine-readiness.js'
+import { DEFAULT_TRUST_LEVEL } from '../../shared/trust-level.js'
 import { seedGoalText } from './room-seeds.js'
 import { roomNameFromGoal } from './room/name-from-goal.js'
 import { gateCardState, HandoffBriefReview } from './room/handoff-brief-review.js'
@@ -44,6 +45,8 @@ function NewRoomDialog({
   const [nameDraft, setNameDraft] = useState('')
   const [repoPath, setRepoPath] = useState('')
   const [desktop, setDesktop] = useState(false)
+  // 开房的边界只问一次：权限等级决定这一轮的策略。
+  const [trust, setTrust] = useState(DEFAULT_TRUST_LEVEL)
   const [handoffBrief, setHandoffBrief] = useState(null)
   const [handoffBriefReviewed, setHandoffBriefReviewed] = useState(false)
   const [receipt, setReceipt] = useState(null)
@@ -94,6 +97,7 @@ function NewRoomDialog({
     setHandoffBriefReviewed(false)
     setReceipt(null)
     setDesktop(false)
+    setTrust(DEFAULT_TRUST_LEVEL)
   }, [open])
 
   useEffect(() => {
@@ -208,6 +212,7 @@ function NewRoomDialog({
         name: roomTitle,
         repoPath: desktop ? '' : repoPath.trim(),
         ...(desktop ? { workspaceProvider: 'desktop' } : {}),
+        trust,
         handoffBrief,
         handoffBriefReviewed,
         sourceRoomId: seed?.sourceRoomId,
@@ -228,6 +233,8 @@ function NewRoomDialog({
   // 建房页只提供登录和模型状态；成员、人数和发言上限都由房间自己决定。
   const setupProps = {
     engines,
+    trust,
+    onTrust: setTrust,
     onRefresh,
     loginBusyId,
     loginNote,

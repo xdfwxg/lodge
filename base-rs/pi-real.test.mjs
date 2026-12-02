@@ -45,11 +45,11 @@ try {
   const pi = (await client.probeInstances(['pi'])).instances.find(instance => instance.instanceId === 'pi')
   assert.ok(pi, 'pi is discovered')
   assert.equal(pi.snapshot.state, 'available', 'pi is available')
-  console.log(`pi real: ${pi.version ?? 'version unknown'} ${pi.models?.default ?? ''}`)
+  console.log(`pi real: ${pi.version ?? 'version unknown'}`)
 
   const bot = (await client.createBot({
     name: '真实 pi',
-    modelSelection: { instanceId: 'pi', model: pi.models?.default ?? '' },
+    engine: 'pi',
     settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const group = (await client.createGroup({ name: '真实 pi 房', memberIds: [bot.id] })).group
@@ -77,7 +77,7 @@ try {
   const workDir = mkdtempSync(join(tmpdir(), 'lodge-pi-strict-'))
   const strictBot = (await client.createBot({
     name: '严格成员',
-    modelSelection: { instanceId: 'pi', model: pi.models?.default ?? '' },
+    engine: 'pi',
     settings: {
       cwd: workDir,
       lease: {
@@ -121,7 +121,7 @@ try {
   const gateWork = mkdtempSync(join(tmpdir(), 'lodge-pi-gate-'))
   const gateBot = (await client.createBot({
     name: '严格门禁',
-    modelSelection: { instanceId: 'pi', model: pi.models?.default ?? '' },
+    engine: 'pi',
     settings: {
       cwd: gateWork,
       lease: {
@@ -154,7 +154,7 @@ try {
         packages: [{ title: '实现', files: ['src/run.js'], clauseIds: ['run'] }],
       }],
     },
-    crew: { executors: [{ engine: 'pi', model: pi.models?.default ?? 'x' }] },
+    crew: { executors: [{ engine: 'pi' }] },
   })
   const beforeGate = (await client.threadMessages(group.threadId)).messages.length
   const dumpGate = async label => {

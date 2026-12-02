@@ -61,7 +61,7 @@ const child = spawn(
       ...process.env,
       LODGE_CLAUDE_BIN: fakeClaude,
       LODGE_PI_BIN: fakePi,
-      LODGE_SANDBOX: 'on',
+      LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off',
     },
   },
 )
@@ -82,15 +82,11 @@ try {
   assert.ok(before, 'claude is discovered')
   assert.equal(before.snapshot.state, 'unknown')
   assert.deepEqual(before.capabilities, {}, '没检查过就不声明能力')
-  // 显式检查之后才声明可用与能力面：模型列表留空让 CLI 用自己配置。
+  // 显式检查之后才声明可用与能力面；模型不进公开形状（基座内部按引擎画像用）。
   const instance = (await client.probeInstances(['claude'])).instances.find(item => item.instanceId === 'claude')
   assert.equal(instance.snapshot.state, 'available')
   assert.equal(instance.driverKind, 'claude')
-  assert.equal(instance.models.default, '')
-  assert.deepEqual(instance.models.options, [])
-  assert.equal(instance.models.source, 'cli')
-  // CLI 配置里声明的“小快模型”是事实：有就报出来，没有就是空串。
-  assert.equal(typeof instance.models.fast, 'string')
+  assert.equal(instance.models, undefined)
   assert.equal(instance.capabilities?.approvalReview, false, 'v1 has no approval cards')
   assert.equal(instance.capabilities?.streaming, false, 'v1 has no content deltas')
   assert.equal(instance.capabilities?.tools, true, '工具面按租约给，引擎本身不是不能动手')
@@ -99,66 +95,61 @@ try {
   const baseSettings = { lease: { read: [], write: [], exec: false, network: [] } }
   const echoBot = (await client.createBot({
     name: 'claude 聊天成员',
-    modelSelection: { instanceId: 'claude', model: '' },
+    engine: 'claude',
     settings: {  ...baseSettings, soul: '你是小陈，说话简短。' },
   })).bot
   const errorBot = (await client.createBot({
     name: '错误成员',
-    modelSelection: { instanceId: 'claude', model: '' },
+    engine: 'claude',
     settings: baseSettings,
   })).bot
   const noResultBot = (await client.createBot({
     name: '无终态成员',
-    modelSelection: { instanceId: 'claude', model: '' },
+    engine: 'claude',
     settings: baseSettings,
   })).bot
   const budgetBot = (await client.createBot({
     name: '预算成员',
-    modelSelection: { instanceId: 'claude', model: '' },
+    engine: 'claude',
     settings: {  ...baseSettings, lease: { budget: { maxMs: 1500 } } },
   })).bot
   // 一直不出字：不等墙上预算（一分钟够长），空闲窗口一到就停。
   // 真房：验收员的 claude 回合静默挂了 62 分钟，房间的复核超时只能替它收尸。
   const idleBot = (await client.createBot({
     name: '静默成员',
-    modelSelection: { instanceId: 'claude', model: '' },
+    engine: 'claude',
     settings: { ...baseSettings, lease: { budget: { idleMs: 1200, maxMs: 60_000 } } },
   })).bot
   // 工具在跑、期间没有输出：这是命令在干活，不是模型卡住，不能被空闲窗口停掉。
   const longToolBot = (await client.createBot({
     name: '长工具成员',
-    modelSelection: { instanceId: 'claude', model: '' },
+    engine: 'claude',
     settings: { ...baseSettings, lease: { ...baseSettings.lease, tools: { native: ['bash'] }, budget: { idleMs: 1200, maxMs: 60_000 } } },
   })).bot
   // 产品声明命令的回音窗口（toolMs）：比这条命令短就停，并说清是一条命令没跑完。
   const stuckToolBot = (await client.createBot({
     name: '卡住工具成员',
-    modelSelection: { instanceId: 'claude', model: '' },
+    engine: 'claude',
     settings: { ...baseSettings, lease: { ...baseSettings.lease, tools: { native: ['bash'] }, budget: { idleMs: 1200, toolMs: 1000, maxMs: 60_000 } } },
-  })).bot
-  const modelBot = (await client.createBot({
-    name: '指定模型成员',
-    modelSelection: { instanceId: 'claude', model: 'fake-model' },
-    settings: baseSettings,
   })).bot
   // 技能正文不许进提示词：清单走 system prompt，正文由 use_skill 的 MCP 服务器现取。
   await client.importLibrarySkill('---\nname: lodge-build\n---\n# Build\n先跑最小切片。正文标记 SKILL-BODY-5150')
   await client.approveLibrarySkill('lodge-build')
   const skillBot = (await client.createBot({
     name: '技能成员',
-    modelSelection: { instanceId: 'claude', model: '' },
+    engine: 'claude',
     settings: baseSettings,
   })).bot
   await client.setBotSkills(skillBot.id, ['lodge-build'])
   // 3c. 租约给了工具：工具面照租约打开，不再是 --tools ""。
   const argsBot = (await client.createBot({
     name: '有工具的成员',
-    modelSelection: { instanceId: 'claude', model: '' },
+    engine: 'claude',
     settings: { ...baseSettings, lease: { ...baseSettings.lease, tools: { native: ['read', 'bash'] } } },
   })).bot
   const toolBot = (await client.createBot({
     name: '交方案成员',
-    modelSelection: { instanceId: 'claude', model: '' },
+    engine: 'claude',
     settings: {
       ...baseSettings,
       lease: {
@@ -174,19 +165,19 @@ try {
   // 第一次说话的新成员：整段线程上下文随提示词带上。
   const contextBot = (await client.createBot({
     name: '第一次说话的成员',
-    modelSelection: { instanceId: 'claude', model: '' },
+    engine: 'claude',
     settings: { ...baseSettings, soul: '你是第一次来的人。' },
   })).bot
   // 会话续跑：同一个成员连着两回合，第二回合应当接着上一回合说，而不是从零重来。
   const resumeBot = (await client.createBot({
     name: '续跑成员',
-    modelSelection: { instanceId: 'claude', model: '' },
+    engine: 'claude',
     settings: { ...baseSettings, soul: '你是记住上下文的人。' },
   })).bot
 
   const group = (await client.createGroup({
     name: 'claude 契约房',
-    memberIds: [echoBot.id, errorBot.id, noResultBot.id, budgetBot.id, idleBot.id, longToolBot.id, stuckToolBot.id, modelBot.id, skillBot.id, argsBot.id, toolBot.id, contextBot.id, resumeBot.id],
+    memberIds: [echoBot.id, errorBot.id, noResultBot.id, budgetBot.id, idleBot.id, longToolBot.id, stuckToolBot.id, skillBot.id, argsBot.id, toolBot.id, contextBot.id, resumeBot.id],
   })).group
   await client.setupGroup(group.id, {
     action: 'complete',
@@ -229,7 +220,7 @@ try {
   from = (await messages()).length
   await send('上下文', contextBot)
   await waitSince(from, list => list.some(message => message.kind === 'text'
-    && String(message.text).includes('【房间最近的对话】')
+    && String(message.text).includes('【上下文】')
     && String(message.text).includes('claude: hello')), 'thread context reaches claude')
 
   // 3. 命令形状：默认不传 --model；声明了模型才传；--tools 必须是空串。
@@ -287,10 +278,6 @@ try {
   assert.match(skillSystem, /可用的技能/, 'the catalog is listed')
   assert.match(skillSystem, /lodge-build/, 'the skill name is listed')
   assert.ok(!skillSystem.includes('SKILL-BODY-5150'), 'the body never enters the prompt')
-
-  from = (await messages()).length
-  await send('参数', modelBot)
-  await waitSince(from, list => list.some(message => message.kind === 'text' && String(message.text).includes('"model":"fake-model"')), 'explicit model reaches claude')
 
   // 4. result.is_error → failed，原因可见。
   from = (await messages()).length
@@ -375,7 +362,7 @@ try {
   const contextCalls = readFileSync(join(dataDir, 'engines', contextBot.id, 'invocations.log'), 'utf8')
     .trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
   assert.equal(contextCalls[0].argv.includes('--resume'), false)
-  assert.equal(contextCalls[0].prompt.includes('【房间最近的对话】'), true)
+  assert.equal(contextCalls[0].prompt.includes('【上下文】'), true)
 
   // 正常完结也不留进程。
   await waitFor(() => countFakeClaude() === 0, 'claude processes exit after turns', 80)

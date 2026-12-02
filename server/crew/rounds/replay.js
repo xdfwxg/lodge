@@ -1,26 +1,38 @@
 // 只读重放：从 room_event 重建一轮的阶段和交接状态，用来和当前状态对账。
 // 事件不是写路径的真相；这里不改任何状态，发现差异只报告。
-import { ASSIGNMENT_STATUS, ROUND_STATUS, STAGE_STATE } from '../../../shared/states.js'
+import { ROUND_EVENT, ROUND_STATUS, STAGE_STATE, roundTargetOf } from '../../../shared/states.js'
 
-const TERMINAL_ROUND_EVENTS = Object.freeze({
-  'round.completed': ROUND_STATUS.completed,
-  'round.rejected': ROUND_STATUS.rejected,
-  'round.failed': ROUND_STATUS.failed,
-  'round.stopped': ROUND_STATUS.stopped,
-  'round.superseded': ROUND_STATUS.superseded,
-})
+// 事件名是记录层的词，终态来自唯一的转移表；这里只翻译名字，不另存一份状态。
+const TERMINAL_ROUND_EVENTS = Object.freeze(Object.fromEntries(
+  [
+    [ROUND_EVENT.complete, 'round.completed'],
+    [ROUND_EVENT.reject, 'round.rejected'],
+    [ROUND_EVENT.fail, 'round.failed'],
+    [ROUND_EVENT.stop, 'round.stopped'],
+    [ROUND_EVENT.supersede, 'round.superseded'],
+  ].map(([event, type]) => [type, roundTargetOf(event)]),
+))
 
 const stageOf = (stages, index) => (
   Number.isInteger(index) && index >= 0 && index < stages.length ? stages[index] : null
 )
 
-const assignmentOf = (payload, status) => ({
+const assignmentOf = (payload, phase) => ({
   id: payload.assignmentId,
   stage: payload.stage ?? 0,
   memberId: payload.memberId ?? payload.to ?? null,
-  status,
+  phase,
+  closeReason: payload.closeReason ?? null,
   reason: payload.reason ?? null,
 })
+
+const phaseOfAssignment = assignment => {
+  if (assignment?.closedAt) return 'closed'
+  if (assignment?.submittedAt) return 'submitted'
+  if (assignment?.sentAt) return 'sent'
+  if (assignment?.deliveryFailedAt) return 'delivery_failed'
+  return 'created'
+}
 
 export const replayRound = (events = [], roundId = '') => {
   const list = Array.isArray(events) ? events : []
@@ -86,7 +98,7 @@ export const replayRound = (events = [], roundId = '') => {
       continue
     }
     if (event?.type === 'assignment.created') {
-      const item = assignmentOf(payload, ASSIGNMENT_STATUS.created)
+      const item = assignmentOf(payload, 'created')
       if (typeof item.id !== 'string' || item.id === '') continue
       assignmentById.set(item.id, item)
       const stage = stageOf(stages, item.stage)
@@ -94,16 +106,17 @@ export const replayRound = (events = [], roundId = '') => {
       continue
     }
     if (typeof event?.type === 'string' && event.type.startsWith('assignment.')) {
-      const status = event.type.slice('assignment.'.length)
+      const phase = event.type.slice('assignment.'.length)
       const id = payload.assignmentId
       if (typeof id !== 'string' || id === '') continue
       const existing = assignmentById.get(id)
       if (existing !== undefined) {
-        existing.status = status
+        existing.phase = phase
+        if (payload.closeReason !== undefined) existing.closeReason = payload.closeReason
         if (existing.memberId === null && payload.memberId !== undefined) existing.memberId = payload.memberId
         continue
       }
-      const item = assignmentOf(payload, status)
+      const item = assignmentOf(payload, phase)
       assignmentById.set(item.id, item)
       const stage = stageOf(stages, item.stage)
       if (stage !== null) stage.assignments.push(item.id)
@@ -136,16 +149,17 @@ export const diffReplay = (replay, { round = null, assignments = [] } = {}) => {
   for (const item of replay.assignments) {
     const current = currentById.get(item.id)
     if (current === undefined) {
-      diffs.push({ kind: 'assignment-missing', id: item.id, replay: item.status })
+      diffs.push({ kind: 'assignment-missing', id: item.id, replay: item.phase })
       continue
     }
-    if (current.status !== item.status) {
-      diffs.push({ kind: 'assignment-status', id: item.id, replay: item.status, current: current.status })
+    const phase = phaseOfAssignment(current)
+    if (phase !== item.phase) {
+      diffs.push({ kind: 'assignment-phase', id: item.id, replay: item.phase, current: phase })
     }
     currentById.delete(item.id)
   }
   for (const [id, current] of currentById) {
-    diffs.push({ kind: 'assignment-not-in-events', id, current: current.status })
+    diffs.push({ kind: 'assignment-not-in-events', id, current: phaseOfAssignment(current) })
   }
   return diffs
 }

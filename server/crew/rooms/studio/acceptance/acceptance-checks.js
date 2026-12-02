@@ -76,57 +76,6 @@ const resultOf = (check, fields) => ({
 // 把标准输出和它应得的输出比。这是契约自己那份证明，和执行官交回的检查各算各的。
 // 只有“跑起来了、输出不对”才是红；跑不起来（命令写错、环境不认）只记事实，
 // 让验收员判断是例子本身写错了（契约问题，交规划师）还是交付缺东西。
-const PROBE_LIMIT = 600
-const normalizedOutput = value => String(value ?? '').replace(/\r\n/g, '\n').trim()
-
-const probeExample = async ({ example, cwd, runCommand = runCheck }) => {
-  const input = typeof example?.input === 'string' ? example.input.trim() : ''
-  if (input === '') return null
-  const run = await runCommand({ origin: CHECK_ORIGINS.contract, cwd, command: input })
-  const expect = normalizedOutput(example?.expect)
-  const actualFull = normalizedOutput(run.stdout)
-  const probe = {
-    input,
-    status: run.status === 'passed'
-      ? (actualFull === expect ? 'matched' : 'mismatched')
-      : 'unrunnable',
-    expect,
-    actual: actualFull.slice(0, PROBE_LIMIT),
-    exit: Number.isInteger(run.exit) ? run.exit : null,
-  }
-  if (probe.status === 'unrunnable') probe.output = String(run.output ?? '').slice(-PROBE_LIMIT)
-  return probe
-}
-
-// 一组例子里，只要有一条没对上就是没做到；一条都跑不起来只记事实。
-// 汇总和明细都留下来：复核只读汇总，提示词和判定理由要列出具体是哪条。
-const probesOf = async (examples, cwd, runCommand = runCheck) => {
-  const probes = []
-  for (const example of examples ?? []) {
-    const probe = await probeExample({ example, cwd, runCommand })
-    if (probe !== null) probes.push(probe)
-  }
-  return probes
-}
-
-const summaryOfProbes = probes => {
-  if (probes.length === 0) return null
-  const failed = probes.filter(probe => probe.status === 'mismatched')
-  const unrunnable = probes.filter(probe => probe.status === 'unrunnable')
-  const status = failed.length > 0 ? 'mismatched' : unrunnable.length === probes.length ? 'unrunnable' : 'matched'
-  return {
-    status,
-    total: probes.length,
-    matched: probes.filter(probe => probe.status === 'matched').length,
-    // 红的时候把没对上的那几条原样带上：期望、实际、输入。
-    failures: failed.map(probe => ({ input: probe.input, expect: probe.expect, actual: probe.actual })),
-  }
-}
-
-// 改契约时先验一遍例子：返回逐条结果（matched / mismatched / unrunnable）。
-export const probeExamples = async ({ examples, cwd, runCommand = runCheck }) =>
-  summaryOfProbes(await probesOf(examples, cwd, runCommand))
-
 const runAll = async (checks, cwd, origin, runCommand = runCheck) => {
   const results = []
   for (const check of checks) {
@@ -161,11 +110,8 @@ export const runAcceptance = async ({ checks = [], room, ref = null, baseRef = n
   try {
     copy = workspace.isolatedCopy({ source, ref })
     const current = await runAll(checks, copy.path, CHECK_ORIGINS.contract, runCommand)
-    // 例子跑在同一份交付副本上：验收员看到的期望输出，就是平台比对的那份。
-    const probes = []
-    for (const check of checks) {
-      probes.push(check.examples === undefined ? null : await probesOf(check.examples, copy.path, runCommand))
-    }
+    // 契约里的期望不执行：它由规划师写、由验收员对照实际输出判。
+    // 可执行命令只有一个作者——执行官；平台只跑执行官交回的检查。
     let baseline = checks.map(() => ({ status: 'unknown', exit: null, output: '' }))
     if (behavior !== 'preserve' && typeof baseRef === 'string' && baseRef !== '') {
       try {
@@ -215,9 +161,6 @@ export const runAcceptance = async ({ checks = [], room, ref = null, baseRef = n
         durationMs: run.durationMs,
         baseline: baseline[index].status,
         mutation: mutationStatus,
-        ...(probes[index] === null || probes[index] === undefined || probes[index].length === 0
-          ? {}
-          : { exampleProbes: probes[index], exampleProbe: summaryOfProbes(probes[index]) }),
         ...(vacuous ? { vacuous: true } : {}),
       })
     })

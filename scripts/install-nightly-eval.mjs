@@ -1,4 +1,4 @@
-// 每天用真实模型跑一次完整评测：真实房间、规划、执行、验收探针。
+// 每天用真实模型跑一次完整评测：真实房间、规划、执行探针。
 // 用法：npm run nightly:eval:install [-- 03:17]；npm run nightly:eval:uninstall。
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'

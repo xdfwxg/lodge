@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { vendorOf } from '../probe-vendor.mjs'
+import { actionHeaders, vendorOf } from '../probe-vendor.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const args = process.argv.slice(2)
@@ -29,7 +29,11 @@ const validateOnly = flag('--validate')
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const json = async (url, options = {}) => {
-  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(30_000) })
+  const response = await fetch(url, {
+    ...options,
+    headers: { ...actionHeaders(), ...(options.headers ?? {}) },
+    signal: AbortSignal.timeout(30_000),
+  })
   const body = await response.text()
   let parsed = null
   try { parsed = body === '' ? null : JSON.parse(body) } catch {}

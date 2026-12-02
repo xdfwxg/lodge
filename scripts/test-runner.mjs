@@ -3,6 +3,8 @@
 import { exec } from 'node:child_process'
 import { promisify } from 'node:util'
 import { setCommandRunner } from '../server/crew/command-runner.js'
+import { setGitRunner } from '../server/crew/workspace/git.js'
+import { localGitRunner } from './test-git-runner.mjs'
 
 const run = promisify(exec)
 
@@ -21,3 +23,7 @@ setCommandRunner(async ({ cwd, command }) => {
     }
   }
 })
+
+// 受控 git 的本地替身：测试里直接跑 git，生产由组合根指向基座。
+// 根声明规则与基座一致（见 test-git-runner.mjs）。
+setGitRunner(localGitRunner)

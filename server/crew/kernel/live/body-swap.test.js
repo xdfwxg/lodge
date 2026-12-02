@@ -17,7 +17,6 @@ const member = (id, role, engine) => ({
     roomRef: `base-${id}`,
     sessionRef: `thread-${id}`,
     engine,
-    model: 'old-model',
     spec: { prompt: `你是${id}`, skills: [], mcp: [] },
   },
 })
@@ -66,7 +65,8 @@ const harness = ({ authenticated, failPatch } = {}) => {
     patchMemberBot: async (id, payload) => {
       if (failPatch === true) throw new Error('base 409 /api/bots/x: {"error":"this channel is working — stop that turn first"}')
       calls.patched.push({ id, payload })
-      return { id, threadId: 'thread-worker', engine: payload.modelSelection.instanceId, model: payload.modelSelection.model }
+      // 产品只点名引擎；模型由引擎自己决定，回执里也不需要它。
+      return { id, threadId: 'thread-worker', engine: payload.engine ?? 'pi' }
     },
     setBotSkills: async (id, skills) => calls.skills.push({ id, skills }),
   }
@@ -97,7 +97,6 @@ test('swapping keeps the member and its history, and replaces the body', async (
   assert.equal(worker.body.roomRef, 'base-worker')
   assert.equal(worker.body.sessionRef, 'thread-worker')
   assert.equal(worker.body.engine, 'claude')
-  assert.equal(worker.body.model, 'sonnet')
   assert.equal(room.state, 'active')
   assert.equal(room.pauseReason, null)
   assert.equal(room.memberError, undefined)
@@ -109,13 +108,16 @@ test('swapping keeps the member and its history, and replaces the body', async (
   assert.equal(calls.events.some(event => event.type === 'member.body.swapped'), true)
 })
 
-test('a model swap cannot silently drop cross-vendor review', async () => {
-  const { swap, room } = harness()
+test('a swap that drops independent review goes through and records the fact', async () => {
+  const { swap, calls, room } = harness()
   room.members.find(item => item.id === 'worker').body.engine = 'claude'
   room.independence = 'vendor'
+  // 换身体是成员自己的事：平台不拿"换完还独不独立"拦它。
   const result = await swap.swap(room, { memberId: 'verifier', engine: 'claude', model: 'sonnet' })
-  assert.equal(result.ok, false)
-  assert.match(result.error, /跨厂商/)
+  assert.equal(result.ok, true, result.error)
+  assert.equal(room.independence, 'none')
+  // 事实照样留下：交付卡上写同源复核，不写独立复核。
+  assert.match(calls.messages.at(-1).text, /不再写独立复核/)
 })
 
 test('a personality-only change leaves the role toolbox alone', async () => {

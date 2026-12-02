@@ -5,7 +5,8 @@ import { writeConclusion, writeDiagnostic, writeGoal, writeProgress } from './ro
 import { writeMemberEnv } from './members/env.js'
 import { createRoomMemory } from './memory.js'
 import { defaultWorkspace, workspaceById, workspaceProvider } from './workspace/index.js'
-import { captureHtml } from './screenshot.js'
+import { setGitRunner } from './workspace/git.js'
+import { captureHtml, setCaptureRunner } from './screenshot.js'
 import { setCommandRunner } from './command-runner.js'
 
 // 应用层只依赖这组端口；具体存储/工作区/运行时实现只在组合根装配。
@@ -16,16 +17,26 @@ export const createCrewPorts = ({
   attachments = null,
   roleSkills = { ready: () => true },
   runSandboxed = null,
+  runGitSync = null,
+  capture = null,
 } = {}) => {
   // 平台执行 agent 写的命令只有一个出口：基座的受限执行。
   if (typeof runSandboxed === 'function') {
-    setCommandRunner(({ cwd, command }) => runSandboxed({ work: cwd, command }))
+    // 跑命令的根就是这次的工作目录：和 git/截图一样由产品声明。
+    setCommandRunner(({ cwd, command }) => runSandboxed({ work: cwd, command, roots: [cwd] }))
   }
+  // 工作区的 git 也只走基座：产品说目录和参数，基座在边界里跑。
+  if (typeof runGitSync === 'function') {
+    setGitRunner(({ work, args, roots, timeoutMs }) => runGitSync({ work, args, roots, timeoutMs }))
+  }
+  // 截图渲染也只走基座登记的执行者。
+  if (typeof capture === 'function') setCaptureRunner(capture)
   return {
   browserMcp,
   desktopMcp,
   attachments,
   roleSkills,
+  // 截图只留“截哪份、放哪里”；渲染由基座登记的执行者跑（本机没浏览器时回 null）。
   screenshots: { capture: captureHtml },
   roomFiles: {
     writeGoal,

@@ -14,9 +14,9 @@ const instance = (id, engine, model) => ({
 const stages = files => [{ packages: [{ files }] }]
 const executors = [{ engine: 'claude', model: 'x' }]
 
-test('a pinned verifier model is used as given, and wins over the fast default', () => {
+test('a pinned verifier names an engine; the engine decides its model', () => {
   const instances = [
-    { ...instance('claude', 'claude', ''), models: { default: '', options: [], source: 'cli', fast: 'fast-model' } },
+    { ...instance('claude', 'claude', ''), models: { default: '', options: [], source: 'cli' } },
     instance('pi', 'pi', 'exec/model'),
   ]
   const exec = [{ engine: 'pi', model: 'exec/model' }]
@@ -24,76 +24,11 @@ test('a pinned verifier model is used as given, and wins over the fast default',
     stages: [{ packages: [{ files: ['src/a.js'] }] }],
     executors: exec,
     instances,
-    prefer: { engine: 'claude', model: 'pinned-model' },
+    prefer: { engine: 'claude' },
   })
-  // 点名的模型必须真的用上：以前只认引擎，模型被换回引擎默认。
   assert.equal(low.verifiers[0].engine, 'claude')
-  assert.equal(low.verifiers[0].model, 'pinned-model')
-  assert.equal(low.verifiers[0].fast, undefined)
-})
-
-test('the review basis says whether this agent body was ever probed', () => {
-  const instances = [instance('pi', 'pi', 'exec/model'), instance('codex', 'codex', 'code')]
-  const pool = {
-    version: 1,
-    updatedAt: 1,
-    thresholds: {},
-    models: {
-      'codex:code': { status: 'eligible', defectSamples: 10, cleanSamples: 5, falsePassRate: 0, falseRejectRate: 0 },
-    },
-  }
-  const plan = planVerifierCrew({
-    stages: [{ packages: [{ files: ['src/a.js'] }] }],
-    executors: [{ engine: 'pi', model: 'exec/model' }],
-    instances,
-    pool,
-  })
-  assert.equal(plan.verifiers[0].engine, 'codex')
-  assert.equal(plan.verifiers[0].basis, 'eligible')
-  // 没有探针记录的身体照常能复核，但依据如实写出来，判定据此标成参考。
-  const unprobed = planVerifierCrew({
-    stages: [{ packages: [{ files: ['src/a.js'] }] }],
-    executors: [{ engine: 'pi', model: 'exec/model' }],
-    instances: [instance('codex', 'codex', 'code')],
-    pool: null,
-  })
-  assert.equal(unprobed.verifiers[0].basis, 'untested')
-})
-
-test('a low-risk room verifies with the engine fast model, a strong one does not', () => {
-  const instances = [
-    { ...instance('claude', 'claude', ''), models: { default: '', options: [], source: 'cli', fast: 'fast-model' } },
-    instance('pi', 'pi', 'exec/model'),
-  ]
-  const exec = [{ engine: 'pi', model: 'exec/model' }]
-  const low = planVerifierCrew({
-    stages: [{ packages: [{ files: ['src/a.js'] }] }],
-    contract: { outcomes: [{ id: 'c1', acceptance: { kind: 'evidence', examples: [{ input: 'ls', expect: 'a' }] } }] },
-    executors: exec,
-    instances,
-  })
-  // 低风险：一位验收员，用引擎自己声明的小快模型。
-  assert.equal(low.slots, 1)
-  assert.equal(low.verifiers[0].model, 'fast-model')
-  assert.equal(low.verifiers[0].fast, true)
-  // 有只能人判的要求：人数不变，但用强模型。
-  const judgment = planVerifierCrew({
-    stages: [{ packages: [{ files: ['src/a.js'] }] }],
-    contract: { outcomes: [{ id: 'c1', acceptance: { kind: 'judgment', why: '看效果' } }] },
-    executors: exec,
-    instances,
-  })
-  assert.equal(judgment.slots, 1)
-  assert.equal(judgment.verifiers[0].model, '')
-  assert.equal(judgment.verifiers[0].fast, undefined)
-  // 高风险（并行包）：两位，强模型。
-  const parallel = planVerifierCrew({
-    stages: [{ packages: [{ files: ['src/a.js'] }, { files: ['src/b.js'] }] }],
-    executors: exec,
-    instances,
-  })
-  assert.equal(parallel.slots, 2)
-  assert.equal(parallel.verifiers.every(item => item.fast !== true), true)
+  // 验收员不带模型：模型取那台引擎自己的默认值。
+  assert.equal(low.verifiers[0].model, undefined)
 })
 
 test('a normal step needs one verifier; parallel or protected files need two', () => {
@@ -134,15 +69,20 @@ test('one vendor only: the verifier is the same vendor and is labelled self-revi
   assert.equal(crew.selfReview, true)
 })
 
-test('a model excluded by the probe pool is not picked', () => {
+test('an engine that needs its own control plane cannot verify', () => {
+  // 验收员只连模型；启动要连自家服务的引擎在这里开不了，哪怕它别的能力都齐。
   const crew = planVerifierCrew({
     stages: stages(['src/a.js']),
-    executors,
-    instances: [instance('claude', 'claude', 'x'), instance('pi', 'pi', 'y')],
-    pool: { version: 1, models: { 'pi:y': { status: 'excluded' } } },
+    executors: [{ engine: 'pi' }],
+    instances: [
+      instance('pi', 'pi', 'y'),
+      {
+        ...instance('codex', 'codex', 'z'),
+        capabilities: { tools: true, contracts: true, controlHosts: ['chatgpt.com'] },
+      },
+    ],
   })
-  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
-  assert.equal(crew.selfReview, true)
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['pi'])
 })
 
 test('no usable engine means no verifier', () => {
@@ -171,23 +111,13 @@ test('a pin for an engine that is not ready falls back to the platform rule', ()
   assert.deepEqual(crew.verifiers.map(item => item.engine), ['pi'])
 })
 
-test('a pinned model matches any model the instance offers, not just its default', () => {
-  const claude = { ...instance('claude', 'claude', 'claude-sonnet-5'), models: { default: '', options: [{ id: 'claude-sonnet-5' }], source: 'cli' } }
-  const crew = planVerifierCrew({
-    stages: stages(['src/a.js']),
-    executors,
-    instances: [instance('codex', 'codex', 'z'), claude],
-    prefer: { engine: 'claude', model: 'claude-sonnet-5' },
-  })
-  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
-})
-
-test('a pinned model the instance does not offer falls back instead of pretending', () => {
+test('a model written in the pin does not change who verifies', () => {
+  // 模型不是点名的一部分：旧房间里可能还留着 model 字段，它不该让点名失效或换人。
   const crew = planVerifierCrew({
     stages: stages(['src/a.js']),
     executors,
     instances: [instance('codex', 'codex', 'z'), instance('claude', 'claude', 'x')],
     prefer: { engine: 'claude', model: 'not-installed' },
   })
-  assert.deepEqual(crew.verifiers.map(item => item.engine), ['codex'])
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
 })

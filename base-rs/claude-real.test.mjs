@@ -70,7 +70,7 @@ try {
       console.log(`claude real: ${claude.version ?? 'version unknown'}（模型由 CLI 自己的配置决定）`)
       const bot = (await client.createBot({
         name: '真实 claude',
-        modelSelection: { instanceId: 'claude', model: '' },
+        engine: 'claude',
         settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
       })).bot
       const group = (await client.createGroup({ name: '真实 claude 房', memberIds: [bot.id] })).group
@@ -113,7 +113,7 @@ try {
         const workDir = mkdtempSync(join(tmpdir(), 'lodge-claude-tools-'))
         const toolBot = (await client.createBot({
           name: '真实 claude 工具成员',
-          modelSelection: { instanceId: 'claude', model: '' },
+          engine: 'claude',
           settings: {
             lease: {
               scope: { read: [], write: [], exec: false, network: [] },
@@ -149,9 +149,12 @@ try {
           )
           console.log('real claude tools: ok（租约里的工具在沙箱里写成了文件）')
         } else {
+          const last = toolTerminal === null
+            ? null
+            : [...toolTerminal.messages].reverse().find(message => ['text', 'notice', 'stopped'].includes(message.kind))
           const detail = toolTerminal === null
             ? '180 秒内没有终态'
-            : `终态 ${toolTerminal.digest.digest.stopReason}，文件没有写成`
+            : `终态 ${toolTerminal.digest.digest.stopReason}，文件没有写成；${String(last?.text ?? '没有说明').slice(0, 300)}`
           console.log(`real claude tools: skip（${detail}）`)
         }
         rmSync(workDir, { recursive: true, force: true })

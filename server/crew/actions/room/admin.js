@@ -30,10 +30,6 @@ export const createAdminActions = deps => {
     for (const member of members) {
       const ref = member.body?.ref
       if (typeof ref !== 'string' || ref === '') continue
-      const selection = {
-        instanceId: member.body?.engine ?? '',
-        ...(typeof member.body?.model === 'string' && member.body.model !== '' ? { model: member.body.model } : {}),
-      }
       let ok = true
       try {
         await engine.patchMemberBot(ref, {
@@ -41,12 +37,12 @@ export const createAdminActions = deps => {
           description: member.station,
           lease: turnLeaseFor({
             member,
-            engine: member.body?.engine ?? '',
+            scope: member.body?.capabilities?.scope,
             policy,
             grants: Array.isArray(member.body?.spec?.mcp) ? member.body.spec.mcp : [],
             roomTools: roomToolsFor(member),
+            room,
           }),
-          modelSelection: selection,
         })
       } catch (error) {
         ok = false
@@ -78,7 +74,7 @@ export const createAdminActions = deps => {
         }
         // 基座给不出这一档就不让选，不把“只连模型”做成一句空话。
         if (!modes.includes('model')) return fail('conflict', '这个基座还不支持“只连模型”；先升级基座。')
-        const unscoped = (room.members ?? []).filter(member => !supportsToolScoping(member.body?.engine))
+        const unscoped = (room.members ?? []).filter(member => !supportsToolScoping(member.body?.capabilities?.scope))
         if (unscoped.length > 0) {
           return fail('conflict', `这间房里有成员的模型不支持“只连模型”：${unscoped.map(member => member.name).join('、')}。`)
         }
@@ -92,7 +88,7 @@ export const createAdminActions = deps => {
       const updated = updateRoom(room.id, current => {
         current.policy = policy
         for (const member of current.members ?? []) {
-          member.approval = supportsToolScoping(member.body?.engine) ? approvalOf(policy) : 'ask'
+          member.approval = supportsToolScoping(member.body?.capabilities?.scope) ? approvalOf(policy) : 'ask'
         }
         return { events: [{ type: 'room.policy', payload: policy }] }
       })
@@ -296,9 +292,9 @@ export const createAdminActions = deps => {
     'swap-body': async ({ room, readBody }) => {
       if (room.live !== true || typeof live.swapBody !== 'function') return fail('conflict', '当前房间不能调整成员')
       const body = await readBody()
-      // 人是修故障，不是改编制：工作室只允许换 engine/model。
+      // 人是修故障，不是改编制：工作室只允许换引擎；模型由引擎自己决定。
       return live.swapBody(room, room.roomType === 'studio'
-        ? { memberId: body?.memberId, engine: body?.engine, model: body?.model }
+        ? { memberId: body?.memberId, engine: body?.engine }
         : body)
     },
   }

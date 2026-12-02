@@ -137,6 +137,29 @@ test('a finished room keeps the work record open and ends with the result', asyn
   assert.equal(hasClass(tree, 'studio-result'), true)
 })
 
+test('the round boundary sits above the timeline and reads the round facts', async () => {
+  const { StudioTranscript } = await load()
+  const bare = render(StudioTranscript({ room: finishedRoom(), members, delivery }))
+  assert.equal(hasClass(bare, 'studio-boundary'), false, '没有边界事实就不画卡')
+  const room = {
+    ...finishedRoom(),
+    workRound: {
+      boundary: {
+        steps: [{ index: 0, title: '实现', files: ['src/a.js'] }],
+        reads: 'repo',
+        network: 'proxy',
+        checked: true,
+        gaps: [],
+      },
+    },
+  }
+  const tree = render(StudioTranscript({ room, members, delivery }))
+  assert.equal(hasClass(tree, 'studio-boundary'), true)
+  assert.match(text(tree), /这一轮的边界/)
+  assert.match(text(tree), /只写方案里的工作包 · 能读仓库 · 只走代理/)
+  assert.match(text(tree), /本机保护齐全/)
+})
+
 test('a summary and a duplicate conclusion stay out of the result path', async () => {
   const { StudioTranscript } = await load()
   const room = {
@@ -275,7 +298,7 @@ test('tool calls sit in the timeline as one folded row per run', async () => {
     name: '过程',
     goal: '把事做完',
     state: 'active',
-    assignments: [{ id: 'a1', status: 'working', toMemberId: 'worker' }],
+    assignments: [{ id: 'a1', toMemberId: 'worker' }],
     stages: [{ index: 0, title: '实现', kind: 'deliverable', state: 'active' }],
     messages: [
       { id: 'c1', kind: 'chat', authorId: 'worker', text: '我先看看。', ts: Date.now() - 10_000, seq: 1 },
@@ -301,7 +324,7 @@ test('a longer run folds into commands, files and a diff summary', async () => {
     name: '过程',
     goal: '把事做完',
     state: 'active',
-    assignments: [{ id: 'a1', status: 'working', toMemberId: 'worker' }],
+    assignments: [{ id: 'a1', toMemberId: 'worker' }],
     stages: [{ index: 0, title: '实现', kind: 'deliverable', state: 'active' }],
     messages: [
       { id: 't1', kind: 'activity', authorId: 'worker', text: 'Bash', ts: Date.now() - 9_000, seq: 1, meta: { ok: true, action: 'exec', detail: 'npm test' } },

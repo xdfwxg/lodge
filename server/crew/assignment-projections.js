@@ -1,5 +1,4 @@
-import { isWorkAssignment } from './assignments.js'
-import { ASSIGNMENT_STATUS } from '../../shared/states.js'
+import { closeReasonOf, isClosedAssignment, isOpenAssignment, isWorkAssignment } from './assignments.js'
 
 // 派发状态和阶段任务都是 Assignment 的投影，不写回房间。
 export const dispatchFrom = (assignments, stageIndex) => {
@@ -10,10 +9,10 @@ export const dispatchFrom = (assignments, stageIndex) => {
   const items = [...latestByMember.values()]
   const workers = items.map(item => item.toMemberId)
   const pending = items
-    .filter(item => ['created', 'sent', 'working'].includes(item.status))
+    .filter(isOpenAssignment)
     .map(item => item.toMemberId)
   const failed = items
-    .filter(item => item.status === ASSIGNMENT_STATUS.failed)
+    .filter(item => closeReasonOf(item) === 'failed')
     .map(item => item.toMemberId)
   const first = items[0]
   return {
@@ -23,19 +22,40 @@ export const dispatchFrom = (assignments, stageIndex) => {
     failed,
     base: first?.context?.base ?? null,
     startedAt: Math.min(...items.map(item => item.createdAt)),
-    stalled: items.some(item => item.flags?.stalled === true),
-    timedOut: items.some(item => item.flags?.timedOut === true),
-    integrated: items.every(item => item.flags?.integrated === true),
   }
 }
 
-export const dispatchOf = (store, roomId, stageIndex) => (
-  dispatchFrom(store.readAssignments(roomId, { stage: stageIndex, limit: 500 }), stageIndex)
-)
+// “这一步卡住了”落在消息上：回合没交回/没产出后系统写的那条消息带着 stage。
+// 只认这次派发之后的消息；返工派了新活，旧的卡住消息就过期。
+export const stalledAtOf = (messages, stageIndex, since = 0) => {
+  const found = [...(messages ?? [])].reverse().find(message => (
+    message?.meta?.stall?.stage === stageIndex && Number(message.ts ?? 0) >= since
+  ))
+  return found === undefined ? null : Number(found.ts)
+}
+
+// 超时也是消息事实：单成员超时写一条带 stage 的系统消息；整阶段超时写 room.blocked。
+export const timedOutAtOf = (messages, stageIndex, since = 0) => {
+  const found = [...(messages ?? [])].reverse().find(message => (
+    message?.meta?.timeout?.stage === stageIndex && Number(message.ts ?? 0) >= since
+  ))
+  return found === undefined ? null : Number(found.ts)
+}
+
+export const dispatchOf = (store, roomId, stageIndex) => {
+  const dispatch = dispatchFrom(store.readAssignments(roomId, { stage: stageIndex, limit: 500 }), stageIndex)
+  if (dispatch === null) return null
+  const messages = store.readMessages(roomId)
+  const blocked = store.readRoom(roomId)?.blocked
+  const stalled = stalledAtOf(messages, stageIndex, dispatch.startedAt) !== null
+  const timedOut = timedOutAtOf(messages, stageIndex, dispatch.startedAt) !== null ||
+    (blocked?.stage === stageIndex && blocked?.reason === 'timeout')
+  return { ...dispatch, stalled, timedOut }
+}
 
 const taskStatusOf = assignment => {
-  if (assignment.status === ASSIGNMENT_STATUS.failed || assignment.status === ASSIGNMENT_STATUS.cancelled) return 'failed'
-  if (assignment.status === ASSIGNMENT_STATUS.reported || assignment.status === ASSIGNMENT_STATUS.passed || assignment.status === ASSIGNMENT_STATUS.rejected) return 'reported'
+  if (isClosedAssignment(assignment)) return ['failed', 'cancelled'].includes(closeReasonOf(assignment)) ? 'failed' : 'reported'
+  if (assignment?.submittedAt) return 'reported'
   return 'working'
 }
 

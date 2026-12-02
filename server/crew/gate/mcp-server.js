@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
@@ -10,7 +10,6 @@ import { verdictDecisionOf, verdictInputError } from '../../../shared/judgment.j
 import { MAX_EXAMPLE_FIELD, clauseIdOf, coverageTextMatches } from '../../../shared/contract.js'
 import { normalizeCrewProposal } from '../../../shared/crew-proposal.js'
 import { MAX_CHECK_COMMAND } from '../../../shared/gate.js'
-import { commandSyntaxErrorOf } from '../checks/command-syntax.js'
 import { randomUUID } from 'node:crypto'
 
 // 房间内置的判定工具：只接结构化字段，不碰文件、网络或外部服务。
@@ -28,6 +27,16 @@ const gateContextOf = () => {
   }
 }
 
+
+const claimFileOf = () => join(process.cwd(), '.crew', 'claim.json')
+const normalizeClaimFile = value => String(value ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '')
+const readClaim = () => {
+  try {
+    return JSON.parse(readFileSync(claimFileOf(), 'utf8'))
+  } catch {
+    return null
+  }
+}
 
 // 契约要求里没被覆盖的那几条：id 对得上，或说的话对得上，都算覆盖。
 // 只要求覆盖“平台判不了”的那几条：判得了的要求不用验收员复述，平台自己的事实更强。
@@ -191,7 +200,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'submit_work',
-    description: '交回这一步的结果：一句摘要 + 这次改动的文件清单（相对仓库根）+ 你做到的契约要求 id + 每条 evidence 要求的一条检查命令。平台以这次提交为准，不用回复里的文字当结果；没有调用它，这一回合就不算交回。交付物没齐、被卡住时不要调用，直接在回复里说明卡在哪。',
+    description: '交回这一步的结果：一句摘要 + 这次改动的文件清单（相对仓库根）+ 你做到的契约要求 id。检查不再单独提交：把要跑的命令写进交付里的 lodge-proof.json，entry 是一条重跑命令，steps 里每条写 run，并用 outcomes 标出它证明的契约要求 id；平台在交付副本里跑它们，并把结果映射到验收。不要交 checks。平台以这次提交为准，不用回复里的文字当结果；没有调用它，这一回合就不算交回。交付物没齐、被卡住时不要调用，直接在回复里说明卡在哪。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -208,30 +217,32 @@ export const GATE_TOOLS = Object.freeze([
           items: { type: 'string', minLength: 1, maxLength: 40 },
           description: '这一步的契约要求 id 里，你这次做到的几条（工作包上写的 clauseIds）。',
         },
-        checks: {
-          type: 'array',
-          maxItems: 50,
-          description: '每条 evidence 要求一条命令：在改动前会失败、在交付上通过。交回时平台先在你现在的交付上跑一遍：红的当场退回，不会等复核；起点那一次由平台在隔离副本里跑，起点也绿、或把实现退回后仍绿的不算检查。命令要真的跑得起来：用你亲手跑过的命令和它原样打印的输出，不要编造选项。要表达「这条命令必须失败」，写成 `cmd || echo failed`，期望是 `failed`。',
-          items: {
-            type: 'object',
-            properties: {
-              outcomeId: { type: 'string', minLength: 1, maxLength: 40 },
-              // 一条检查命令要能写完一次像素级比对；300 字会逼执行官把检查拆成脚本，
-              // 或者干脆不认领（真房：c3 就因为命令太长交不回来）。
-              command: { type: 'string', minLength: 1, maxLength: MAX_CHECK_COMMAND },
-            },
-            required: ['outcomeId', 'command'],
-            additionalProperties: false,
-          },
-        },
       },
       required: ['summary', 'files'],
       additionalProperties: false,
     },
   },
   {
+    name: 'claim_task',
+    description: '开工前认领这一步：next 写你打算做的下一步，files 写你打算改的文件（只能在派发允许的范围内）。认领之后才能调用 submit_work；没有认领就交回会被当场拒绝。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        next: { type: 'string', minLength: 1, maxLength: 500 },
+        files: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 50,
+          items: { type: 'string', minLength: 1, maxLength: 400 },
+        },
+      },
+      required: ['next', 'files'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'submit_plan',
-    description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（含 engine/model）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界，平台在交付副本里逐条跑、把输出和 expect 比（expect 是命令打出来的整段 stdout；命令会打印绝对路径、时间、临时目录这种每次都变的内容时，把 input 改成只打印稳定部分，例如 `cmd >/dev/null; echo exit=$?`，不要写“包含”或一句描述）；执行官照它写检查（检查命令仍由执行官交回时给）；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
+    description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（每位只写 engine；name 可以留空，默认用引擎的名字；模型由引擎自己决定，不要写）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界。input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判。检查命令由执行官交回时给；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。证明清单是交付的一部分，不是工作包里的文件：lodge-proof.json 由执行官随交付写，不要写进包，也不要为它单开一步。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -342,9 +353,8 @@ export const GATE_TOOLS = Object.freeze([
                 properties: {
                   name: { type: 'string', maxLength: 32 },
                   engine: { type: 'string', maxLength: 80 },
-                  model: { type: 'string', maxLength: 160 },
                 },
-                required: ['engine', 'model'],
+                required: ['engine'],
                 additionalProperties: false,
               },
             },
@@ -358,23 +368,8 @@ export const GATE_TOOLS = Object.freeze([
     },
   },
   {
-    name: 'adjust_member_model',
-    description: '给房间里的某位成员换模型：只换 engine/model，不改成员、不改提示词。用于登录失效、额度用完或选错模型。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        member: { type: 'string', maxLength: 64 },
-        engine: { type: 'string', maxLength: 80 },
-        model: { type: 'string', maxLength: 160 },
-        why: { type: 'string', maxLength: 300 },
-      },
-      required: ['member', 'engine', 'model'],
-      additionalProperties: false,
-    },
-  },
-  {
     name: 'amend_acceptance',
-    description: '验收员指出某条要求既没被检查盯住、也不该交给人时，用它改这条要求的验收方式：能亲眼看到就写 evidence 并给一组 examples（每项 input 和 expect，平台逐条跑；一条正常路径、几条边界），只能人判就写 judgment 并写清理由。expect 是命令在这份交付的干净副本里打出来的整段 stdout：命令打印绝对路径、时间、临时目录这种每次都变的内容时，把 input 改成只打印稳定部分（例如 `cmd >/dev/null; echo exit=$?`），不要写“包含”或一句描述。平台会按新要求重新复核；不要改实现。',
+    description: '验收员指出某条要求既没被检查盯住、也不该交给人时，用它改这条要求的验收方式：能亲眼看到就写 evidence 并给一组 examples（每项 input 和 expect；一条正常路径、几条边界），只能人判就写 judgment 并写清理由。input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判。平台会按新要求重新复核；不要改实现。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -385,7 +380,7 @@ export const GATE_TOOLS = Object.freeze([
           type: 'array',
           minItems: 1,
           maxItems: 4,
-          description: 'kind=evidence 时的例子组：每项 input（能原样重跑的命令）和 expect（应得的输出）。',
+          description: 'kind=evidence 时的期望组：每项 input（用户会做的操作或在哪看）和 expect（应当看到的结果）；平台不执行，验收员对照实际输出判。',
           items: {
             type: 'object',
             properties: {
@@ -476,6 +471,19 @@ export const GATE_TOOLS = Object.freeze([
       additionalProperties: false,
     },
   },
+  {
+    name: 'request_scope',
+    description: '这一步要改的文件之外，还有必须动的文件：在改之前用它申请，一次一个路径（相对仓库根）。平台只放行不属于别人的文件；放行后它会算进这次交付。回合中先改包外文件会被当场停下。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', maxLength: 200, description: '要改的文件路径，相对仓库根。' },
+        why: { type: 'string', maxLength: 200, description: '为什么必须动它，一句话。' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
 ])
 
 const reply = (id, result) => ({ jsonrpc: '2.0', id, result })
@@ -500,47 +508,6 @@ const checkOnDelivery = command => {
 
 // 交回时按契约例子自查：复核会在干净副本里原样跑同一组例子。
 // 只回显、不拒收——例子本身写错时由规划师改，执行官不该为了对上例子去改契约或绕开实现。
-const EXAMPLE_TIMEOUT_MS = 20_000
-const EXAMPLE_LIMIT = 200
-const EXAMPLE_RUN_LIMIT = 8
-const normalizedExampleOutput = value => String(value ?? '').replace(/\r\n/g, '\n').trim()
-
-const contractExampleCheck = claimedIds => {
-  const context = gateContextOf()
-  if (context === null) return { ran: 0, mismatches: [] }
-  const wanted = new Set(claimedIds)
-  const mismatches = []
-  let ran = 0
-  for (const requirement of context.requirements) {
-    const examples = Array.isArray(requirement?.examples) ? requirement.examples : []
-    if (examples.length === 0) continue
-    if (wanted.size > 0 && !wanted.has(requirement.id)) continue
-    for (const example of examples) {
-      if (ran >= EXAMPLE_RUN_LIMIT) return { ran, mismatches }
-      const input = String(example?.input ?? '').trim()
-      const expect = normalizedExampleOutput(example?.expect)
-      if (input === '') continue
-      ran += 1
-      const result = spawnSync('sh', ['-c', input], {
-        cwd: process.cwd(),
-        timeout: EXAMPLE_TIMEOUT_MS,
-        encoding: 'utf8',
-        maxBuffer: 4 * 1024 * 1024,
-      })
-      if (result.error !== undefined || result.status === null) continue
-      const actual = normalizedExampleOutput(result.stdout)
-      if (actual === expect) continue
-      mismatches.push({
-        id: requirement.id,
-        input,
-        expect: expect.slice(0, EXAMPLE_LIMIT),
-        actual: actual.slice(0, EXAMPLE_LIMIT),
-      })
-    }
-  }
-  return { ran, mismatches }
-}
-
 const toolFailure = (id, text) => reply(id, { content: [{ type: 'text', text }], isError: true })
 const toolOk = (id, text, structuredContent) => reply(id, {
   content: [{ type: 'text', text }],
@@ -563,13 +530,6 @@ const callTool = (id, params) => {
     return toolOk(id, `已把问题发给用户：${question}`, { ok: true, kind: 'question', question })
   }
   // 继续不需要理由：用户说一句「接着做」就够了。
-  if (name === 'adjust_member_model') {
-    const member = String(args.member ?? '').trim()
-    const engineId = String(args.engine ?? '').trim()
-    const model = String(args.model ?? '').trim()
-    if (member === '' || engineId === '' || model === '') return toolFailure(id, 'member、engine、model 都要填。')
-    return toolOk(id, `已收到换模型请求：${member} → ${model}`, { ok: true, member, engine: engineId, model })
-  }
   if (name === 'resume_round') return toolOk(id, '已收到继续请求。', { ok: true })
   if (name === 'amend_acceptance') {
     const outcomeId = String(args.outcomeId ?? '').trim().slice(0, 40)
@@ -615,16 +575,41 @@ const callTool = (id, params) => {
     // 模型、厂商和“目标点名的文件有没有落进包”要看房间和引擎，仍由平台异步校验。
     const normalized = normalizeCrewProposal(args)
     if (normalized.error !== undefined) return toolFailure(id, normalized.error)
-    // 例子是平台以后要原样重跑的命令：shell 解析不了，等于写错了。当场退回，同一个回合里就能改。
-    for (const outcome of normalized.proposal?.contract?.outcomes ?? []) {
-      for (const example of outcome?.acceptance?.examples ?? []) {
-        const error = commandSyntaxErrorOf(example?.input)
-        if (error !== '') {
-          return toolFailure(id, `契约里这条例子写错了：「${example.input}」—— shell 说：${error}。例子是平台要原样重跑的命令，引号、括号要配平；改对再提交。`)
-        }
-      }
-    }
     return toolOk(id, '方案和队伍已提交，等平台校验。', { ok: true, kind: 'plan' })
+  }
+  if (name === 'claim_task') {
+    const context = gateContextOf()
+    if (context?.claim === undefined || context?.claim === null) {
+      return toolFailure(id, '这一步不需要认领：规划和验收直接交判定或结果。')
+    }
+    const next = String(args.next ?? '').trim()
+    if (next === '') return toolFailure(id, '缺少 next：写你打算做的下一步。')
+    const raw = Array.isArray(args.files) ? args.files : []
+    const files = [...new Set(raw.map(normalizeClaimFile)
+      .filter(file => file !== '' && !file.startsWith('/') && !file.split('/').includes('..')))]
+    if (files.length === 0) return toolFailure(id, '缺少 files：写你打算改的文件路径（相对仓库根）。')
+    const allowed = new Set((Array.isArray(context.claim.files) ? context.claim.files : []).map(normalizeClaimFile))
+    const outside = files.filter(file => !allowed.has(file))
+    if (outside.length > 0) {
+      return toolFailure(id, `这些文件不在这一步的范围内：${outside.join('、')}。先调用 lodge_gate_request_scope 申请，或改回允许的文件。`)
+    }
+    try {
+      mkdirSync(join(process.cwd(), '.crew'), { recursive: true })
+      writeFileSync(claimFileOf(), JSON.stringify({
+        stage: context.stage,
+        next: next.slice(0, 500),
+        files,
+        at: Date.now(),
+      }))
+    } catch (error) {
+      return toolFailure(id, `认领没能落盘：${String(error?.message ?? error).slice(0, 200)}`)
+    }
+    return toolOk(id, `已认领第 ${Number(context.stage) + 1} 步：${next.slice(0, 80)}`, {
+      ok: true,
+      kind: 'claim',
+      stage: context.stage,
+      files,
+    })
   }
   if (name === 'submit_work') {
     const summary = String(args.summary ?? '').trim()
@@ -637,46 +622,25 @@ const callTool = (id, params) => {
       return toolFailure(id, '缺少 files：写清这次改动的文件路径（相对仓库根），一个也不能是空的。')
     }
     const claimed = Array.isArray(args.outcomes) ? args.outcomes.filter(item => typeof item === 'string' && item.trim() !== '') : []
-    const checks = Array.isArray(args.checks) ? args.checks : []
-    // 平台会在交付副本里原样跑这些命令；shell 解析不了的那条永远跑不出结果，只会白退一轮。
-    for (const item of checks) {
-      const command = typeof item?.command === 'string' ? item.command.trim() : ''
-      // 平台存下的是这条命令本身；截断后再跑等于换了一条命令。超长就当场拒，并告诉它怎么变短。
-      if (command.length > MAX_CHECK_COMMAND) {
-        return toolFailure(id, `这条检查太长（${command.length} 字，上限 ${MAX_CHECK_COMMAND}）：把逻辑写进仓库里的脚本（例如 tools/check.sh），检查只调用它。`)
-      }
-      const error = commandSyntaxErrorOf(command)
-      if (error !== '') {
-        return toolFailure(id, `这条检查命令写错了：「${command}」—— shell 说：${error}。平台跑不了它；引号、括号配平，改对再用同一条命令交回。`)
+    if (Array.isArray(args.checks) && args.checks.length > 0) {
+      return toolFailure(id, '不再单独提交 checks：把要跑的命令写进交付里的 lodge-proof.json——entry 是一条重跑命令，steps 里每条写 run，并用 outcomes 标出它证明的契约要求 id。平台会在交付副本里跑它们，并把结果映射到验收。')
+    }
+    const context = gateContextOf()
+    if (context?.claim !== undefined && context?.claim !== null) {
+      const claim = readClaim()
+      if (claim === null || Number(claim.stage) !== Number(context.stage)) {
+        return toolFailure(id, '先调用 lodge_gate_claim_task：next 写你打算做的下一步，files 写打算改的文件；认领之后才能 submit_work。')
       }
     }
-    // 检查要在起点红、在交付上绿。红的检查当场退：否则平台结束回合一跑红，只能整轮退回重做，
-    // 而错的是命令本身（读不存在的字段、把期望写反），不是实现。真房连续两轮栽在这一步。
-    for (const item of checks) {
-      const command = typeof item?.command === 'string' ? item.command.trim() : ''
-      const failure = checkOnDelivery(command)
-      if (failure !== null) {
-        return toolFailure(id, [
-          `这条检查在你自己的交付上是红的：「${command}」—— 退出码 ${failure.exit}。`,
-          failure.output === '' ? '（没有输出）' : `输出：${failure.output}`,
-          '检查要在起点红、在交付上绿：先改到它能过再交回。',
-          '如果命令本身写错了（读了不存在的字段、把条件写反），现在就改对；平台下一回合不会再猜它在测什么。',
-        ].join('\n'))
-      }
-    }
-    // 契约例子在这一份交付上先跑一遍：对不上通常说明输出和契约不一致，现在还能改。
-    const exampleCheck = contractExampleCheck([...claimed.map(item => clauseIdOf(item)), ...checks.map(item => clauseIdOf(item?.outcomeId))])
-    const exampleNote = exampleCheck.mismatches.length === 0
-      ? (exampleCheck.ran === 0 ? '' : `；契约例子 ${exampleCheck.ran}/${exampleCheck.ran} 对上`)
-      : [
-        `；契约例子 ${exampleCheck.mismatches.length} 条对不上：`,
-        ...exampleCheck.mismatches.slice(0, 3).map(item => (
-          `- [${item.id}] ${item.input}\n  期望：${item.expect || '（空）'}\n  实际：${item.actual || '（没有输出）'}`
-        )),
-        '能改实现的话，现在就把输出改对（交回以最后一次为准）；命令每次打印绝对路径、时间、临时目录这类内容时，把它改成只打印稳定部分。',
-        '如果例子本身写错了，不要为此改契约：照常交回，平台会把它交给规划师。',
-      ].join('\n')
-    return toolOk(id, `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}${checks.length === 0 ? '' : `（${checks.length} 条检查）`}${exampleNote}`, { ok: true, kind: 'work' })
+    return toolOk(id, `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}`, { ok: true, kind: 'work' })
+  }
+  // 扩包申请：只收形状；放不放行由平台看“是不是别人的包”再定。
+  if (name === 'request_scope') {
+    const path = String(args.path ?? '').trim()
+    if (path === '') return toolFailure(id, '缺少 path：写要改的文件路径（相对仓库根）。')
+    if (path.startsWith('/') || path.includes('..')) return toolFailure(id, 'path 要写仓库里的相对路径，不能是绝对路径或带 ..。')
+    const why = String(args.why ?? '').trim().slice(0, 200)
+    return toolOk(id, `已申请：${path.slice(0, 120)}${why === '' ? '' : `（${why}）`}。平台会放行不属于别人的文件；先改再申请会被当场停下。`, { ok: true, kind: 'scope', path: path.slice(0, 200), why })
   }
   const reason = String(args.reason ?? args.note ?? '').trim()
   if (reason === '') return toolFailure(id, '缺少 reason：请用一句话说明判定依据。')

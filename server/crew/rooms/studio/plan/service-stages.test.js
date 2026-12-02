@@ -36,6 +36,20 @@ const setup = initial => {
       current = next
       return current
     },
+    // 终态轮次只能走 reopen 这条路重开；假 store 照真实 store 的行为收口。
+    reopenWorkRound: ({ roundId }) => {
+      if (current.state !== 'idle') return { room: current, round: current.workRound }
+      current = {
+        ...structuredClone(current),
+        state: 'active',
+        idle: false,
+        activeRoundId: roundId,
+        workRound: current.workRound === undefined ? undefined : { ...current.workRound, status: 'active' },
+      }
+      delete current.completedAt
+      delete current.completedCommit
+      return { room: current, round: current.workRound }
+    },
     appendMessage: (id, message) => {
       const stored = { id: `m-${messages.length + 1}`, seq: messages.length + 1, ...message }
       messages.push(stored)
@@ -62,8 +76,7 @@ test('rework records the human objection and re-dispatches the active stage', as
   const ctx = setup(room())
   ctx.store.writeAssignment({
     id: 'as-work', roomId: 'room-1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch',
-    brief: {}, status: 'reported', context: {}, flags: {},
-  })
+    brief: {}, context: {}, })
   const result = await ctx.stages.rework(ctx.room(), { stage: 0, note: '方向不对' })
   assert.equal(result.ok, true)
   const rework = [...ctx.messages].reverse().find(message => message.kind === 'rework')
@@ -75,7 +88,7 @@ test('rework records the human objection and re-dispatches the active stage', as
   assert.equal(ctx.calls.length, 1)
   assert.equal(ctx.calls[0].index, 0)
   assert.equal(ctx.calls[0].note, '方向不对')
-  assert.equal(ctx.store.readAssignment('as-work').status, 'failed')
+  assert.equal(ctx.store.readAssignment('as-work').closeReason, 'failed')
   assert.equal(ctx.room().lastPlannerDecision ?? null, null)
 })
 
@@ -100,18 +113,16 @@ test('rewinding to an earlier step reopens it and resets everything after it', a
   }))
   ctx.store.writeAssignment({
     id: 'as-old', roomId: 'room-1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch',
-    brief: {}, status: 'sent', context: {}, flags: {},
-  })
+    brief: {}, context: {}, })
   ctx.store.writeAssignment({
     id: 'as-next', roomId: 'room-1', stageIndex: 1, toMemberId: 'worker', reason: 'dispatch',
-    brief: {}, status: 'sent', context: {}, flags: {},
-  })
+    brief: {}, context: {}, })
   const result = await ctx.stages.rewind(ctx.room(), { stage: 0, note: '目标理解错了，回到第一步' })
   assert.equal(result.ok, true)
   assert.deepEqual(ctx.room().stages.map(stage => stage.state), ['active', 'pending', 'pending'])
   assert.deepEqual(ctx.room().stageBases, { 0: 'base-0' })
-  assert.equal(ctx.store.readAssignment('as-old').status, 'failed')
-  assert.equal(ctx.store.readAssignment('as-next').status, 'cancelled')
+  assert.equal(ctx.store.readAssignment('as-old').closeReason, 'failed')
+  assert.equal(ctx.store.readAssignment('as-next').closeReason, 'cancelled')
   const markers = ctx.messages.filter(message => message.kind === 'rework')
   assert.deepEqual(markers.map(message => message.meta.stage), [0, 1, 2])
   assert.equal(markers[0].text, '目标理解错了，回到第一步')
@@ -171,11 +182,10 @@ test('accepting the last work stage also confirms the system conclusion', () => 
   ctx.messages.push({ id: 'v-1', seq: 2, kind: 'verdict', authorId: 'verifier', meta: { stage: 0, pass: true, evidenceId: 'e-1' } })
   ctx.store.writeAssignment({
     id: 'as-work', roomId: 'room-1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch',
-    brief: {}, status: 'reported', context: {}, flags: {},
-  })
+    brief: {}, context: {}, })
   const result = ctx.stages.accept(ctx.room(), { stage: 0 })
   assert.equal(result.ok, true)
-  assert.equal(ctx.store.readAssignment('as-work').status, 'passed')
+  assert.equal(ctx.store.readAssignment('as-work').closeReason, 'passed')
   assert.equal(ctx.messages.some(message => message.kind === 'stage_conclusion'), false)
   assert.equal(ctx.room().stages[1].state, 'passed')
   // 纯聊天：最后一步通过后房间保持打开，不再收尾。
@@ -254,60 +264,6 @@ test('accepting an intermediate stage starts the next one by itself', async () =
   assert.deepEqual(ctx.calls.filter(call => call.startStage !== undefined), [{ startStage: 1 }])
 })
 
-test('the last vote with no qualified verifier is confirmed by the person and recorded', () => {
-  const ctx = setup(room({ live: false, roomType: 'studio', verifiers: ['verifier'], pendingSignoff: { stage: 0 } }))
-  ctx.messages.push({ id: 'e-1', seq: 1, kind: 'evidence', meta: { stage: 0, kind: 'result', proof: { status: 'verified', exit: 0, weak: false } } })
-  ctx.messages.push({ id: 'v-1', seq: 2, kind: 'verdict', authorId: 'verifier', meta: { stage: 0, pass: true, evidenceId: 'e-1', advisory: true } })
-  const result = ctx.stages.accept(ctx.room(), { stage: 0, humanRelease: true })
-  assert.equal(result.ok, true)
-  assert.equal(ctx.room().humanSignoff?.[0]?.reason, 'advisory')
-  assert.equal(ctx.room().pendingSignoff, undefined)
-  assert.equal(ctx.room().stages[0].state, 'passed')
-  assert.ok(ctx.messages.some(message => message.meta?.kind === 'human_signoff'))
-})
-
-test('a high-risk completion confirms the independence signoff', () => {
-  const ctx = setup(room({
-    live: false,
-    roomType: 'studio',
-    verifiers: ['verifier'],
-    highRisk: true,
-    independence: 'none',
-    pendingSignoff: { stage: 0, reason: 'independence' },
-  }))
-  ctx.messages.push({ id: 'e-1', seq: 1, kind: 'evidence', meta: { stage: 0, kind: 'result', proof: { status: 'verified', exit: 0, weak: false } } })
-  ctx.messages.push({ id: 'v-1', seq: 2, kind: 'verdict', authorId: 'verifier', meta: { stage: 0, pass: true, evidenceId: 'e-1' } })
-  const result = ctx.stages.accept(ctx.room(), { stage: 0, humanRelease: true })
-  assert.equal(result.ok, true)
-  assert.equal(ctx.room().humanSignoff?.[0]?.reason, 'independence')
-  assert.ok(ctx.messages.some(message => message.meta?.kind === 'human_signoff' && message.meta?.reason === 'independence'))
-})
-
-test('a system auto-advance of an advisory step does not claim a human signoff', () => {
-  const ctx = setup(room({
-    live: false,
-    roomType: 'studio',
-    verifiers: ['verifier'],
-    stages: [
-      { title: '实现', kind: 'deliverable', state: 'active', deliverable: 'ship it', tasks: [] },
-      { title: '回归', kind: 'deliverable', state: 'pending', deliverable: 'regression', tasks: [] },
-      { title: '验收与结论', kind: 'decision', state: 'pending' },
-    ],
-  }))
-  ctx.messages.push({ id: 'e-1', seq: 1, kind: 'evidence', meta: { stage: 0, kind: 'result', proof: { status: 'verified', exit: 0, weak: false } } })
-  ctx.messages.push({ id: 'v-1', seq: 2, kind: 'verdict', authorId: 'verifier', meta: { stage: 0, pass: true, evidenceId: 'e-1', advisory: true } })
-  const result = ctx.stages.accept(ctx.room(), { stage: 0, by: 'system' })
-  assert.equal(result.ok, true)
-  assert.equal(ctx.room().humanSignoff, undefined)
-  assert.equal(ctx.messages.some(message => message.meta?.kind === 'human_signoff'), false)
-})
-
-test('a rework from the completion card clears the pending signoff', async () => {
-  const ctx = setup(room({ live: false, roomType: 'studio', verifiers: ['verifier'], pendingSignoff: { stage: 0 } }))
-  const result = await ctx.stages.rework(ctx.room(), { stage: 0, note: '再改一处' })
-  assert.equal(result.ok, true)
-  assert.equal(ctx.room().pendingSignoff, undefined)
-})
 
 test('a human can release a rejected step, and the room says so', () => {
   const base = room({
@@ -336,4 +292,20 @@ test('a human can release a rejected step, and the room says so', () => {
   assert.ok(record, '放行要留一条房里能看到的记录')
   assert.match(record.text, /放行/)
   assert.ok(ctx.messages.some(message => message.kind === 'verdict' && message.meta?.pass === false), '退回记录原样留着')
+})
+
+test('a delivered room can be sent back after the person looked at it', () => {
+  // 人只事后否决：结果摆出来之后才看得清要不要重做，所以已交付的房间也要能退回。
+  const ctx = setup(room({
+    live: false,
+    roomType: 'studio',
+    state: 'idle',
+    workRound: { id: 'round-1', status: 'completed' },
+  }))
+  ctx.room().stages[0].state = 'passed'
+  const result = ctx.stages.rewind(ctx.room(), { stage: 0, note: '看过结果，这一步要重做' })
+  assert.equal(result.ok, true, result.error)
+  assert.equal(ctx.room().state, 'active')
+  assert.equal(ctx.room().workRound?.status, 'active')
+  assert.equal(ctx.room().stages[0].state, 'active')
 })

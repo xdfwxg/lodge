@@ -20,7 +20,7 @@ export const createBodyFactory = ({ engine }) => {
 
   const healthOf = (engineId, list, member = null) => bodyIssueOf(list.find(item => item.id === engineId), member)
 
-  const incarnate = async ({ member, config, thread }) => {
+  const incarnate = async ({ member, config, thread, room = null }) => {
     const spec = config.spec ?? {}
     const policy = config.policy ?? null
     const skills = mergeRoleSkills(
@@ -44,15 +44,21 @@ export const createBodyFactory = ({ engine }) => {
         roomTools = []
       }
     }
+    // 引擎自己的控制面：这台引擎启动要连的自家服务。调用方从这台机器的实例事实里带下来；
+    // 房间等级允许上网时才进租约（只连模型的房间在选择引擎时就不会选它）。
+    const controlHosts = Array.isArray(config.controlHosts) ? config.controlHosts : []
     // 这一回合的授权只有一个对象；适配层透传，基座只读 settings.lease。
     const lease = turnLeaseFor({
       member,
-      engine: config.engine,
+      scope: config.scope,
       policy,
       grants: mcp,
       roomTools,
       // 平台自己的判定工具：免审批，也不该被当成外部工具。
       contractTools: ['mcp__lodge_gate__'],
+      // 这间房显式加过的网站，随租约一起走。
+      room,
+      engineSites: controlHosts,
     })
     const memberRef = await engine.createMemberBot({
       name: member.name,
@@ -61,7 +67,6 @@ export const createBodyFactory = ({ engine }) => {
       cwd: typeof thread.cwd === 'string' ? thread.cwd : '',
       lease,
       engine: config.engine,
-      model: config.model,
     })
     try {
       if (skills.length > 0) {
@@ -90,7 +95,8 @@ export const createBodyFactory = ({ engine }) => {
           roomRef: baseRoom.id,
           sessionRef: baseRoom.sessionRef,
           engine: memberRef.engine,
-          ...(memberRef.model === undefined ? {} : { model: memberRef.model }),
+          // 这具身体自己的控制面：交付卡和换身体都读同一份。
+          ...(controlHosts.length === 0 ? {} : { controlHosts: [...controlHosts] }),
           spec: bodySpec,
           // 判定工具是否真的挂上，决定复核时能不能只认工具提交；注册失败时这里为空。
           ...(roomTools.length === 0 ? {} : { roomTools: [...roomTools] }),

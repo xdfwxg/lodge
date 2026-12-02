@@ -1,6 +1,6 @@
 import { leadMemberOf, workerIds } from '../../../room-members.js'
-import { ASSIGNMENT_STATUS, ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
-import { activeDispatchAssignments, latestDispatchAssignment, transitionAssignment } from '../../../assignments.js'
+import { ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
+import { activeDispatchAssignments, closeAssignment, closeReasonOf, isOpenAssignment, latestDispatchAssignment } from '../../../assignments.js'
 import { writeGateContext } from '../acceptance/gate-context.js'
 import { dispatchOf } from '../../../assignment-projections.js'
 import { activeStageReadOnly, ASSIGNMENT_LEASE, PARALLEL_TIMEOUT } from '../runtime/turn-utils.js'
@@ -17,7 +17,7 @@ import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { humanLabelOf } from '../../../human-name.js'
 import { usageBudgetExceeded } from '../../../../../shared/usage.js'
 import { pauseForBudget } from '../../../rounds/budget.js'
-import { clauseIdsOf, packageOfWorker } from '../delivery/write-boundary.js'
+import { allowedFilesFor, clauseIdsOf, packageOfWorker } from '../delivery/write-boundary.js'
 import { PROOF_FILE, packageProofFile } from '../../../../../shared/proof.js'
 import { beginWriteGuard } from '../../../workspace/guard.js'
 
@@ -122,10 +122,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     }
     for (const assignment of activeDispatchAssignments(store, roomId, stageIndex)) {
       if (!dispatch.pending.includes(assignment.toMemberId)) continue
-      transitionAssignment(store, assignment.id, 'failed', {
-        resultText: '这一步超时了，已停下。',
-        flags: { ...(assignment.flags ?? {}), timedOut: true },
-      })
+      closeAssignment(store, assignment.id, 'failed')
     }
     return settleTimedOutStage(stageIndex, dispatch, { source: 'stage' })
   }
@@ -133,7 +130,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
   // 单个成员到期：只停这一位；还有别人在跑就继续等，最后一位停下才收口。
   const expireAssignment = assignmentId => {
     const assignment = store.readAssignment(assignmentId)
-    if (assignment === null || !['sent', 'working'].includes(assignment.status)) return false
+    if (assignment === null || !isOpenAssignment(assignment) || assignment.sentAt == null) return false
     const room = store.readRoom(roomId)
     if (room === null || room.state !== ROOM_STATE.active || room.stages?.[assignment.stageIndex]?.state !== STAGE_STATE.active) return false
     const before = dispatchOf(store, roomId, assignment.stageIndex)
@@ -153,10 +150,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       })
       return true
     }
-    transitionAssignment(store, assignment.id, 'failed', {
-      resultText: '长时间没有进展，已停止。',
-      flags: { ...(assignment.flags ?? {}), timedOut: true, leaseExpired: true },
-    })
+    closeAssignment(store, assignment.id, 'failed')
     interrupt?.(assignment.toMemberId)
     store.appendEvent(roomId, 'assignment.timed_out', {
       stage: assignment.stageIndex,
@@ -166,6 +160,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     store.appendMessage(roomId, {
       kind: 'system',
       text: `${memberDisplayName(room, assignment.toMemberId)} 长时间没有进展，已停下。`,
+      meta: { timeout: { stage: assignment.stageIndex, memberId: assignment.toMemberId } },
     })
     const after = dispatchOf(store, roomId, assignment.stageIndex)
     if (after !== null && after.pending.length > 0) {
@@ -260,7 +255,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       // 重试一个分支时，同一阶段被取消的兄弟分支一起复活；否则这一步永远凑不齐。
       const cancelled = new Set(
         activeDispatchAssignments(store, roomId, index)
-          .filter(item => item.status === ASSIGNMENT_STATUS.cancelled)
+          .filter(item => closeReasonOf(item) === 'cancelled')
           .map(item => item.toMemberId),
       )
       assignees = assignees.filter(id => only.includes(id) || cancelled.has(id))
@@ -345,7 +340,10 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     for (const worker of assignees) {
       const memberPath = room.worktrees?.[worker]
       if (typeof memberPath !== 'string' || memberPath === '') continue
-      if (!writeGateContext({ path: memberPath, room, stageIndex: index })) {
+      const claim = {
+        files: allowedFilesFor({ room, stage, memberId: worker, root: memberPath }) ?? [],
+      }
+      if (!writeGateContext({ path: memberPath, room, stageIndex: index, claim })) {
         store.appendEvent(roomId, 'dispatch.context_unwritten', { stage: index, memberId: worker })
       }
     }

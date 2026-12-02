@@ -86,7 +86,7 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 
 - **命令目录**（`shared/studio-commands.js`）：`submit_plan / verify / accept / rework / retry / rewind / resolve_merge / stop_round / resume_round` 各自允许的身份、房间或轮次状态、阶段类型与状态、允许之后的状态迁移，只写这一张表。入口（人、规划师、验收回合）只取参数、写副作用；状态和身份判断问表，拒绝原因也在表里。矩阵测试逐条断言允许与拒绝，随机序列用固定种子走 400 步验证不变量不被破坏。
 - **停下的轮次不是终态**：`stopped` 可以接回来，进行中的阶段就是接回来的位置；影子守卫不再把它当“轮次已结束”报警（这是写随机序列时抓到的一条假告警）。
-- **卡住的房间**：阶段在做、却没有任何在跑或等人的交接时，写点上的不变量看不到它（没有写入）。`reconcile` 每 60 秒拿平台的账对一遍世界：这份交接发出后，基座里这一位有没有回合、成员最近有没有动静（`lostAssignmentOf` 读的是这两样，不是 assignments 的 status）；盘上的工作副本还打不打得开（git 的判据在 workspace provider 里，不在这里直接调 git）；都没有才算停住。复核副本坏了就地重建（派生状态），执行官的工作副本坏了只报不删。同一段只报一次 `state.violation` 并打 `[state]` 日志；它只发现，不替人做决定。
+- **卡住的房间**：阶段在做、却没有任何在跑或等人的交接时，写点上的不变量看不到它（没有写入）。`reconcile` 每 60 秒拿平台的账对一遍世界：这份交接发出后，基座里这一位有没有回合、成员最近有没有动静（`lostAssignmentOf` 读的是这两样，不是交接行自己记的状态）；盘上的工作副本还打不打得开（git 的判据在 workspace provider 里，不在这里直接调 git）；都没有才算停住。复核副本坏了就地重建（派生状态），执行官的工作副本坏了只报不删。同一段只报一次 `state.violation` 并打 `[state]` 日志；它只发现，不替人做决定。
 - **拒绝契约**：能被同步回给 agent 的就同步回。方案在 `submit_plan` 工具里先按契约/工作包/覆盖做纯形状校验，不合格当场返回错误；模型是否存在、厂商独立性、目标点名的文件有没有落进包要看房间和引擎，仍由平台在校验阶段退回。
 - **strict 是默认，影子是排查模式**：写坏的状态默认被回滚并抛错（`LODGE_STATE_GUARD` 不设或 `strict`）；排查“这条告警是不是真的”时用 `LODGE_STATE_GUARD=shadow`，只记 `state.violation` 和 `[state]` 日志、不拦。打开之前跑过：整套 Lodge 单测在 strict 下全绿、浸泡与真实房间影子零告警。
 
@@ -112,7 +112,7 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 - 方案进组队前先对一遍目标里点名的文件（带扩展名或目录的路径，带“不要/不改”的从句除外）：没落进任何工作包就退回重写。包是写边界，漏掉的文件会被当成越界退回，交付永远差一块。
 - PASS 的覆盖表按阶段核对：中间步骤对本步交付物，最后一步还要对整轮完成条件；缺一条先退回重问，第二次仍缺就按本轮回合未通过处理。
 - PASS 之前必须有亲手验过的工具痕迹：读一个改动文件或跑一条检查；只有判定工具调用的回合不算。
-- 验收员模型先过探针池：夜间 `npm run eval:verifier-probe:nightly` 按模型写 `~/.lodge/verifier-pool.json`；误放率超过 5% 的模型会被平台拒绝。普通步骤里未实测或样本不足的模型可以开工，但房间会标出来；高风险步骤没有实测过的验收员会被组队退回，完成时没有独立复核会停给人确认。
+- 验收员不做能力检测（接入即胜任）：装得上、能交回的引擎默认能验收，验收员默认用引擎的默认模型；平台不跑探针、不按过往记录排序或排除，高风险步骤也照常组队开工，不因为“没测过”退回或降级判定。
 - 人的输入写成 `human-context`；主时间线只显示一条气泡。交给人之后，下一次输入会作为补充上下文重跑这一步。
 - 晚到回合不污染新结果：开始早于当前交接或本步开始的回合丢弃，留 `turn.stale` 事件。阶段开始时记下时间，避免上一步还没结束就被 @ 醒的回合被当成新一步的证据。
 - 运行中的房间只在真有回合时，把输入框的发送键换成「停下」；确认后取消当前回合并暂停，已产出内容保留。成员级挂起收在成员行菜单里，叫「先别给 TA 派活」。
@@ -169,7 +169,7 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 
 - 建房时把实例的 `images` 和成员工具权限写进 `member.body.capabilities`；声明不是验证。
 - 验收员没显式指定引擎时，先选声明能看图的实例，其中再优先不同厂商；没有能看图的才退回跨厂商独立复核。眼睛和独立性只能保一个时，先保眼睛。切换和兜底记在 `engineFallbacks`。
-- HTML 交付在复核前由平台用无头 Chrome 截图（`screenshot.js`）、做像素检查（`visual-audit.js`），上传附件库并放进验收提示词；交付卡把渲染图放最前。
+- HTML 交付在复核前由平台截图（`screenshot.js` 只说截哪份、放哪里；渲染在基座登记的平台执行者 `POST /api/sandbox/capture` 里）、做像素检查（`visual-audit.js`），上传附件库并放进验收提示词；交付卡把渲染图放最前。
 - 判定可带 `visual: { seen, colors, contrast }`；平台只校验形状，不要求两次渲染颜色数相同。缺了标 `visualMissing`，交付卡写「这次验收只看文字证据，渲染图没有核对」；`seen:false` 是合法结果，如实标注。
 - 成本按房间实际用量记账，上限沿用基座预算；没有静默升级。
 
@@ -223,11 +223,11 @@ Lodge 不自己发现 CLI：基座探测 PATH 与已知目录，Lodge 只读 `/a
 
 真实环境先跑只读冒烟 `npm run smoke:real`：检查 Lodge 8787、基座 8799、基座形状和本机模型路由，不建房间、不调模型；任一不健康就非零退出。macOS 可装每日定时：`npm run nightly:smoke:install -- 09:17`，失败弹系统通知，日志在 `~/Library/Logs/Lodge/smoke.log`；`npm run nightly:smoke:uninstall` 移除。
 
-真实评测也可定时：`npm run nightly:eval` 依次跑真实房间（3 次）、规划、执行和验收探针（5 次，并写探针池），需要 Lodge 8787 和基座 8799 都在、且会真实调用模型；环境不在就跳过模型环节，以 2 退出。验收探针要求 Lodge 用 `LODGE_PROBE_REVIEW_PATCH_DIR=/tmp/lodge-probe-patches` 启动；没开缺陷注入就跳过这一项，并在日报里写明，不算失败。日报写到 `evals/nightly/results/<日期>.md`（不进 git），失败以 1 退出。macOS 安装：`npm run nightly:eval:install -- 03:17`，日志在 `~/Library/Logs/Lodge/eval.log`，失败弹系统通知；`npm run nightly:eval:uninstall` 移除。任务也设了登录时补跑：晚上关机、第二天登录时如果今天还没有日报就补一次，已经有就跳过。它不进 `check:done`：一次几分钟到几十分钟，花真实额度。
+真实评测也可定时：`npm run nightly:eval` 依次跑真实房间（3 次）和规划、执行探针，需要 Lodge 8787 和基座 8799 都在、且会真实调用模型；环境不在就跳过模型环节，以 2 退出。日报写到 `evals/nightly/results/<日期>.md`（不进 git），失败以 1 退出。macOS 安装：`npm run nightly:eval:install -- 03:17`，日志在 `~/Library/Logs/Lodge/eval.log`，失败弹系统通知；`npm run nightly:eval:uninstall` 移除。任务也设了登录时补跑：晚上关机、第二天登录时如果今天还没有日报就补一次，已经有就跳过。它不进 `check:done`：一次几分钟到几十分钟，花真实额度。
 
 长聊天压测用 `npm run soak -- --minutes 30`：按真实总线灌流式增量，输出回合数、消息数和堆内存，不进入 `check:done`。
 
-提交钩子在仓库的 `.githooks/pre-commit`，`npm install` 后由 `prepare` 自动接上，也可手动 `npm run setup:hooks`；它跑完整的 `npm run check:done`（含界面端到端、Electron 冒烟、**基座单测与契约**、技能包结构、题库自检、长任务与历史检索基准）。门禁清单只有一份（`scripts/gates.mjs`），CI 从同一份派生、只跳过 Electron 冒烟（`npm run check:ci`），桌面壳冒烟在独立的 macOS job；发布流程在 Mac 上跑界面端到端、Electron 冒烟和打包后 GUI 冒烟；Windows/Linux 只进 CI（端到端），没有发布包。`check:acceptance` 不只看矩阵里的文件是否存在，会实际执行矩阵链接的 Node 单测；视觉基线在 `e2e/visual.spec.mjs` 和 `e2e/island-visual.spec.mjs`（Mac 录基线，Linux 跳过），首屏、长列表和并发读取预算在 `e2e/budget.spec.mjs`。
+提交钩子默认不启用。需要时 `npm run setup:hooks` 把 `.githooks/pre-commit` 接上，`git config --unset core.hooksPath` 关掉；钩子跑 `npm run check:done -- --staged`，按暂存区路径跳过无关的重步骤。完整门禁（含界面端到端、Electron 冒烟、**基座单测与契约**、技能包结构、题库自检、长任务与历史检索基准）留给发版、开 PR 前或改到门禁自身时。门禁默认每步一行，失败才打印该步最后 120 行；`--verbose` 打全量。门禁清单只有一份（`scripts/gates.mjs`），CI 从同一份派生、只跳过 Electron 冒烟（`npm run check:ci`），桌面壳冒烟在独立的 macOS job；发布流程在 Mac 上跑界面端到端、Electron 冒烟和打包后 GUI 冒烟；Windows/Linux 只进 CI（端到端），没有发布包。`check:acceptance` 不只看矩阵里的文件是否存在，会实际执行矩阵链接的 Node 单测；视觉基线在 `e2e/visual.spec.mjs` 和 `e2e/island-visual.spec.mjs`（Mac 录基线，Linux 跳过），首屏、长列表和并发读取预算在 `e2e/budget.spec.mjs`。
 
 ## 基座成绩单
 
@@ -258,7 +258,8 @@ codex 的契约与真机冒烟：`node base-rs/codex-driver.test.mjs`（已进 `
 - `--memory off,seeded` 对照「有没有工作区记忆」；`--baseline` 和上一次同题结果比通过率、返工、墙钟和成本。
 - `npm run eval:rooms -- --validate` 只检查题库：原样必须不通过；它已进 `check:done`。题库细节见 `evals/rooms/README.md`。
 - `npm run eval:history-bench` 在 5k 条消息上量历史检索的 p50/p95，不调模型，已进 `check:done`；细节见 `evals/history-bench/README.md`。
-- `npm run eval:verifier-probe` 在验收副本里注入已知缺陷，同时跑一个合格对照，报抓出率、误放率、误拒率和成本；调用真实模型，按夜间跑，不进 `check:done`。细节见 `evals/verifier-probe/README.md`。
+- `npm run eval:compare` 是手动对照工具：同一任务换编排（Lodge 房间 / Pi 单会话 / Pi 每轮新进程），调真实模型，不进 `check:done`，不排期。
+- 规划探针与执行探针（`eval:planning-probe`、`eval:execution-probe`）走夜间评测 `npm run nightly:eval`，调真实模型，不进 `check:done`；验收矩阵里按“真实模型探针”归类。
 
 ## 电脑操作（提供方）
 
@@ -267,6 +268,15 @@ codex 的契约与真机冒烟：`node base-rs/codex-driver.test.mjs`（已进 `
 ## Windows 基座（进行中）
 
 基座已经有 Windows 平台接缝：Job Object 收整棵进程树、`cmd` 作为执行 shell、按 PATHEXT 找 `pi`、用户目录看 `USERPROFILE`、临时目录和磁盘余量走 Windows API。**Windows 沙箱后端已经写进代码，但还没在真机上验证**：装好前 `/api/health` 的 `box` 如实报 `off`；装好后报 `on`，回合以专用账户运行，出网只走回环上的出口代理。
+
+写授权按回合走生命周期：`apply()` 把这一回合真正授予过的可写路径写进参数包，引导进程退出时收回（`icacls /remove:g`），基座在回合收尾还有一道兜底（helper 被外部停掉时 Drop 跑不到）。引擎目录和祖先目录上的读/执行授权是跨回合共享的只读授权，不在收回之列。已知限制：所有沙箱回合共用同一个专用账户，**并发回合之间仍是同一身份**；按回合收回只保证回合结束后不再留着写权限，硬隔离要等每回合身份或容器。
+
+在 macOS 上可以做的编译校验（不需要真机）：
+
+```bash
+rustup target add x86_64-pc-windows-gnu
+cargo check --manifest-path base-rs/Cargo.toml --target x86_64-pc-windows-gnu
+```
 
 先决条件：Windows 10/11 x64、Rust MSVC（rustup + Visual Studio Build Tools 的 C++ 组件）、Node 22+、git、已安装并登录的 `pi`（`pi auth check`）。
 

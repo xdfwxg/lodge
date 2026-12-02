@@ -19,103 +19,27 @@ test('the gate server speaks the minimal MCP handshake', () => {
 
 test('the gate server lists the judgment tools and the planner rewind tool', () => {
   const response = handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'submit_plan', 'adjust_member_model', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round'])
+  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'claim_task', 'submit_plan', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round', 'request_scope'])
   assert.equal(GATE_TOOLS[0].inputSchema.required.includes('reason'), true)
 })
 
-test('a check command beyond the limit is refused with a way to shorten it', () => {
-  const tooLong = `node -e "${'x'.repeat(1200)}"`
-  const response = handleMessage({
-    jsonrpc: '2.0', id: 21, method: 'tools/call',
-    params: {
-      name: 'submit_work',
-      arguments: { summary: '交回', files: ['a.png'], checks: [{ outcomeId: 'c3', command: tooLong }] },
-    },
-  })
-  assert.equal(response.result.isError, true)
-  const text = response.result.content.map(item => item.text).join('\n')
-  assert.match(text, /太长/)
-  assert.match(text, /脚本/)
-})
 
-test('a check command may be long enough for a real comparison', () => {
-  // 300 字会把像素级比对逼成“交不回来”；一条检查命令给到 1000 字。
-  const long = `node -e "${'console.log(1);'.repeat(40)}"`
-  assert.ok(long.length > 300 && long.length < 1000)
-  const response = handleMessage({
-    jsonrpc: '2.0', id: 20, method: 'tools/call',
-    params: {
-      name: 'submit_work',
-      arguments: { summary: '交回', files: ['a.png'], checks: [{ outcomeId: 'c3', command: long }] },
-    },
-  })
-  assert.equal(response.result?.isError, undefined)
-  assert.equal(response.result.structuredContent.ok, true)
-})
 
-test('a check that is red on the executor\'s own delivery is refused in the same turn', () => {
-  // 真房连续两轮：检查读不存在的字段 / 把期望写反，复核时红了才退回，白烧一整轮。
+test('checks are no longer submitted separately; they live in the proof manifest', () => {
   const response = handleMessage({
     jsonrpc: '2.0', id: 17, method: 'tools/call',
     params: {
       name: 'submit_work',
-      arguments: { summary: '交回', files: ['a.txt'], checks: [{ outcomeId: 'c1', command: 'test -f definitely-not-here.txt' }] },
+      arguments: { summary: '交回', files: ['a.txt'], checks: [{ outcomeId: 'c1', command: 'true' }] },
     },
   })
   assert.equal(response.result.isError, true)
-  assert.match(response.result.content[0].text, /在你自己的交付上是红的/)
-  assert.match(response.result.content[0].text, /退出码 1/)
+  assert.match(response.result.content[0].text, /lodge-proof\.json/)
+  assert.match(response.result.content[0].text, /outcomes/)
 })
 
-test('a check that passes on the delivery is accepted', () => {
-  const response = handleMessage({
-    jsonrpc: '2.0', id: 16, method: 'tools/call',
-    params: {
-      name: 'submit_work',
-      arguments: { summary: '交回', files: ['a.txt'], checks: [{ outcomeId: 'c1', command: 'echo ok' }] },
-    },
-  })
-  assert.equal(response.result.isError, undefined)
-  assert.equal(response.result.structuredContent.kind, 'work')
-})
 
-test('a check command the shell cannot parse is refused in the same turn', () => {
-  const response = handleMessage({
-    jsonrpc: '2.0', id: 19, method: 'tools/call',
-    params: {
-      name: 'submit_work',
-      arguments: { summary: '交回', files: ['a.txt'], checks: [{ outcomeId: 'c1', command: 'grep -c "hello a.txt' }] },
-    },
-  })
-  assert.equal(response.result.isError, true)
-  assert.match(response.result.content[0].text, /检查命令写错了/)
-  assert.match(response.result.content[0].text, /syntax error|unexpected|unterminated/i)
-})
 
-test('a contract example the shell cannot parse is refused in the same turn', () => {
-  const response = handleMessage({
-    jsonrpc: '2.0', id: 18, method: 'tools/call',
-    params: { name: 'submit_plan', arguments: {
-      contract: {
-        outcomes: [{ id: 'run', statement: '能跑', observable: '命令退出码为 0', acceptance: { kind: 'evidence', examples: [{ input: 'echo $(foo', expect: 'x' }] } }],
-        boundaries: ['只改 src/run.js'],
-        nonGoals: ['不做界面'],
-      },
-      plan: {
-        stages: [{
-          title: '实现',
-          deliverable: 'src/run.js 能跑',
-          clauseIds: ['run'],
-          packages: [{ title: '实现', files: ['src/run.js'], clauseIds: ['run'] }],
-        }],
-      },
-      crew: { executors: [{ engine: 'claude-cli', model: 'x' }] },
-    } },
-  })
-  assert.equal(response.result.isError, true)
-  assert.match(response.result.content[0].text, /例子写错了/)
-  assert.match(response.result.content[0].text, /syntax error|unexpected|unterminated/i)
-})
 
 test('a work submission is accepted with a summary and files, refused without them', () => {
   const ok = handleMessage({
@@ -554,59 +478,64 @@ test('a PASS that misses a contract requirement is refused in the same turn', ()
   }
 })
 
-test('submit_work echoes contract examples that do not match the delivery', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-examples-'))
-  const cwd = process.cwd()
-  try {
-    mkdirSync(join(dir, '.crew'), { recursive: true })
-    writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
-      stage: 1,
-      requirements: [
-        { id: 'c1', statement: '打印 ok', examples: [{ input: 'printf "ok\\n"', expect: 'ok' }] },
-        { id: 'c2', statement: '打印 no', examples: [{ input: 'printf "no\\n"', expect: 'ok' }] },
-      ],
-    }))
-    process.chdir(dir)
-    const response = handleMessage({
-      jsonrpc: '2.0', id: 30, method: 'tools/call',
-      params: {
-        name: 'submit_work',
-        arguments: { summary: '交回', files: ['a.txt'], outcomes: ['c1', 'c2'] },
-      },
+
+
+test('a scope request is taken as a shape; the platform decides who may have it', () => {
+  const response = handleMessage({
+    jsonrpc: '2.0', id: 77, method: 'tools/call',
+    params: { name: 'request_scope', arguments: { path: 'test/check.test.js', why: '检查要用它' } },
+  })
+  assert.equal(response.result.isError, undefined)
+  assert.equal(response.result.structuredContent.kind, 'scope')
+  assert.equal(response.result.structuredContent.path, 'test/check.test.js')
+  // 绝对路径和带 .. 的路径在工具口就拒：放行的必须是仓库里的相对路径。
+  for (const path of ['/etc/passwd', '../outside.js']) {
+    const refused = handleMessage({
+      jsonrpc: '2.0', id: 78, method: 'tools/call',
+      params: { name: 'request_scope', arguments: { path } },
     })
-    // 例子对不上不拦交回：例子可能本来就写错了，改它的是规划师。
-    assert.equal(response.result.isError, undefined)
-    const text = response.result.content.map(item => item.text).join('\n')
-    assert.match(text, /1 条对不上/)
-    assert.match(text, /\[c2\]/)
-    assert.match(text, /期望：ok/)
-    assert.match(text, /实际：no/)
-    assert.match(text, /交给规划师/)
-  } finally {
-    process.chdir(cwd)
-    rmSync(dir, { recursive: true, force: true })
+    assert.equal(refused.result.isError, true, path)
   }
 })
 
-test('submit_work says so when the contract examples all match', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-examples-'))
-  const cwd = process.cwd()
+test('a dispatched executor must claim before submitting work', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-claim-'))
+  mkdirSync(join(dir, '.crew'), { recursive: true })
+  writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
+    stage: 0,
+    claim: { files: ['a.txt'] },
+    requirements: [],
+  }))
+  const previous = process.cwd()
+  process.chdir(dir)
   try {
-    mkdirSync(join(dir, '.crew'), { recursive: true })
-    writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
-      stage: 1,
-      requirements: [{ id: 'c1', statement: '打印 ok', examples: [{ input: 'printf "ok\\n"', expect: 'ok' }] }],
-    }))
-    process.chdir(dir)
-    const response = handleMessage({
-      jsonrpc: '2.0', id: 31, method: 'tools/call',
-      params: { name: 'submit_work', arguments: { summary: '交回', files: ['a.txt'], outcomes: ['c1'] } },
+    const refused = handleMessage({
+      jsonrpc: '2.0', id: 901, method: 'tools/call',
+      params: { name: 'submit_work', arguments: { summary: '交回', files: ['a.txt'] } },
     })
-    assert.equal(response.result.isError, undefined)
-    const text = response.result.content.map(item => item.text).join('\n')
-    assert.match(text, /契约例子 1\/1 对上/)
+    assert.equal(refused.result.isError, true)
+    assert.match(refused.result.content[0].text, /claim_task/)
+
+    const outside = handleMessage({
+      jsonrpc: '2.0', id: 902, method: 'tools/call',
+      params: { name: 'claim_task', arguments: { next: '改 b', files: ['b.txt'] } },
+    })
+    assert.equal(outside.result.isError, true)
+    assert.match(outside.result.content[0].text, /不在这一步的范围内/)
+
+    const claimed = handleMessage({
+      jsonrpc: '2.0', id: 903, method: 'tools/call',
+      params: { name: 'claim_task', arguments: { next: '写 a.txt', files: ['a.txt'] } },
+    })
+    assert.equal(claimed.result.structuredContent.kind, 'claim')
+
+    const ok = handleMessage({
+      jsonrpc: '2.0', id: 904, method: 'tools/call',
+      params: { name: 'submit_work', arguments: { summary: '交回', files: ['a.txt'] } },
+    })
+    assert.equal(ok.result.structuredContent.kind, 'work')
   } finally {
-    process.chdir(cwd)
+    process.chdir(previous)
     rmSync(dir, { recursive: true, force: true })
   }
 })

@@ -26,9 +26,6 @@ test('every delivery problem is one blocker with a sentence the room can show', 
 
   const weak = deliveryFactsOf({ evidence: evidence({ proof: { status: 'verified', weak: true } }) })
   assert.deepEqual(codes(deliveryBlockersOf({ facts: weak })), ['proof-weak'])
-  // 这一步自己就在交证明文件时，证明不可能“改动前也失败”；不谈这一条，
-  // 否则执行官只能把同一份证明再交一遍（真房连退三次）。
-  assert.deepEqual(codes(deliveryBlockersOf({ facts: weak, proofIsDeliverable: true })), [])
   // 平台自己跑过、改动前会红的契约检查已经绑定了这次改动，弱 proof 不单独挡签收。
   assert.deepEqual(codes(deliveryBlockersOf({ facts: weak, acceptanceBound: true })), [])
 })
@@ -39,19 +36,10 @@ test('a record with no proof is only a blocker when the step declares requiremen
   assert.deepEqual(deliveryBlockersOf({ facts, requireProof: false }), [])
   assert.deepEqual(codes(deliveryBlockersOf({ facts, requireProof: true })), ['proof-missing'])
   // 声明了 clauseIds 或工作包的步骤就要求证明；示例房那种没有声明的步骤不要求。
-  const room = { stages: [{ title: 'impl', clauseIds: ['c1'] }] }
-  assert.equal(requiresProofOf({ room, stage: room.stages[0], stageIndex: 0 }), true)
-  assert.equal(requiresProofOf({ room, stage: { packages: [{ files: ['a'] }] }, stageIndex: 0 }), true)
-  assert.equal(requiresProofOf({ room, stage: { title: 'impl' }, stageIndex: 0 }), false)
-  // 计划把证明放到后面某一步时，前面这一步不要求证明（否则那一步的交付永远补不上）。
-  const split = {
-    stages: [
-      { title: 'files', clauseIds: ['c1'], packages: [{ files: ['hello.txt'] }] },
-      { title: 'proof', clauseIds: ['c2'], packages: [{ files: ['lodge-proof.json'] }] },
-    ],
-  }
-  assert.equal(requiresProofOf({ room: split, stage: split.stages[0], stageIndex: 0 }), false)
-  assert.equal(requiresProofOf({ room: split, stage: split.stages[1], stageIndex: 1 }), true)
+  // 证明清单不属于工作包，每一步的交付都带自己的证明——没有“以后某一步再交”的例外。
+  assert.equal(requiresProofOf({ stage: { title: 'impl', clauseIds: ['c1'] } }), true)
+  assert.equal(requiresProofOf({ stage: { packages: [{ files: ['a'] }] } }), true)
+  assert.equal(requiresProofOf({ stage: { title: 'impl' } }), false)
 })
 
 test('platform checks that went red before the change can carry a weak proof', () => {

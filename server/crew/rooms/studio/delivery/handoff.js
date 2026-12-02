@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { createAssignment, transitionAssignment, updateAssignment } from '../../../assignments.js'
+import { assignmentPhaseOf, closeReasonOf, createAssignment, markDeliveryFailed, markSent, updateAssignment } from '../../../assignments.js'
 import { armAssignmentLease } from '../plan/assignment-lease.js'
-import { ASSIGNMENT_STATUS } from '../../../../../shared/states.js'
 
 // 一拍交接的身份：同一拍重投仍幂等，新一拍（新一轮重做、换了父任务）必须生成新 Assignment。
 // 键里只放账本上的事实，不放调用方随手写的字符串——真房里被吞掉的几次交接，
@@ -72,7 +71,10 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     const deliveryKey = `a-${assignmentDigest({ roomId, index, from, to, reason, evidence, candidate, rework, parentAssignmentId, beat: beatToken })}`
     const existing = store.readAssignment(deliveryKey, roomId)
     // 已经交回或正在做的交接不再重复唤醒；同一次交接只发一次。
-    if (existing !== null && ['sent', 'working', 'reported', 'passed', 'rejected', 'cancelled'].includes(existing.status)) {
+    if (existing !== null && (
+      (existing.closedAt == null && (existing.sentAt != null || existing.submittedAt != null)) ||
+      (existing.closedAt != null && closeReasonOf(existing) !== 'failed')
+    )) {
       // 被去重吞掉的一次接力必须留痕：真房两次「再派一次」之后什么都没有，
       // 正是没有这条记录，只能靠十五分钟超时猜。
       store.appendEvent(roomId, 'handoff.deduped', {
@@ -80,16 +82,17 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         to,
         reason,
         beat: beatToken,
-        existing: existing.status,
+        existing: assignmentPhaseOf(existing),
         assignmentId: existing.id,
       })
       return existing
     }
     // 只有“送达失败”的那条能重开；工作失败（超时、没产出、退回）是另一拍。
     const deliveryRetry = existing !== null &&
-      existing.status === ASSIGNMENT_STATUS.failed &&
-      existing.deliveryFailed === true
-    const created = existing === null || (existing.status === ASSIGNMENT_STATUS.failed && !deliveryRetry)
+      existing.deliveryFailedAt != null &&
+      existing.closedAt == null &&
+      existing.sentAt == null
+    const created = existing === null || (closeReasonOf(existing) === 'failed' && !deliveryRetry)
     const brief = {
       stageTitle: stage?.title ?? '',
       kind: stage?.kind ?? '',
@@ -117,7 +120,6 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         context: nextContext,
         evidenceIds: evidence?.id === undefined ? [] : [evidence.id],
         parentAssignmentId: existing === null ? parentAssignmentId : existing.id,
-        status: ASSIGNMENT_STATUS.created,
       })
       : existing
     if (deliveryRetry) {
@@ -140,13 +142,8 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
       })
     }
     const sentPatch = () => ({
-      sendId: assignment.id,
       sentAt: Date.now(),
       lease: leaseOf(),
-      finishedAt: null,
-      resultText: '',
-      deliveryFailed: false,
-      turnId: null,
     })
     try {
       await sendToMember(to, body, {
@@ -155,7 +152,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         sendId: assignment.id,
         ...(privateRoom === true ? { privateRoom: true } : {}),
       })
-      const sent = transitionAssignment(store, assignment.id, 'sent', sentPatch())
+      const sent = markSent(store, assignment.id, sentPatch())
       armAssignmentLease({
         store,
         roomId,
@@ -166,11 +163,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
       })
       return sent ?? assignment
     } catch (error) {
-      const reasonText = String(error?.message ?? error)
-      transitionAssignment(store, assignment.id, 'failed', {
-        resultText: reasonText,
-        deliveryFailed: true,
-      })
+      markDeliveryFailed(store, assignment.id)
       throw error
     }
   }

@@ -129,6 +129,7 @@ function Sidebar({ state, onSelect, onNew, onRename, onArchive, onDelete, onRoun
     engines,
     onSwapBody,
     onPolicy: onPolicy === undefined || onPolicy === null ? null : policy => onPolicy(room.id, policy),
+    runtime: state.runtime ?? null,
     onWebhook: onWebhook === undefined || onWebhook === null ? null : (id, action) => onWebhook(id, action),
   })
   const renderRoom = room => h(Fragment, { key: room.id },

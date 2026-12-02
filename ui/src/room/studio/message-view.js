@@ -7,6 +7,7 @@ import { ChecksLine } from './checks-view.js'
 import { cardStateOf } from '../../../../shared/attempt.js'
 import { judgmentOf } from '../../../../shared/judgment.js'
 import { homeRelative } from '../../home-path.js'
+import { DenialAllow } from './denial-allow.js'
 
 const SEVERITY_LABEL = { blocker: '阻断', major: '重要', minor: '次要' }
 
@@ -28,6 +29,7 @@ export const renderStudioMessage = ({
   onCancelQueue = null,
   onSteerQueue = null,
   onOpenRoom = null,
+  onAllowSite = null,
 }) => {
   const member = resolveMember(room, byId, message)
   const mentions = mentionNamesOf(room)
@@ -122,5 +124,19 @@ export const renderStudioMessage = ({
     })
   }
 
+  // 出网被清单挡住：拒绝旁边只有一个动作——把这个网站加进这间房，再跑这一步。
+  if (message.kind === 'system' && message.meta?.kind === 'denial'
+    && String(message.meta.operation ?? '').startsWith('network-') && typeof onAllowSite === 'function') {
+    const target = String(message.meta.target ?? '')
+    const host = target.includes(':') ? target.slice(0, target.lastIndexOf(':')) : target
+    const stage = Number.isInteger(room?.needsYou?.stage)
+      ? room.needsYou.stage
+      : (Array.isArray(room?.stages) ? room.stages.findIndex(item => item.state === 'active') : -1)
+    const line = renderSharedMessage({ room, byId, message, onAnswerCard, onCancelQueue, onSteerQueue })
+    if (host === '' || stage < 0 || room?.needsYou === null || room?.needsYou === undefined) return line
+    return h('div', { key: message.id, className: 'crew-system-wrap' },
+      line,
+      h(DenialAllow, { host, onAllow: reason => onAllowSite(host, reason, stage) }))
+  }
   return renderSharedMessage({ room, byId, message, onAnswerCard, onCancelQueue, onSteerQueue })
 }

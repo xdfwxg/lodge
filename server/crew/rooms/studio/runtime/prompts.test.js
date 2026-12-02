@@ -42,6 +42,27 @@ test('a worker is told which clauses its package owns, but the proof is just a c
   assert.match(prompt, /证明只说明交付能重跑/)
   assert.doesNotMatch(prompt, /clause.*step/)
   assert.match(prompt, /clauseIds：export/)
+  // 包外还要动的文件有唯一一条路：先申请，不是偷偷改。
+  assert.match(prompt, /lodge_gate_request_scope/)
+})
+
+test('a platform note reaches the worker even when this is not a rework', () => {
+  // 真实现场：被写边界停下后重派，note 只在 rework 分支里出现，执行官看不到“改了什么”，
+  // 下一回合只会再撞一次同样的文件。
+  const base = {
+    room,
+    messages: [],
+    memberId: 'executor',
+    stage: room.stages[0],
+    workPackage: room.stages[0].packages[0],
+    index: 0,
+    workspace: {},
+  }
+  const retry = studioWorkerPrompt({ ...base, note: '上一回合改了工作包之外的文件被停下：tools/check.mjs。' })
+  assert.match(retry, /平台补充：上一回合改了工作包之外的文件被停下：tools\/check\.mjs/)
+  assert.doesNotMatch(retry, /说上一轮结果不对/)
+  const rework = studioWorkerPrompt({ ...base, rework: true, note: '字号还不对' })
+  assert.match(rework, /说上一轮结果不对：字号还不对/)
 })
 
 test('a rework brief carries what the platform measured on this delivery', () => {

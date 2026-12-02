@@ -75,9 +75,19 @@ export const buildDelivery = (room, messages = []) => {
       .map(message => ({
         id: message.id,
         evidenceId: message.id,
+        // 复现包用回合身份把边界指纹和这一回合对上。
+        turnId: typeof message.meta?.turnId === 'string' ? message.meta.turnId : null,
         changedFiles: Array.isArray(message.meta?.changedFiles) ? message.meta.changedFiles : [],
         resultText: typeof message.meta?.resultText === 'string' ? message.meta.resultText : '',
         proof: message.meta?.proof !== null && typeof message.meta?.proof === 'object' ? message.meta.proof : null,
+        // 这一回合实际跑在什么边界里：平台事实，随结果交给结果卡。
+        grant: message.meta?.grant !== null && typeof message.meta?.grant === 'object' ? message.meta.grant : null,
+        // 实际去过的远程主机：复现包和结果卡说清“只连过谁”。
+        egress: Array.isArray(message.meta?.egress) ? message.meta.egress : [],
+        // 交付内容的内容指纹：复现包用，界面不展示；跳过和超限也要原样带过去。
+        outputs: Array.isArray(message.meta?.outputs) ? message.meta.outputs : [],
+        outputsSkipped: Array.isArray(message.meta?.outputsSkipped) ? message.meta.outputsSkipped : [],
+        outputsOmitted: Number.isFinite(message.meta?.outputsOmitted) ? message.meta.outputsOmitted : 0,
         simulated: message.meta?.simulated === true,
       }))
     // 交付卡只认这一段最后一次交付的判定：重做前的退回和更早的 PASS 不进结论。
@@ -97,9 +107,6 @@ export const buildDelivery = (room, messages = []) => {
         evidenceId: message.meta?.evidenceId ?? null,
         // 平台跑过的契约检查：结果卡直接引用这一份，不另存第二份。
         checks: Array.isArray(message.meta?.acceptanceChecks) ? message.meta.acceptanceChecks : [],
-        // 判定依据：哪位验收员、按什么记录判的，交付卡和交付记录都要看得见。
-        ...(message.meta?.reviewBasis === undefined ? {} : { reviewBasis: message.meta.reviewBasis }),
-        ...(message.meta?.advisory === true ? { advisory: true } : {}),
       }))
     return {
       index,
@@ -114,6 +121,16 @@ export const buildDelivery = (room, messages = []) => {
     }
   })
   const changedFiles = unique(stages.flatMap(stage => stage.changedFiles))
+  // 中途被边界挡住的动作：拒绝事实原话照抄，带回合身份；一处定义，卡片和记录共用。
+  const denials = messages
+    .filter(message => message.meta?.kind === 'denial')
+    .map(message => ({
+      id: message.id,
+      text: typeof message.text === 'string' ? message.text : '',
+      operation: message.meta?.operation ?? '',
+      target: message.meta?.target ?? '',
+      turnId: typeof message.turnId === 'string' ? message.turnId : null,
+    }))
   const visualMissing = messages.some(message => message.kind === 'verdict' && message.meta?.visualMissing === true)
   // 渲染图需要一双能看的眼睛；声明和实际看到分开记，不把声明当成已验证。
   const previews = Array.isArray(room.previews) ? room.previews : []
@@ -175,8 +192,7 @@ export const buildDelivery = (room, messages = []) => {
     ],
     stages,
     changedFiles,
-    // 完成关：哪几步是“没有实测记录的验收员判定、由人确认完成”的。
-    humanSignoff: room.humanSignoff ?? null,
+    denials,
     visualMissing,
     vision,
     openQuestions: typeof room.openQuestion === 'string' && room.openQuestion.trim() !== ''

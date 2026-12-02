@@ -37,7 +37,7 @@ const waitFor = async (check, label, tries = 100) => {
 const child = spawn(
   bin,
   ['--port', String(port), '--db', join(dataDir, 'base.db')],
-  { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, LODGE_PI_BIN: fakePi } },
+  { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, LODGE_PI_BIN: fakePi, LODGE_SANDBOX: process.platform === 'darwin' ? 'on' : 'off' } },
 )
 
 try {
@@ -52,7 +52,7 @@ try {
   const client = createBaseClient({ baseUrl })
   const bot = (await client.createBot({
     name: 'pi',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { lease: { scope: { read: [], write: [], exec: false, network: [] } } },
   })).bot
   const group = (await client.createGroup({ name: '孤儿房', memberIds: [bot.id] })).group

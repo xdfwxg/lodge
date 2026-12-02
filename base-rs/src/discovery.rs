@@ -45,6 +45,15 @@ pub struct Discovered {
 }
 
 impl Discovered {
+    /// 上层只看引擎：id、可用性、能力。模型是基座按引擎画像自己用的，不往上层送。
+    pub fn to_public_instance(&self) -> Value {
+        let mut instance = self.to_instance();
+        if let Some(object) = instance.as_object_mut() {
+            object.remove("models");
+        }
+        instance
+    }
+
     pub fn to_instance(&self) -> Value {
         let models = if self.model_source == "pi-settings" {
             let (default, options) = pi_models();
@@ -88,10 +97,12 @@ impl Discovered {
             "capabilities": match &self.capabilities {
                 Some(capabilities) if self.state == STATE_AVAILABLE => json!({
                     "approvalReview": capabilities.approval_review,
+                    "mcpApproval": capabilities.mcp_approval,
                     "streaming": capabilities.streaming,
                     "tools": capabilities.tools,
                     "contracts": capabilities.contracts,
                     "scope": capabilities.scope,
+                    "controlHosts": capabilities.control_hosts,
                 }),
                 _ => json!({}),
             },
@@ -223,6 +234,12 @@ fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
     let capabilities = fact.get("capabilities").and_then(|value| {
         Some(Capabilities {
             approval_review: value.get("approvalReview").and_then(Value::as_bool)?,
+            // 探针结果按二进制指纹缓存；这个能力是驱动自己的声明，缓存里没有时以画像为准，
+            // 不把旧缓存读成“不会先问”（升级后旧记录还没重探的机器）。
+            mcp_approval: value
+                .get("mcpApproval")
+                .and_then(Value::as_bool)
+                .unwrap_or(spec.capabilities.mcp_approval),
             streaming: value.get("streaming").and_then(Value::as_bool)?,
             tools: value.get("tools").and_then(Value::as_bool)?,
             contracts: value.get("contracts").and_then(Value::as_bool)?,
@@ -231,6 +248,8 @@ fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
                 "coarse" => "coarse",
                 _ => "off",
             },
+            // 控制面来自画像，不是探针发现的；缓存里没有也沿用当前画像。
+            control_hosts: spec.capabilities.control_hosts,
         })
     });
     Discovered {
@@ -321,12 +340,28 @@ async fn probe_one(spec: &DriverSpec, binary: &Path, fingerprint: &str, store: &
     fact["state"] = json!(STATE_AVAILABLE);
     fact["capabilities"] = json!({
         "approvalReview": spec.capabilities.approval_review,
+        "mcpApproval": spec.capabilities.mcp_approval,
         "streaming": spec.capabilities.streaming,
         "tools": spec.capabilities.tools,
         "contracts": spec.capabilities.contracts,
         "scope": spec.capabilities.scope,
+        "controlHosts": spec.capabilities.control_hosts,
     });
     fact
+}
+
+/// 引擎是基座自己的事实，记在 modelSelection.instanceId；settings.engine 是旧入口。
+/// 读错这一处，lastTurn 永远记不下来，自检缓存也就永远不热（真房：每次开会都重跑自检）。
+fn engine_kind_of(bot: &Value) -> &str {
+    bot.get("modelSelection")
+        .and_then(|selection| selection.get("instanceId"))
+        .and_then(Value::as_str)
+        .or_else(|| {
+            bot.get("settings")
+                .and_then(|settings| settings.get("engine"))
+                .and_then(Value::as_str)
+        })
+        .unwrap_or("")
 }
 
 /// 一回合跑通是比任何探针都硬的证据：记下来，列表跟着更新。
@@ -338,11 +373,7 @@ pub fn note_turn(store: &Store, bot_id: &str, outcome: TurnOutcome) {
     let Ok(Some(bot)) = store.bot(bot_id) else {
         return;
     };
-    let kind = bot
-        .get("settings")
-        .and_then(|settings| settings.get("engine"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let kind = engine_kind_of(&bot);
     let profiles = profile_specs();
     let Some(spec) = profiles.iter().find(|spec| spec.kind == kind) else {
         return;
@@ -369,10 +400,12 @@ pub fn note_turn(store: &Store, bot_id: &str, outcome: TurnOutcome) {
     if fact.get("capabilities").is_none() {
         fact["capabilities"] = json!({
             "approvalReview": spec.capabilities.approval_review,
+            "mcpApproval": spec.capabilities.mcp_approval,
             "streaming": spec.capabilities.streaming,
             "tools": spec.capabilities.tools,
             "contracts": spec.capabilities.contracts,
             "scope": spec.capabilities.scope,
+            "controlHosts": spec.capabilities.control_hosts,
         });
     }
     let fingerprint = fact
@@ -574,6 +607,16 @@ mod tests {
         assert_eq!(find_in(&[dir.clone()], "my-agent"), Some(file));
         assert_eq!(find_in(&[dir.clone()], "missing"), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bot_declares_its_engine_in_the_base_selection() {
+        // 真房教训：引擎只读 settings.engine 时永远读不到，lastTurn 记不下来，自检缓存不热。
+        let bot = json!({ "modelSelection": { "instanceId": "pi" }, "settings": {} });
+        assert_eq!(engine_kind_of(&bot), "pi");
+        let legacy = json!({ "settings": { "engine": "codex" } });
+        assert_eq!(engine_kind_of(&legacy), "codex");
+        assert_eq!(engine_kind_of(&json!({})), "");
     }
 
     #[test]

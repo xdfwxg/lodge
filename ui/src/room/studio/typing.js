@@ -52,14 +52,15 @@ export const studioTyping = (room, members = []) => {
   const step = stepOf(stages)
   const messages = Array.isArray(room.messages) ? room.messages : []
   const activity = [...messages].reverse().find(message => message.kind === 'activity' && message.authorId !== 'system')
-  // 房间自己的信号优先：未结束的交接（sent/working）和基座报的忙碌合并成同一份心跳。
-  const open = Array.isArray(room.assignments) ? room.assignments : []
-  const openMembers = open
-    .filter(item => item?.status === 'sent' || item?.status === 'working')
-    .map(item => item.toMemberId)
-    .filter(id => typeof id === 'string' && id !== '')
+  // 谁在做只读服务端的 workState：正在跑的回合，或一件还在等着的交接。
+  // 卡住的交接不算“在做”——否则被丢掉的派工会一直显示“正在执行”。
+  const work = room.workState
+  const acting = typeof work?.acting?.memberId === 'string' ? work.acting.memberId : ''
+  const waiting = work?.phase === 'waiting' && typeof work?.waitingOn?.memberId === 'string'
+    ? work.waitingOn.memberId
+    : ''
   const busy = Array.isArray(room.busyMembers) ? room.busyMembers : []
-  const active = [...new Set([...openMembers, ...busy])]
+  const active = [...new Set([acting, waiting, ...busy].filter(id => typeof id === 'string' && id !== ''))]
   if (active.length > 0) {
     const people = active.map(id => members.find(member => member.id === id) ?? { id })
     const actions = new Set(people.map(actionOf))

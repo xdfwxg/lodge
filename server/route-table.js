@@ -23,6 +23,7 @@ export const ROOM_ACTIONS = Object.freeze([
   'resolve-merge',
   'retry',
   'rewind',
+  'allow-site',
   'read',
   'hold',
   'steer',

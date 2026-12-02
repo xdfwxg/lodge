@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRoomRefresher } from './refresh.js'
 
-test('busy members carry a start time that survives repeated refreshes', async () => {
+test('busy members are the base room’s working fact, refreshed both ways', async () => {
   let working = true
   let room = {
     id: 'room-1',
@@ -32,14 +32,8 @@ test('busy members carry a start time that survives repeated refreshes', async (
     emit: () => {},
   })
   await refresher.refresh({ roomId: 'room-1', refreshedAt: 0 }, { force: true })
-  const started = room.busySince
-  assert.equal(typeof started, 'number')
   assert.deepEqual(room.busyMembers, ['worker'])
-  await new Promise(resolve => setTimeout(resolve, 5))
-  await refresher.refresh({ roomId: 'room-1', refreshedAt: 0 }, { force: true })
-  assert.equal(room.busySince, started)
   working = false
   await refresher.refresh({ roomId: 'room-1', refreshedAt: 0 }, { force: true })
   assert.deepEqual(room.busyMembers, [])
-  assert.equal(room.busySince, null)
 })

@@ -1,4 +1,4 @@
-import { ASSIGNMENT_TERMINAL, ROOM_STATE, ROUND_STATUS, TERMINAL_ROUND_STATUSES, WORK_ITEM_STATUS } from '../../../shared/states.js'
+import { ROOM_STATE, ROUND_STATUS, TERMINAL_ROUND_STATUSES, WORK_ITEM_STATUS } from '../../../shared/states.js'
 import { ROUND_FIELDS } from '../../../shared/work-round.js'
 
 // work_round 的持久读写：一轮的目标、阶段、决策、费用和终态。
@@ -146,28 +146,25 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
     const assignmentEvents = []
     if (reason !== null) {
       const rows = db.prepare(
-        `SELECT id, payload FROM assignment WHERE room_id = ? AND work_round_id = ? AND status NOT IN (${[...ASSIGNMENT_TERMINAL].map(status => `'${status}'`).join(', ')})`,
+        "SELECT id, payload FROM assignment WHERE room_id = ? AND work_round_id = ? AND json_extract(payload, '$.closedAt') IS NULL",
       ).all(roomId, roundId)
       for (const row of rows) {
         const assignment = JSON.parse(row.payload)
-        const from = assignment.status
         Object.assign(assignment, {
-          status: 'cancelled',
-          resultText: reason,
-          finishedAt: now,
+          closedAt: now,
+          closeReason: 'cancelled',
           updatedAt: now,
           lease: null,
         })
-        db.prepare('UPDATE assignment SET status = ?, updated_at = ?, payload = ? WHERE id = ?')
-          .run('cancelled', now, JSON.stringify(assignment), row.id)
+        db.prepare('UPDATE assignment SET updated_at = ?, payload = ? WHERE id = ?')
+          .run(now, JSON.stringify(assignment), row.id)
         assignmentEvents.push(insertEvent(roomId, {
-          type: 'assignment.cancelled',
+          type: 'assignment.closed',
           payload: {
             assignmentId: row.id,
             roundId,
             stage: assignment.stageIndex ?? 0,
-            from,
-            to: 'cancelled',
+            closeReason: 'cancelled',
             ...(assignment.toMemberId === undefined ? {} : { memberId: assignment.toMemberId }),
           },
         }))
@@ -272,19 +269,27 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
     }
   }
 
-  // 停下的一轮接回来：轮次、房间指针和事件一起提交；目标、阶段和证据都不动。
+  // 停下的一轮接回来、交付过的一轮被退回：轮次、房间指针和事件一起提交；目标、阶段和证据都不动。
+  // 终态轮次只有这两条主动重开的路（人按继续 / 人要求退回），不经过通用的写入口。
   const reopenWorkRound = ({ roomId, roundId }) => {
     db.exec('BEGIN IMMEDIATE')
     try {
       const roundRow = db.prepare('SELECT payload, version FROM work_round WHERE id = ? AND room_id = ?').get(roundId, roomId)
       if (roundRow === undefined) { db.exec('ROLLBACK'); return null }
       const round = JSON.parse(roundRow.payload)
-      if (round.status !== ROUND_STATUS.stopped) {
+      const fromCompleted = round.status === ROUND_STATUS.completed
+      if (round.status !== ROUND_STATUS.stopped && !fromCompleted) {
         db.exec('ROLLBACK')
         return { round: readWorkRound(roundId, roomId), room: readRoom(roomId) }
       }
       round.status = ROUND_STATUS.active
       delete round.stopReason
+      // 交付过的一轮退回后不再算完成：完成时间和完成快照一起撤掉，交付记录照常留着。
+      if (fromCompleted) {
+        delete round.completedAt
+        delete round.completedCommit
+        delete round.completion
+      }
       round.updatedAt = Date.now()
       round.version = Number(roundRow.version) + 1
       db.prepare(
@@ -302,7 +307,10 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
       stored.version = Number(roomRow.version) + 1
       db.prepare('UPDATE room SET payload = ?, version = ? WHERE id = ? AND version = ?')
         .run(JSON.stringify(stored), stored.version, roomId, roomRow.version)
-      const event = insertEvent(roomId, { type: 'round.resumed', payload: { roundId } })
+      const event = insertEvent(roomId, {
+        type: fromCompleted ? 'round.reopened' : 'round.resumed',
+        payload: { roundId },
+      })
       db.exec('COMMIT')
       mirrorEvent(roomId, event)
       return { round: readWorkRound(roundId, roomId), room: readRoom(roomId) }

@@ -13,7 +13,7 @@ test('room presentation hides base fields and keeps the display host label', () 
     members: [{
       id: 'worker',
       name: '甲',
-      body: { kind: 'base', ref: 'base-member', roomRef: 'base-room', sessionRef: 'session-1', engine: 'pi', model: 'deepseek' },
+      body: { kind: 'base', ref: 'base-member', roomRef: 'base-room', sessionRef: 'session-1', engine: 'pi' },
     }],
     stages: [],
   }
@@ -22,7 +22,7 @@ test('room presentation hides base fields and keeps the display host label', () 
   assert.equal(presented.chatHost, undefined)
   assert.equal(presented.hiddenBaseMessages, undefined)
   assert.equal(presented.hostLabel, 'Lodge 主持')
-  assert.deepEqual(presented.members[0].body, { kind: 'base', engine: 'pi', model: 'deepseek' })
+  assert.deepEqual(presented.members[0].body, { kind: 'base', engine: 'pi' })
 })
 
 test('a chat room only shows the cast the host invited tonight', () => {
@@ -74,7 +74,6 @@ test('room events and state share one projected status and independence label', 
   const presented = presentRoom(room, messages)
   assert.deepEqual(presented.needsYou, { kind: 'signoff', stage: 0, label: '', actionable: false })
   assert.equal(presented.independenceLabel, '你来确认')
-  assert.deepEqual(presented.capabilities, { dispatch: false })
   assert.equal(room.needsYou, undefined, 'projection does not mutate the stored room')
 })
 
@@ -83,4 +82,22 @@ test('the webhook token never leaves the room, only whether it is on', () => {
   assert.deepEqual(open.webhook, { enabled: true })
   assert.equal(JSON.stringify(open).includes('a'.repeat(48)), false)
   assert.deepEqual(presentRoom({ id: 'room-wh2', state: 'active', roomType: 'chat' }, []).webhook, { enabled: false })
+})
+
+test('a studio room publishes one work state instead of making the caller infer it', () => {
+  const room = {
+    id: 'room-work',
+    state: 'active',
+    roomType: 'studio',
+    members: [{ id: 'worker' }],
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
+  }
+  const waiting = presentRoom(room, [], [{ id: 'as-1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch', sentAt: Date.now() }])
+  assert.equal(waiting.workState.phase, 'waiting')
+  assert.equal(waiting.workState.waitingOn.kind, 'worker')
+  const acting = presentRoom({ ...room, busyMembers: ['worker'] }, [], [])
+  assert.equal(acting.workState.phase, 'acting')
+  assert.equal(acting.workState.acting.memberId, 'worker')
+  const chat = presentRoom({ id: 'room-chat', state: 'active', roomType: 'chat', stages: [] }, [])
+  assert.equal(chat.workState.because, 'not-studio')
 })

@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 
 const token = randomUUID()
+// 评测和脚本要用同一个令牌；写出来，省得去翻进程环境。
+console.log(`[dev] LODGE_ACTION_TOKEN=${token}`)
 const child = spawn('npx', ['concurrently', '-k', '-n', 'server,ui', '-c', 'blue,green', 'node server/index.js', 'vite'], {
   stdio: 'inherit',
   env: { ...process.env, LODGE_ACTION_TOKEN: token },

@@ -97,7 +97,9 @@ async fn turn(
     for (key, value) in profile.env {
         command.env(key, value.replace("{scratch}", &sandbox.scratch().display().to_string()));
     }
-    let mut command = match sandbox.apply(command) {
+    // 回合标记必须在打包请求之前落进 env：助手读的是命令上的那一份。
+    crate::sandbox::tag_turn(&mut command, &ctx.turn_id);
+    let mut command = match sandbox.apply(command, Some(ctx.turn_id.as_str())) {
         Ok(command) => command,
         Err(reason) => {
             return Some((
@@ -127,19 +129,14 @@ async fn turn(
     }
     let stderr_tail = Arc::new(std::sync::Mutex::new(String::new()));
     if let Some(stderr) = child.stderr.take() {
-        let tail = stderr_tail.clone();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if let Ok(mut text) = tail.lock() {
-                    text.push_str(&line);
-                    text.push('\n');
-                    if text.len() > 8_000 {
-                        *text = crate::text::tail_bytes(&text, 8_000).to_string();
-                    }
-                }
-            }
-        });
+        super::spawn_stderr_reader(
+            stderr,
+            stderr_tail.clone(),
+            app.clone(),
+            ctx.thread_id.clone(),
+            ctx.bot_id.clone(),
+            ctx.turn_id.clone(),
+        );
     }
     let Some(stdin) = child.stdin.take() else {
         return Some((TurnOutcome::Failed, "ACP 回合没有 stdin".to_string(), TurnUsage::default()));
@@ -205,7 +202,7 @@ async fn turn(
     }
     let context = thread_context(app, &ctx.thread_id);
     if !context.is_empty() {
-        prompt.push_str("【房间最近的对话】\n");
+        prompt.push_str("【上下文】\n");
         prompt.push_str(&context);
         prompt.push_str("\n\n");
     }
@@ -323,7 +320,7 @@ async fn turn(
             } else {
                 // 卡上的选择用选项名匹配；deny 或没人回答就是取消这一次调用。
                 let key = format!("acp-{request_id}");
-                let rx = prepare_ask(app, &key);
+                let rx = prepare_ask(app, &key, &ctx.turn_id);
                 let detail = params.to_string();
                 let asked = emit_question(app, ctx, &key, tool, &format!("允许 {tool} 吗？"), &detail, &labels);
                 if !asked {

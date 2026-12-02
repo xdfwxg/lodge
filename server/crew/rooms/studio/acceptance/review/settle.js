@@ -4,12 +4,13 @@ import { handoffText } from '../../runtime/handoff-text.js'
 import { DECISION_JSON_HINT } from '../../../../../../shared/judgment.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
 import { leadMemberOf, workerIds } from '../../../../room-members.js'
-import { latestDispatchAssignment, transitionAssignment } from '../../../../assignments.js'
+import { closeAssignment, latestDispatchAssignment } from '../../../../assignments.js'
 import { memberDisplayName } from '../../../../members/labels.js'
 import { relayAfterVerdict } from '../../delivery/relay.js'
-import { advisoryOnlyOf, reworkFloor, reviewStateOf, signoffReasonOf } from '../verifiers.js'
-import { ASSIGNMENT_STATUS, ROOM_STATE } from '../../../../../../shared/states.js'
+import { reviewStateOf } from '../verifiers.js'
+import { ROOM_STATE } from '../../../../../../shared/states.js'
 import { hasLaterWorkStage } from '../review-policy.js'
+import { stopForReworkBudget } from './rework-budget.js'
 import { rememberAcceptanceChecks } from '../suite.js'
 import { systemNotice } from '../../../../notices.js'
 import { amendAcceptancePrompt } from '../amend-prompt.js'
@@ -47,7 +48,6 @@ export const settleReview = ({
   reviewAssignment = undefined,
   advanceStage = null,
   handoffTrigger,
-  emit = null,
 }) => {
   const round = session.current()
   const passed = round.passed ?? 0
@@ -79,9 +79,7 @@ export const settleReview = ({
     // 这一轮已经不需要它的意见了：交接也要一起收口。
     // 只清定时器会把复核交接永远留在进行中，整轮到最后一格也结不了。
     if (remainingMember !== pending.verifier && request.assignment?.id !== undefined && request.assignment?.id !== null) {
-      transitionAssignment(store, request.assignment.id, ASSIGNMENT_STATUS.cancelled, {
-        resultText: reachedQuorum ? '验收意见已经够了' : '验收意见不可能凑齐了',
-      })
+      closeAssignment(store, request.assignment.id, 'cancelled')
     }
     store.appendEvent(roomId, 'review.cancelled', {
       stage: pending.stage,
@@ -106,35 +104,7 @@ export const settleReview = ({
       })
     } catch {}
     const later = hasLaterWorkStage(current, pending.stage)
-    // 完成关：让这间房完成的那一票，如果这一轮没有任何一位有实测记录的验收员，
-    // 平台不自动收口；结果停在这里，由人看过再决定完成还是退回。中间步骤不受影响。
-    if (!later) {
-      const messagesNow = store.readMessages(roomId)
-      const advisoryOnly = advisoryOnlyOf({
-        messages: messagesNow,
-        stageIndex: pending.stage,
-        evidenceId: pending.evidenceId ?? null,
-        floor: reworkFloor(messagesNow, pending.stage),
-      })
-      const reason = signoffReasonOf({
-        advisoryOnly,
-        highRisk: current.highRisk === true,
-        independence: current.independence,
-      })
-      if (reason !== null) {
-        const updated = store.updateRound(roomId, now => {
-          now.pendingSignoff = {
-            stage: pending.stage,
-            evidenceId: pending.evidenceId ?? null,
-            reason,
-            at: Date.now(),
-          }
-          return { events: [{ type: 'stage.signoff_pending', payload: { stage: pending.stage, reason } }] }
-        })
-        if (updated !== null) emit?.('room', updated)
-        return true
-      }
-    }
+    // 没有完成关：验收通过就是完成，不因为验收员“没测过”停一次等人签收。
     // 自动交付只看判定是否过了同一套检查：覆盖、证明、反例、diff 外风险；
     // 工具不可用时的文本判定走同一套检查，不再因为换了入口就降级。
     const roundDelivers = current.autoDeliver === true || current.workRound?.autoDeliver === true
@@ -252,6 +222,10 @@ export const settleReview = ({
       mergeConflict: room.mergeConflict?.stage === pending.stage,
       targets: workers,
     })
+    // 重做预算用完：这一步当场停下问人，不再多绕一圈规划师。
+    if (relay.kind === 'human' && relay.reason === 'rework-budget') {
+      return stopForReworkBudget({ store, roomId, stage: pending.stage, emit })
+    }
     // 一次复核失败的“事实 → 主人”只在 owners.js 写在表里；这里只按主人分路。
     const facts = rejectionFactsOf({
       platformRejected,
@@ -467,7 +441,7 @@ export const settleReview = ({
       const deliveries = relay.targets.map(target => {
         const parent = latestDispatchAssignment(store, roomId, pending.stage, target)
         if (parent !== null) {
-          transitionAssignment(store, parent.id, 'failed', { resultText: '验收退回，执行官重做' })
+          closeAssignment(store, parent.id, 'failed')
         }
         return handoffTrigger({
           room,

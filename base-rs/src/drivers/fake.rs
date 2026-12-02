@@ -16,7 +16,7 @@ pub(crate) async fn run(app: Arc<App>, ctx: DriverContext) {
     if let Some(tool) = ctx.prompt.strip_prefix("权限:") {
         let tool = if tool.trim().is_empty() { "bash" } else { tool.trim() };
         let request_id = uuid::Uuid::new_v4().to_string();
-        let rx = prepare_ask(&app, &request_id);
+        let rx = prepare_ask(&app, &request_id, &ctx.turn_id);
         if !emit_question(&app, &ctx, &request_id, tool, &format!("要用 {tool} 吗？"), "", &[]) {
             app.turns.drop_card(&request_id);
             settle(

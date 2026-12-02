@@ -9,7 +9,14 @@ test('base errors become plain Chinese reasons', () => {
   )
   assert.equal(plainRuntimeError(new Error('base 403: forbidden: this change must come from the desktop app or a paired device')), '这个 Lodge 服务属于另一个桌面应用，当前 Lodge 不能改它')
   assert.equal(plainRuntimeError(new Error('base 401 unauthorized')), 'Agent 没有登录，先登录再试')
-  assert.equal(plainRuntimeError(new Error('base 403 /api/bots')), 'Lodge 服务没有接受这次操作，稍后再试')
+  assert.equal(plainRuntimeError(new Error('base 403 /api/bots')), 'Lodge 服务没有接受这次操作；这一步先停在这里')
+  // 边界拒绝是永久事实：说位置不对，不说“稍后再试”。
+  assert.equal(
+    plainRuntimeError(new Error('base 403 /api/sandbox/git: {"error":"路径 指到了声明根外：/x；允许的根：/tmp"}')),
+    '这个位置不在允许的工作文件夹里；这一步先停在这里',
+  )
+  // 服务自己给了中文原因，就照它说，不按状态码再猜一遍。
+  assert.equal(plainRuntimeError(new Error('base 400 /api/bots: {"error":"没有这个成员"}')), '没有这个成员')
   assert.equal(plainRuntimeError(new Error('base 404 /api/groups/x')), 'Lodge 服务里找不到对应的记录')
   assert.match(
     plainRuntimeError(new Error('base 404 /api/bots/x/skills-library: {"error":"skills library is not enabled"}')),

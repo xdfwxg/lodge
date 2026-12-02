@@ -13,6 +13,7 @@ import { appendHumanContext } from '../../human-context.js'
 import { APPROVAL_STATE, PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 import { roomPolicyOf } from '../../../../shared/room-policy.js'
 import { cardAnswerLedgerOf, markCardAnswer } from '../../card-ledger.js'
+import { shapeAllows, shapeStageOf, withShapeGrant } from '../../approval-shape.js'
 
 const APPROVAL_TIMEOUT = 10 * 60 * 1000
 // 暂停后给人和卡片留一段真正的回答时间；不能和暂停同一刻自动拒绝。
@@ -148,6 +149,10 @@ export const createLiveApprovals = ({
         messages: store.readMessages?.(entry.roomId) ?? [],
         memberId,
       }),
+      // 这一步的形状能不能被这次批准覆盖：只有“外部动作先问”和正在做的一步才谈得上。
+      ...(external.kind !== 'change' && roomPolicyOf(room).external === 'ask' && shapeStageOf(room) !== null
+        ? { shapeApplies: true }
+        : {}),
       state: APPROVAL_STATE.pending,
       at: Date.now(),
     }
@@ -230,6 +235,29 @@ export const createLiveApprovals = ({
     return updated
   }
 
+  // 这一步的形状已经批过：同类的动作直接放行，不出卡；放行本身进账本，随时能查。
+  const allowByShape = async ({ entry, card, external, memberId, stage, sessionRef, refresh }) => {
+    const roomId = entry.roomId
+    try {
+      const result = await engine.answerCard({ sessionRef, requestId: card.requestId, behavior: 'allow' })
+      if (result?.ok === false) throw new Error(result.error ?? '房间没接受这次确认')
+      markCardAnswer(store, roomId, card.requestId)
+      store.updateRoom(roomId, current => ({
+        events: [{ type: 'approval.shape_allowed', payload: { stage, kind: external.kind, memberId } }],
+      }))
+      refresh(entry, { force: true })
+      return true
+    } catch (error) {
+      // 放行没成功就把这次请求拒掉，别让基座一直等着一张不会出现的卡。
+      await engine.answerCard({ sessionRef, requestId: card.requestId, behavior: 'deny' }).catch(() => {})
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: `这一步的放行没成功：${external.label}。这个动作先停住，重新发起一次。`,
+      })
+      return false
+    }
+  }
+
   const answerPermission = async (entry, memberId, message, refresh, { sessionRef } = {}) => {
     if (!supportsRuntime(engine, 'approvals')) return
     const card = message?.card
@@ -244,6 +272,7 @@ export const createLiveApprovals = ({
     // 只读研究是系统能力：读页面、网页搜索和抓取不需要执行权，也不逐次问人。
     // 其他外部动作仍按成员权限判断，再逐次确认。
     // 只读研究仍是系统能力，但成员至少要有读权限；空权限不能借它拿网络。
+    // 出口不再出卡：能去哪些网站在开工前写进租约，代理按清单放行或当场拒绝。
     const research = member?.permissions?.read === true && canSkipApproval({ member, tool: card.tool })
     const allowed = research || decidePermission(member, card.action, {
       readOnly,
@@ -259,6 +288,11 @@ export const createLiveApprovals = ({
     // 外部动作要停的时候先说清它是什么（推送/安装/删除），不要伪装成普通改动。
     // 房间选了“外部动作先问”，或者选了“每一步都问”，都按外部动作的标签停。
     if (allowed && !research && external !== null && (policy.external === 'ask' || policy.files === 'confirm')) {
+      const shapeStage = shapeStageOf(room)
+      if (policy.external === 'ask' && shapeAllows(room, shapeStage, external.kind)) {
+        const allowedByShape = await allowByShape({ entry, card, external, memberId, stage: shapeStage, sessionRef: cardSession, refresh })
+        if (allowedByShape) return
+      }
       await holdForApproval(entry, memberId, card, external, cardSession)
       return
     }
@@ -428,6 +462,23 @@ export const createLiveApprovals = ({
       kind: 'system',
       text: `这个操作你已选${decision === 'allow' ? '可以做' : '先别做'}：${approval.memberName} · ${approval.target || approval.summary}`,
     })
+    // 按步的形状批一次：允许的这一类，在这一步里不再逐条问；换一步、换一类都会再问。
+    const shapeStage = approval.shapeApplies === true
+      ? (Number.isInteger(approval.scope?.stage) ? approval.scope.stage : shapeStageOf(store.readRoom(roomId) ?? room))
+      : null
+    if (decision === 'allow' && shapeStage !== null && shapeStage !== undefined) {
+      const granted = store.updateRoom(roomId, current => {
+        current.shapeApprovals = withShapeGrant(current.shapeApprovals, shapeStage, approval.kind)
+        return {
+          events: [{ type: 'approval.shape_granted', payload: { stage: shapeStage, kind: approval.kind, memberId: approval.memberId } }],
+        }
+      })
+      if (granted !== null) emit?.('room', granted)
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: '这一步里同类的动作会按这次批准直接放行；换一类还会再问你。',
+      })
+    }
     if (updated !== null) emit('room', updated)
     resumeRoom(roomId, '外部操作已确认，房间继续。')
     refresh(entry, { force: true })

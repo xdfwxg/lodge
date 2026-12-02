@@ -15,6 +15,7 @@ import { gateRecordOf } from '../../gate/index.js'
 import { transferOf } from '../../../../shared/transfer.js'
 import { grantBrowserToAll, needsBrowser, stripBrowser } from '../../room-access.js'
 import { networkModeOf } from '../../../../shared/room-policy.js'
+import { engineFitsRoom } from '../../../../shared/engine-fit.js'
 import { uniqueRoomShort } from './short-id.js'
 import { buildRoundFromRoom, composeRoundView, shortTitleOf, studioFromRoom } from '../../rounds/record.js'
 import { retireRoomResources } from '../live/retire.js'
@@ -99,9 +100,23 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       return fail('conflict', '角色技能还没有准备好；先检查 Lodge 服务的技能库，或稍后重启 Lodge')
     }
   }
-  if (wantsSkills && typeof engine.features === 'function') {
-    const features = await engine.features()
-    if (features?.skillsLibrary !== true) {
+  // 建房之前先看同一份就绪事实：后台旧了、没连上都当场说清，不让房间跑起来再空等。
+  // 引擎实现不了这次握手时（测试替身、旧驱动）不假装知道，交给后面的真实调用。
+  const readiness = typeof engine.readiness === 'function' ? await engine.readiness() : null
+  if (readiness !== null && readiness.state !== 'ok') {
+    return fail('conflict', readiness.state === 'outdated'
+      ? '后台服务比应用旧，缺这次要用的能力；更新并重启后台服务后再建房间'
+      : '没连上后台服务；先确认它在运行，再建房间')
+  }
+  // 工作室的边界靠沙箱；后台明确关掉时，不假装有边界。
+  if (roomType.id === 'studio' && readiness?.sandbox === 'off') {
+    return fail('conflict', '后台服务的沙箱没有打开；工作室的边界靠它，先在服务设置里打开沙箱再建房间')
+  }
+  if (wantsSkills) {
+    const skillsReady = readiness !== null
+      ? readiness.skillsLibrary === true
+      : (typeof engine.features === 'function' ? (await engine.features())?.skillsLibrary === true : null)
+    if (skillsReady === false) {
       return fail('conflict', 'Lodge 服务的技能库还没打开；先打开技能库，或去掉成员技能')
     }
   }
@@ -213,10 +228,10 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     }
     // 验收员要自己在副本里跑检查，不能降级成只读：不会确认外部动作的模型不能当验收员。
     const members = provisioned.members
-    // 外部动作只有在驱动会停下来问人时才安全；不会问的执行官不能开工。
+    // 外部动作只有在会停下来问人时才安全；不会问的执行官不能开工。
     // 聊天室虽然只读，但读文件和只读公网也要经过同一张确认卡。
-    // 没有工具面的驱动（claude / codex v1）不经过审批卡：它们本来就读不到、改不了、跑不了。
-    // 但也因此做不了要动手的活；工作室里的执行官不能交给它们。
+    // 引擎自己有审批通道的走原生；没有的由基座网关在外部 MCP 工具转发前问。
+    // 两条都没有的驱动不经过审批卡，做不了要动手的活：工作室里的执行官不能交给它们。
     const blocked = members.filter(member => (
       provisioned.approvalGates?.[member.id] === false &&
       provisioned.toolGates?.[member.id] !== false &&
@@ -238,7 +253,7 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     ))
     if (toolLess.length > 0) {
       await discard()
-      return fail('invalid', `${toolLess.map(member => member.name).join('、')}用的模型这一版还不能改文件、跑命令；要动手的活请换 pi。`)
+      return fail('invalid', `${toolLess.map(member => member.name).join('、')}用的模型这一版还不能改文件、跑命令；要动手的活请换一个能动手的模型。`)
     }
     // “只连模型”靠基座的按成员边界；别的引擎收不到这个声明，建房时就说清楚。
     if (networkModeOf(policy) === 'model') {
@@ -252,7 +267,8 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
         await discard()
         return fail('invalid', '这个基座还不支持“只连模型”；先升级基座。')
       }
-      const unscoped = members.filter(member => member.body?.engine !== 'pi')
+      // 基座能不能按成员收窄边界，由它声明的 scope 说；不按引擎名字猜。
+      const unscoped = members.filter(member => member.body?.capabilities?.scope !== 'exact')
       if (unscoped.length > 0) {
         await discard()
         return fail('invalid', `这些成员用的模型不支持“只连模型”：${unscoped.map(member => member.name).join('、')}。`)
@@ -356,8 +372,10 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       store.appendMessage(room.id, { kind: 'system', text: '浏览器没准备好，这间房的成员这次不查网页。' })
     }
     await live.attach(room, { resume: false })
-    // 规划师要选模型，得先知道这台机器上有哪些 engine/model；只给可用的默认模型。
-    const engines = typeof engine.instances === 'function' ? await engine.instances() : []
+    // 规划师只选引擎：把这台机器上、这间房等级里能开工的引擎列给它，模型由每台引擎自己决定。
+    // 只连模型的房间不列需要自己控制面的引擎：列出来它也会选，平台再换一次只是白绕一圈。
+    const engines = (typeof engine.instances === 'function' ? await engine.instances() : [])
+      .filter(item => engineFitsRoom(item, policy, { role: 'worker' }))
     room = await mode.start({
       engines,
       store,

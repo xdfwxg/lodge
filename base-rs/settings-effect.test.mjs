@@ -45,7 +45,7 @@ try {
 
   const created = await client.createBot({
     name: '设置成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { soul: '你是执行官', cwd: turnDir, lease: { tools: { native: ['read', 'bash'] }, approval: 'auto', budget: { toolCalls: 50, maxMs: 30_000 }, network: 'none' } },
   })
   const bot = created.bot
@@ -74,7 +74,12 @@ try {
   assert.equal(second.cwd, real(dataDir), 'PATCH 后的 cwd 生效')
   assert.equal(second.granted, 'read', 'PATCH 后的工具授权生效')
   assert.equal(second.approval, 'ask', 'PATCH 后的审批级别生效')
-  assert.match(String(second.httpProxy), /^http:\/\/127\.0\.0\.1:\d+$/, 'network:proxy 时回合经代理')
+  // 代理 URL 里带着这一回合的身份（出口代理靠它把非模型连接交给人决定）。
+  assert.match(
+    String(second.httpProxy),
+    /^http:\/\/[0-9a-f-]{36}@127\.0\.0\.1:\d+$/,
+    'network:proxy 时回合经代理，URL 里带回合身份',
+  )
 
   // 3. 预算也是设置：声明 1 次工具调用，发 3 次就必须在第 1 次之后停下并说清原因。
   await client.patchBot(bot.id, { lease: { budget: { toolCalls: 1, maxMs: 30_000 } } })

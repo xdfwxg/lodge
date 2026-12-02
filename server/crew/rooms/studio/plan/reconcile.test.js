@@ -40,7 +40,6 @@ const sent = (at, extra = {}) => ({
   id: 'a1',
   stageIndex: 0,
   toMemberId: 'worker',
-  status: 'sent',
   reason: 'dispatch',
   sentAt: at,
   createdAt: at,

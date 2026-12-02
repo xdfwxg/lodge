@@ -21,17 +21,13 @@ export function SideMembers({ room, engines = [], onHold = null, onSwapBody = nu
   const held = new Set(Array.isArray(room.heldMembers) ? room.heldMembers : [])
   const available = engineReadiness(engines, { requireActing: false }).installed
   const engineOf = item => drafts[item.memberId] ?? item.engine
-  const modelOf = (item, engineId) => engineId === item.engine
-    ? (item.model || available.find(engine => engine.id === engineId)?.models?.default || '')
-    : (available.find(engine => engine.id === engineId)?.models?.default ?? '')
   const changed = statuses.filter(item => engineOf(item) !== item.engine)
   // 只要有一处改成了跑不起来的选项，就在保存前拦住，不把半截改动送出去。
   const readyToSave = typeof onSwapBody === 'function' && changed.length > 0 && !saving &&
     changed.every(item => {
       const engine = available.find(entry => entry.id === engineOf(item))
       return engine !== undefined &&
-        engineBlockReason(engine, { requireActing: false }) === '' &&
-        modelOf(item, engineOf(item)) !== ''
+        engineBlockReason(engine, { requireActing: false }) === ''
     })
   const choose = (item, engineId) => {
     setDrafts(current => ({ ...current, [item.memberId]: engineId }))
@@ -42,7 +38,7 @@ export function SideMembers({ room, engines = [], onHold = null, onSwapBody = nu
     setSaving(true)
     const failed = {}
     for (const item of changed) {
-      const result = await onSwapBody(room.id, item.memberId, engineOf(item), modelOf(item, engineOf(item)))
+      const result = await onSwapBody(room.id, item.memberId, engineOf(item))
       if (result?.ok !== true) {
         failed[item.memberId] = result?.error ?? '没能保存'
         continue

@@ -6,8 +6,13 @@ import { join } from 'node:path'
 import test from 'node:test'
 import {
   addMember, changedFilesSince, changes, cleanupRoom, commitMessageOf, filesInCommit, head, integrate, prepareRoom, pruneRewindBranches, pruneMembers, rangeChanges,
-  refreshReviewCopy, removeMember, resetMemberWorktree, restore, submit,
+  refreshReviewCopy, removeMember, resetMemberWorktree, restore, setGitRunner, submit,
 } from './git.js'
+
+// 直接 `node --test` 跑这个文件时没有测试预载；注入和 npm test 预载同一份的本地执行。
+// 这个替身和基座一样检查“绝对路径要在声明的根里”，少声明就会红。
+import { localGitRunner } from '../../../scripts/test-git-runner.mjs'
+setGitRunner(localGitRunner)
 import { rosterFromRoles, membersFor } from '../roster.js'
 
 const repo = () => {

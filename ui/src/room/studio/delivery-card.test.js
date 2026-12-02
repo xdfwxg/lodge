@@ -126,66 +126,150 @@ test('the delivery sheet shows goal, stages, verdicts and files', async () => {
   assert.match(text(tree), /在文件夹打开/)
 })
 
-test('a verdict from a verifier without a track record is marked as advisory beside the result', async () => {
+test('the result card states the limits the work actually ran in', async () => {
   const { DeliveryCard } = await load()
   const tree = render(DeliveryCard({
     delivery: {
-      name: '零准备',
-      goal: '写一个 hello.txt',
+      name: '设置页保存',
       stages: [{
         index: 0,
-        title: '写文件',
-        deliverable: 'hello.txt',
-        results: [{ id: 'e1', changedFiles: ['hello.txt'] }],
-        verdicts: [{ id: 'v1', authorId: 'v1', pass: true, advisory: true }],
-        changedFiles: ['hello.txt'],
+        title: '实现',
+        state: 'passed',
+        results: [{
+          id: 'e1',
+          changedFiles: [],
+          grant: {
+            work: 'read-write',
+            network: 'none',
+            backend: 'mxc',
+            capabilities: { gaps: [{ id: 'strict-read-isolation', label: '严格档读隔离' }] },
+          },
+        }],
+        verdicts: [],
+        changedFiles: [],
       }],
-      memberNames: { v1: '复核一' },
-      changedFiles: ['hello.txt'],
+      changedFiles: [],
     },
   }))
-  assert.match(text(tree), /复核一 的验收还没有可靠的过往记录；这次验收只作参考。/)
+  assert.match(text(tree), /运行限制：只写这个包 · 不出网 · 1 项保护不完整/)
+  assert.match(text(tree), /严格档读隔离/)
+  assert.equal(copyIssueOf(text(tree)), null)
 })
 
-test('the result card shows the basis and a high-risk human signoff', async () => {
+test('the result card says which hosts the round actually reached', async () => {
   const { DeliveryCard } = await load()
   const tree = render(DeliveryCard({
     delivery: {
-      name: '零准备',
+      name: '设置页保存',
       stages: [{
         index: 0,
-        title: '升级依赖',
-        deliverable: 'package.json',
-        verdicts: [{ id: 'v1', authorId: 'v1', pass: true, reviewBasis: { basis: 'eligible' }, text: '锁文件已更新' }],
-        changedFiles: ['package.json'],
+        title: '实现',
+        state: 'passed',
+        results: [{
+          id: 'e1',
+          changedFiles: [],
+          grant: { work: 'read-write', network: 'proxy', backend: 'seatbelt', capabilities: { gaps: [] } },
+          egress: [
+            { host: 'api.deepseek.com', port: 443, verdict: 'allowed', count: 12 },
+            { host: 'github.com', port: 443, verdict: 'allowed', count: 2 },
+            { host: 'example.com', port: 80, verdict: 'denied', count: 1 },
+          ],
+        }],
+        verdicts: [],
+        changedFiles: [],
       }],
-      memberNames: { v1: '复核一' },
-      humanSignoff: { 0: { reason: 'independence' } },
-      changedFiles: ['package.json'],
+      changedFiles: [],
     },
   }))
-  assert.match(text(tree), /通过 · 实测过/)
-  assert.match(text(tree), /这一步是高风险，验收没有独立复核；由你确认完成/)
+  // 只报实际连上的主机；被拒绝的不是“连过”。
+  assert.match(text(tree), /这轮只连过 api\.deepseek\.com、github\.com/)
+  assert.doesNotMatch(text(tree), /这轮只连过[^]*example\.com/)
+  assert.equal(copyIssueOf(text(tree)), null)
 })
 
-test('a human-confirmed advisory signoff is shown beside the result', async () => {
+test('a round with no recorded egress says nothing about hosts', async () => {
   const { DeliveryCard } = await load()
   const tree = render(DeliveryCard({
     delivery: {
-      name: '零准备',
+      name: '设置页保存',
       stages: [{
         index: 0,
-        title: '写文件',
-        deliverable: 'hello.txt',
-        verdicts: [{ id: 'v1', authorId: 'v1', pass: true, advisory: true, text: '内容正确' }],
-        changedFiles: ['hello.txt'],
+        title: '实现',
+        state: 'passed',
+        results: [{ id: 'e1', changedFiles: [], grant: { work: 'read-write', network: 'proxy', capabilities: { gaps: [] } } }],
+        verdicts: [],
+        changedFiles: [],
       }],
-      memberNames: { v1: '复核一' },
-      humanSignoff: { 0: { reason: 'advisory' } },
-      changedFiles: ['hello.txt'],
+      changedFiles: [],
     },
   }))
-  assert.match(text(tree), /这次验收没有实测记录；由你确认完成/)
+  assert.doesNotMatch(text(tree), /这轮只连过/)
+})
+
+test('the result card repeats what the boundary actually blocked', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      stages: [{
+        index: 0,
+        title: '实现',
+        state: 'passed',
+        results: [{ id: 'e1', changedFiles: [] }],
+        verdicts: [],
+        changedFiles: [],
+      }],
+      denials: [
+        { id: 'd1', text: '被运行限制挡住：试过读 /Users/x/.ssh/id_ed25519', operation: 'file-read-data', target: '/Users/x/.ssh/id_ed25519' },
+        { id: 'd2', text: '被运行限制挡住：试过写 /Users/x/another/notes.md', operation: 'file-write-data', target: '/Users/x/another/notes.md' },
+      ],
+      changedFiles: [],
+    },
+  }))
+  assert.match(text(tree), /中途被运行限制挡住 2 次/)
+  assert.match(text(tree), /试过读 \/Users\/x\/\.ssh\/id_ed25519/)
+  assert.match(text(tree), /试过写 \/Users\/x\/another\/notes\.md/)
+  assert.equal(copyIssueOf(text(tree)), null)
+})
+
+test('the details offer the repro bundle only when the caller can download it', async () => {
+  const { DeliveryCard } = await load()
+  const base = {
+    name: '设置页保存',
+    stages: [],
+    changedFiles: [],
+  }
+  const without = render(DeliveryCard({ delivery: base }))
+  assert.doesNotMatch(text(without), /下载复现包/)
+  const withRepro = render(DeliveryCard({ delivery: base, onDownloadRepro: () => {} }))
+  assert.match(text(withRepro), /下载复现包/)
+  assert.equal(copyIssueOf(text(withRepro)), null)
+})
+
+test('the details are a visible fold on the card, not a hover-only icon', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: { name: '设置页保存', stages: [], changedFiles: [] },
+    onDownloadRepro: () => {},
+  }))
+  const summary = find(tree, node => node.type === 'summary' && text(node) === '详情')
+  assert.ok(summary, '详情折叠要有可见的 summary')
+  assert.notEqual(summary.props?.className, 'visually-hidden')
+  // 复现包就在这个折叠里，卡片一打开就能找到，不需要先 hover。
+  const fold = find(tree, node => node.props?.className?.includes?.('studio-delivery-details'))
+  assert.ok(fold)
+  assert.match(text(fold), /下载复现包/)
+})
+
+test('a delivered result offers a rewind entry only when the caller can rewind', async () => {
+  const { DeliveryCard } = await load()
+  const delivery = {
+    name: '零准备',
+    stages: [{ index: 0, title: '写文件', deliverable: 'hello.txt', results: [], verdicts: [], changedFiles: ['hello.txt'] }],
+    changedFiles: ['hello.txt'],
+  }
+  assert.match(text(render(DeliveryCard({ delivery, onRewind: () => {} }))), /退回重做/)
+  assert.doesNotMatch(text(render(DeliveryCard({ delivery }))), /退回重做/)
 })
 
 test('a verified result shows the verdict, not a waiting notice', async () => {
@@ -224,7 +308,18 @@ test('cost reads as a number, a lower bound, or unknown', async () => {
   const unknown = render(DeliveryCard({
     delivery: { ...base, usage: { costMicroUsd: 0, costStatus: 'unknown' } },
   }))
-  assert.match(text(unknown), /费用未知/)
+  // 标签已经写“费用”，值只说未知，不重复。
+  // 标签已经写“费用”，值只说未知，不重复。
+  const costRowOf = node => {
+    if (node === null || typeof node !== 'object') return null
+    if (node.props?.className === 'crew-kv' && text(node).startsWith('费用')) return node
+    for (const child of node.children ?? []) {
+      const hit = costRowOf(child)
+      if (hit !== null) return hit
+    }
+    return null
+  }
+  assert.equal(text(costRowOf(unknown).children[1]), '未知')
   assert.doesNotMatch(text(unknown), /\$0\.0000/)
 })
 

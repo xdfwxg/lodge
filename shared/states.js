@@ -62,6 +62,14 @@ export const ROUND_TRANSITIONS = Object.freeze({
   [ROUND_STATUS.stopped]: Object.freeze({ [ROUND_EVENT.resume]: ROUND_STATUS.active }),
 })
 
+// 某个事件把轮次带到哪个状态：从唯一的转移表派生，不另维护一份“事件→终态”。
+export const roundTargetOf = event => {
+  for (const row of Object.values(ROUND_TRANSITIONS)) {
+    if (row[event] !== undefined) return row[event]
+  }
+  return undefined
+}
+
 export const STAGE_STATE = Object.freeze({
   pending: 'pending',
   active: 'active',
@@ -72,40 +80,6 @@ export const STAGE_STATUS = Object.freeze({
   ...STAGE_STATE,
   blocked: 'blocked',
   waiting: 'waiting',
-})
-
-export const ASSIGNMENT_STATUS = Object.freeze({
-  created: 'created',
-  sent: 'sent',
-  working: 'working',
-  reported: 'reported',
-  reviewing: 'reviewing',
-  passed: 'passed',
-  rejected: 'rejected',
-  failed: 'failed',
-  cancelled: 'cancelled',
-})
-
-export const ASSIGNMENT_STATUSES = new Set(Object.values(ASSIGNMENT_STATUS))
-
-export const ASSIGNMENT_TERMINAL = new Set([
-  ASSIGNMENT_STATUS.passed,
-  ASSIGNMENT_STATUS.rejected,
-  ASSIGNMENT_STATUS.failed,
-  ASSIGNMENT_STATUS.cancelled,
-])
-
-export const ASSIGNMENT_TRANSITIONS = Object.freeze({
-  [ASSIGNMENT_STATUS.created]: [ASSIGNMENT_STATUS.sent, ASSIGNMENT_STATUS.failed, ASSIGNMENT_STATUS.cancelled],
-  [ASSIGNMENT_STATUS.sent]: [ASSIGNMENT_STATUS.working, ASSIGNMENT_STATUS.reported, ASSIGNMENT_STATUS.passed, ASSIGNMENT_STATUS.rejected, ASSIGNMENT_STATUS.failed, ASSIGNMENT_STATUS.cancelled],
-  [ASSIGNMENT_STATUS.working]: [ASSIGNMENT_STATUS.reported, ASSIGNMENT_STATUS.passed, ASSIGNMENT_STATUS.rejected, ASSIGNMENT_STATUS.failed, ASSIGNMENT_STATUS.cancelled],
-  [ASSIGNMENT_STATUS.reported]: [ASSIGNMENT_STATUS.reviewing, ASSIGNMENT_STATUS.passed, ASSIGNMENT_STATUS.rejected, ASSIGNMENT_STATUS.failed, ASSIGNMENT_STATUS.cancelled],
-  [ASSIGNMENT_STATUS.reviewing]: [ASSIGNMENT_STATUS.passed, ASSIGNMENT_STATUS.rejected, ASSIGNMENT_STATUS.failed, ASSIGNMENT_STATUS.cancelled],
-  [ASSIGNMENT_STATUS.passed]: [],
-  [ASSIGNMENT_STATUS.rejected]: [ASSIGNMENT_STATUS.failed],
-  // 送达失败不是工作的终态：同一拍可以重新投递，成功后回到 sent。
-  [ASSIGNMENT_STATUS.failed]: [ASSIGNMENT_STATUS.sent],
-  [ASSIGNMENT_STATUS.cancelled]: [],
 })
 
 export const CHAT_PHASE = Object.freeze({
@@ -176,41 +150,12 @@ export const MEMORY_STATUS = Object.freeze({
   deleted: 'deleted',
 })
 
-export const ATTENTION_KIND = Object.freeze({
-  approval: 'approval',
-  question: 'question',
-  connection: 'connection',
-  blocked: 'blocked',
-  mcp: 'mcp',
-  error: 'error',
-  idle: 'idle',
-  decision: 'decision',
-  'auto-check': 'auto-check',
-  'review-timeout': 'review-timeout',
-  rework: 'rework',
-  review: 'review',
-  signoff: 'signoff',
-  budget: 'budget',
-})
-
 export const PAUSE_REASON = Object.freeze({
   user: 'user',
   member_error: 'member_error',
   approval: 'approval',
   budget: 'budget',
   mcp: 'mcp',
-})
-
-export const AUTO_CHECK_STATUS = Object.freeze({
-  blocked: 'blocked',
-  'limit-reached': 'limit-reached',
-})
-
-export const AUTO_CHECK_REASON = Object.freeze({
-  'same-failure': 'same-failure',
-  attempts: 'attempts',
-  time: 'time',
-  budget: 'budget',
 })
 
 // 「这一步为什么停住」只有这几个理由；每一个的措辞在 server/crew/blocked.js。
@@ -225,6 +170,10 @@ export const BLOCKED_REASON = Object.freeze({
   'review-start': 'review-start',
   // 同一份检查、同样的输出退过一次又跑红：再退一次也不会变，交给人。
   'check-stuck': 'check-stuck',
+  // 这一步已经退回三次：重做预算用完，停下来问人。
+  'rework-budget': 'rework-budget',
+  // 交付没能提交成候选（工作副本的 git 写不进去）：没有可复核的那一份。
+  unfixed: 'unfixed',
 })
 
 export const PLANNER_DECISION_KIND = Object.freeze({
@@ -247,7 +196,6 @@ export const STATE_GROUPS = Object.freeze({
   roundEvent: ROUND_EVENT,
   stageState: STAGE_STATE,
   stageStatus: STAGE_STATUS,
-  assignmentStatus: ASSIGNMENT_STATUS,
   chatPhase: CHAT_PHASE,
   chatEvent: CHAT_EVENT,
   chatStatus: CHAT_STATUS,
@@ -255,10 +203,7 @@ export const STATE_GROUPS = Object.freeze({
   approvalState: APPROVAL_STATE,
   reviewState: REVIEW_STATE,
   memoryStatus: MEMORY_STATUS,
-  attentionKind: ATTENTION_KIND,
   pauseReason: PAUSE_REASON,
-  autoCheckStatus: AUTO_CHECK_STATUS,
-  autoCheckReason: AUTO_CHECK_REASON,
   blockedReason: BLOCKED_REASON,
   plannerDecisionKind: PLANNER_DECISION_KIND,
   issueState: ISSUE_STATE,

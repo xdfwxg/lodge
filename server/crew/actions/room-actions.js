@@ -3,7 +3,6 @@ import { createRunActions } from './room/run.js'
 import { createAdminActions } from './room/admin.js'
 import { createRoundActions } from './room/round.js'
 import { createPromiseActions } from '../promise/actions.js'
-import { createStudioMessageHandler } from '../rooms/studio/runtime/facade.js'
 import { ROOM_STATE } from '../../../shared/states.js'
 
 // 一轮工作被暂停/停止拦住；房间自身的动作和运行中动作不受这条门禁影响。
@@ -18,14 +17,16 @@ const ROUND_ACTIONS = new Set([
 export const createRoomActions = (ctx) => {
   const { readRoom } = ctx.store
   // 房型认领用户消息；通用动作只按 id 分派，不认识任何房型策略。
+  // 工作室的处理器由组合根注入（ctx.studioMessageHandler），这里不直接 import 房型引擎。
   const messageHandlers = {
     ...(typeof ctx.chat?.handleMessage === 'function'
       ? { chat: (room, input) => ctx.chat.handleMessage(room, input) }
       : {}),
-    ...(ctx.stages === undefined || typeof ctx.humanHandoffStageOf !== 'function'
+    ...(ctx.stages === undefined || typeof ctx.humanHandoffStageOf !== 'function' ||
+      typeof ctx.studioMessageHandler !== 'function'
       ? {}
       : {
-        studio: createStudioMessageHandler({
+        studio: ctx.studioMessageHandler({
           stages: ctx.stages,
           readRoom,
           readMessages: ctx.store.readMessages,

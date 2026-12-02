@@ -5,13 +5,7 @@ import { capabilitiesFor } from './rooms/kinds.js'
 import { roomPresentationOfRoom } from './rooms/kinds.js'
 import { stripAttachmentTags } from '../../shared/attachments.js'
 import { prDraftOf } from '../../shared/pr-draft.js'
-
-// 房间能力是 opt-in 开关，不是房型分类；默认关闭，旧房间不受影响。
-const DEFAULT_ROOM_CAPABILITIES = Object.freeze({ dispatch: false })
-const roomCapabilities = room => ({
-  ...DEFAULT_ROOM_CAPABILITIES,
-  ...(room?.capabilities ?? {}),
-})
+import { workStateOf } from './work-state.js'
 
 // 房间事件与状态查询共用同一份投影，UI 不再自己重算业务状态和独立性文案。
 const publicBody = body => {
@@ -48,6 +42,8 @@ export const presentRoom = (room, messages = [], assignments = []) => {
     assignments: Array.isArray(assignments) ? assignments : [],
   }
   const attention = roomAttention(view, messages)
+  // 「这一刻在等谁、有没有人动、算不算卡住」只给一个答案：界面、停因和事件都读它。
+  const workState = workStateOf({ room: view, assignments: view.assignments, messages })
   const baseDelivery = presentation?.deliveryOf?.(view, messages) ?? null
   const prDraft = baseDelivery === null ? null : prDraftOf(view, messages, baseDelivery)
   const delivery = baseDelivery === null ? null : { ...baseDelivery, prDraft }
@@ -56,9 +52,9 @@ export const presentRoom = (room, messages = [], assignments = []) => {
     // 令牌是凭证，只留在库里；界面和事件流只看到“开没开”，路径由 webhook 动作当场给。
     webhook: { enabled: typeof webhook?.token === 'string' && webhook.token !== '' },
     revision: room.version ?? 1,
-    capabilities: roomCapabilities(room),
     attention,
     needsYou: attention[0] ?? null,
+    workState,
     modeCapabilities: capabilitiesFor(room.roomType),
     independenceLabel: independenceLabel(room),
     delivery,

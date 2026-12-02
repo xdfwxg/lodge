@@ -69,10 +69,11 @@ try {
   if (!codex || codex.snapshot?.state !== 'available') {
     skip(`base-rs real codex mcp: skip（codex 不可用：${codex?.snapshot?.reason ?? '没有发现'}）`)
   }
-  await client.createMcpServer({ name: 'lodge_probe', command: process.execPath, args: [probe], enabled: true })
+  // 严格档只放行声明的读根：探针脚本在仓里，要显式声明，服务才起得来（真机：手握手超时）。
+  await client.createMcpServer({ name: 'lodge_probe', command: process.execPath, args: [probe], readRoots: [dir], enabled: true })
   const bot = (await client.createBot({
     name: '真实 codex MCP',
-    modelSelection: { instanceId: 'codex', model: codex.models?.default ?? 'deepseek-chat' },
+    engine: 'codex',
     settings: { lease: { scope: { read: [], write: [], exec: true, network: [] }, mcp: { servers: ['lodge_probe'] } } },
   })).bot
   const group = (await client.createGroup({ name: '真实 codex MCP 房', memberIds: [bot.id] })).group
@@ -86,12 +87,28 @@ try {
   const before = (await client.threadMessages(group.threadId)).messages.length
   await client.sendGroupMessage(group.id, 'Call the MCP tool `ping` from server `lodge_probe`, then reply with exactly: MCP-OK')
   let terminal = null
+  let card = null
   for (let i = 0; i < 6000; i += 1) {
     const messages = (await client.threadMessages(group.threadId)).messages.slice(before)
+    // codex 没有原生审批通道：外部 MCP 工具由网关先问，测试替人回答一次。
+    const pending = messages.find(message => (
+      message.kind === 'question' && message.card?.requestType === 'permission'
+    ))
+    if (pending !== undefined && card === null) {
+      card = pending
+      assert.match(String(pending.card?.tool ?? ''), /lodge_probe|ping/, '审批卡要带服务器与工具名')
+      await client.respondToCard(group.threadId, pending.card.requestId, 'allow')
+    }
     const digest = messages.find(message => message.kind === 'digest')
     if (digest) { terminal = { digest, messages }; break }
     await sleep(100)
   }
+  if (terminal && card === null) {
+    const activities = terminal.messages.filter(message => message.kind === 'activity').map(message => message.tool ?? {})
+    console.error('debug activities:', JSON.stringify(activities, null, 2))
+    console.error('debug reply:', JSON.stringify(terminal.digest.digest.reply ?? ''))
+  }
+  assert.ok(card, 'codex 的外部 MCP 工具要先开审批卡')
   assert.ok(terminal, 'codex 在 180 秒内没有给出终态')
   if (terminal.digest.digest.stopReason !== 'completed') {
     throw new Error(`codex 回合没有正常结束：${String(terminal.digest.digest.reply ?? '').slice(0, 300)}`)

@@ -153,10 +153,11 @@ test('custom roles keep their derived permissions', () => {
   assert.deepEqual(verifier.toolSurface, ['read', 'exec'])
 })
 
-test('custom members keep an explicit engine and model', () => {
+test('custom members keep an explicit engine, never a model', () => {
   const roster = rosterFromRoles([{ role: 'worker', engine: 'pi', model: 'deepseekAnthropic/deepseek-v4-pro' }])
   assert.equal(roster[0].engine, 'pi')
-  assert.equal(roster[0].model, 'deepseekAnthropic/deepseek-v4-pro')
+  // 模型不进名册：产品只认引擎。
+  assert.equal(roster[0].model, undefined)
   assert.doesNotThrow(() => validateRoster(roster))
 })
 

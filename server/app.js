@@ -176,6 +176,12 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
 
   reconcileRounds({ store, emit })
   store.reclaimWork?.()
+  // 启动时握一次手：后台旧了或没起来，第一时间留在日志里，不等第一次建房才暴露。
+  void engine.readiness?.().then(ready => {
+    if (ready?.state !== undefined && ready.state !== 'ok') {
+      console.warn(`[lodge] 后台就绪检查：${ready.state}${ready.detail === undefined ? '' : `（${ready.detail}）`}`)
+    }
+  }).catch(() => {})
   // 附件走基座自己的库；图片能被原生视觉模型看见，文件保留路径和文本正文。
   const baseForAttachments = createBaseClient()
   // 基座可能比 Lodge 晚起来；失败不能把整次进程判死，建房时再试一次。
@@ -193,6 +199,10 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     roleSkills: { ready: ensureSkillPacks },
     // 证明/反例由基座在边界里跑；Lodge 自己不再 spawn agent 命令。
     runSandboxed: payload => baseForAttachments.runSandboxed(payload),
+    // 工作副本的 git 也走基座：目录和参数由产品给，限制和进程树在基座。
+    runGitSync: payload => baseForAttachments.runGitSync(payload),
+    // 截图渲染由基座登记的执行者跑；产品只说截哪份、放哪里。
+    capture: payload => baseForAttachments.capture(payload),
   })
   // progress.md 是给人看的镜像：每次房间事件都写一遍 + fsync 没必要，合并到 1.5 秒一次。
   let progressTimer = null

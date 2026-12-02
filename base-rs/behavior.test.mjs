@@ -43,7 +43,7 @@ try {
   // 1. 创建时声明的 settings 原样读回。
   const created = await client.createBot({
     name: '行为成员',
-    modelSelection: { instanceId: 'pi', model: '' },
+    engine: 'pi',
     settings: { soul: '你是执行官', lease: { tools: { native: ['read', 'bash'] }, approval: 'auto', budget: { toolCalls: 50, maxMs: 60000 } } },
   })
   let bootstrap = await client.bootstrap()
@@ -77,12 +77,13 @@ try {
   assert.deepEqual(bot.settings.lease.budget, { toolCalls: 10, maxMs: 5000 })
   assert.equal(bot.soul, undefined, 'settings do not leak to the top level')
 
-  // 3. 身份和模型选择仍然在顶层，并且不被设置 patch 弄坏。
-  await client.patchBot(bot.id, { name: '改了名', modelSelection: { instanceId: 'pi', model: 'm2' } })
+  // 3. 身份和引擎仍然在顶层，并且不被设置 patch 弄坏；模型不下发给上层。
+  await client.patchBot(bot.id, { name: '改了名', engine: 'pi' })
   bootstrap = await client.bootstrap()
   bot = bootstrap.bots.find(item => item.id === created.bot.id)
   assert.equal(bot.name, '改了名')
-  assert.deepEqual(bot.modelSelection, { instanceId: 'pi', model: 'm2' })
+  assert.equal(bot.engine, 'pi')
+  assert.equal(bot.modelSelection, undefined)
   assert.equal(bot.settings.soul, '你是新的执行官', 'a name patch does not wipe settings')
 
   // 4. MCP 服务器的 PATCH 只改传进来的字段，启动参数不丢。
@@ -179,13 +180,27 @@ try {
   assert.equal(bootstrap.groups.find(item => item.id === group.group.id).holds[bot.id], false)
 
   // 10. 删除是真的删：成员和群读回都没有。
-  const doomed = await client.createBot({ name: '临时成员', modelSelection: { instanceId: 'pi', model: '' }, settings: { lease: {} } })
+  const doomed = await client.createBot({ name: '临时成员', engine: 'pi', settings: { lease: {} } })
   await client.deleteBot(doomed.bot.id)
   assert.equal((await client.bootstrap()).bots.some(item => item.id === doomed.bot.id), false)
   await client.deleteGroup(group.group.id)
   assert.equal((await client.bootstrap()).groups.some(item => item.id === group.group.id), false)
 
-  // 11. 附件：上传的字节按名字读回来（图片接口只收图片，文本走 /api/files）。
+  // 11. 边界门禁：不在群里的身体不能替群说话；租约写错就叫停，不按默认值猜。
+  const outsider = await client.createBot({ name: '群外成员', engine: 'pi', settings: {} })
+  const gateGroup = await client.createGroup({ name: '门禁群', memberIds: [bot.id] })
+  await client.setupGroup(gateGroup.group.id, { defaultResponder: { kind: 'member', botId: outsider.bot.id } })
+  const outsiderError = await client.sendGroupMessage(gateGroup.group.id, '你好').then(() => null, error => error)
+  assert.ok(outsiderError, '不在成员里的身体不能响应')
+  assert.match(String(outsiderError.message), /不在这群成员里/)
+
+  await client.setupGroup(gateGroup.group.id, { defaultResponder: { kind: 'member', botId: bot.id } })
+  await client.patchBot(bot.id, { lease: { network: 'prox' } })
+  const misspelled = await client.sendGroupMessage(gateGroup.group.id, '你好').then(() => null, error => error)
+  assert.ok(misspelled, '拼错的租约不能开局')
+  assert.match(String(misspelled.message), /network/)
+
+  // 12. 附件：上传的字节按名字读回来（图片接口只收图片，文本走 /api/files）。
   const uploaded = await client.uploadFile(Buffer.from('hello attachment'), 'note.txt', 'text/plain')
   assert.equal(uploaded.name, 'note.txt')
   const back = await client.attachment(uploaded.path)

@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { normalizeMessage } from './engine.js'
+
+test('a fuse digest carries facts, and the reply is rendered by the product', () => {
+  const event = normalizeMessage({
+    kind: 'digest',
+    digest: {
+      turnId: 't1',
+      reply: '',
+      limit: {
+        kind: 'memory',
+        limitMb: 2048,
+        measuredBytes: 3_221_225_472,
+        processes: 41,
+        groups: [{ name: 'node', count: 30, bytes: 1_610_612_736 }],
+      },
+    },
+  }, 'Lodge')
+  // 基座只交事实；房间里的句子来自 shared/limit-copy.js。
+  assert.equal(event.turn.limit.kind, 'memory')
+  assert.match(event.turn.reply, /内存上限（2048 MB）/)
+  assert.match(event.turn.reply, /node ×30/)
+})

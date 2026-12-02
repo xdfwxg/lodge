@@ -26,15 +26,12 @@ const lodge = option('--lodge', process.env.LODGE_URL ?? 'http://127.0.0.1:8787'
 const runs = Math.max(1, Number(option('--runs', '1')) || 1)
 const only = option('--case', '')
 const timeoutMs = Math.max(60, Number(option('--timeout', '1200')) || 1200) * 1000
+// 房间安静多久算停住：默认 3 分钟。有人在跑时不计时，长命令不会误判。
+const quietLimitMs = Math.max(30, Number(option('--quiet', '180')) || 180) * 1000
 const engines = list(option('--engine', ''))
-const models = list(option('--model', ''))
-// 点名验收员：默认由平台按阶段结构挑，评测想固定一台机器/一个模型时才传。
+// 点名验收员：默认由平台按阶段结构挑，评测想固定一台引擎时才传。
+// 模型不在这层：每台引擎用自己的默认模型，评测不替它选。
 const verifierEngine = option('--verifier-engine', '')
-const verifierModel = option('--verifier-model', '')
-if (verifierModel !== '' && verifierEngine === '') {
-  console.error('--verifier-model 要配合 --verifier-engine 一起用')
-  process.exit(2)
-}
 const memories = list(option('--memory', 'off'))
 const dataDir = resolve(option('--data-dir', process.env.CREW_DATA_DIR ?? join(root, '..', '..', '.data')))
 const baselinePath = option('--baseline', '')
@@ -163,15 +160,12 @@ console.log(`Lodge ${lodge} · ${health.rooms?.length ?? 0} 个房间 · 引擎 
 
 const variants = []
 for (const engine of engines.length === 0 ? [null] : engines) {
-  for (const model of models.length === 0 ? [null] : models) {
-    for (const memory of memories) {
-      variants.push({
-        engine,
-        model,
-        memory,
-        label: `${engine ?? 'auto'}${model === null ? '' : `/${model}`}${memory === 'seeded' ? ' · 有记忆' : ''}`,
-      })
-    }
+  for (const memory of memories) {
+    variants.push({
+      engine,
+      memory,
+      label: `${engine ?? 'auto'}${memory === 'seeded' ? ' · 有记忆' : ''}`,
+    })
   }
 }
 // 直接给这个临时工作区放一条已发布记忆，测「记得住」带来的差别；不经过模型写入。
@@ -205,13 +199,9 @@ const seedMemory = (testCase, repo, key) => {
 
 // 工作室的组队归规划师：评测只钉住规划师的引擎/模型，执行和验收由方案开出来。
 const membersOf = variant => (
-  variant.engine === null && variant.model === null
+  variant.engine === null
     ? undefined
-    : [{
-      role: 'lead',
-      ...(variant.engine === null ? {} : { engine: variant.engine }),
-      ...(variant.model === null ? {} : { model: variant.model }),
-    }]
+    : [{ role: 'lead', engine: variant.engine }]
 )
 
 const verdictsOf = room => (room.messages ?? []).filter(message => message.kind === 'verdict')
@@ -234,18 +224,63 @@ const roomStop = room => {
   return null
 }
 
+// 评测代点的签收：哪个房间、为什么。结果行必须写清，别把“人看过”混进“平台自己完成”。
+const signoffs = new Map()
+// 一个停因要连续这么多拍（每拍 3 秒）都成立才当真：平台自己的交接会短暂露出“待你处理”。
+const STOP_POLLS = 4
+
 const waitForRoom = async roomId => {
   const deadline = Date.now() + timeoutMs
   let room = null
   let lastStopKey = null
+  // 卡住不等于在算：房间没人跑、也没有新证据/新阶段/新状态时，等 20 分钟没有意义。
+  // 安静超过这个时长就判“停住”，把原因写出来；有人在跑（busy/派活中）时不算。
+  let quietSince = Date.now()
+  let lastFingerprint = null
+  let stopPolls = 0
   while (Date.now() < deadline) {
     await sleep(3_000)
     let state = null
-    try { state = await json(`${lodge}/api/state`) } catch { continue }
+    // 打开这间房拿完整消息：活动是真的在发生，还是一条派发卡在半路，只能看消息流。
+    try { state = await json(`${lodge}/api/state?open=${encodeURIComponent(roomId)}`) } catch { continue }
     room = state.rooms?.find(item => item.id === roomId) ?? room
+    // 只有真的有人在跑才算忙。派发单停在 sent 不等于有人在干——那正是要判停的情形。
+    const busy = (room?.busyMembers ?? []).length > 0
+    const messages = Array.isArray(room?.messages) ? room.messages : []
+    const fingerprint = room === null ? '' : JSON.stringify({
+      state: room.state,
+      status: room.workRound?.status ?? null,
+      stages: (room.stages ?? []).map(item => item?.state ?? null),
+      approvals: (room.approvals ?? []).filter(item => item?.state === 'pending').length,
+      needs: room.needsYou?.kind ?? null,
+      turnCount: room.turnCount ?? null,
+      assignments: (room.assignments ?? []).map(item => item?.status ?? null),
+      messages: messages.length,
+      lastMessage: messages.at(-1)?.id ?? null,
+    })
+    if (fingerprint !== lastFingerprint) {
+      lastFingerprint = fingerprint
+      quietSince = Date.now()
+    }
+    if (!busy && Date.now() - quietSince > quietLimitMs) {
+      return { room, timedOut: false, stalled: true, quietMs: Date.now() - quietSince }
+    }
     // 评测房只替 /tmp 下的清理拍板；其他动作仍停着等真人，不在无人值守时绕过门禁。
     let approvedTemp = false
     for (const approval of room?.approvals ?? []) {
+      // 出口审批：评测扮演事后看一眼的人；批准一次，这一步同类主机不再逐条问。
+      if (approval?.state === 'pending' && approval.kind === 'network') {
+        try {
+          await json(`${lodge}/api/rooms/${room.id}/approvals`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: approval.id, decision: 'allow' }),
+          })
+          console.log(`auto-approved egress: ${approval.target}`)
+          approvedTemp = true
+          continue
+        } catch {}
+      }
       if (!isTempDeleteApproval(approval)) continue
       try {
         await json(`${lodge}/api/rooms/${room.id}/approvals`, {
@@ -258,10 +293,28 @@ const waitForRoom = async roomId => {
       } catch {}
     }
     if (approvedTemp) continue
+    // 房间若仍停在签收（旧房间或将来恢复的门），评测扮演事后看一眼的人：
+    // 代点必须记账，结果行会写 delivered-after-signoff。当前流程验收通过就交付，这里通常不触发。
+    if (room?.pendingSignoff !== null && room?.pendingSignoff !== undefined && Number.isInteger(room.pendingSignoff.stage)) {
+      try {
+        await json(`${lodge}/api/rooms/${room.id}/human-choice`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ stage: room.pendingSignoff.stage, choice: 'accept' }),
+        })
+        signoffs.set(room.id, room.pendingSignoff.reason ?? 'advisory')
+        console.log(`human signoff (by eval): ${room.id} stage ${room.pendingSignoff.stage} · ${room.pendingSignoff.reason ?? ''}`)
+        continue
+      } catch (error) {
+        console.log(`signoff failed (by eval): ${room.id} · ${String(error?.message ?? error).slice(0, 120)}`)
+      }
+    }
     if (room !== null && roomDone(room)) return { room, timedOut: false }
-    // 停因要连续两拍一致才算停下：平台内部的交接会短暂露出“待你处理”，下一拍自己就走了。
+    // 停因要连续多拍一致、且没人在跑，才算停下：平台内部的交接会短暂露出“待你处理”，
+    // 下一拍自己就走了。真跑教训：返工中的一次短暂停因被两拍就收摊，房间几分钟后自己交付了。
     const key = stopKeyOf(roomStop(room))
-    if (key !== null && key === lastStopKey) return { room, timedOut: false }
+    stopPolls = key !== null && key === lastStopKey && !busy ? stopPolls + 1 : 0
+    if (key !== null && stopPolls >= STOP_POLLS) return { room, timedOut: false }
     lastStopKey = key
   }
   return { room, timedOut: true }
@@ -305,6 +358,45 @@ const cleanup = async room => {
   return errors
 }
 
+// 中止也要清：删房间不会删工作副本，被中断的评测会把它留在 ~/CrewWorktrees。
+// Ctrl-C / SIGTERM 时把这轮建过的房间停掉、删掉、工作树收掉，再退出。
+const createdRoomIds = new Set()
+const abortCleanup = async () => {
+  if (keep) return
+  const ids = [...createdRoomIds]
+  for (const id of ids) {
+    const post = (action, body) => json(`${lodge}/api/rooms/${id}/${action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    try { await post('stop-round', { reason: '评测中止' }) } catch {}
+    let deleted = false
+    try {
+      await post('archive', { archived: true })
+      await post('delete', {})
+      deleted = true
+    } catch (error) {
+      console.log(`cleanup: ${id} 删不掉：${String(error?.message ?? error).slice(0, 120)}`)
+    }
+    const short = id.replace(/^room-/, '')
+    if (deleted && /^[a-z0-9]{4,16}$/.test(short)) {
+      try { rmSync(join(scratchRoot(), short), { recursive: true, force: true }) } catch {}
+    }
+  }
+  if (ids.length > 0) console.log(`aborted: cleaned ${ids.length} room(s)`)
+}
+
+let aborting = false
+const onSignal = signal => {
+  if (aborting) process.exit(130)
+  aborting = true
+  console.log(`\n${signal}: stopping and cleaning up...`)
+  abortCleanup().finally(() => process.exit(130))
+}
+process.on('SIGINT', () => onSignal('SIGINT'))
+process.on('SIGTERM', () => onSignal('SIGTERM'))
+
 let baseline = null
 if (baselinePath !== '') {
   try {
@@ -338,7 +430,7 @@ for (const testCase of cases) {
           verify: 'test',
           acceptance: testCase.acceptance,
           repoPath: repo,
-          ...(verifierEngine === '' ? {} : { verifier: { engine: verifierEngine, ...(verifierModel === '' ? {} : { model: verifierModel }) } }),
+          ...(verifierEngine === '' ? {} : { verifier: { engine: verifierEngine } }),
         }
         const members = membersOf(variant)
         if (members !== undefined) body.members = members
@@ -349,6 +441,7 @@ for (const testCase of cases) {
         })
         room = created.room ?? null
         if (room === null) throw new Error('建房没有返回房间')
+        createdRoomIds.add(room.id)
         const waited = await waitForRoom(room.id)
         room = waited.room ?? room
         const check = runCheck(checkOf(testCase), [
@@ -370,14 +463,16 @@ for (const testCase of cases) {
           caseId: testCase.id,
           variant: variant.label,
           engine: variant.engine,
-          model: variant.model,
           memory: variant.memory,
           run,
           goal: testCase.goal,
           roomId: room.id,
           state: room.state ?? null,
           timedOut: waited.timedOut,
+          stalled: waited.stalled === true,
+          ...(waited.stalled === true ? { stallReason: `房间 ${Math.round((waited.quietMs ?? 0) / 1000)} 秒没有任何变化：没人在跑，也没有新证据或新阶段` } : {}),
           delivered,
+          signoff: signoffs.get(room.id) ?? null,
           accepted,
           pass: outcome.pass,
           verdict: lastVerdict === null ? null : (verdictPassed(lastVerdict) ? 'pass' : 'reject'),
@@ -398,7 +493,6 @@ for (const testCase of cases) {
           caseId: testCase.id,
           variant: variant.label,
           engine: variant.engine,
-          model: variant.model,
           memory: variant.memory,
           run,
           goal: testCase.goal,
@@ -436,10 +530,11 @@ for (const testCase of cases) {
       console.log([
         `${testCase.id} @ ${variant.label} #${run}:`,
         row.pass ? 'PASS' : 'FAIL',
-        row.delivered ? 'delivered' : 'not-delivered',
+        row.delivered ? (row.signoff === null ? 'delivered' : `delivered-after-signoff(${row.signoff})`) : 'not-delivered',
         `verdict ${row.verdict ?? '—'}`,
         `rework ${row.rework}`,
         `${row.elapsedMs}ms`,
+        row.stalled ? `· 停住：${row.stallReason}` : '',
         row.pass ? '' : `· ${row.check?.detail ?? row.error ?? ''}`,
       ].filter(Boolean).join(' '))
     }
@@ -516,7 +611,7 @@ const lines = [
     row.variant,
     row.run,
     row.pass ? 'PASS' : 'FAIL',
-    row.delivered ? 'yes' : 'no',
+    row.delivered ? (row.signoff === null ? 'yes' : `yes（签收由评测代点:${row.signoff}）`) : 'no',
     row.verdict ?? '—',
     row.rework,
     row.elapsedMs,

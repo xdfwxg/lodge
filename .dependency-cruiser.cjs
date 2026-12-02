@@ -125,7 +125,8 @@ module.exports = {
   options: {
     doNotFollow: { path: 'node_modules' },
     exclude: {
-      path: '^(node_modules|ui/dist|release|build|third_party|test-results|evals/.*/results|vite\\.config\\.js)',
+      // .claude 里有会话的 worktree：它们是别的检出，不是这个仓库的依赖图。
+      path: '^(\.claude|node_modules|ui/dist|release|build|third_party|test-results|evals/.*/results|vite\\.config\\.js)',
     },
   },
 }

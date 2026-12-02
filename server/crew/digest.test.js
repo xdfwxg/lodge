@@ -7,7 +7,7 @@ test('a multi-member room without a verifier says the human signs off', () => {
 })
 
 test('the triad calls same-engine review a self check', () => {
-  assert.equal(independenceLabel({ independence: 'none' }), '模型自查')
-  assert.equal(independenceLabel({ independence: 'model' }), '模型自查')
+  assert.equal(independenceLabel({ independence: 'none' }), '同源复核')
+  assert.equal(independenceLabel({ independence: 'model' }), '同源复核')
   assert.equal(independenceLabel({ independence: 'vendor' }), '独立复核')
 })
