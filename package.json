@@ -24,6 +24,7 @@
     "test:e2e": "node --test server/crew/e2e-room.test.js",
     "test": "node scripts/test.mjs",
     "eval:rooms": "node evals/rooms/run.mjs",
+    "eval:metrics": "node evals/rooms/metrics.mjs",
     "eval:chat": "node scripts/eval-chat.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:unused": "knip --no-progress",
@@ -43,7 +44,6 @@
     "base:record": "node scripts/record-base-shape.mjs",
     "base:rs:build": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --manifest-path base-rs/Cargo.toml",
     "base:rs:unit": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --manifest-path base-rs/Cargo.toml",
-    "base:rs:unit:features": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo check --manifest-path base-rs/Cargo.toml --features mxc-sandbox --tests",
     "base:rs:test": "npm run base:rs:build && node base-rs/contract.test.mjs && node base-rs/persistence.test.mjs && node base-rs/pi-driver.test.mjs && node base-rs/claude-driver.test.mjs && node base-rs/acp-driver.test.mjs && node base-rs/codex-driver.test.mjs && node base-rs/sandbox-run.test.mjs && node base-rs/sandbox-git.test.mjs && node base-rs/sandbox-capture.test.mjs && node base-rs/denial-capture.test.mjs && node base-rs/windows-sandbox.test.mjs && node base-rs/orphan.test.mjs && node base-rs/errors.test.mjs && node base-rs/conformance.test.mjs && node base-rs/behavior.test.mjs && node base-rs/self-check.test.mjs && node base-rs/settings-effect.test.mjs && node base-rs/pi-extension.test.mjs && node base-rs/extension-guard.test.mjs && node base-rs/kill-matrix.test.mjs && node base-rs/turn-tag.test.mjs && node --test base-rs/sandbox-capability.test.mjs && node base-rs/retry.test.mjs && node base-rs/discovery.test.mjs && node base-rs/register.test.mjs && node base-rs/mcp-gate.test.mjs && node base-rs/mcp-http-gate.test.mjs && node base-rs/mcp-gate-approval.test.mjs",
     "base:rs:scorecard": "npm run base:rs:build && node base-rs/scorecard.mjs",
     "base:rs:soak": "npm run base:rs:build && node base-rs/soak.test.mjs",
@@ -84,7 +84,7 @@
     "base:rs:codex:skill": "npm run base:rs:build && node base-rs/codex-skill.test.mjs",
     "check:base-vocab": "node scripts/check-base-vocabulary.mjs",
     "base:rs:codex:mcp": "npm run base:rs:build && node base-rs/codex-mcp-real.test.mjs",
-    "check:base": "npm run base:rs:unit && npm run base:rs:unit:features && npm run base:rs:test",
+    "check:base": "npm run base:rs:unit && npm run base:rs:test",
     "gc:worktrees": "node scripts/gc-worktrees.mjs"
   },
   "dependencies": {

@@ -15,7 +15,7 @@
 ## 二、架构：一套 policy 是我们的，后端可替换
 
 1. **统一 policy 是租约**（`TurnInputs` / `TurnSandbox`），不是厂商 schema。它只描述语义：可写根、读拒绝、读放行、代理出网与回环端口、设备、剪贴板、配额。
-2. **后端是编译器**：macOS 用我们自己的 Seatbelt 规则；Windows/Linux 各自实现（MXC 的 ProcessContainer 是 Windows 候选）。换后端不改契约、驱动、执行器。
+2. **后端是编译器**：macOS 用我们自己的 Seatbelt 规则；Windows 用自己实现的 AppContainer 槽位（借 MXC ProcessContainer 的身份模型，不引它的 SDK）。只有这两个后端；别的平台没有后端就是 none。换后端不改契约、驱动、执行器。
 3. **能力由探针定义**：`base-rs/sandbox-capabilities.json` 只定义“哪组探针组成哪条能力”，期望值仍在基准里；三态由基准结果算出，落成 `sandbox-capability.json`。
 4. **三态与失败关闭**：`granted`（探针全过）、`degraded`（能做但弱，写明弱在哪条）、`unsupported`（做不到）。房间依赖的硬保证 `unsupported` → 不开回合，不静默降级。
 5. **事实可缓存，不每回合跑**：安装/首次启动、升级或切换后端时跑一次基准并落盘；运行时经 `LODGE_CAPABILITY_FILE` 只读。打包版的首次启动自己跑（把同一套探针和假引擎随包带上），开发态用 `npm run sandbox:capabilities`。回合 `grant` 带 `backend`、`capabilities.gaps` 与探针报告的指纹。
@@ -25,7 +25,7 @@
 
 - **回环必须同时放行 IPv4 和 IPv6**：Seatbelt 的 `(remote ip "localhost:PORT")` 只匹配 IPv6；真房第一次 hello-proof 里 codex 执行官直连 `127.0.0.1` 的出口代理被判越界，模型请求全被挡，回合挂到租约到期。现在每个本机端口渲染 `(remote tcp "localhost:PORT")`（对 IPv4、IPv6 和 v4-mapped 都匹配，真房验证过），单测锁住。基准也补了盲区：以前“代理答 403”和“沙箱拦了代理”都算 denied，现在直连必须是 EPERM、经代理必须是代理自己答 403，这样“出网只走代理”才真的被量到。
 - **macOS 后端**：我们自己的 Seatbelt（规则见 `base-rs/src/sandbox/seatbelt.rs`）。`sandbox-exec` CLI 被 Apple 标弃用多年，但 Seatbelt 内核机制仍在，App Sandbox 底层就是它；对“本机跑任意 CLI 引擎”没有公开的轻量替代。Claude Code、Codex、MXC 的 macOS 后端都在用。弃用风险按“换后端”处理，不按“重写产品”处理。
-- **MXC**：只作为 Windows 后端候选（ProcessContainer），macOS 上不再当默认执行路径。`LODGE_SANDBOX_BACKEND=mxc` 只在一个带 `mxc-sandbox` feature 的实验构建里可用（默认构建与打包都不带它，Linux 也不再默认落到它；没有后端就是 `none`，不假装有）；实验构建由 `check:base` 的 `cargo check --features mxc-sandbox --tests` 守住，不再静默腐烂。Windows 上线前必须在构建期移除 MXC 的强制遥测。
+- **MXC**：只作为设计来源（ProcessContainer 的 AppContainer + Job 身份模型），不再是 Windows 运行依赖，也不装它的 SDK。实验性的 `mxc-sandbox` 后端已删除，避免留一套没人用的运行路径；MXC 只留在文档里作借鉴依据。Windows 后端自己实现槽位，强制遥测的问题不再进来。
 - **policy-only 已实测并否决**：MXC 自己的 policy 在 macOS 上 standard 34/38、strict 27/35；读隔离、`.git` 只读、回环端口、unix bind、配额都表达不了。
 - **边界回执**：结果卡与下载的交付记录都带“运行限制：只写这个包 · 不出网 · N 项保护不完整”，缺项可展开；中途被边界挡过的动作也进回执（结果卡“中途被运行限制挡住 N 次”，交付记录“越界”一节），原话照抄，不重算。
 - **边界卡与计划时核对**：已实现（`shared/round-boundary.js`、`server/crew/rooms/studio/runtime/apply-plan.js`、`ui/src/room/studio/boundary-card.js`）。方案落地时从计划推出每一步能写哪些文件，并把房间的读/出网与这台机器的保护检查（能力报告）一起存进轮次；界面在时间线最上方画一张边界卡（只写方案里的工作包 · 能读仓库 · 出网方式 · 本机保护状态），和回执读同一份事实。**报告明确说硬保证做不到时，方案不落地**，房间停在一条可读的原因上等人修机器；退回给规划师只会再撞一次，所以不走退回。**没检查过也不开跑**：`checked !== true` 同样停下并说清，不把“未知”当“没问题”。报告必须是这台机器的这个后端跑出来的：基座 health 只交出这一后端的报告或 null，产品不再各判一遍。
@@ -57,7 +57,7 @@
 
 | MXC 的部分 | 判断 | 我们的做法 |
 | --- | --- | --- |
-| Windows `ProcessContainer`（AppContainer + Job） | **优秀，值得用** | Windows 后端优先接它；这是它真正替我们省掉的硬骨头。 |
+| Windows `ProcessContainer`（AppContainer + Job） | **优秀，值得借** | 自己实现 AppContainer 槽位 + Job；不把 MXC SDK 当依赖，也不继承它的遥测和 preview 契约。 |
 | 生命周期 / `SpawnStdio::Inherit` / stdio 管道 | 有参考价值，我们的包装已稳定 | 可用可不用，不为它改驱动。 |
 | `captureDenials` 的设计（打标 + `log stream` + marker） | **思想优秀，实现自己写** | 借思路：它和 `profileOverride` 互斥，而我们的 macOS 规则正是走 override；自己实现后实测标签能在统一日志里读到，marker 用来证明日志流已经在听、并保证收尾前读完。 |
 | macOS 的 policy 表达力 | **不优秀** | 不用它当 macOS 策略（policy-only 实测 34/38、27/35）。 |

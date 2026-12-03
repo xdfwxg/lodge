@@ -1,13 +1,15 @@
-//! Windows 沙箱后端：专用账户 + ACL + WFP + Job Object。
+//! Windows 沙箱后端：AppContainer 槽位 + ACL + WFP + Job Object。
 //!
 //! 分工和 macOS 一样：`win_plan` 算出边界（谁、可写哪里、只放行哪个回环端口），
-//! 这里只执行。安装一次（需要管理员）：建账户、存 DPAPI 保护的密码、装 WFP 过滤。
+//! 这里只执行。安装一次（需要管理员）：建 8 个 AppContainer 槽位、装 WFP 过滤；
+//! 槽位就是身份，不建专用账户，也不存密码。
 //!
-//! 启动分两层，绕开 `CreateProcessWithLogonW` 的 1024 字符命令行上限：
-//! 1. `--sandbox-exec` 读回合的参数包，用 `CreateProcessWithLogonW` 起一个短的
-//!    引导进程（还是本二进制，`--sandbox-child`），放进 `KILL_ON_JOB_CLOSE` 的 Job；
-//! 2. 引导进程已经以专用账户运行，再用普通的 `CreateProcessW` 起真正的命令，
-//!    完整参数（最长 32K）从这里走，标准流用可继承的管道句柄接回基座。
+//! 启动分两层：
+//! 1. `--sandbox-exec` 读回合的参数包，借一个空闲槽位，把参数包和槽位写回文件，
+//!    再用普通的 `CreateProcessW` + `SECURITY_CAPABILITIES` 起一个短的引导进程
+//!    （还是本二进制，`--sandbox-child`），放进 `KILL_ON_JOB_CLOSE` 的 Job；
+//! 2. 引导进程已经以槽位的 AppContainer 身份运行，再起真正的命令；
+//!    标准流只继承三条管道句柄（`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`）。
 //! Job 会把引导进程的子进程一起收进去；关闭 Job 句柄整棵树一起走。
 //!
 //! 不借 Claude Code 的整份 profile 读授权：这里只给成员副本、回合临时目录、
@@ -25,21 +27,21 @@ use windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::{
     FwpmEngineClose0, FwpmEngineOpen0, FwpmFilterAdd0, FwpmFilterCreateEnumHandle0,
     FwpmFilterDeleteById0, FwpmFilterDestroyEnumHandle0, FwpmFilterEnum0, FwpmFreeMemory0,
     FwpmSubLayerAdd0, FwpmSubLayerDeleteByKey0, FwpmSubLayerGetByKey0, FWPM_ACTION0,
-    FWPM_CONDITION_ALE_USER_ID, FWPM_CONDITION_IP_REMOTE_ADDRESS, FWPM_CONDITION_IP_REMOTE_PORT,
-    FWPM_DISPLAY_DATA0, FWPM_FILTER0, FWPM_FILTER_CONDITION0, FWPM_FILTER_ENUM_TEMPLATE0,
-    FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT, FWPM_FILTER_FLAG_PERSISTENT,
+    FWPM_CONDITION_ALE_PACKAGE_ID, FWPM_CONDITION_IP_REMOTE_ADDRESS,
+    FWPM_CONDITION_IP_REMOTE_PORT, FWPM_DISPLAY_DATA0, FWPM_FILTER0, FWPM_FILTER_CONDITION0,
+    FWPM_FILTER_ENUM_TEMPLATE0, FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT, FWPM_FILTER_FLAG_PERSISTENT,
     FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWPM_LAYER_ALE_AUTH_CONNECT_V6,
     FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6, FWPM_SUBLAYER0,
     FWPM_SUBLAYER_FLAG_PERSISTENT, FWP_ACTION_BLOCK, FWP_ACTION_PERMIT, FWP_ACTION_TYPE,
-    FWP_BYTE_BLOB, FWP_CONDITION_VALUE0, FWP_FILTER_ENUM_FULLY_CONTAINED, FWP_MATCH_EQUAL,
-    FWP_SECURITY_DESCRIPTOR_TYPE, FWP_UINT16, FWP_UINT64, FWP_VALUE0, FWP_V4_ADDR_AND_MASK,
-    FWP_V4_ADDR_MASK, FWP_V6_ADDR_AND_MASK, FWP_V6_ADDR_MASK,
+    FWP_CONDITION_VALUE0, FWP_FILTER_ENUM_FULLY_CONTAINED, FWP_MATCH_EQUAL, FWP_SID, FWP_UINT16,
+    FWP_UINT64, FWP_VALUE0, FWP_V4_ADDR_AND_MASK, FWP_V4_ADDR_MASK, FWP_V6_ADDR_AND_MASK,
+    FWP_V6_ADDR_MASK,
 };
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
-use windows_sys::Win32::Security::Cryptography::{
-    CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+use windows_sys::Win32::Security::Isolation::{
+    CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
-use windows_sys::Win32::Security::{LookupAccountNameW, SID_NAME_USE};
+use windows_sys::Win32::Security::{FreeSid, SECURITY_CAPABILITIES};
 use windows_sys::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
@@ -48,11 +50,14 @@ use windows_sys::Win32::System::JobObjects::{
     SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
+use windows_sys::Win32::System::IO::OVERLAPPED;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, CreateProcessWithLogonW, GetCurrentProcess, GetExitCodeProcess, ResumeThread,
-    TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
-    CREATE_UNICODE_ENVIRONMENT, LOGON_WITH_PROFILE, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
-    STARTUPINFOW,
+    CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess, GetExitCodeProcess,
+    InitializeProcThreadAttributeList, ResumeThread, TerminateProcess,
+    UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+    CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, PROCESS_INFORMATION,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
 };
 
 use super::win_plan::{Boundary, LOCAL_PORTS};
@@ -61,6 +66,7 @@ const ERROR_SUCCESS: u32 = 0;
 const INFINITE: u32 = 0xFFFF_FFFF;
 const FWP_E_FILTER_NOT_FOUND: u32 = 0x8032_0003;
 const FWP_E_SUBLAYER_NOT_FOUND: u32 = 0x8032_0007;
+const FWP_E_ALREADY_EXISTS: u32 = 0x8032_0009;
 /// 专用子层的固定 GUID：卸载和重装都靠它找到自己装的东西。
 const SUBLAYER: windows_sys::core::GUID =
     windows_sys::core::GUID::from_u128(0x6b7f2f5e_1c3a_4e8b_9d2a_5f4c6e7a8b91);
@@ -88,16 +94,24 @@ struct Rule {
 }
 
 /// 一个回合的参数包：真正的命令和参数太长，塞不进沙箱启动器的命令行。
-/// `writable` 是这一回合授予过写权限的路径，回合结束要按这张表收回。
+/// `writable` 是这一回合授予过写权限的路径，回合结束要按这张表收回；
+/// `traverse` 只给穿行，`engine_dir` / `engine_binary` 只给读执行。
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Package {
     program: String,
     args: Vec<String>,
     cwd: String,
     #[serde(default)]
-    user: String,
-    #[serde(default)]
     writable: Vec<String>,
+    #[serde(default)]
+    traverse: Vec<String>,
+    #[serde(default)]
+    engine_dir: Option<String>,
+    #[serde(default)]
+    engine_binary: Option<String>,
+    /// helper 借到槽位后写回来；基座的第二道 revoke 靠它收回写授权。
+    #[serde(default)]
+    slot: Option<usize>,
 }
 
 /// `/api/health` 的 box 字段：装好了才算 on；装了一半、或显式要求沙箱时也报 on，
@@ -116,30 +130,154 @@ pub fn state() -> &'static str {
     }
 }
 
-/// 普通用户读不到 WFP 状态（打开引擎要管理员），所以按安装标记判断：
-/// 账户在、密码在、安装时写的过滤记录在，就算装好。`--sandbox-status`（管理员）
-/// 才去核对子层是否真的还在；删除过滤属于管理员越权，不在这一层的威胁模型里。
+/// 普通用户读不到 WFP 状态（打开引擎要管理员），所以按当前用户能读的事实判断：
+/// 8 个槽位都在 AppContainer 映射里、安装时写的过滤记录在、也没有“装了一半”的标记，就算装好。
+/// `--sandbox-status`（管理员）才去核对子层是否真的还在。
 pub fn installed() -> bool {
-    secret_file().is_file()
-        && filters_file().is_file()
-        && !partial_file().is_file()
-        && account_exists(&super::win_plan::user_name())
+    if !filters_file().is_file() || partial_file().is_file() {
+        return false;
+    }
+    slots_registered() == super::win_plan::SLOT_COUNT
 }
 
 fn install_dir() -> PathBuf {
     local_appdata().join("lodge").join("sandbox")
 }
 
-fn secret_file() -> PathBuf {
-    install_dir().join("secret.bin")
+/// 参数包放在回合目录的旁边，不放进沙箱可写的 scratch：
+/// scratch 降到 Low 后容器能改写它，revoke_turn 不能拿一份沙箱写过的授权表当真。
+fn package_file_of(scratch: &Path) -> PathBuf {
+    let name = format!(
+        "{}.exec.json",
+        scratch
+            .file_name()
+            .map(|value| value.to_string_lossy().to_string())
+            .unwrap_or_else(|| "turn".to_string())
+    );
+    scratch
+        .parent()
+        .map(|parent| parent.join(name))
+        .unwrap_or_else(|| scratch.join("exec.json"))
+}
+
+/// 槽位 SID 的拥有者：SID 本身要 8 字节对齐，不能直接用 Vec<u8>。
+struct SlotSid {
+    words: Vec<u64>,
+}
+
+impl SlotSid {
+    fn as_ptr(&self) -> windows_sys::Win32::Security::PSID {
+        self.words.as_ptr() as windows_sys::Win32::Security::PSID
+    }
+}
+
+/// 槽位的 SID：按名字派生。它不检查 profile 是否存在——存在性另由 `app_container_registered` 回答。
+fn slot_sid_of(index: usize) -> Result<SlotSid, String> {
+    let name = super::win_plan::slot_name(index);
+    let name_wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut sid: windows_sys::Win32::Security::PSID = std::ptr::null_mut();
+    let result = unsafe { DeriveAppContainerSidFromAppContainerName(name_wide.as_ptr(), &mut sid) };
+    if result < 0 || sid.is_null() {
+        return Err(format!("槽位 {name} 的 SID 派生失败（HRESULT {result}）"));
+    }
+    let length = unsafe { windows_sys::Win32::Security::GetLengthSid(sid) } as usize;
+    let mut words = vec![0u64; (length + 7) / 8];
+    unsafe {
+        std::ptr::copy_nonoverlapping(sid as *const u8, words.as_mut_ptr() as *mut u8, length);
+        FreeSid(sid);
+    }
+    Ok(SlotSid { words })
+}
+
+fn slot_sid_string(index: usize) -> Result<String, String> {
+    let sid = slot_sid_of(index)?;
+    let mut text: windows_sys::core::PWSTR = std::ptr::null_mut();
+    let converted = unsafe { ConvertSidToStringSidW(sid.as_ptr(), &mut text) };
+    if converted == 0 || text.is_null() {
+        return Err(format!("槽位 {} 的 SID 转不成字符串", super::win_plan::slot_name(index)));
+    }
+    let value = pwstr_to_string(text);
+    unsafe { LocalFree(text as *mut std::ffi::c_void) };
+    Ok(value)
+}
+
+fn pwstr_to_string(text: windows_sys::core::PWSTR) -> String {
+    let mut length = 0usize;
+    while unsafe { *text.add(length) } != 0 {
+        length += 1;
+    }
+    unsafe { String::from_utf16_lossy(std::slice::from_raw_parts(text, length)) }
+}
+
+/// 槽位是否真的注册过：查当前用户的 AppContainer 映射（用户可读，不需要管理员）。
+/// `DeriveAppContainerSidFromAppContainerName` 只按名字算 SID，任何名字都成功，不能用来判断存在。
+fn app_container_registered(index: usize) -> bool {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+    };
+    let Ok(sid) = slot_sid_string(index) else {
+        return false;
+    };
+    let path = format!(
+        "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppContainer\\Mappings\\{sid}"
+    );
+    let path_wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut key: HKEY = std::ptr::null_mut();
+    let code = unsafe {
+        RegOpenKeyExW(HKEY_CURRENT_USER, path_wide.as_ptr(), 0, KEY_READ, &mut key)
+    };
+    if code != ERROR_SUCCESS {
+        return false;
+    }
+    unsafe { RegCloseKey(key) };
+    true
+}
+
+fn slots_registered() -> usize {
+    (0..super::win_plan::SLOT_COUNT)
+        .filter(|index| app_container_registered(*index))
+        .count()
+}
+
+/// 安装时建槽位；已经存在就沿用。返回是否新建。
+/// 不能先用派生 SID 判断“存在”：那个 API 只按名字算 SID，任何名字都成功。
+fn ensure_slot(index: usize) -> Result<bool, String> {
+    let name = super::win_plan::slot_name(index);
+    let name_wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let display: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let description: Vec<u16> = "Lodge 沙箱槽位".encode_utf16().chain(std::iter::once(0)).collect();
+    let mut sid: windows_sys::Win32::Security::PSID = std::ptr::null_mut();
+    let result = unsafe {
+        CreateAppContainerProfile(
+            name_wide.as_ptr(),
+            display.as_ptr(),
+            description.as_ptr(),
+            std::ptr::null(),
+            0,
+            &mut sid,
+        )
+    };
+    if !sid.is_null() {
+        unsafe { FreeSid(sid) };
+    }
+    if result < 0 {
+        // 0x800700B7 = ERROR_ALREADY_EXISTS：并发安装或上次留下的，沿用。
+        if result as u32 == 0x8007_00B7 {
+            return Ok(false);
+        }
+        return Err(format!("建槽位 {name} 失败（HRESULT {result}）"));
+    }
+    Ok(true)
+}
+
+fn delete_slot(index: usize) {
+    let name = super::win_plan::slot_name(index);
+    let name_wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe { DeleteAppContainerProfile(name_wide.as_ptr()) };
 }
 
 fn filters_file() -> PathBuf {
     install_dir().join("filters.txt")
-}
-
-fn owned_file() -> PathBuf {
-    install_dir().join("owned")
 }
 
 fn partial_file() -> PathBuf {
@@ -156,34 +294,11 @@ fn local_appdata() -> PathBuf {
         .join("Local")
 }
 
-/// 把边界落到命令上：给副本授权、写参数包，再交给 `--sandbox-exec` 以专用账户启动。
+/// 把边界落到命令上：建回合目录、写参数包，再交给 `--sandbox-exec` 借槽位启动。
+/// 授权在 helper 里按借到的槽位 SID 做，基座进程不需要管理员。
 pub fn apply(boundary: &Boundary, engine_binary: Option<&Path>, command: Command) -> Result<Command, String> {
     if !installed() {
         return Err("Windows 沙箱还没装好：先运行 lodge-base-slice --sandbox-install（需要管理员）。".to_string());
-    }
-    for path in boundary.traverse() {
-        if path.as_os_str().is_empty() || !path.exists() {
-            continue;
-        }
-        // 祖先只给 traverse；失败不致命（权限可能本来就有），真挡路时下面的授权会报错。
-        let _ = grant(&path, &boundary.user, "(X)");
-    }
-    // 回合结束要收回的写授权：只记录真正授过的路径，别把没建的目录写进清理表。
-    let mut writable_grants: Vec<String> = Vec::new();
-    for path in &boundary.writable {
-        if !path.exists() {
-            continue;
-        }
-        grant(path, &boundary.user, "(OI)(CI)M")?;
-        writable_grants.push(path.to_string_lossy().to_string());
-    }
-    // 引擎常常装在当前用户的目录里（%APPDATA%\npm 之类），专用账户默认读不到；
-    // 只给引擎入口的读执行，不给整个用户目录的写。
-    if let Some(binary) = engine_binary {
-        if let Some(dir) = binary.parent() {
-            let _ = grant(dir, &boundary.user, "(OI)(CI)RX");
-        }
-        let _ = grant(binary, &boundary.user, "RX");
     }
     let home = boundary.scratch.join("home");
     let temp = boundary.scratch.join("tmp");
@@ -192,12 +307,14 @@ pub fn apply(boundary: &Boundary, engine_binary: Option<&Path>, command: Command
     for dir in [&home, &temp, &roaming, &local] {
         std::fs::create_dir_all(dir).map_err(|error| format!("沙箱里的目录建不起来：{error}"))?;
     }
-    for dir in [&home, &temp] {
-        grant(dir, &boundary.user, "(OI)(CI)M")?;
-        writable_grants.push(dir.to_string_lossy().to_string());
-    }
-    writable_grants.sort();
-    writable_grants.dedup();
+    let mut writable = boundary.writable
+        .iter()
+        .filter(|path| path.exists())
+        .map(|path| path.to_string_lossy().to_string())
+        .collect::<Vec<_>>();
+    writable.extend([home.to_string_lossy().to_string(), temp.to_string_lossy().to_string()]);
+    writable.sort();
+    writable.dedup();
 
     let package = Package {
         program: command.as_std().get_program().to_string_lossy().to_string(),
@@ -212,10 +329,20 @@ pub fn apply(boundary: &Boundary, engine_binary: Option<&Path>, command: Command
             .unwrap_or(boundary.work.as_path())
             .to_string_lossy()
             .to_string(),
-        user: boundary.user.clone(),
-        writable: writable_grants,
+        writable,
+        traverse: boundary
+            .traverse()
+            .into_iter()
+            .filter(|path| path.exists())
+            .map(|path| path.to_string_lossy().to_string())
+            .collect(),
+        engine_dir: engine_binary
+            .and_then(|binary| binary.parent())
+            .map(|dir| dir.to_string_lossy().to_string()),
+        engine_binary: engine_binary.map(|binary| binary.to_string_lossy().to_string()),
+        slot: None,
     };
-    let package_path = boundary.scratch.join("exec.json");
+    let package_path = package_file_of(&boundary.scratch);
     std::fs::write(&package_path, serde_json::to_vec(&package).map_err(|error| error.to_string())?)
         .map_err(|error| format!("回合的参数包写不出来：{error}"))?;
 
@@ -223,8 +350,6 @@ pub fn apply(boundary: &Boundary, engine_binary: Option<&Path>, command: Command
     let mut wrapped = Command::new(exe);
     wrapped
         .arg("--sandbox-exec")
-        .arg("--user")
-        .arg(&boundary.user)
         .arg("--package")
         .arg(&package_path)
         .current_dir(&boundary.work)
@@ -254,15 +379,14 @@ pub fn apply(boundary: &Boundary, engine_binary: Option<&Path>, command: Command
     Ok(wrapped)
 }
 
-/// `--sandbox-exec`：以专用账户起引导进程（短命令行），Job 兜住整棵树。
+/// `--sandbox-exec`：借一个 AppContainer 槽位起引导进程（短命令行），Job 兜住整棵树。
 pub fn exec_helper(args: &[String]) -> i32 {
-    let user = flag_value(args, "--user").unwrap_or_default();
     let package = flag_value(args, "--package").unwrap_or_default();
-    if user.is_empty() || package.is_empty() {
-        eprintln!("lodge-base-slice: --sandbox-exec 缺少 --user 或 --package");
+    if package.is_empty() {
+        eprintln!("lodge-base-slice: --sandbox-exec 缺少 --package");
         return 2;
     }
-    match launch_bootstrap(&user, Path::new(&package)) {
+    match launch_bootstrap(Path::new(&package)) {
         Ok(code) => code,
         Err(error) => {
             eprintln!("lodge-base-slice: 沙箱命令没能启动：{error}");
@@ -271,7 +395,7 @@ pub fn exec_helper(args: &[String]) -> i32 {
     }
 }
 
-/// `--sandbox-child`：已经以专用账户在跑，起真正的命令（完整参数走这里）。
+/// `--sandbox-child`：已经以槽位的 AppContainer 身份在跑，起真正的命令（完整参数走这里）。
 pub fn sandbox_child(args: &[String]) -> i32 {
     let package = flag_value(args, "--package").unwrap_or_default();
     if package.is_empty() {
@@ -294,23 +418,58 @@ fn flag_value(args: &[String], name: &str) -> Option<String> {
         .cloned()
 }
 
-fn launch_bootstrap(user: &str, package: &Path) -> Result<i32, String> {
-    // 授权在 apply() 里已经加上了；从这里开始，无论成功、失败还是提前返回，都要收回。
-    // helper 被外部杀掉时 Drop 不一定跑得到，基座的 revoke_turn 是第二道。
-    let writable = std::fs::read(package)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Package>(&bytes).ok())
-        .map(|package| package.writable)
-        .unwrap_or_default();
-    let _revoke = RevokeOnDrop { user: user.to_string(), paths: writable };
-    let password = read_secret()?;
-    let password: Vec<u16> = password.encode_utf16().chain(std::iter::once(0)).collect();
-    let user_wide: Vec<u16> = user.encode_utf16().chain(std::iter::once(0)).collect();
-    let domain: Vec<u16> = ".".encode_utf16().chain(std::iter::once(0)).collect();
+fn launch_bootstrap(package_path: &Path) -> Result<i32, String> {
+    let bytes = std::fs::read(package_path).map_err(|error| format!("读不到回合的参数包：{error}"))?;
+    let mut package: Package =
+        serde_json::from_slice(&bytes).map_err(|error| format!("参数包格式不对：{error}"))?;
+    let (slot, _slot_guard) = acquire_slot()?;
+    let sid_bytes = slot_sid_of(slot)?;
+    let sid = slot_sid_string(slot)?;
+    // 先把槽位写回参数包：helper 中途失败时，基座的 revoke_turn 也能按槽位收授权。
+    package.slot = Some(slot);
+    std::fs::write(
+        package_path,
+        serde_json::to_vec(&package).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| format!("回合的参数包写不出来：{error}"))?;
+    // 先建收回器，再逐条授权；任何一步失败，已授出的写权限也会被收回。
+    let mut revoke = RevokeOnDrop { sid: sid.clone(), paths: Vec::new() };
+    // 祖先只给穿行；引擎目录和入口只给读执行；写授权只给这一回合的副本和临时目录。
+    for path in &package.traverse {
+        let _ = grant(Path::new(path), &sid, "(X)");
+    }
+    if let Some(dir) = &package.engine_dir {
+        let _ = grant(Path::new(dir), &sid, "(OI)(CI)RX");
+        for ancestor in Path::new(dir).ancestors().skip(1) {
+            let _ = grant(ancestor, &sid, "(X)");
+        }
+    }
+    if let Some(binary) = &package.engine_binary {
+        let _ = grant(Path::new(binary), &sid, "RX");
+        for ancestor in Path::new(binary).ancestors().skip(1) {
+            let _ = grant(ancestor, &sid, "(X)");
+        }
+    }
+    for path in &package.writable {
+        let target = Path::new(path);
+        if !target.exists() {
+            continue;
+        }
+        grant(target, &sid, "(OI)(CI)M")?;
+        // 先登记再降完整性：降级失败时 Drop 仍能收回已经授出的写权限。
+        revoke.paths.push(path.clone());
+        // AppContainer 是 Low IL 且禁止写升：目标目录也要降到 Low，否则 Modify ACE 也写不进去。
+        lower_integrity(target)?;
+    }
+
     let exe = std::env::current_exe().map_err(|error| format!("找不到基座自己：{error}"))?;
-    let program_wide = wide_path(&exe);
-    let bootstrap_args = ["--sandbox-child".to_string(), package.to_string_lossy().to_string()];
-    let mut command_line: Vec<u16> = quote_command_line(&exe.to_string_lossy(), &bootstrap_args)
+    // AppContainer 起进程也要能读自己的引导程序；按用户安装或 dev 构建时不能指望 Program Files 的授权。
+    let _ = grant(&exe, &sid, "RX");
+    for ancestor in exe.ancestors().skip(1) {
+        let _ = grant(ancestor, &sid, "(X)");
+    }
+    let args = ["--sandbox-child".to_string(), package_path.to_string_lossy().to_string()];
+    let mut command_line: Vec<u16> = quote_command_line(&exe.to_string_lossy(), &args)
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
@@ -318,49 +477,109 @@ fn launch_bootstrap(user: &str, package: &Path) -> Result<i32, String> {
     let cwd_wide = wide_path(&cwd);
     let environment = environment_block();
 
-    let mut info: STARTUPINFOW = unsafe { std::mem::zeroed() };
-    info.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
-    info.dwFlags = STARTF_USESTDHANDLES;
-    // 三个句柄任何一个失败，都要把前面复制出来的关掉，不留给进程。
-    info.hStdInput = inherit_handle(STD_INPUT_HANDLE)?;
-    info.hStdOutput = match inherit_handle(STD_OUTPUT_HANDLE) {
+    let mut attrs_size = 0usize;
+    unsafe { InitializeProcThreadAttributeList(std::ptr::null_mut(), 2, 0, &mut attrs_size) };
+    if attrs_size == 0 {
+        return Err("算不出进程属性表大小".to_string());
+    }
+    let mut attrs = vec![0u8; attrs_size];
+    let attrs_ptr = attrs.as_mut_ptr() as *mut std::ffi::c_void;
+    let initialized = unsafe { InitializeProcThreadAttributeList(attrs_ptr as _, 2, 0, &mut attrs_size) };
+    if initialized == 0 {
+        return Err(format!("初始化进程属性表失败（错误 {}）", unsafe { GetLastError() }));
+    }
+    let mut capabilities: SECURITY_CAPABILITIES = unsafe { std::mem::zeroed() };
+    capabilities.AppContainerSid = sid_bytes.as_ptr();
+    let updated = unsafe {
+        UpdateProcThreadAttribute(
+            attrs_ptr as _,
+            0,
+            PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES as usize,
+            &capabilities as *const _ as *const std::ffi::c_void,
+            std::mem::size_of::<SECURITY_CAPABILITIES>(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+        )
+    };
+    if updated == 0 {
+        unsafe { DeleteProcThreadAttributeList(attrs_ptr as _) };
+        return Err(format!("写入 AppContainer 身份失败（错误 {}）", unsafe { GetLastError() }));
+    }
+
+    let mut info: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
+    info.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+    info.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    info.StartupInfo.hStdInput = inherit_handle(STD_INPUT_HANDLE)?;
+    info.StartupInfo.hStdOutput = match inherit_handle(STD_OUTPUT_HANDLE) {
         Ok(handle) => handle,
         Err(error) => {
-            close_handle(info.hStdInput);
+            close_handle(info.StartupInfo.hStdInput);
             return Err(error);
         }
     };
-    info.hStdError = match inherit_handle(STD_ERROR_HANDLE) {
+    info.StartupInfo.hStdError = match inherit_handle(STD_ERROR_HANDLE) {
         Ok(handle) => handle,
         Err(error) => {
-            close_handle(info.hStdInput);
-            close_handle(info.hStdOutput);
+            close_handle(info.StartupInfo.hStdInput);
+            close_handle(info.StartupInfo.hStdOutput);
             return Err(error);
         }
     };
+    // bInheritHandles=1 会让容器继承基座所有可继承句柄（socket、库、事件总线）。
+    // 显式列出只给三条标准流，其它句柄一个也不进去。
+    let std_handles = [
+        info.StartupInfo.hStdInput,
+        info.StartupInfo.hStdOutput,
+        info.StartupInfo.hStdError,
+    ];
+    let listed = unsafe {
+        UpdateProcThreadAttribute(
+            attrs_ptr as _,
+            0,
+            PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+            std_handles.as_ptr() as *const std::ffi::c_void,
+            std::mem::size_of_val(&std_handles),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+        )
+    };
+    if listed == 0 {
+        let code = unsafe { GetLastError() };
+        close_handle(info.StartupInfo.hStdInput);
+        close_handle(info.StartupInfo.hStdOutput);
+        close_handle(info.StartupInfo.hStdError);
+        unsafe { DeleteProcThreadAttributeList(attrs_ptr as _) };
+        return Err(format!("限制继承句柄失败（错误 {code}）"));
+    }
+    info.lpAttributeList = attrs_ptr as _;
+
     let mut process: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     let created = unsafe {
-        CreateProcessWithLogonW(
-            user_wide.as_ptr(),
-            domain.as_ptr(),
-            password.as_ptr(),
-            LOGON_WITH_PROFILE,
-            program_wide.as_ptr(),
+        CreateProcessW(
+            std::ptr::null(),
             command_line.as_mut_ptr(),
-            CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | CREATE_SUSPENDED,
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+            CREATE_UNICODE_ENVIRONMENT
+                | CREATE_NO_WINDOW
+                | CREATE_SUSPENDED
+                | EXTENDED_STARTUPINFO_PRESENT,
             environment.as_ptr() as *const std::ffi::c_void,
             cwd_wide.as_ptr(),
-            &info,
+            &info.StartupInfo,
             &mut process,
         )
     };
-    close_handle(info.hStdInput);
-    close_handle(info.hStdOutput);
-    close_handle(info.hStdError);
+    close_handle(info.StartupInfo.hStdInput);
+    close_handle(info.StartupInfo.hStdOutput);
+    close_handle(info.StartupInfo.hStdError);
+    unsafe { DeleteProcThreadAttributeList(attrs_ptr as _) };
     if created == 0 {
-        let code = unsafe { GetLastError() };
         return Err(format!(
-            "CreateProcessWithLogonW 失败（错误 {code}）；确认沙箱账户可以本地登录、Secondary Logon 服务在运行"
+            "CreateProcessW（AppContainer）失败（错误 {}）；确认槽位 {} 还在",
+            unsafe { GetLastError() },
+            super::win_plan::slot_name(slot)
         ));
     }
 
@@ -415,6 +634,59 @@ fn launch_bootstrap(user: &str, package: &Path) -> Result<i32, String> {
     }
 }
 
+/// 槽位锁：安装目录里一个文件一个槽，用的是内核字节锁（LockFileEx）。
+/// 锁跟进程走：helper 退出或崩溃，句柄一关锁就没了；不需要读 pid、删文件，
+/// 也不会有“先读后删”的竞态把别人刚拿到的槽位删掉。
+struct SlotGuard {
+    _file: std::fs::File,
+}
+
+fn slot_lock_path(index: usize) -> PathBuf {
+    install_dir().join(format!("slot-{index}.lock"))
+}
+
+fn acquire_slot() -> Result<(usize, SlotGuard), String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        LockFileEx, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY,
+    };
+    for index in 0..super::win_plan::SLOT_COUNT {
+        let path = slot_lock_path(index);
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|error| format!("打开沙箱槽位锁失败：{error}"))?;
+        let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+        let locked = unsafe {
+            LockFileEx(
+                file.as_raw_handle() as HANDLE,
+                LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+                0,
+                1,
+                0,
+                &mut overlapped,
+            )
+        };
+        // 0 表示这一槽位的锁在别人手里（helper 还活着）；试下一个。
+        if locked == 0 {
+            continue;
+        }
+        // 记下 pid 只为排查；真正的锁在内核句柄上，进程一退就没了。
+        use std::io::Write;
+        let mut handle = &file;
+        let _ = handle.set_len(0);
+        let _ = writeln!(handle, "{}", std::process::id());
+        return Ok((index, SlotGuard { _file: file }));
+    }
+    Err(format!(
+        "没有空闲的沙箱槽位（{} 个都在用）；等一轮再重试",
+        super::win_plan::SLOT_COUNT
+    ))
+}
+
 fn run_package(path: &Path) -> Result<i32, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("读不到回合的参数包：{error}"))?;
     let package: Package =
@@ -453,7 +725,7 @@ fn run_package(path: &Path) -> Result<i32, String> {
     };
     if created == 0 {
         return Err(format!(
-            "CreateProcessW 失败（错误 {}）；确认引擎入口和它的目录对专用账户可读",
+            "CreateProcessW 失败（错误 {}）；确认引擎入口和它的目录对槽位可读",
             unsafe { GetLastError() }
         ));
     }
@@ -472,35 +744,13 @@ fn run_package(path: &Path) -> Result<i32, String> {
 
 /// 安装：建账户、存密码、装 WFP（连接只放行本机服务端口区间，其余出网与入站全拒）。
 pub fn install() -> Result<String, String> {
-    let user = super::win_plan::user_name();
     std::fs::create_dir_all(install_dir())
         .map_err(|error| format!("安装目录建不起来：{error}"))?;
     // 装了一半也要留痕：`state()` 看到 partial 就 fail closed，不裸跑。
     std::fs::write(partial_file(), b"installing\n")
         .map_err(|error| format!("安装标记写不出来：{error}"))?;
-    let created_now = if account_exists(&user) {
-        if !owned_file().is_file() {
-            return Err(format!(
-                "本机已经有账户 {user}，但它不是 Lodge 建的；不接管别人的账户。换一个名字（LODGE_SANDBOX_USER）再装。"
-            ));
-        }
-        false
-    } else {
-        // 先记“这个账户是我们建的”，再建账户；中途失败时下一次仍能接着装。
-        std::fs::write(owned_file(), b"lodge\n")
-            .map_err(|error| format!("安装标记写不出来：{error}"))?;
-        let password = format!("{}-{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
-        run("net", &["user", &user, &password, "/add", "/expires:never", "/passwordchg:no"])?;
-        write_secret(&password)?;
-        true
-    };
-    if !secret_file().is_file() {
-        return Err("沙箱账户的密码文件不在；先运行 --sandbox-uninstall，再重新安装。".to_string());
-    }
-    // 重装时先把自己上一轮的过滤清掉，避免同一子层叠加两套规则；
-    // 清不掉就停在这里，不带着两套规则往下走。
+    // 重装时先把自己上一轮的过滤清掉，避免同一子层叠加两套规则。
     remove_filters().map_err(|error| format!("先清旧的网络过滤失败：{error}"))?;
-    let sid = sid_string(&user)?;
     let mut rules = Vec::new();
     for v6 in [false, true] {
         for port in LOCAL_PORTS.0..=LOCAL_PORTS.1 {
@@ -521,183 +771,67 @@ pub fn install() -> Result<String, String> {
             port: None,
         });
     }
-    let ids = install_filters(&sid, &rules)?;
-    let text = ids.iter().map(u64::to_string).collect::<Vec<_>>().join("\n");
-    std::fs::write(filters_file(), text).map_err(|error| format!("过滤器记录写不出来：{error}"))?;
+    let mut created = 0;
+    for index in 0..super::win_plan::SLOT_COUNT {
+        if ensure_slot(index)? {
+            created += 1;
+        }
+        let sid = slot_sid_of(index)?;
+        // 每个槽位一套同样的规则：只放行回环代理端口，其余出网与入站全拒。
+        install_filters(&sid, &rules)
+            .map_err(|error| format!("给槽位 {} 装网络过滤失败：{error}", super::win_plan::slot_name(index)))?;
+    }
+    std::fs::write(filters_file(), format!("slots {}\n", super::win_plan::SLOT_COUNT))
+        .map_err(|error| format!("过滤器记录写不出来：{error}"))?;
     let _ = std::fs::remove_file(partial_file());
     Ok(format!(
-        "Windows 沙箱装好了：账户 {user}{}；本机回环只放行 {}-{}，入站不放行。\n验证：lodge-base-slice --sandbox-status",
-        if created_now { "（新建）" } else { "（沿用）" },
+        "Windows 沙箱装好了：{} 个 AppContainer 槽位（新建 {created} 个）；本机回环只放行 {}-{}，入站不放行。\n验证：lodge-base-slice --sandbox-status",
+        super::win_plan::SLOT_COUNT,
         LOCAL_PORTS.0,
         LOCAL_PORTS.1
     ))
 }
 
-/// 卸载：先清过滤，再删标记和账户。过滤清不掉就停，避免“账户还在、网络规则没了”。
+/// 卸载：先清过滤，再删槽位和标记。过滤清不掉就停，避免“槽位还在、网络规则没了”。
 pub fn uninstall() -> Result<String, String> {
-    let user = super::win_plan::user_name();
-    let owned = owned_file().is_file();
     let removed = remove_filters().map_err(|error| format!("先清网络过滤失败：{error}"))?;
-    // 标记先删：即使账户删不掉，下一次启动也知道边界已经不在，不再报 box=on。
-    let _ = std::fs::remove_file(secret_file());
+    for index in 0..super::win_plan::SLOT_COUNT {
+        delete_slot(index);
+        let _ = std::fs::remove_file(slot_lock_path(index));
+    }
     let _ = std::fs::remove_file(filters_file());
     let _ = std::fs::remove_file(partial_file());
-    let _ = std::fs::remove_file(owned_file());
-    let mut notes = vec![format!("删掉 {removed} 条网络过滤")];
-    if owned && account_exists(&user) {
-        run("net", &["user", &user, "/delete"])?;
-        notes.push(format!("删掉账户 {user}"));
-    }
     let _ = std::fs::remove_dir_all(install_dir());
-    Ok(notes.join("；"))
+    Ok(format!("删掉 {removed} 条网络过滤和 {} 个沙箱槽位", super::win_plan::SLOT_COUNT))
 }
 
 pub fn status() -> Result<String, String> {
-    let user = super::win_plan::user_name();
-    let account = account_exists(&user);
-    let secret = secret_file().is_file();
+    let slots = slots_registered();
     let partial = partial_file().is_file();
-    // 状态命令通常以管理员运行；读不到 WFP 时如实说读不到，不假装在。
-    let filters = if open_engine().is_ok() {
-        if sublayer_present() { "在" } else { "不在" }
+    // “装没装”是槽位 + 标记 + 过滤记录三件事，不看派生 SID。
+    let install_state = if partial {
+        "装了一半"
+    } else if filters_file().is_file() && slots == super::win_plan::SLOT_COUNT {
+        "已安装"
     } else {
-        "读不到（这个命令需要管理员）"
+        "未安装"
+    };
+    // 状态命令通常以管理员运行；读不到 WFP 时如实说读不到，不假装在。句柄查完就关。
+    let filters = match open_engine() {
+        Ok(engine) => {
+            let present = sublayer_present();
+            unsafe { FwpmEngineClose0(engine) };
+            if present { "在" } else { "不在" }
+        }
+        Err(_) => "读不到（这个命令需要管理员）",
     };
     Ok(format!(
-        "账户：{user} {}\n密码文件：{}\n网络过滤：{filters}\n安装标记：{}\n规则：连接只放行本机回环端口 {}-{}，其余出网与入站一律拒绝",
-        if account { "在" } else { "不在" },
-        if secret { "在" } else { "不在" },
+        "安装：{install_state}\n槽位：{slots}/{} 个 AppContainer\n网络过滤：{filters}\n安装标记：{}\n规则：连接只放行本机回环端口 {}-{}，其余出网与入站一律拒绝",
+        super::win_plan::SLOT_COUNT,
         if partial { "装了一半" } else { "完整" },
         LOCAL_PORTS.0,
         LOCAL_PORTS.1
     ))
-}
-
-// ---- 账户与密码 ----
-
-fn account_exists(user: &str) -> bool {
-    lookup_sid(user).is_ok()
-}
-
-fn lookup_sid(user: &str) -> Result<Vec<u8>, String> {
-    let name = wide(user);
-    let mut size = 0u32;
-    let mut domain = 0u32;
-    let mut kind: SID_NAME_USE = 0;
-    unsafe {
-        LookupAccountNameW(
-            std::ptr::null(),
-            name.as_ptr(),
-            std::ptr::null_mut(),
-            &mut size,
-            std::ptr::null_mut(),
-            &mut domain,
-            &mut kind,
-        );
-    }
-    if size == 0 {
-        return Err(format!("本机没有账户 {user}"));
-    }
-    let mut sid = vec![0u8; size as usize];
-    let mut domain_buf = vec![0u16; domain.max(1) as usize];
-    let found = unsafe {
-        LookupAccountNameW(
-            std::ptr::null(),
-            name.as_ptr(),
-            sid.as_mut_ptr() as *mut std::ffi::c_void,
-            &mut size,
-            domain_buf.as_mut_ptr(),
-            &mut domain,
-            &mut kind,
-        )
-    };
-    if found == 0 {
-        return Err(format!("查不到账户 {user} 的 SID（错误 {}）", unsafe { GetLastError() }));
-    }
-    sid.truncate(size as usize);
-    Ok(sid)
-}
-
-fn sid_string(user: &str) -> Result<String, String> {
-    let sid = lookup_sid(user)?;
-    let mut text: windows_sys::core::PWSTR = std::ptr::null_mut();
-    let ok = unsafe { ConvertSidToStringSidW(sid.as_ptr() as *mut std::ffi::c_void, &mut text) };
-    if ok == 0 {
-        return Err(format!("SID 转字符串失败（错误 {}）", unsafe { GetLastError() }));
-    }
-    let mut len = 0usize;
-    unsafe {
-        while *text.add(len) != 0 {
-            len += 1;
-        }
-    }
-    let value = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, len) });
-    unsafe { LocalFree(text as *mut std::ffi::c_void) };
-    Ok(value)
-}
-
-fn read_secret() -> Result<String, String> {
-    let bytes = std::fs::read(secret_file()).map_err(|error| format!("读不到沙箱密码：{error}"))?;
-    let plain = unprotect(&bytes)?;
-    String::from_utf8(plain).map_err(|error| format!("沙箱密码格式不对：{error}"))
-}
-
-fn write_secret(password: &str) -> Result<(), String> {
-    let blob = protect(password.as_bytes())?;
-    std::fs::write(secret_file(), blob).map_err(|error| format!("沙箱密码写不出来：{error}"))
-}
-
-fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
-    let input = CRYPT_INTEGER_BLOB {
-        cbData: data.len() as u32,
-        pbData: data.as_ptr() as *mut u8,
-    };
-    let mut output: CRYPT_INTEGER_BLOB = unsafe { std::mem::zeroed() };
-    let ok = unsafe {
-        CryptProtectData(
-            &input,
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut output,
-        )
-    };
-    if ok == 0 {
-        return Err(format!("DPAPI 加密失败（错误 {}）", unsafe { GetLastError() }));
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
-    unsafe { LocalFree(output.pbData as *mut std::ffi::c_void) };
-    Ok(bytes)
-}
-
-fn unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
-    let input = CRYPT_INTEGER_BLOB {
-        cbData: data.len() as u32,
-        pbData: data.as_ptr() as *mut u8,
-    };
-    let mut output: CRYPT_INTEGER_BLOB = unsafe { std::mem::zeroed() };
-    let ok = unsafe {
-        CryptUnprotectData(
-            &input,
-            std::ptr::null_mut(),
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut output,
-        )
-    };
-    if ok == 0 {
-        return Err(format!(
-            "DPAPI 解密失败（错误 {}）；密码文件要由安装它的用户读取",
-            unsafe { GetLastError() }
-        ));
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
-    unsafe { LocalFree(output.pbData as *mut std::ffi::c_void) };
-    Ok(bytes)
 }
 
 fn run(program: &str, args: &[&str]) -> Result<(), String> {
@@ -714,57 +848,82 @@ fn run(program: &str, args: &[&str]) -> Result<(), String> {
     Err(format!("{program} 失败：{stderr} {stdout}").trim().to_string())
 }
 
-fn grant(path: &Path, user: &str, rights: &str) -> Result<(), String> {
-    let value = format!("{user}:{rights}");
+/// AppContainer 进程是 Low 完整性且不能写升：可写目录必须显式降到 Low。
+fn lower_integrity(path: &Path) -> Result<(), String> {
+    run(
+        "icacls",
+        &[path.to_string_lossy().as_ref(), "/setintegritylevel", "(OI)(CI)L", "/C", "/Q"],
+    )
+    .map_err(|error| format!("把 {} 降到 Low 完整性失败：{error}", path.display()))
+}
+
+fn grant(path: &Path, identity: &str, rights: &str) -> Result<(), String> {
+    // AppContainer 的 SID 要写成 *S-1-15-2-...；账户名不带星号。
+    let target = if identity.starts_with("S-1-") {
+        format!("*{identity}")
+    } else {
+        identity.to_string()
+    };
+    let value = format!("{target}:{rights}");
     run("icacls", &[path.to_string_lossy().as_ref(), "/grant", &value, "/C", "/Q"])
-        .map_err(|error| format!("授权 {} 给 {user} 失败：{error}", path.display()))
+        .map_err(|error| format!("授权 {} 给 {identity} 失败：{error}", path.display()))
 }
 
 /// 回合结束收回写授权：只撤这一回合显式授予的写 ACE。
 /// 引擎目录和祖先目录上的读/执行是跨回合共享的只读授权，不在这里动。
-fn revoke_grants(user: &str, paths: &[String]) {
-    if user.is_empty() {
+fn revoke_grants(identity: &str, paths: &[String]) {
+    if identity.is_empty() {
         return;
     }
+    let target = if identity.starts_with("S-1-") {
+        format!("*{identity}")
+    } else {
+        identity.to_string()
+    };
     for path in paths {
-        let _ = run("icacls", &[path.as_str(), "/remove:g", user, "/C", "/Q"]);
+        let _ = run("icacls", &[path.as_str(), "/remove:g", &target, "/C", "/Q"]);
     }
 }
 
 struct RevokeOnDrop {
-    user: String,
+    sid: String,
     paths: Vec<String>,
 }
 
 impl Drop for RevokeOnDrop {
     fn drop(&mut self) {
-        revoke_grants(&self.user, &self.paths);
+        revoke_grants(&self.sid, &self.paths);
     }
 }
 
 /// 基座的第二道：helper 被外部停掉时 Drop 不一定跑得到，按这一回合的参数包收回写授权。
 pub fn revoke_turn(scratch: &Path) {
-    let path = scratch.join("exec.json");
+    let path = package_file_of(scratch);
     let Ok(bytes) = std::fs::read(&path) else {
         return;
     };
+    // 参数包只属于这一回合：读完就删，别在临时目录里越攒越多。
+    let _ = std::fs::remove_file(&path);
     let Ok(package) = serde_json::from_slice::<Package>(&bytes) else {
         return;
     };
     if package.writable.is_empty() {
         return;
     }
-    let user = if package.user.is_empty() {
-        super::win_plan::user_name()
-    } else {
-        package.user
+    let Some(slot) = package.slot else {
+        return;
     };
-    revoke_grants(&user, &package.writable);
+    let Ok(sid) = slot_sid_string(slot) else {
+        return;
+    };
+    // 槽位锁归内核：helper 进程退出就自动释放。这里不能删锁文件——
+    // 下一回合可能已经接住了这个槽位，删掉会把别人的活锁清掉。
+    revoke_grants(&sid, &package.writable);
 }
 
 // ---- WFP ----
 
-fn install_filters(sid: &str, rules: &[Rule]) -> Result<Vec<u64>, String> {
+fn install_filters(sid: &SlotSid, rules: &[Rule]) -> Result<Vec<u64>, String> {
     let engine = open_engine()?;
     let name = wide("Lodge sandbox");
     let sublayer = FWPM_SUBLAYER0 {
@@ -779,7 +938,8 @@ fn install_filters(sid: &str, rules: &[Rule]) -> Result<Vec<u64>, String> {
         weight: 0x100,
     };
     let code = unsafe { FwpmSubLayerAdd0(engine, &sublayer, std::ptr::null_mut()) };
-    if code != ERROR_SUCCESS {
+    // 多个槽位共用同一个子层：第二个槽位进来时已经存在，继续装它的过滤。
+    if code != ERROR_SUCCESS && code != FWP_E_ALREADY_EXISTS {
         unsafe { FwpmEngineClose0(engine) };
         return Err(format!("装 WFP 子层失败（错误 {code}）"));
     }
@@ -803,22 +963,17 @@ fn install_filters(sid: &str, rules: &[Rule]) -> Result<Vec<u64>, String> {
     Ok(ids)
 }
 
-fn add_filter(engine: HANDLE, sid: &str, rule: Rule) -> Result<u64, String> {
-    // ALE_USER_ID 的条件值是一个安全描述符（SDDL），不是裸 SID：
-    // 把账户 SID 放进 DACL，让过滤引擎按“这个用户”匹配。
-    let sddl = format!("O:SYG:SYD:(A;;CCRC;;;{sid})");
-    let mut sddl: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut sd_blob = FWP_BYTE_BLOB {
-        size: (sddl.len() * 2) as u32,
-        data: sddl.as_mut_ptr() as *mut u8,
-    };
+fn add_filter(engine: HANDLE, sid: &SlotSid, rule: Rule) -> Result<u64, String> {
+    // AppContainer 的包 SID 用 ALE_PACKAGE_ID 匹配；它才是“这个包”的条件。
+    // ALE_USER_ID 比的是登录用户的安全描述符，包 SID 不在主身份里，过滤可能一条都不命中。
+    let sid_ptr = sid.as_ptr() as *mut windows_sys::Win32::Security::SID;
     let sid_condition = FWPM_FILTER_CONDITION0 {
-        fieldKey: FWPM_CONDITION_ALE_USER_ID,
+        fieldKey: FWPM_CONDITION_ALE_PACKAGE_ID,
         matchType: FWP_MATCH_EQUAL,
         conditionValue: FWP_CONDITION_VALUE0 {
-            r#type: FWP_SECURITY_DESCRIPTOR_TYPE,
+            r#type: FWP_SID,
             Anonymous: windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_CONDITION_VALUE0_0 {
-                sd: &mut sd_blob,
+                sid: sid_ptr,
             },
         },
     };
@@ -930,7 +1085,13 @@ fn remove_filters() -> Result<usize, String> {
         }
     }
     // 记录可能缺项（上一次装了一半）：再按子层枚举一遍，清掉所有还挂在上面的。
-    removed += remove_filters_by_sublayer(engine)?;
+    match remove_filters_by_sublayer(engine) {
+        Ok(extra) => removed += extra,
+        Err(error) => {
+            unsafe { FwpmEngineClose0(engine) };
+            return Err(error);
+        }
+    }
     let code = unsafe { FwpmSubLayerDeleteByKey0(engine, &SUBLAYER) };
     if code != ERROR_SUCCESS && code != FWP_E_SUBLAYER_NOT_FOUND {
         unsafe { FwpmEngineClose0(engine) };
@@ -1149,6 +1310,11 @@ mod tests {
             program: "pi".into(),
             args: vec!["--mode".into(), "rpc".into()],
             cwd: "C:\\work".into(),
+            writable: Vec::new(),
+            traverse: Vec::new(),
+            engine_dir: None,
+            engine_binary: None,
+            slot: None,
         };
         let bytes = serde_json::to_vec(&package).unwrap();
         let back: Package = serde_json::from_slice(&bytes).unwrap();

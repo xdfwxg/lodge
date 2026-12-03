@@ -29,12 +29,12 @@ test('a probe the profile does not measure is skipped', () => {
 
 test('the report keeps per-profile states and a gap list', () => {
   const report = capabilityReport({
-    backend: 'mxc',
+    backend: 'seatbelt',
     standard: { probes: { workWrite: 'ok', homeWrite: 'denied:EPERM' }, expected: { workWrite: 'ok', homeWrite: 'denied' } },
     strict: { probes: { workWrite: 'ok', homeWrite: 'ok' }, expected: { workWrite: 'ok', homeWrite: 'denied' } },
     at: 1,
   })
-  assert.equal(report.backend, 'mxc')
+  assert.equal(report.backend, 'seatbelt')
   assert.equal(report.profiles.standard.capabilities['write-boundary'].state, 'granted')
   assert.equal(report.profiles.strict.capabilities['write-boundary'].state, 'unsupported')
   assert.equal(report.profiles.strict.gaps[0].id, 'write-boundary')

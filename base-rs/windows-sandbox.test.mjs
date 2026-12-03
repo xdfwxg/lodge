@@ -27,11 +27,10 @@ try {
   console.log(`windows sandbox: skipped (not installed; run "${bin}" --sandbox-install as administrator)`)
   process.exit(0)
 }
-if (!/账户：.* 在/.test(status) || !/密码文件：在/.test(status)) {
+if (!/^安装：已安装/m.test(status)) {
   console.log(`windows sandbox: skipped (install incomplete)\n${status}`)
   process.exit(0)
 }
-const user = process.env.LODGE_SANDBOX_USER ?? 'LodgeSandbox'
 
 const port = 21600 + Math.floor(Math.random() * 300)
 const baseUrl = `http://127.0.0.1:${port}`
@@ -80,10 +79,11 @@ try {
   const health = await (await fetch(`${baseUrl}/api/health`)).json()
   assert.equal(health.box, 'on', 'installed sandbox reports box=on')
 
-  // 1. 命令以专用账户运行，不是当前用户。
-  const who = await run({ work, command: 'whoami' })
+  // 1. 命令在 AppContainer 里跑：token 里有包 SID（S-1-15-2-...）和 Low 完整性。
+  const who = await run({ work, command: 'whoami /groups' })
   assert.equal(who.payload.code, 0)
-  assert.match(who.payload.stdout, new RegExp(user, 'i'))
+  assert.match(who.payload.stdout, /S-1-15-2-|AppContainer/i)
+  assert.match(who.payload.stdout, /Low Mandatory Level/i)
 
   // 2. 成员自己的副本可写。
   const inside = await run({ work, command: 'echo ok>inside.txt && type inside.txt' })
@@ -94,7 +94,7 @@ try {
   const outside = await run({ work, command: 'echo nope>..\\outside.txt' })
   assert.notEqual(outside.payload.code, 0, 'a write outside the work copy fails')
 
-  // 4. 读不到当前用户 HOME 里的东西（专用账户不是它的所有者）。
+  // 4. 读不到当前用户 HOME 里的东西（AppContainer 不是它的所有者）。
   const read = await run({ work, command: `type "${canary}"` })
   assert.notEqual(read.payload.code, 0, 'the owner home is not readable')
   assert.doesNotMatch(read.payload.stdout, /owner-secret/)

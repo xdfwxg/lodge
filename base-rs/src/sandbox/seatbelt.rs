@@ -351,8 +351,10 @@ pub fn wrap(command: Command, profile: &Path) -> Command {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .process_group(0);
+        .kill_on_drop(true);
+    // 进程组只存在于 Unix；Windows 的整棵进程树由 Job Object 收口。
+    #[cfg(unix)]
+    wrapped.process_group(0);
     // 新命令默认继承基座的全部环境；先清掉，再只带原命令显式声明的那几样。
     // 少了这一步，内层 env_clear 会被包装层绕过（孩子照样能读到基座的凭据）。
     wrapped.env_clear();

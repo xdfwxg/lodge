@@ -88,7 +88,7 @@ mod tests {
     #[test]
     fn gaps_only_come_from_the_matching_profile() {
         let report = json!({
-            "backend": "mxc",
+            "backend": "seatbelt",
             "profiles": {
                 "standard": { "gaps": [] },
                 "strict": { "gaps": [{ "id": "strict-read-isolation", "state": "unsupported" }] },

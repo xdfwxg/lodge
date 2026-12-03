@@ -14,8 +14,6 @@ mod plan;
 pub(crate) mod win_plan;
 // 规则渲染是纯字符串，任何平台都能编译和测试；只有真正包命令的地方按平台启用。
 mod seatbelt;
-#[cfg(feature = "mxc-sandbox")]
-pub(crate) mod mxc;
 pub mod capability;
 // 拒绝捕获靠 macOS 的统一日志（`log stream` + `sandbox-exec` 标记）；别的平台没有这条事实来源。
 #[cfg(target_os = "macos")]
@@ -103,19 +101,6 @@ pub fn scrub_env(command: &mut tokio::process::Command) {
 
 /// `/api/health` 的 box 字段：本机现在能不能给沙箱，不猜。
 pub fn state() -> &'static str {
-    if backend() == "mxc" {
-        if std::env::var("LODGE_SANDBOX").map(|value| value == "off").unwrap_or(false) {
-            return "off";
-        }
-        #[cfg(feature = "mxc-sandbox")]
-        {
-            return if mxc::available() { "on" } else { "off" };
-        }
-        #[cfg(not(feature = "mxc-sandbox"))]
-        {
-            return "off";
-        }
-    }
     #[cfg(target_os = "macos")]
     {
         if std::env::var("LODGE_SANDBOX").map(|value| value == "off").unwrap_or(false) {
@@ -134,10 +119,9 @@ pub fn state() -> &'static str {
 }
 
 /// 后端选择：`LODGE_SANDBOX_BACKEND` 显式指定；没指定时按平台走。
-/// MXC 只在带 `mxc-sandbox` feature 构建的实验基座里可用；没有后端就是 "none"，不假装有。
+/// 只有 macOS（seatbelt）和 Windows（AppContainer）两个后端；别的平台就是 "none"，不假装有。
 pub fn backend() -> &'static str {
     match std::env::var("LODGE_SANDBOX_BACKEND").ok().as_deref() {
-        Some("mxc") if cfg!(feature = "mxc-sandbox") => "mxc",
         Some("seatbelt") if cfg!(target_os = "macos") => "seatbelt",
         Some("windows") if cfg!(windows) => "windows",
         _ if cfg!(target_os = "macos") => "seatbelt",
@@ -180,16 +164,6 @@ impl TurnSandbox {
             return Ok(command);
         }
         self.prepare_environment(&mut command)?;
-        if backend() == "mxc" {
-            #[cfg(feature = "mxc-sandbox")]
-            {
-                return mxc::apply(self, command);
-            }
-            #[cfg(not(feature = "mxc-sandbox"))]
-            {
-                return Err("这个基座没有编进 MXC 后端；用 --features mxc-sandbox 构建，或改用平台后端。".to_string());
-            }
-        }
         #[cfg(target_os = "macos")]
         {
             let profile = self.scratch().join("sandbox.sb");
@@ -238,7 +212,6 @@ impl TurnSandbox {
                 },
                 self.network(),
                 self.local_ports(),
-                &win_plan::user_name(),
             )?;
             return windows::apply(&boundary, self.engine_binary(), command);
         }
@@ -660,7 +633,9 @@ mod tree_tests {
 
 #[cfg(test)]
 mod memory_tests {
-    use super::{descendant_rss_bytes, turn_disk_limit, turn_memory_limit};
+    #[cfg(unix)]
+    use super::descendant_rss_bytes;
+    use super::{turn_disk_limit, turn_memory_limit};
 
     #[cfg(unix)]
     #[test]

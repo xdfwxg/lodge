@@ -267,9 +267,9 @@ codex 的契约与真机冒烟：`node base-rs/codex-driver.test.mjs`（已进 `
 
 ## Windows 基座（进行中）
 
-基座已经有 Windows 平台接缝：Job Object 收整棵进程树、`cmd` 作为执行 shell、按 PATHEXT 找 `pi`、用户目录看 `USERPROFILE`、临时目录和磁盘余量走 Windows API。**Windows 沙箱后端已经写进代码，但还没在真机上验证**：装好前 `/api/health` 的 `box` 如实报 `off`；装好后报 `on`，回合以专用账户运行，出网只走回环上的出口代理。
+基座已经有 Windows 平台接缝：Job Object 收整棵进程树、`cmd` 作为执行 shell、按 PATHEXT 找 `pi`、用户目录看 `USERPROFILE`、临时目录和磁盘余量走 Windows API。**Windows 沙箱后端已经写进代码，但还没在真机上验证**：装好前 `/api/health` 的 `box` 如实报 `off`；装好后报 `on`，回合在借用到的 AppContainer 槽位里运行，出网只走回环上的出口代理。
 
-写授权按回合走生命周期：`apply()` 把这一回合真正授予过的可写路径写进参数包，引导进程退出时收回（`icacls /remove:g`），基座在回合收尾还有一道兜底（helper 被外部停掉时 Drop 跑不到）。引擎目录和祖先目录上的读/执行授权是跨回合共享的只读授权，不在收回之列。已知限制：所有沙箱回合共用同一个专用账户，**并发回合之间仍是同一身份**；按回合收回只保证回合结束后不再留着写权限，硬隔离要等每回合身份或容器。
+写授权按回合走生命周期：helper 借到槽位后把这一回合真正授予过的可写路径写进参数包，引导进程退出时按槽位 SID 收回（`icacls /remove:g *S-1-15-2-...`），基座在回合收尾还有一道兜底（helper 被外部停掉时 Drop 跑不到）。引擎目录和祖先目录上的读/执行授权是跨回合共享的只读授权，不在收回之列。身份是安装时预建的固定数量 AppContainer 槽位：并发回合各借一个，超过槽位数 fail closed，不会退化成共享身份；helper 被杀且基座兜底也没跑时，写授权可能留到下一次借用该槽位，真机验证要覆盖这个场景。
 
 在 macOS 上可以做的编译校验（不需要真机）：
 
@@ -288,11 +288,11 @@ cd base-rs
 .\target\debug\lodge-base-slice.exe --sandbox-status
 ```
 
-安装会：建专用本地账户 `LodgeSandbox`（`LODGE_SANDBOX_USER` 可改），用 DPAPI 把它的随机密码存到 `%LOCALAPPDATA%\lodge\sandbox\secret.bin`；装 24 条 WFP 过滤——允许的本机服务端口区间 8890-8899 在 v4/v6 上每端口各放行一条（共 20 条），出网与入站再各按地址族全拒（共 4 条）。出口代理默认 8899/8898，电脑操作提供方默认 8897。卸载用 `--sandbox-uninstall`（删账户和过滤）。重复安装会先清自己的过滤；同名账户不是 Lodge 建的，拒绝接管。
+安装会：建固定数量的 AppContainer 槽位（默认 8 个，名字 `LodgeSandboxSlot0..7`），不建账户、不存密码；再按每个槽位的 SID 装同一套 WFP 过滤——允许的本机服务端口区间 8890-8899 在 v4/v6 上每端口各放行一条（共 20 条），出网与入站再各按地址族全拒（共 4 条）。出口代理默认 8899/8898，电脑操作提供方默认 8897。卸载用 `--sandbox-uninstall`（删槽位和过滤）。重复安装会先清自己的过滤，已有槽位沿用。
 
-每个回合只给四样：成员自己的副本（`Modify`）、回合临时目录（`Modify`）、路径祖先（只给 `traverse`）、引擎入口所在目录（只读和执行，专用账户才找得到 `pi`）。别人的副本和基座数据目录靠默认 ACL 拒绝；不写 deny ACE，所以也没有额外清理机器。`CreateProcessWithLogonW` 不认控制台句柄，标准流用可继承的管道句柄接回基座；进程放进 `KILL_ON_JOB_CLOSE` 的 Job，助手被杀整棵树跟着走。
+每个回合只给四样：成员自己的副本（`Modify`）、回合临时目录（`Modify`）、路径祖先（只给 `traverse`）、引擎入口所在目录（只读和执行，槽位 SID 才找得到 `pi`）。别人的副本和基座数据目录靠默认 ACL 拒绝；不写 deny ACE，所以也没有额外清理机器。标准流用可继承的管道句柄接回基座；进程放进 `KILL_ON_JOB_CLOSE` 的 Job，助手被杀整棵树跟着走。
 
-安装后用两层启动绕开 `CreateProcessWithLogonW` 的 1024 字符命令行上限：先以专用账户起一个很短的引导进程，再由它用 `CreateProcessW` 起真正的命令（上限 32767 字符）；Job 在引导进程外面，子进程自动进同一个 Job，关句柄整棵树一起走。
+启动仍分两层：先以短命令行把引导进程放进 AppContainer（`STARTUPINFOEX` + `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`），再由它用普通 `CreateProcessW` 起真正的命令（上限 32767 字符）；Job 在引导进程外面，子进程自动进同一个 Job，关句柄整棵树一起走。
 
 已知边界：
 
