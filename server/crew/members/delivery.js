@@ -45,13 +45,21 @@ export const deliverToBase = ({
   privateRoom = false,
   inputs = null,
   environment = null,
+  task = null,
 }) => {
   const current = store.readRoom(roomId) ?? room
   // 会话范围跟着这一次活走：同轮返工接着上一回合，换轮/重开就重新开始。
   const sessionScope = sessionContractOf(current).scope
-  // 输入组跟着房间/轮次走：调用方可以显式给，也可以沿用当前房间的输入。
-  const inputGroups = Array.isArray(inputs?.groups) ? inputs.groups : inputGroupsOf(current)
-  const taskEnvironment = environment ?? taskEnvironmentOf({ room: current, memberId, inputs })
+  // 输入组跟着房间/轮次走：调用方可以显式给，也可以沿用任务包/当前房间的输入。
+  const taskGroups = [...new Set((Array.isArray(task?.inputs) ? task.inputs : [])
+    .map(file => file?.inputId)
+    .filter(id => typeof id === 'string' && id !== ''))]
+  const inputGroups = Array.isArray(inputs?.groups)
+    ? inputs.groups
+    : taskGroups.length > 0 ? taskGroups : inputGroupsOf(current)
+  const taskEnvironment = task === null
+    ? (environment ?? taskEnvironmentOf({ room: current, memberId, inputs }))
+    : { ...task.environment, inputs: task.inputs }
   const sourceFiles = inputs?.files ?? current.workRound?.inputs?.files ?? current.inputs?.files ?? []
   const pathOf = file => {
     const hit = sourceFiles.find(item => item?.name === file.name && (file.inputId === '' || item?.inputId === file.inputId))

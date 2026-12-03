@@ -67,6 +67,27 @@ test('the written gate context carries the proof contract into the work copy', (
   }
 })
 
+test('a provided task package is the source of requirements and proof', () => {
+  const task = {
+    acceptance: [{
+      id: 'custom',
+      statement: '自定义要求',
+      acceptance: { kind: 'evidence', examples: [{ input: '跑', expect: '过' }] },
+    }],
+    evidence: { proof: { file: 'custom-proof.json', entry: '自定义命令', steps: [], note: '' } },
+  }
+  const context = gateContextOf({
+    room,
+    stageIndex: 0,
+    proofFile: 'custom-proof.json',
+    claim: { files: ['a.txt'], dispatchId: 'a-1' },
+    task,
+  })
+  assert.equal(context.requirements[0].id, 'custom')
+  assert.equal(context.requirements[0].statement, '自定义要求')
+  assert.equal(context.proof.file, 'custom-proof.json')
+})
+
 test('the verifier context also says which requirements only the platform can judge', () => {
   const acceptance = [{ id: 'c1', status: 'passed', vacuous: false, mutation: 'killed' }]
   const context = gateContextOf({ room, stageIndex: 0, acceptance })

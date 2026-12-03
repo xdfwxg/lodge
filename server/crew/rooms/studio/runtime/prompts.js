@@ -1,7 +1,6 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
-import { proofSpecOf } from '../../../../../shared/proof.js'
 import { stageGuidance } from '../../../prompt-modes.js'
-import { historyForTurnOf } from '../../../history-contract.js'
+import { taskPackageOf } from '../../../task-package.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { humanLabelOf } from '../../../human-name.js'
 
@@ -40,6 +39,7 @@ export const studioWorkerPrompt = ({
   stage,
   workPackage = null,
   proofFile = 'lodge-proof.json',
+  task = null,
   index,
   rework = false,
   note = '',
@@ -48,20 +48,29 @@ export const studioWorkerPrompt = ({
   port,
   environment,
 }) => {
-  const contract = room.plan?.contract ?? null
-  const preserve = stage?.behavior === 'preserve'
-  const clauseIds = Array.isArray(stage.clauseIds) ? stage.clauseIds : []
-  const clauses = contract === null
+  const pkg = task ?? taskPackageOf({
+    room,
+    memberId,
+    messages,
+    stage,
+    workPackage,
+    stageIndex: index,
+    proofFile,
+  })
+  const contract = pkg.contract
+  const preserve = pkg.stage?.behavior === 'preserve'
+  const clauseIds = pkg.stage?.clauseIds ?? []
+  const clauses = pkg.acceptance
+  const assignedPackages = pkg.workPackage === null
     ? []
-    : (contract.outcomes ?? []).filter(outcome => clauseIds.length === 0 || clauseIds.includes(outcome.id))
-  const assignedPackages = workPackage === null ? [] : (Array.isArray(workPackage) ? workPackage : [workPackage])
+    : (Array.isArray(pkg.workPackage) ? pkg.workPackage : [pkg.workPackage])
   const packageClauses = [...new Set(assignedPackages.flatMap(item => (
     Array.isArray(item?.clauseIds) ? item.clauseIds : []
   )).filter(Boolean))]
   const measurements = measurementsOf(messages, index)
-  const proof = proofSpecOf(proofFile)
+  const proof = pkg.evidence.proof
   return [
-    `阶段 ${index + 1}「${sanitizeUntrusted(stage.title, 120)}」。这一步要交付：${sanitizeUntrusted(stage.deliverable ?? room.goal ?? '', 500)}`,
+    `阶段 ${index + 1}「${sanitizeUntrusted(pkg.stage?.title ?? '', 120)}」。这一步要交付：${sanitizeUntrusted(pkg.stage?.deliverable ?? pkg.goal ?? '', 500)}`,
     ...(clauses.length === 0
       ? []
       : [
@@ -107,13 +116,13 @@ export const studioWorkerPrompt = ({
       : note === ''
         ? ''
         : `平台补充：${sanitizeUntrusted(note, 2000)}`,
-    workPackage === null
+    pkg.workPackage === null
       ? ''
-      : Array.isArray(workPackage)
-        ? `你的工作包：${workPackage.map(item => `${item.title}（${(item.files ?? []).join('、') || '未指定文件'}；clauseIds：${(item.clauseIds ?? []).join('、') || '未指定'}）`).join('；')}。按顺序做完，只改这些文件；包外还要动的，先调用 lodge_gate_request_scope 申请，不要直接改。`
-        : `你的工作包：${workPackage.title}；只改 ${(workPackage.files ?? []).join('、') || '这一步需要的文件'}；负责的 clauseIds：${(workPackage.clauseIds ?? []).join('、') || '未指定'}。包外还要动的，先调用 lodge_gate_request_scope 申请，不要直接改。`,
+      : Array.isArray(pkg.workPackage)
+        ? `你的工作包：${pkg.workPackage.map(item => `${item.title}（${(item.files ?? []).join('、') || '未指定文件'}；clauseIds：${(item.clauseIds ?? []).join('、') || '未指定'}）`).join('；')}。按顺序做完，只改这些文件；包外还要动的，先调用 lodge_gate_request_scope 申请，不要直接改。`
+        : `你的工作包：${pkg.workPackage.title}；只改 ${(pkg.workPackage.files ?? []).join('、') || '这一步需要的文件'}；负责的 clauseIds：${(pkg.workPackage.clauseIds ?? []).join('、') || '未指定'}。包外还要动的，先调用 lodge_gate_request_scope 申请，不要直接改。`,
     ...stageGuidance({ readOnly }),
-    historyForTurnOf({ room, messages, memberId }).brief,
+    pkg.history.brief,
     workspace.parallel === true
       ? workspace.isolation === 'worktree'
         ? '你在自己的 worktree 里与其他执行官并行工作；只改自己的 worktree，系统会把候选分支合并到房间分支。'

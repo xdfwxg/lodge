@@ -124,6 +124,7 @@ export const verifierPromptOf = ({
   reviewGuidance = '',
   messages = [],
   acceptance = [],
+  task = null,
 }) => {
   const shotLines = shotLinesOf(shots)
   const mergeNote = room.mergeResolved?.stage === stageIndex
@@ -189,7 +190,7 @@ export const verifierPromptOf = ({
     ...(typeof stage.deliverable === 'string' && stage.deliverable.trim() !== ''
       ? [`这一步的交付物：${sanitizeUntrusted(stage.deliverable, 500)}`]
       : []),
-    blind ? blindBrief : historyForTurnOf({ room, messages, memberId: verifier }).brief,
+    blind ? blindBrief : (task?.history?.brief ?? historyForTurnOf({ room, messages, memberId: verifier }).brief),
     ...contractLimits,
     // 契约里能机器判定的部分已经定死了判分标准；这里把平台跑出来的事实交给验收员，
     // 免得它再依赖执行官自己的测试，也免得它以为可以谈条件。

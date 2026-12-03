@@ -17,6 +17,7 @@ import { pauseForBudget } from '../../../rounds/budget.js'
 import { allowedFilesFor } from '../delivery/write-boundary.js'
 import { beginWriteGuard } from '../../../workspace/guard.js'
 import { decideStageDispatch } from '../plan/dispatch-decision.js'
+import { taskPackageOf } from '../../../task-package.js'
 
 // 重做的“这一拍”由最近一条重做消息标识；同一拍重放幂等，新一拍必须重新派发。
 const reworkBeatOf = (store, roomId, stageIndex) => {
@@ -101,6 +102,24 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     const assignees = dispatch.assignees
     const parallel = dispatch.parallel
     const targetsByMember = new Map(dispatch.targets.map(item => [item.memberId, item]))
+    const messages = store.readMessages(roomId)
+    const taskPackages = new Map()
+    // 一次派发只投影一次：prompt、gate-context 和投递拿到的是同一个对象。
+    const taskFor = worker => {
+      if (taskPackages.has(worker)) return taskPackages.get(worker)
+      const target = targetsByMember.get(worker)
+      const task = taskPackageOf({
+        room,
+        memberId: worker,
+        messages,
+        stage,
+        workPackage: target?.workPackage ?? null,
+        stageIndex: index,
+        proofFile: target?.proofFile,
+      })
+      taskPackages.set(worker, task)
+      return task
+    }
     const parentAssignment = rework ? latestDispatchAssignment(store, roomId, index) : null
     // 重做的“这一拍”＝最近一条重做消息；平台自己的重派没有那条消息，
     // 就由调用方指认是哪一次重试（beat）。两边都没有时按“同一件事”去重，
@@ -118,11 +137,12 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     if (dispatch.note !== '') store.appendMessage(roomId, { kind: 'system', text: dispatch.note })
     const promptFor = worker => studioWorkerPrompt({
       room,
-      messages: store.readMessages(roomId),
+      messages,
       memberId: worker,
       stage,
       workPackage: targetsByMember.get(worker).workPackage,
       proofFile: targetsByMember.get(worker).proofFile,
+      task: taskFor(worker),
       index,
       rework,
       note,
@@ -174,12 +194,14 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         files: allowedFilesFor({ room, stage, memberId: worker, root: memberPath }) ?? [],
         dispatchId: assignment.id,
       }
+      const task = taskFor(worker)
       if (!writeGateContext({
         path: memberPath,
         room,
         stageIndex: index,
         claim,
         proofFile: targetsByMember.get(worker).proofFile,
+        task,
       })) {
         store.appendEvent(roomId, 'dispatch.context_unwritten', {
           stage: index,
@@ -203,6 +225,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         rework,
         parentAssignmentId: parentAssignment?.id ?? null,
         beat: handoffBeat,
+        task: taskFor(worker),
         context: { clauseIds: targetsByMember.get(worker).clauseIds },
         beforeSend: assignment => writeContext(worker, assignment),
       })
@@ -263,6 +286,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       rework,
       parentAssignmentId: parentAssignment?.id ?? null,
       beat: handoffBeat,
+      task: taskFor(worker),
       context: { base: stageBase, parallel: true, clauseIds: targetsByMember.get(worker).clauseIds },
       privateRoom: true,
       beforeSend: assignment => writeContext(worker, assignment),

@@ -1,4 +1,4 @@
-import { historyForTurnOf } from '../../../history-contract.js'
+import { taskPackageOf } from '../../../task-package.js'
 import { readAcceptanceSuite } from './suite.js'
 import { runSuiteChecks } from './suite-run.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
@@ -54,16 +54,17 @@ export const startInitialStage = async ({
         before: room.workRound?.startedAt ?? Date.now(),
       })
       : { text: '', messageIds: [] }
-    const context = historyForTurnOf({
+    const task = taskPackageOf({
       room,
       messages: store.readMessages(room.id),
       memberId: targetMemberId,
-    }).brief
+      stageIndex: decision.stageIndex,
+    })
     const sent = await live.sendToMember(
       room.id,
       targetMemberId,
-      `${opening}${history.text === '' ? '' : `\n\n${history.text}`}\n\n${context}\n${INTERNAL_PROMPT_MARKER}`,
-      { intent: decision.intent, from: 'Lodge' },
+      `${opening}${history.text === '' ? '' : `\n\n${history.text}`}\n\n${task.history.brief}\n${INTERNAL_PROMPT_MARKER}`,
+      { intent: decision.intent, from: 'Lodge', task },
     )
     // 直接派发也要有群里的一条 @：模型只写名字、不写 @，系统的投影不能省。
     // 这条 @ 是领队说的话，按成员消息渲染，不做居中小字。

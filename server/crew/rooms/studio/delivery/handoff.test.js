@@ -260,6 +260,23 @@ test('a fresh beat always reaches the member, even with the same prompt', async 
   assert.notEqual(second.id, first.id)
 })
 
+test('a handoff carries the dispatch task package to the body', async () => {
+  const ctx = setup()
+  const task = { identity: { roomId: 'room-1' }, inputs: [] }
+  await ctx.handoff.trigger({
+    room: ctx.room(),
+    stage: ctx.room().stages[0],
+    index: 0,
+    from: 'lead',
+    to: 'worker',
+    reason: 'dispatch',
+    prompt: '开始。',
+    task,
+  })
+  assert.equal(ctx.sent[0].options.task, task)
+  assert.equal(task.identity.assignmentId, ctx.sent[0].options.sendId)
+})
+
 test('a beat that names no fact is refused instead of silently deduping', async () => {
   // 调用方拼的字符串曾经撞上另一件事的键，交接被悄悄吞掉；认不出的形状当场报错。
   const ctx = setup()

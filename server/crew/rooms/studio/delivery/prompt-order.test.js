@@ -6,6 +6,7 @@ import { studioWorkerPrompt } from '../runtime/prompts.js'
 
 const room = {
   id: 'room-order',
+  roomType: 'studio',
   name: '顺序房间',
   goal: '把顺序固定住',
   constraints: ['不改交付目录', '外部动作先问人'],

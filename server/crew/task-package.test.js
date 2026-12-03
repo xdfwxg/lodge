@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { taskPackageOf } from './task-package.js'
+
+const room = {
+  id: 'room-1',
+  roomType: 'studio',
+  repoPath: '/tmp/task-package-room',
+  goal: '把导出做出来',
+  constraints: ['只改导出'],
+  stages: [{
+    title: '实现导出',
+    state: 'active',
+    kind: 'deliverable',
+    behavior: 'change',
+    deliverable: '导出按钮能用',
+    clauseIds: ['c1'],
+  }],
+  plan: {
+    done: ['导出按钮能用'],
+    contract: {
+      outcomes: [
+        {
+          id: 'c1',
+          statement: '导出按钮能用',
+          observable: '点导出会下载 CSV',
+          acceptance: { kind: 'evidence', examples: [{ input: '点导出', expect: '下载 CSV' }] },
+        },
+        { id: 'c2', statement: '别的阶段才做', observable: '不做' },
+      ],
+      boundaries: ['只改导出'],
+      nonGoals: ['不做移动端'],
+      assumptions: ['浏览器支持下载'],
+    },
+  },
+  members: [{
+    id: 'worker',
+    name: '执行官',
+    permissions: { read: true, write: true, exec: false },
+  }],
+  workRound: {
+    id: 'round-1',
+    sessionEpoch: 0,
+    inputs: {
+      groups: ['g1'],
+      files: [{ inputId: 'g1', name: 'a.png', mime: 'image/png', sha256: 'hash-a', path: '/local/a.png' }],
+    },
+  },
+}
+
+test('the base task package carries goal, inputs, acceptance and evidence from the room', () => {
+  const before = JSON.stringify(room)
+  const pkg = taskPackageOf({
+    room,
+    memberId: 'worker',
+    messages: [{ id: 'm1', seq: 3, kind: 'chat', authorId: 'you', text: '开始' }],
+    workPackage: { title: '导出', files: ['src/export.js'], clauseIds: ['c1'] },
+    proofFile: 'lodge-proof/2.json',
+  })
+
+  assert.deepEqual(pkg.identity, {
+    roomId: 'room-1',
+    roundId: 'round-1',
+    stageIndex: 0,
+    memberId: 'worker',
+    assignmentId: '',
+    turnId: '',
+  })
+  assert.equal(pkg.goal, '把导出做出来')
+  assert.deepEqual(pkg.stage, {
+    title: '实现导出',
+    deliverable: '导出按钮能用',
+    kind: 'deliverable',
+    behavior: 'change',
+    clauseIds: ['c1'],
+  })
+  assert.deepEqual(pkg.workPackage, { title: '导出', files: ['src/export.js'], clauseIds: ['c1'] })
+  // 只带当前阶段的契约条目，边界/非目标/假设原样来自房间。
+  assert.deepEqual(pkg.acceptance.map(item => item.id), ['c1'])
+  assert.deepEqual(pkg.acceptance[0].acceptance.examples, [{ input: '点导出', expect: '下载 CSV' }])
+  assert.deepEqual(pkg.contract, {
+    boundaries: ['只改导出'],
+    nonGoals: ['不做移动端'],
+    assumptions: ['浏览器支持下载'],
+  })
+  // 输入只带身份，不把产品本地路径塞进任务包。
+  assert.deepEqual(pkg.inputs, [{
+    inputId: 'g1',
+    name: 'a.png',
+    mime: 'image/png',
+    sha256: 'hash-a',
+    index: 0,
+  }])
+  assert.deepEqual(pkg.environment, { workspace: 'worker', tools: ['read', 'write'] })
+  assert.equal(pkg.history.scope, 'studio:round-1:0')
+  assert.equal(pkg.history.transcript.path, '/tmp/task-package-room/.crew/rooms/room-1/transcript.jsonl')
+  assert.match(pkg.history.brief, /房间目标：把导出做出来/)
+  assert.equal(pkg.evidence.proof.file, 'lodge-proof/2.json')
+  assert.match(pkg.evidence.proof.note, /只能读交付仓库里的文件/)
+  assert.equal(JSON.stringify(room), before, 'task package 不能改房间')
+})
+
+test('a package without a contract still carries stage, inputs and proof', () => {
+  const pkg = taskPackageOf({
+    room: {
+      ...room,
+      plan: { done: ['导出按钮能用'] },
+    },
+    memberId: 'worker',
+  })
+  assert.equal(pkg.contract, null)
+  assert.deepEqual(pkg.acceptance, [])
+  assert.equal(pkg.stage.title, '实现导出')
+  assert.equal(pkg.evidence.proof.file, 'lodge-proof.json')
+})

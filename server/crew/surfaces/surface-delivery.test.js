@@ -74,6 +74,25 @@ test('the task environment is the same on a non-base surface', async () => {
   assert.match(ctx.echo.deliveries[0].text, /工具面：read \/ write/)
 })
 
+test('a provided task package is what the body receives', async () => {
+  const ctx = setup()
+  const task = {
+    environment: { workspace: 'worker', tools: ['read'] },
+    inputs: [{ inputId: 'g9', name: 'z.png', mime: 'image/png', sha256: 'hash-z', index: 0 }],
+  }
+  await deliverToMember({
+    engine: ctx.engine,
+    store: ctx.store,
+    roomId: 'room-1',
+    memberId: 'worker',
+    surfaces: ctx.surfaces,
+    text: '开始',
+    task,
+  })
+  assert.match(ctx.echo.deliveries[0].text, /g9\/z\.png/)
+  assert.match(ctx.echo.deliveries[0].text, /工具面：read/)
+})
+
 test('a member with an unknown surface fails closed', async () => {
   const ctx = setup(room({ kind: 'robot' }))
   await assert.rejects(

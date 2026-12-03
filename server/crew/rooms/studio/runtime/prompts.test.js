@@ -102,6 +102,49 @@ test('a rework brief carries what the platform measured on this delivery', () =>
   assert.equal((prompt.match(/平台上次在这份交付上跑过/g) ?? []).length, 1)
 })
 
+test('a provided task package is rendered instead of re-projecting the room', () => {
+  const task = {
+    goal: '自定义目标',
+    stage: {
+      title: '自定义阶段',
+      deliverable: '自定义交付',
+      kind: 'deliverable',
+      behavior: 'change',
+      clauseIds: ['x'],
+    },
+    acceptance: [{
+      id: 'x',
+      statement: '自定义要求',
+      observable: '自定义观察',
+      acceptance: null,
+    }],
+    contract: { boundaries: ['自定义边界'], nonGoals: [], assumptions: [] },
+    workPackage: { title: '自定义包', files: ['custom.js'], clauseIds: ['x'] },
+    evidence: {
+      proof: { file: 'custom-proof.json', entry: '自定义命令', steps: [], note: '' },
+    },
+    history: { brief: '自定义历史' },
+    inputs: [],
+    environment: { workspace: 'executor', tools: [] },
+  }
+  const prompt = studioWorkerPrompt({
+    room,
+    messages: [],
+    memberId: 'executor',
+    stage: room.stages[0],
+    workPackage: room.stages[0].packages[0],
+    task,
+    index: 0,
+    workspace: {},
+  })
+  assert.match(prompt, /自定义阶段/)
+  assert.match(prompt, /自定义要求/)
+  assert.match(prompt, /自定义包/)
+  assert.match(prompt, /自定义历史/)
+  assert.match(prompt, /custom-proof\.json/)
+  assert.doesNotMatch(prompt, /导出按钮能用/)
+})
+
 test('a stage without package clauses keeps the entry-only prompt', () => {
   const prompt = studioWorkerPrompt({
     room,

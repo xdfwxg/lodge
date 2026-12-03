@@ -21,6 +21,7 @@ import { ensureCopyAt } from '../../../../workspace/copies.js'
 import { ensurePreviews } from '../../delivery/previews.js'
 import { reviewState, verifierIds } from '../../acceptance/verifiers.js'
 import { writeGateContext } from '../gate-context.js'
+import { taskPackageOf } from '../../../../task-package.js'
 import { reviewGuidanceFor } from '../../../../orchestration/index.js'
 import { leadMemberOf, workerIds } from '../../../../room-members.js'
 import { activeDispatchAssignments } from '../../../../assignments.js'
@@ -375,6 +376,13 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       failures.push(`${verifier}: 没有成员名字`)
       continue
     }
+    const task = taskPackageOf({
+      room,
+      memberId: verifier,
+      messages,
+      stage,
+      stageIndex,
+    })
     if (room.worktrees?.[verifier] !== undefined && typeof reviewBranch === 'string' && reviewBranch !== '') {
       try {
         // 复核副本必须和刚才验收的那份一致：优先用证据里的候选提交，分支可能还没跟上。
@@ -416,7 +424,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     try {
       const copyRoot = room.worktrees?.[verifier] ?? room.repoPath
       // 每条要求都带上“平台判得了吗”：判得了的不用验收员逐条复述，判不了的才要他写。
-      if (!writeGateContext({ path: copyRoot, room, stageIndex, acceptance, review: true })) {
+      if (!writeGateContext({ path: copyRoot, room, stageIndex, acceptance, task, review: true })) {
         throw new Error('gate-context 写不进去')
       }
     } catch (error) {
@@ -457,6 +465,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       reviewGuidance,
       messages,
       acceptance,
+      task,
     })
 
     const facts = deliveryFactsOf({ evidence })
@@ -515,6 +524,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         reason: 'review',
         prompt,
         privateRoom: blind,
+        task,
         evidence,
         verdict: outcome.verdicts?.at(-1) ?? null,
         parentAssignmentId: parent?.id ?? null,

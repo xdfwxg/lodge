@@ -22,6 +22,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     parentAssignmentId = null,
     privateRoom = false,
     beat = null,
+    task = null,
     beforeSend = null,
   }) => {
     const current = store.readRoom(roomId) ?? room
@@ -99,6 +100,10 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         parentAssignmentId: assignment.parentAssignmentId ?? null,
       })
     }
+    // 交接账本落定后，任务包才拿得到自己的 assignment 身份；投递和回执用同一份。
+    if (task !== null && task.identity !== null && typeof task.identity === 'object') {
+      task.identity.assignmentId = assignment.id
+    }
     if (typeof beforeSend === 'function') await beforeSend(assignment)
     try {
       await sendToMember(to, body, {
@@ -106,6 +111,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         from,
         sendId: assignment.id,
         ...(privateRoom === true ? { privateRoom: true } : {}),
+        ...(task === null ? {} : { task }),
       })
       const sent = markSent(store, assignment.id)
       return sent ?? assignment

@@ -1,7 +1,7 @@
 import { createBaseSurface } from './surfaces/base.js'
 import { envelopeFor } from './members/delivery.js'
 import { createSurfaceRegistry } from './surface-port.js'
-import { taskEnvironmentOf } from './task-environment.js'
+import { taskPackageOf } from './task-package.js'
 
 export const createSurfaces = ({ engine, store, extra = [] }) => createSurfaceRegistry({
   surfaces: [createBaseSurface({ engine }), ...extra],
@@ -16,13 +16,20 @@ export const deliverToMember = async ({
   memberId,
   surfaces = null,
   envelope = null,
+  task = null,
   ...message
 }) => {
   const current = store.readRoom(roomId) ?? room
   const registry = surfaces ?? createSurfaces({ engine, store })
   const surface = registry.of(current, memberId)
-  // 任务环境是 surface-neutral 的身份：输入只带 inputId/name/mime，本地路径由 surface 解析。
-  const environment = taskEnvironmentOf({ room: current, memberId, inputs: message.inputs ?? null })
+  // 派发层已经投影过就用同一份；其它入口（聊天、复核）在这里补投影。
+  // 任务包只带输入身份，本地路径仍由 surface 解析。
+  const pkg = task ?? taskPackageOf({
+    room: current,
+    memberId,
+    messages: typeof store.readMessages === 'function' ? store.readMessages(roomId) : [],
+    inputs: message.inputs ?? null,
+  })
   return surface.send({
     engine,
     store,
@@ -30,7 +37,8 @@ export const deliverToMember = async ({
     room: current,
     memberId,
     ...message,
-    environment,
+    task: pkg,
+    environment: { ...pkg.environment, inputs: pkg.inputs },
     envelope: envelope ?? envelopeFor(current, message.from ?? '', message.intent ?? 'handoff'),
   })
 }
