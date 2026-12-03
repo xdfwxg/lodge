@@ -32,10 +32,13 @@ const conclusionReviewerOf = (room, messages) => {
 
 export const createServiceChat = ({ store, live, emit }) => {
   const { appendMessage, readMessages, updateRoom } = store
+  // 归档会留下 stopped；恢复后是 idle。聊天室由人主动继续/恢复时不要求 active，
+  // 否则恢复后的房间会永远锁在“已经停了”，那一轮再也接不上。
+  const canRunChat = room => room.state === ROOM_STATE.active || room.state === ROOM_STATE.idle
 
   const continueChat = (room, body = {}, { recordNote = true } = {}) => {
     if (room.roomType !== 'chat') return fail('invalid', '不是聊天室')
-    if (room.state !== ROOM_STATE.active) return fail('conflict', '房间已经停了')
+    if (!canRunChat(room)) return fail('conflict', '房间已经停了')
     if (room.live !== true || typeof live.continueChat !== 'function' || live.isAttached?.(room.id) !== true) {
       return fail('conflict', '聊天室还没有连上 Agent')
     }
@@ -91,7 +94,7 @@ export const createServiceChat = ({ store, live, emit }) => {
 
   const restart = (room, body = {}) => {
     if (room.roomType !== 'chat') return fail('invalid', '不是聊天室')
-    if (room.state !== ROOM_STATE.active) return fail('conflict', '房间已经停了')
+    if (!canRunChat(room)) return fail('conflict', '房间已经停了')
     if (room.live !== true || typeof live.continueChat !== 'function' || live.isAttached?.(room.id) !== true) {
       return fail('conflict', '聊天室还没有连上 Agent')
     }
@@ -243,7 +246,7 @@ export const createServiceChat = ({ store, live, emit }) => {
   // 只复核一条已经落库的结论；不新建轮次，也不改发言顺序。
   const reviewConclusion = async (room, body = {}) => {
     if (room.roomType !== 'chat') return fail('invalid', '不是聊天室')
-    if (room.state !== ROOM_STATE.active) return fail('conflict', '房间已经停了')
+    if (!canRunChat(room)) return fail('conflict', '房间已经停了')
     if (room.live !== true || typeof live.reviewChatConclusion !== 'function' || live.isAttached?.(room.id) !== true) {
       return fail('conflict', '聊天室还没有连上 Agent')
     }

@@ -94,6 +94,33 @@ test('a concluded chat starts another round without asking for confirmation', as
   assert.deepEqual(ctx.calls, [{ roomId: 'room-chat', note: '还缺反方观点' }])
 })
 
+test('a restored chat room can continue from its conclusion', () => {
+  const ctx = setup()
+  // 归档会留下 stopped，恢复后是 idle；人主动继续不应该再被状态挡住。
+  ctx.room().state = 'idle'
+  const result = ctx.chat.continue(ctx.room(), { note: '恢复后继续' })
+  assert.equal(result.ok, true)
+  assert.equal(ctx.room().chat.round, 2)
+  assert.equal(ctx.room().chat.running, true)
+})
+
+test('a restored interrupted chat can resume the same round', () => {
+  const ctx = setup()
+  ctx.room().state = 'idle'
+  ctx.room().chat = {
+    ...ctx.room().chat,
+    phase: 'discussing',
+    running: false,
+    interrupted: true,
+    turns: 2,
+    conclusionId: null,
+  }
+  const result = ctx.chat.restart(ctx.room(), {})
+  assert.equal(result.ok, true)
+  assert.equal(ctx.room().chat.running, true)
+  assert.equal(ctx.room().chat.turns, 2)
+})
+
 test('a chat round is refused when the room budget is used up, and the room stops to ask', () => {
   const ctx = setup()
   ctx.room().usage = { costMicroUsd: 500, costStatus: 'reported' }
