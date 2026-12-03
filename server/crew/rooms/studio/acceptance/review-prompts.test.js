@@ -4,6 +4,7 @@ import { verifierPromptOf } from './review-prompts.js'
 
 const room = {
   id: 'room-1',
+  roomType: 'studio',
   goal: '把导出按钮做出来',
   plan: { done: ['导出按钮能用'] },
   stages: [{ title: '实现', kind: 'deliverable', state: 'active', deliverable: '导出按钮能用' }],

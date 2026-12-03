@@ -1,6 +1,7 @@
 // Surface 端口：成员用哪种身体接收和结束工作。基座是第一种实现，
 // 以后可以是本机、云、浏览器、手机或机器人；角色和业务决定不变。
-export const SURFACE_METHODS = Object.freeze(['send', 'cancel', 'hold', 'state', 'capabilities'])
+// 只列生产真正调用的方法；state/capabilities 这类诊断能力不占必选契约。
+export const SURFACE_METHODS = Object.freeze(['send', 'cancel', 'hold'])
 
 export const assertSurfacePort = (surface, label = 'surface') => {
   if (surface === null || typeof surface !== 'object') throw new Error(`${label} 必须是一个对象`)

@@ -1,4 +1,4 @@
-import { buildMemberHandoff } from '../delivery/member-handoff.js'
+import { historyForTurnOf } from '../../../history-contract.js'
 import { readAcceptanceSuite } from './suite.js'
 import { runSuiteChecks } from './suite-run.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
@@ -54,7 +54,11 @@ export const startInitialStage = async ({
         before: room.workRound?.startedAt ?? Date.now(),
       })
       : { text: '', messageIds: [] }
-    const context = buildMemberHandoff({ room, messages: store.readMessages(room.id), memberId: targetMemberId })
+    const context = historyForTurnOf({
+      room,
+      messages: store.readMessages(room.id),
+      memberId: targetMemberId,
+    }).brief
     const sent = await live.sendToMember(
       room.id,
       targetMemberId,

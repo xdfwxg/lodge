@@ -4,7 +4,6 @@ import { environmentLinesOf } from '../task-environment.js'
 export const createEchoSurface = ({ kind = 'echo' } = {}) => {
   const deliveries = []
   const operations = []
-  const held = new Set()
 
   return {
     kind,
@@ -27,21 +26,7 @@ export const createEchoSurface = ({ kind = 'echo' } = {}) => {
 
     async hold({ roomId, memberId, held: next }) {
       operations.push({ op: 'hold', roomId, memberId, held: next })
-      if (next) held.add(memberId)
-      else held.delete(memberId)
       return { ok: true, echo: true, memberId, held: next }
     },
-
-    state({ roomId, memberId }) {
-      return { kind, roomId, memberId, held: held.has(memberId) }
-    },
-
-    capabilities: () => ({
-      kind,
-      send: true,
-      cancel: true,
-      hold: true,
-      stream: false,
-    }),
   }
 }

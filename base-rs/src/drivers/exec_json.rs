@@ -558,20 +558,24 @@ fn tools_args(profile: &Profile, ctx: &DriverContext) -> Vec<String> {
 }
 
 /// 图片原生附件：只给声明了旗标的引擎；路径标签仍由产品写在提示词里，
-/// 模型既能看图，也能用文件工具打开原图。
-fn image_args(profile: &Profile, ctx: &DriverContext) -> Vec<String> {
-    if profile.image_flag.is_empty() {
+/// 模型既能看图，也能用文件工具打开原图。没有旗标就不伪造 image block。
+fn image_args_for(flag: &str, inputs: &[crate::inputs::InputFile]) -> Vec<String> {
+    if flag.is_empty() {
         return Vec::new();
     }
     let mut args = Vec::new();
-    for file in &ctx.inputs {
+    for file in inputs {
         if !file.mime.starts_with("image/") {
             continue;
         }
-        args.push(profile.image_flag.to_string());
+        args.push(flag.to_string());
         args.push(file.path.display().to_string());
     }
     args
+}
+
+fn image_args(profile: &Profile, ctx: &DriverContext) -> Vec<String> {
+    image_args_for(profile.image_flag, &ctx.inputs)
 }
 
 fn mcp_args(ctx: &DriverContext, profile: &Profile, sandbox: &crate::sandbox::TurnSandbox) -> Vec<String> {
@@ -1367,6 +1371,30 @@ mod tests {
         });
         assert_eq!(tool_item_of(&shell).map(|tool| tool.name), Some("bash".to_string()));
         assert!(tool_item_of(&serde_json::json!({ "id": "x", "type": "agent_message", "text": "hi" })).is_none());
+    }
+
+    #[test]
+    fn native_images_are_only_passed_when_the_profile_declares_a_channel() {
+        let image = crate::inputs::InputFile {
+            group: "g1".into(),
+            name: "a.png".into(),
+            mime: "image/png".into(),
+            path: std::path::PathBuf::from("/inputs/a.png"),
+            sha256: "hash-a".into(),
+            bytes: 1,
+        };
+        assert!(image_args_for("", std::slice::from_ref(&image)).is_empty());
+        assert_eq!(
+            image_args_for("-i", std::slice::from_ref(&image)),
+            vec!["-i".to_string(), "/inputs/a.png".to_string()]
+        );
+        let text = crate::inputs::InputFile {
+            name: "a.txt".into(),
+            mime: "text/plain".into(),
+            path: std::path::PathBuf::from("/inputs/a.txt"),
+            ..image
+        };
+        assert!(image_args_for("-i", &[text]).is_empty());
     }
 
     #[test]

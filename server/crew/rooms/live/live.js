@@ -15,7 +15,8 @@ import { chatPartyOfRef, leadMemberOf } from '../../room-members.js'
 import { heartbeatOwnerOf, turnStartedAtOf } from './liveness.js'
 import { createSurfaces } from '../../surface-delivery.js'
 import { resetWriteGuard } from '../../workspace/guard.js'
-import { roomModeOfRoom, sessionScopeOf } from '../kinds.js'
+import { roomModeOfRoom } from '../kinds.js'
+import { sessionContractOf } from '../session-scope.js'
 import { resolveRoomType } from '../kinds.js'
 import { supportsRuntime } from '../../runtime-port.js'
 import { createChatRuntime } from '../chat/runtime.js'
@@ -608,7 +609,7 @@ export const createLiveRooms = ({
     if (entry.baseRoom?.working === true) defer(1500, '成员还在跑')
     if (room.chatRoom === undefined) defer(2000, '房间聊天室还没准备好')
     try {
-      const sessionScope = sessionScopeOf(room)
+      const sessionScope = sessionContractOf(room).scope
       const inputGroups = Array.isArray(pending.inputGroups) ? pending.inputGroups : inputGroupsOf(room)
       await engine.sendTurn({
         roomId: room.chatRoom.id,

@@ -17,6 +17,7 @@ const chatRoom = {
 
 const studioRoom = {
   id: 'room-studio',
+  roomType: 'studio',
   name: '发布',
   goal: '把发布检查做出来',
   plan: { done: ['有发布检查清单'] },

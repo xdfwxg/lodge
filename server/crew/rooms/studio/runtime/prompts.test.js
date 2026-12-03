@@ -4,6 +4,7 @@ import { studioWorkerPrompt } from './prompts.js'
 
 const room = {
   id: 'room-1',
+  roomType: 'studio',
   goal: '把导出做出来',
   plan: {
     contract: {

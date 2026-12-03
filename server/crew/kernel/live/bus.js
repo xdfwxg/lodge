@@ -4,7 +4,7 @@ import { matchEcho, memberForRef } from './projection.js'
 import { leadMemberOf, memberOf } from '../../room-members.js'
 import { pauseForMemberFailure } from './sync.js'
 import { ROOM_CHAT_BULLETIN, roomChatName } from '../../room-chat.js'
-import { roomModeOfRoom, roomPresentationOfRoom, sessionScopeOf } from '../../rooms/kinds.js'
+import { roomModeOfRoom, roomPresentationOfRoom, sessionContractOf } from '../../rooms/kinds.js'
 import { supportsRuntime } from '../../runtime-port.js'
 import { toBaseMentions, toDisplayMentions, toDisplayText, toIdMentions, unknownMentionsOf } from '../../members/labels.js'
 import { systemNotice } from '../../notices.js'
@@ -521,7 +521,7 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
     }
     const sendId = randomUUID()
     // 同一轮讨论里续上成员自己的会话；换一轮就重新开始。
-    const sessionScope = sessionScopeOf(room)
+    const sessionScope = sessionContractOf(room).scope
     // 输入组跟着房间走：新消息可以显式给，旧讨论里的图片沿用房间已物化的组。
     const inputGroups = Array.isArray(inputs?.groups) ? inputs.groups : inputGroupsOf(room)
     let sent

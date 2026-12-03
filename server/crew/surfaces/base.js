@@ -28,26 +28,6 @@ export const createBaseSurface = ({ engine }) => {
       await engine.setRoomHold(chatId, memberRef, held)
       return { ok: true, memberId, held }
     },
-
-    state({ room, memberId }) {
-      const member = memberOf(room, memberId)
-      return {
-        kind: 'base',
-        memberId,
-        memberRef: member?.body?.ref ?? null,
-        sessionRef: member?.body?.sessionRef ?? null,
-        roomId: chatIdOf(room),
-        held: (room?.heldMembers ?? []).includes(memberId),
-      }
-    },
-
-    capabilities: () => ({
-      kind: 'base',
-      send: true,
-      cancel: true,
-      hold: true,
-      stream: true,
-    }),
   }
   return surface
 }

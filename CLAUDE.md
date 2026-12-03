@@ -9,7 +9,7 @@
 - UI 端到端：`npm run test:ui`
 - 构建：`npm run build`
 - 真实评测：`npm run eval:rooms`（需要 Lodge 8787 和基座 8799）
-- 完成前验证：`npm run check:done`（单测、UI 端到端、构建和门禁）。拦截项只有 `test`、`check:base`、`check:sandbox`（出过事的、不可逆的）；其余步骤照跑、照报告，失败只提示不拦截。发版或开 PR 前用 `npm run check:done --strict` 全拦。提交钩子默认不启用；需要时 `npm run setup:hooks` 接上暂存区门禁（`check:done --staged`），`git config --unset core.hooksPath` 关掉。默认输出每步一行，失败才打印该步尾部，`--verbose` 打全量。
+- 完成前验证：发版、开 PR 或用户明确要求时跑 `npm run check:done`（单测、UI 端到端、构建和门禁）。增量改动只跑改动文件对应的定向测试（`node --test <file>`）和必要的单项门禁，不自动跑全量。拦截项只有 `test`、`check:base`、`check:sandbox`（出过事的、不可逆的）；其余步骤照跑、照报告，失败只提示不拦截。发版或开 PR 前用 `npm run check:done --strict` 全拦。提交钩子默认不启用；需要时 `npm run setup:hooks` 接上暂存区门禁（`check:done --staged`），`git config --unset core.hooksPath` 关掉。默认输出每步一行，失败才打印该步尾部，`--verbose` 打全量。
 - 门禁：`npm run check:unused`（knip）、`npm run check:deps`（dependency-cruiser）、`npm run check:docs`、`npm run check:acceptance`、`npm run check:regressions`
 
 ## 数据与运行

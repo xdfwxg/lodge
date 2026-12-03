@@ -93,9 +93,7 @@ test('a member with an unknown surface fails closed', async () => {
 test('the surface port carries hold and cancel as room operations', async () => {
   const ctx = setup()
   const surface = ctx.surfaces.of(room(), 'worker')
-  assert.equal(surface.capabilities().hold, true)
   await surface.hold({ roomId: 'chat-1', memberId: 'worker', held: true })
-  assert.equal(surface.state({ roomId: 'chat-1', memberId: 'worker' }).held, true)
   await surface.cancel({ roomId: 'chat-1', queueId: 'queue-1' })
   assert.deepEqual(ctx.echo.operations.map(item => item.op), ['hold', 'cancel'])
 })

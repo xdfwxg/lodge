@@ -1,17 +1,15 @@
 import { chatTransitionEvent, transitionChat } from './state.js'
 import { memberDisplayName } from '../../members/labels.js'
 import { memberOf } from '../../room-members.js'
-import { recentAndOlder } from '../../prompt-context.js'
 import { chatTurnLimitFor, turnLimitOf as chatTurnLimitOf } from '../../room-types/chat.js'
 import { parseHandoffBriefFromText } from '../../../../shared/handoff-brief.js'
 import { exchangesSinceRoom, hostIntentPrompt, parseHostIntent } from './host-intent.js'
 import { castPrompt, fallbackCast, openingOf, parseCast } from './cast.js'
-import { chatBriefOf } from './brief.js'
+import { historyForTurnOf } from '../../history-contract.js'
 import { linkedRoomBriefs } from './linked.js'
 import { chiefBriefsFor } from './chief.js'
 import { conclusionReviewPrompt, digestText, hostPrompt, speakerPrompt, stripRoundLead, wantsStructuredSummary } from './prompts.js'
 import { systemNotice } from '../../notices.js'
-import { humanLabelOf } from '../../human-name.js'
 import { CHAT_PHASE, ROOM_STATE } from '../../../../shared/states.js'
 import { createTurnSignals } from './signals.js'
 
@@ -73,12 +71,7 @@ const chatCountsForRound = (messages, round, speakers) => {
 
 const discussionLines = (store, roomId) => {
   const room = store.readRoom(roomId)
-  const messages = store.readMessages(roomId)
-    .filter(message => message.kind === 'chat' || message.kind === 'chat_rework')
-  const nameOf = message => message.authorId === 'you'
-    ? humanLabelOf('你')
-    : message.authorId === 'system' ? '房间' : memberDisplayName(room, message.authorId)
-  return recentAndOlder(messages, { nameOf })
+  return historyForTurnOf({ room, messages: store.readMessages(roomId) }).recent
 }
 
 export const createChatScheduler = ({
@@ -256,7 +249,7 @@ export const createChatScheduler = ({
     const seeded = resume ? chatCountsForRound(store.readMessages(roomId), round, speakers) : null
     if (seeded !== null) for (const [memberId, count] of seeded.counts) counts.set(memberId, count)
     // 上一轮的结论是这一轮共同知道的东西；刚开场还没有上一位。
-    const brief = chatBriefOf(store.readMessages(roomId), { round })
+    const brief = historyForTurnOf({ room, messages: store.readMessages(roomId) }).brief
     let previous = seeded !== null && typeof seeded.last === 'string' && seeded.last !== ''
       ? { name: memberDisplayName(room, seeded.last), text: seeded.lastText }
       : null

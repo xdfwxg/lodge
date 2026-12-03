@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { hostAddress, memberAddress, memberDisplayName, toBaseMentions } from './labels.js'
 import { memberOf } from '../room-members.js'
 import { humanNameOf } from '../human-name.js'
-import { sessionScopeOf } from '../rooms/kinds.js'
+import { sessionContractOf } from '../rooms/session-scope.js'
 import { inputGroupsOf } from '../inputs.js'
 import { environmentLinesOf, taskEnvironmentOf } from '../task-environment.js'
 
@@ -48,7 +48,7 @@ export const deliverToBase = ({
 }) => {
   const current = store.readRoom(roomId) ?? room
   // 会话范围跟着这一次活走：同轮返工接着上一回合，换轮/重开就重新开始。
-  const sessionScope = sessionScopeOf(current)
+  const sessionScope = sessionContractOf(current).scope
   // 输入组跟着房间/轮次走：调用方可以显式给，也可以沿用当前房间的输入。
   const inputGroups = Array.isArray(inputs?.groups) ? inputs.groups : inputGroupsOf(current)
   const taskEnvironment = environment ?? taskEnvironmentOf({ room: current, memberId, inputs })

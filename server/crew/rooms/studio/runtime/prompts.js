@@ -1,7 +1,7 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { proofSpecOf } from '../../../../../shared/proof.js'
 import { stageGuidance } from '../../../prompt-modes.js'
-import { buildMemberHandoff } from '../delivery/member-handoff.js'
+import { historyForTurnOf } from '../../../history-contract.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { humanLabelOf } from '../../../human-name.js'
 
@@ -113,7 +113,7 @@ export const studioWorkerPrompt = ({
         ? `你的工作包：${workPackage.map(item => `${item.title}（${(item.files ?? []).join('、') || '未指定文件'}；clauseIds：${(item.clauseIds ?? []).join('、') || '未指定'}）`).join('；')}。按顺序做完，只改这些文件；包外还要动的，先调用 lodge_gate_request_scope 申请，不要直接改。`
         : `你的工作包：${workPackage.title}；只改 ${(workPackage.files ?? []).join('、') || '这一步需要的文件'}；负责的 clauseIds：${(workPackage.clauseIds ?? []).join('、') || '未指定'}。包外还要动的，先调用 lodge_gate_request_scope 申请，不要直接改。`,
     ...stageGuidance({ readOnly }),
-    buildMemberHandoff({ room, messages, memberId }),
+    historyForTurnOf({ room, messages, memberId }).brief,
     workspace.parallel === true
       ? workspace.isolation === 'worktree'
         ? '你在自己的 worktree 里与其他执行官并行工作；只改自己的 worktree，系统会把候选分支合并到房间分支。'
