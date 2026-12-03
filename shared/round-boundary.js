@@ -2,14 +2,12 @@
 // 只归一化事实，不做决定；要不要开工由工作室的规划阶段判，界面只把同一份事实画出来。
 import { networkModeOf, roomPolicyOf } from './room-policy.js'
 import { normalizeSites, roomSitesOf } from './egress-scope.js'
-import { PROOF_DIR, PROOF_FILE } from './proof.js'
 
 const list = value => (Array.isArray(value) ? value : [])
 const clean = value => (typeof value === 'string' ? value.trim() : '')
 
 // 每一步能写哪些文件：包的并集；包只给目录也按目录算。
-// 有工作包的一步还随交付写证明清单（根证明与分片），它不属于任何一个包，但确实可写。
-// 没有包的步骤（对齐、决策）不写文件，也不列证明。
+// 没有包的步骤（对齐、决策）不写文件。
 export const boundaryStepsOf = plan => list(plan?.stages).map((stage, index) => {
   const files = list(stage?.packages)
     .flatMap(pkg => list(pkg?.files))
@@ -18,7 +16,7 @@ export const boundaryStepsOf = plan => list(plan?.stages).map((stage, index) => 
   return {
     index,
     title: clean(stage?.title),
-    files: files.length === 0 ? [] : [...new Set([...files, PROOF_FILE, PROOF_DIR])],
+    files: [...new Set(files)],
   }
 })
 

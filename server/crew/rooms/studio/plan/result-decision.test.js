@@ -52,7 +52,7 @@ test('a failed proof is handed back with the command, exit code and output tail'
 test('a missing proof only retries when the room has a repository path', () => {
   const missing = proofRun({ status: 'missing', entries: [], steps: [], entry: '', output: '' })
   assert.equal(retry({ proofRun: missing }).action, 'retry')
-  assert.match(retry({ proofRun: missing }).note, /没有 lodge-proof\.json/)
+  assert.match(retry({ proofRun: missing }).note, /submit_work 里没有可重跑的 proof/)
   assert.deepEqual(retry({ proofRun: missing, room: room({ repoPath: '' }) }), { action: 'skip' })
 })
 

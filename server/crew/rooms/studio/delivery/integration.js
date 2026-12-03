@@ -8,7 +8,7 @@ import { BLOCKED_REASON, STAGE_STATE } from '../../../../../shared/states.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
 import { closeAssignment } from '../../../assignments.js'
 import { dispatchOf } from '../../../assignment-projections.js'
-import { runProof } from './proof-runner.js'
+import { runProofs } from './proof-runner.js'
 import {
   decideAcceptHead,
   decideConflictOutcome,
@@ -59,6 +59,19 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
   // alreadyReviewed：这一次的结果是不是已经由回合采集送去复核了。
   // 由调用方明说，不拿“剩一位执行官”当代理——并行阶段有一位失败时也只剩一位，
   // 而回合采集在并行路径上从不送审，代理会把复核吞掉（2026-11-28 真房停在这一步）。
+  // 并行执行官各自在 submit_work 里交了证明；合并后在交付副本上逐条跑。
+  const proofSubmissionsOf = ({ stageIndex, workers }) => {
+    const messages = store.readMessages(roomId)
+    return (Array.isArray(workers) ? workers : [])
+      .map(worker => [...messages].reverse().find(message => (
+        message.kind === 'evidence' &&
+        message.authorId === worker &&
+        (message.meta?.stage ?? 0) === stageIndex &&
+        message.meta?.proofSubmission !== undefined
+      ))?.meta.proofSubmission)
+      .filter(proof => proof !== undefined)
+  }
+
   const acceptHead = async ({ room, stageIndex, head, workers, base, merged = [], turnId = '', alreadyReviewed = false }) => {
     const integration = room.repoPath
     const stage = room.stages?.[stageIndex]
@@ -92,8 +105,11 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
       range = await workspaceOf(room).rangeChanges({ path: integration, base })
     } catch {}
     const names = workers.map(worker => memberDisplayName(room, worker)).join('、')
-    // 证明只回答“能不能重跑”：根证明和每个包的分片各自跑一遍，平台不合成入口。
-    const proof = await runProof({ room, ref: head })
+    // 证明只回答“能不能重跑”：每条提交的 proof 在合并后的交付副本上跑一遍。
+    const proofs = proofSubmissionsOf({ stageIndex, workers })
+    const proof = proofs.length === 0
+      ? { status: 'missing', at: new Date().toISOString(), entry: '' }
+      : await runProofs({ room, ref: head, proofs })
     store.appendMessage(roomId, {
       kind: 'evidence',
       authorId: 'system',

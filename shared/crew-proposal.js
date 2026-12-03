@@ -112,11 +112,11 @@ export const normalizeCrewProposal = input => {
       if (absolute.length > 0) {
         return { error: `第 ${index + 1} 步第 ${packageIndex + 1} 个工作包写了绝对路径：${absolute.join('、')}。文件要写仓库根相对路径——执行官在自己的工作副本里没有规划师那条路径。` }
       }
-      // 证明清单是交付的一部分，不是工作包：它由执行官随交付一起写（并行时每包一份分片）。
+      // 证明不是工作区文件：它由执行官在 submit_work 的 proof 字段交回。
       // 写进包会让规划师把“证明”当成一件产出，拆出一个只交证明的执行官，契约要求反而没人写。
       const claimedProof = pkg.files.filter(isProofPath)
       if (claimedProof.length > 0) {
-        return { error: `第 ${index + 1} 步第 ${packageIndex + 1} 个工作包把证明清单写成了包里的文件：${claimedProof.join('、')}。证明清单不用规划：执行官交回时会随交付写 lodge-proof.json（并行阶段每个包写自己那份 lodge-proof/<n>.json），平台在交付副本里跑它；把证明从工作包里去掉，也不用为它单开一步。` }
+        return { error: `第 ${index + 1} 步第 ${packageIndex + 1} 个工作包把证明写成了包里的文件：${claimedProof.join('、')}。证明不用规划：执行官交回时在 submit_work 的 proof 字段提交，平台在干净副本里跑；把证明从工作包里去掉，也不用为它单开一步。` }
       }
       if (pkg.clauseIds.length === 0) {
         return { error: `第 ${index + 1} 步第 ${packageIndex + 1} 个工作包没有 clauseIds：每条契约要求都要落到一个包` }

@@ -115,7 +115,6 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         stage,
         workPackage: target?.workPackage ?? null,
         stageIndex: index,
-        proofFile: target?.proofFile,
       })
       taskPackages.set(worker, task)
       return task
@@ -141,7 +140,6 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       memberId: worker,
       stage,
       workPackage: targetsByMember.get(worker).workPackage,
-      proofFile: targetsByMember.get(worker).proofFile,
       task: taskFor(worker),
       index,
       rework,
@@ -208,8 +206,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         room,
         stageIndex: index,
         claim,
-        proofFile: targetsByMember.get(worker).proofFile,
-        task,
+          task,
       })) {
         store.appendEvent(roomId, 'dispatch.context_unwritten', {
           stage: index,

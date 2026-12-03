@@ -55,7 +55,6 @@ test('the base task package carries goal, inputs, acceptance and evidence from t
     memberId: 'worker',
     messages: [{ id: 'm1', seq: 3, kind: 'chat', authorId: 'you', text: '开始' }],
     workPackage: { title: '导出', files: ['src/export.js'], clauseIds: ['c1'] },
-    proofFile: 'lodge-proof/2.json',
   })
 
   assert.deepEqual(pkg.identity, {
@@ -95,7 +94,7 @@ test('the base task package carries goal, inputs, acceptance and evidence from t
   assert.equal(pkg.history.scope, 'studio:round-1:0')
   assert.equal(pkg.history.transcript.path, '/tmp/task-package-room/.crew/rooms/room-1/transcript.jsonl')
   assert.match(pkg.history.brief, /房间目标：把导出做出来/)
-  assert.equal(pkg.evidence.proof.file, 'lodge-proof/2.json')
+  assert.equal(pkg.evidence.proof.kind, 'command')
   assert.match(pkg.evidence.proof.note, /只能读交付仓库里的文件/)
   assert.equal(JSON.stringify(room), before, 'task package 不能改房间')
 })
@@ -124,5 +123,5 @@ test('a package without a contract still carries stage, inputs and proof', () =>
   assert.equal(pkg.contract, null)
   assert.deepEqual(pkg.acceptance, [])
   assert.equal(pkg.stage.title, '实现导出')
-  assert.equal(pkg.evidence.proof.file, 'lodge-proof.json')
+  assert.equal(pkg.evidence.proof.kind, 'command')
 })

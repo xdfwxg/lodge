@@ -29,17 +29,16 @@ test('a stage without workers starts nothing', () => {
   assert.deepEqual(call({ workers: [] }), { action: 'no-workers' })
 })
 
-test('pipeline dispatches one worker and keeps its note and root proof file', () => {
+test('pipeline dispatches one worker and keeps its note', () => {
   const decision = call({ stage: stage({ assignees: ['w1', 'w2'] }) })
   assert.equal(decision.action, 'start')
   assert.deepEqual(decision.assignees, ['w1'])
   assert.equal(decision.parallel, false)
   assert.equal(decision.targets[0].memberId, 'w1')
-  assert.equal(decision.targets[0].proofFile, 'lodge-proof.json')
   assert.match(decision.note, /流水线一次只派一个执行官/)
 })
 
-test('parallel packages map one worker per package and one proof file each', () => {
+test('parallel packages map one worker per package', () => {
   const packages = [
     { files: ['a.js'], clauseIds: ['c1'] },
     { files: ['b.js'], clauseIds: ['c2'] },
@@ -54,7 +53,6 @@ test('parallel packages map one worker per package and one proof file each', () 
   assert.equal(decision.parallel, true)
   assert.deepEqual(decision.targets.map(item => item.workPackage.files), [['a.js'], ['b.js']])
   assert.deepEqual(decision.targets.map(item => item.clauseIds), [['c1'], ['c2']])
-  assert.deepEqual(decision.targets.map(item => item.proofFile), ['lodge-proof/1.json', 'lodge-proof/2.json'])
 })
 
 test('a workspace that cannot merge falls back to the first worker', () => {

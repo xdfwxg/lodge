@@ -18,6 +18,9 @@ const proofOf = proof => {
   const entries = listOf(proof?.entries)
   return {
     status,
+    explicit: proof !== null && proof !== undefined,
+    kind: typeof proof?.kind === 'string' ? proof.kind : '',
+    summary: typeof proof?.summary === 'string' ? proof.summary : '',
     weak: proof?.weak === true,
     error: typeof proof?.error === 'string' ? proof.error : '',
     // 验收员要亲手重跑的入口：只有 verified 的证明才有。
@@ -65,19 +68,21 @@ export const deliveryBlockersOf = ({ facts, requireProof = false, acceptanceBoun
     })
   }
   const { proof } = facts
-  if (proof.status === 'failed') {
+  if (proof.status === 'failed' || proof.status === 'invalid') {
     blockers.push({
-      code: 'proof-failed',
+      code: proof.status === 'invalid' ? 'proof-invalid' : 'proof-failed',
       reason: 'conflict',
       text: proof.error === '' ? '交付证明没跑绿。' : `交付证明没跑绿：${proof.error}`,
     })
-  } else if (proof.status !== 'verified' && (requireProof || proof.status !== 'unknown')) {
+  } else if ((proof.status === 'missing' && (requireProof || proof.explicit === true)) ||
+    (proof.status === 'unknown' && requireProof)) {
     blockers.push({
       code: 'proof-missing',
       reason: 'conflict',
       text: '交付里没有能重跑的检查，不能确认；先让执行官补上。',
     })
   }
+  // unsupported 是“平台不执行这种证据”，不是“没交”；交给验收员或人判断。
   // 证明在改动前也绿 = 没有绑定这次改动；只有 verified 的证明才谈得上“证明这一步”。
   // 但平台自己跑的契约检查已经在改动前红、交付上绿，那它就是这次改动的绑定证据：
   // 弱 proof 不再单独挡签收，规则的真相只留一份（contract check）。

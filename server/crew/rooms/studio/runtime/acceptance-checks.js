@@ -101,7 +101,8 @@ export const runAcceptance = async ({ checks = [], room, ref = null, baseRef = n
   if (checks.length === 0) return []
   const workspace = workspaceOf(room)
   // git 用源仓库 + ref 取候选；普通目录没有 ref，直接看交给验收员的这一份工作副本。
-  const source = workspace.capabilities?.().vcs === 'git'
+  const supportsBaseRef = workspace.capabilities?.().vcs === 'git'
+  const source = supportsBaseRef
     ? (typeof room?.sourceRepo === 'string' && room.sourceRepo !== '' ? room.sourceRepo : room?.repoPath)
     : (typeof room?.repoPath === 'string' && room.repoPath !== '' ? room.repoPath : room?.sourceRepo)
   if (typeof source !== 'string' || source === '' || typeof workspace.isolatedCopy !== 'function') {
@@ -116,7 +117,8 @@ export const runAcceptance = async ({ checks = [], room, ref = null, baseRef = n
     // 契约里的期望不执行：它由规划师写、由验收员对照实际输出判。
     // 可执行命令只有一个作者——执行官；平台只跑执行官交回的检查。
     let baseline = checks.map(() => ({ status: 'unknown', exit: null, output: '' }))
-    if (behavior !== 'preserve' && typeof baseRef === 'string' && baseRef !== '') {
+    // 普通目录没有可取的改动前版本；把当前副本当 baseline 会把所有检查误判成 vacuous。
+    if (supportsBaseRef && behavior !== 'preserve' && typeof baseRef === 'string' && baseRef !== '') {
       try {
         // 缺陷一：把交付退回改动前，等于“这次改动没发生”。
         base = workspace.isolatedCopy({ source, ref: baseRef })

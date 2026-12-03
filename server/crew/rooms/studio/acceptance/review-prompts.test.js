@@ -37,7 +37,7 @@ test('a large diff keeps its beginning and tells the verifier to read the rest b
   assert.match(prompt, /还有 1 个文件没有列出/)
   assert.match(prompt, /需要你在 coverage 里逐条给结论/)
   assert.match(prompt, /通过之前必须亲手验过/)
-  assert.match(prompt, /平台执行了交付自带的证明/)
+  assert.match(prompt, /平台执行了执行官交回的证明/)
   assert.match(prompt, /入口：npm test/)
   assert.match(prompt, /状态：跑红 · 退出码 1/)
   assert.match(prompt, /1 failing/)
@@ -187,7 +187,7 @@ test('a long proof entry reaches the verifier whole, not cut into a broken comma
     messages: [],
   })
   assert.ok(prompt.includes(entry))
-  assert.match(prompt, /以你复核副本里的 lodge-proof\.json 或 lodge-proof\/<n>\.json 为准/)
+  assert.match(prompt, /submit_work 里交回的命令，平台在复核副本里重跑/)
 })
 
 
@@ -204,4 +204,20 @@ test('the verifier derives cases from the goal and treats delivered tests as the
   })
   assert.match(prompt, /全绿不能当通过理由/)
   assert.match(prompt, /目标说“去掉 X”/)
+})
+
+test('an unsupported proof is handed to the verifier instead of being treated as a command', () => {
+  const prompt = verifierPromptOf({
+    room,
+    stage: room.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence: { id: 'e1' },
+    meta: { proof: { status: 'unsupported', kind: 'visual', summary: '截图在附件里' } },
+    messages: [],
+  })
+  assert.match(prompt, /平台不执行/)
+  assert.match(prompt, /交给你或人判断/)
 })

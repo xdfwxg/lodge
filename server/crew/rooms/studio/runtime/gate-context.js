@@ -28,10 +28,10 @@ const contractForGate = contract => {
 }
 
 // acceptance 传进来时（复核那一刻的检查结果），才带“平台判不了、要验收员亲手看”的标记。
-export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null, proofFile = null, task = null, review = false }) => {
+export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null, task = null, review = false }) => {
   const results = Array.isArray(acceptance) ? acceptance : []
   const byId = new Map(results.map(item => [item.id, item]))
-  const pkg = task ?? taskPackageOf({ room, stageIndex, proofFile: proofFile ?? undefined })
+  const pkg = task ?? taskPackageOf({ room, stageIndex })
   const contract = contractForGate(pkg.contract)
   return {
     stage: stageIndex,
@@ -43,7 +43,7 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
         ...(typeof claim.dispatchId === 'string' && claim.dispatchId !== '' ? { dispatchId: claim.dispatchId } : {}),
       },
     }),
-    ...(typeof proofFile === 'string' && proofFile !== '' ? { proof: pkg.evidence.proof } : {}),
+    ...(review === true ? {} : { proof: pkg.evidence.proof }),
     ...(review === true || contract === null ? {} : { contract }),
     requirements: pkg.acceptance.map(outcome => {
       const examples = examplesOf(outcome)
@@ -58,14 +58,14 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
 }
 
 // 写不进去不拦派发/复核：返回 false 由调用方记一笔，别静默。
-export const writeGateContext = ({ path, room, stageIndex, acceptance = [], claim = null, proofFile = null, task = null, review = false }) => {
+export const writeGateContext = ({ path, room, stageIndex, acceptance = [], claim = null, task = null, review = false }) => {
   if (typeof path !== 'string' || path === '') return false
   try {
     const dir = join(path, '.crew')
     mkdirSync(dir, { recursive: true })
     // 新的派发就是新的一拍：旧的认领不能沿用到下一次。
     rmSync(join(dir, 'claim.json'), { force: true })
-    writeFileSync(join(dir, 'gate-context.json'), JSON.stringify(gateContextOf({ room, stageIndex, acceptance, claim, proofFile, task, review })))
+    writeFileSync(join(dir, 'gate-context.json'), JSON.stringify(gateContextOf({ room, stageIndex, acceptance, claim, task, review })))
     return true
   } catch {
     return false

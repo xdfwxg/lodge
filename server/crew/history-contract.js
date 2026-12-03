@@ -1,9 +1,8 @@
 // 历史合同：这一回合引擎拿到哪段会话、哪些房间事实、完整日志在哪里。
 // 会话范围只由 sessionScopeOf 定义；投影只由房间事实生成，不另存一份历史。
 import { join } from 'node:path'
-import { sessionContractOf } from './rooms/session-scope.js'
-import { buildMemberHandoff } from './rooms/studio/delivery/member-handoff.js'
-import { chatBriefOf } from './rooms/chat/brief.js'
+import { buildMemberHandoff, sessionContractOf } from './rooms/studio/facade.js'
+import { chatBriefOf } from './rooms/chat/facade.js'
 import { memberDisplayName } from './members/labels.js'
 import { humanLabelOf } from './human-name.js'
 import { recentAndOlder } from './prompt-context.js'

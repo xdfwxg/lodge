@@ -38,7 +38,7 @@ export const proofRejectionOf = pending => {
   const advice = detail === ''
     ? ''
     : `\n${sanitizeUntrusted(detail, 800)}\n证明的辅助文件必须随交付走（例如 tools/），不要用 .lodge/、临时目录或工作区外的路径。`
-  return `交付自带的证明在验收员的复核副本里没有跑绿，这一轮仍未通过；先让执行官补 lodge-proof.json。${advice}`
+  return `交付自带的证明在验收员的复核副本里没有跑绿，这一轮仍未通过；先让执行官在 submit_work 的 proof 字段补一条能重跑的证明。${advice}`
 }
 
 // 一位验收员的一回合收口：认出判定（工具或文本），过完 review/checks/ 里的规则，再把这一票落进房间。

@@ -149,3 +149,9 @@ test('a rejection still blocks unless a human explicitly releases the step', () 
   assert.equal(plain.ok, true)
   assert.equal(plain.released, false)
 })
+
+test('an unsupported proof is not missing; it goes to the verifier or human', () => {
+  const facts = deliveryFactsOf({ evidence: evidence({ proof: { status: 'unsupported', kind: 'visual' } }) })
+  assert.equal(facts.proof.status, 'unsupported')
+  assert.deepEqual(deliveryBlockersOf({ facts, requireProof: true }), [])
+})

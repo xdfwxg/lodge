@@ -33,7 +33,6 @@ const providerFor = (source, { vcs = 'git', manifest = null, headThrows = false,
 const setup = (proof, options = {}) => {
   const source = mkdtempSync(join(tmpdir(), 'lodge-result-repo-'))
   writeFileSync(join(source, 'ok.mjs'), 'process.exit(0)\n')
-  if (proof !== null) writeFileSync(join(source, 'lodge-proof.json'), JSON.stringify(proof))
   const provider = providerFor(source, options)
   const room = {
     id: 'room-1',
@@ -63,15 +62,24 @@ const setup = (proof, options = {}) => {
       return change === null ? null : room
     },
   }
-  const marker = createResultMarker({
+  const baseMarker = createResultMarker({
     store,
     roomId: room.id,
     review: options.review ?? { request: async () => ({ requested: true }) },
     markProgress: () => {},
-    // 和组合根一样走文件端口：证明正文从工作副本里读，不直接碰 node:fs。
     filePort: { read: path => readFileSync(path) },
     retryStage: options.retryStage ?? null,
   })
+  const proofSubmission = proof === null || proof === undefined ? null : { kind: 'command', ...proof }
+  const marker = {
+    ...baseMarker,
+    markResultReady: (roomValue, stageIndex, turnId, worked, resultText = '', memberId = '', grant = null, options = {}) => (
+      baseMarker.markResultReady(roomValue, stageIndex, turnId, worked, resultText, memberId, grant, {
+        ...options,
+        submission: proofSubmission === null ? null : { files: [], outcomes: [], proof: proofSubmission },
+      })
+    ),
+  }
   return { room, source, messages, marker }
 }
 
@@ -193,9 +201,8 @@ test('a non-git workspace reports out-of-package changes from the stage manifest
   }
 })
 
-test('a proof helper the executor just added is delivered, not reverted as out of package', async () => {
-  // 真房教训：证明要重跑，证明引用的脚本不在工作包里 → 写边界退回 → 复核缺文件 → 来回三轮。
-  // 规则：这一步新加的文件、且证明正文点名引用的，算这一步的交付；改已有文件仍然越界。
+test('a proof helper outside the package is still a boundary violation', async () => {
+  // 证明辅助脚本必须写进工作包；证明命令提到它，不等于它可以绕过写边界。
   const reverted = []
   const ctx = setup({
     entry: 'sh tools/prove.sh',
@@ -213,10 +220,9 @@ test('a proof helper the executor just added is delivered, not reverted as out o
   })
   try {
     await ctx.marker.markResultReady(ctx.room, 0, 't-proof-helper', true, 'done', 'executor')
-    assert.deepEqual(reverted, ['src/other.js'], '只退回没被证明引用的已有文件改动')
+    assert.deepEqual(reverted, ['tools/prove.sh', 'src/other.js'])
     const evidence = ctx.messages.find(message => message.kind === 'evidence')
-    assert.deepEqual(evidence.meta.outOfBounds.files, ['src/other.js'])
-    assert.ok(!ctx.messages.some(message => /tools\/prove\.sh/.test(String(message.text ?? ''))), '证明脚本不该被当成越界')
+    assert.deepEqual(evidence.meta.outOfBounds.files, ['tools/prove.sh', 'src/other.js'])
   } finally {
     rmSync(ctx.source, { recursive: true, force: true })
   }
@@ -403,7 +409,7 @@ test('a missing proof goes back to the executor with the requirement, not to rev
   try {
     await ctx.marker.markResultReady(ctx.room, 0, 't-missing', true, 'done', 'executor')
     assert.equal(retries.length, 1)
-    assert.match(retries[0].note, /lodge-proof\.json/)
+    assert.match(retries[0].note, /submit_work.*proof/)
     assert.equal(reviews.length, 0)
     assert.equal(ctx.messages.some(message => message.kind === 'evidence'), false)
   } finally {

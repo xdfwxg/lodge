@@ -304,7 +304,7 @@ test('a clause that names a file proves it only after the stage that writes it',
   assert.equal(placed.error, undefined)
 })
 
-test('the proof manifest is part of the delivery, never a work package', () => {
+test('proof is submitted with the work, never a work package', () => {
   const planWith = packages => ({
     contract: {
       outcomes: [
@@ -321,13 +321,13 @@ test('the proof manifest is part of the delivery, never a work package', () => {
   const onlyProof = normalizeCrewProposal(planWith([
     { title: '证明', files: ['lodge-proof.json'], clauseIds: ['hello'] },
   ]))
-  assert.match(onlyProof.error, /证明清单/)
+  assert.match(onlyProof.error, /证明/)
   assert.match(onlyProof.error, /lodge-proof\.json/)
   const shard = normalizeCrewProposal(planWith([
     { title: 'hello', files: ['hello.txt'], clauseIds: ['hello'] },
     { title: '补证明', files: ['lodge-proof/2.json'], clauseIds: ['hello'] },
   ]))
-  assert.match(shard.error, /证明清单/)
+  assert.match(shard.error, /证明/)
   // 要求里提到交付会带证明清单，并不要求把证明写进包；包只有真正要改的文件就通过。
   const real = normalizeCrewProposal(planWith([
     { title: 'hello', files: ['hello.txt'], clauseIds: ['hello'] },

@@ -2,6 +2,7 @@ import { judgmentFromGate } from './judgment.js'
 import { normalizeAskDecision } from './decision.js'
 import { normalizeCrewProposal } from './crew-proposal.js'
 import { MAX_EXAMPLE_FIELD, clauseIdOf, evidenceExamplesOf, exampleTooLongOf } from './contract.js'
+import { normalizeProof } from './proof.js'
 
 // 房间内置工具只用这一个 MCP 服务；规划和验收拿它提交判定，不拿外部工具。
 export const GATE_SERVER_NAME = 'lodge_gate'
@@ -15,10 +16,6 @@ export const GATE_TOOL_NAMES = Object.freeze({
   ask_decision: 'ask',
   ask_question: 'question',
 })
-
-// 检查命令的长度上限只有这一份：工具 schema、交回时的校验、落库的归一化都用它。
-// 以前 schema 写 1000、这里切 300：工具收下的命令被截断后存进证据，平台拿去跑的是半条命令。
-export const MAX_CHECK_COMMAND = 1000
 
 const REWIND_TOOL = 'rewind_stage'
 const STOP_TOOL = 'stop_round'
@@ -150,25 +147,14 @@ export const workSubmissionOf = calls => {
       .map(item => (typeof item === 'string' ? clauseIdOf(item) : ''))
       .filter(item => item !== '')
       .slice(0, 50))]
-    // 每条要求怎么证明：执行官给一条命令，平台在起点和交付上各跑一次。
-    const seen = new Set()
-    const checks = []
-    for (const item of Array.isArray(input.checks) ? input.checks : []) {
-      const outcomeId = typeof item?.outcomeId === 'string' ? clauseIdOf(item.outcomeId) : ''
-      const command = typeof item?.command === 'string' ? item.command.trim().slice(0, MAX_CHECK_COMMAND) : ''
-      if (outcomeId === '' || command === '') continue
-      const key = `${outcomeId}\n${command}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      checks.push({ outcomeId, command })
-      if (checks.length >= 50) break
-    }
+    // 证明随交回一起提交，不再要求执行官写 proof 文件。
+    const proof = normalizeProof(input.proof)
     const claimId = String(input.claimId ?? '').trim()
     return {
       summary,
       files,
       outcomes,
-      checks,
+      ...(proof === null ? {} : { proof }),
       ...(claimId === '' ? {} : { claimId }),
     }
   }

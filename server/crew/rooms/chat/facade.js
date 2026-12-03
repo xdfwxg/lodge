@@ -2,3 +2,4 @@
 export const chatFacade = {
   runningOf: room => room?.chat?.running === true,
 }
+export { chatBriefOf } from './brief.js'

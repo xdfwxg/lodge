@@ -263,7 +263,7 @@ test('a room without a workspace path never runs workspace commands in the proce
     head: () => { workspaceCalls += 1; return 'head' },
     changes: async () => { workspaceCalls += 1; return { files: [], diff: '', status: '' } },
   })
-  const room = makeRoom({ workspace: { provider: 'test-no-repo-path' }, repoPath: null })
+  const room = makeRoom({ workspace: { provider: 'test-no-repo-path' }, repoPath: null, worktrees: {} })
   const store = fakeStore(room)
   const turns = createLiveTurns({
     store,

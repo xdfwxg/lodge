@@ -9,7 +9,7 @@ import { normalizeAskDecision } from '../../../shared/decision.js'
 import { verdictDecisionOf, verdictInputError } from '../../../shared/judgment.js'
 import { MAX_EXAMPLE_FIELD, clauseIdOf, coverageTextMatches } from '../../../shared/contract.js'
 import { normalizeCrewProposal } from '../../../shared/crew-proposal.js'
-import { MAX_CHECK_COMMAND } from '../../../shared/gate.js'
+import { normalizeProof, proofSupported } from '../../../shared/proof.js'
 import { randomUUID } from 'node:crypto'
 
 // 房间内置的判定工具：只接结构化字段，不碰文件、网络或外部服务。
@@ -199,7 +199,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'submit_work',
-    description: '交回这一步的结果：一句摘要 + 这次改动的文件清单（相对仓库根）+ 你做到的契约要求 id。检查不再单独提交：把要跑的命令写进交付里的 lodge-proof.json，entry 是一条重跑命令，steps 里每条写 run，并用 outcomes 标出它证明的契约要求 id；平台在交付副本里跑它们，并把结果映射到验收。不要交 checks。平台以这次提交为准，不用回复里的文字当结果；没有调用它，这一回合就不算交回。交付物没齐、被卡住时不要调用，直接在回复里说明卡在哪。',
+    description: '交回这一步的结果：一句摘要 + 这次改动的文件清单（相对仓库根）+ 你做到的契约要求 id + 证明。证明放在 proof 字段里：kind 为 "command" 时，entry 写一条能重跑的命令，steps 里每条写 run，并用 outcomes 标出它证明的契约要求 id；平台在干净副本里跑它，并把结果映射到验收。平台当前只执行 command 类型的证明；其他 kind 会原样交给验收员或人判断，不会硬跑。不要把证明写成工作区文件，也不要用 checks。平台以这次提交为准，不用回复里的文字当结果；没有调用它，这一回合就不算交回。交付物没齐、被卡住时不要调用，直接在回复里说明卡在哪。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -215,6 +215,31 @@ export const GATE_TOOLS = Object.freeze([
           maxItems: 50,
           items: { type: 'string', minLength: 1, maxLength: 40 },
           description: '这一步的契约要求 id 里，你这次做到的几条（工作包上写的 clauseIds）。',
+        },
+        proof: {
+          type: 'object',
+          description: '这一步的证明。平台当前执行 command；其他类型交给验收员或人。',
+          properties: {
+            kind: { type: 'string', minLength: 1, maxLength: 40 },
+            entry: { type: 'string', maxLength: 2000, description: 'kind=command 时必须给：一条能重跑的命令。' },
+            steps: {
+              type: 'array',
+              maxItems: 8,
+              items: {
+                type: 'object',
+                properties: {
+                  run: { type: 'string', maxLength: 2000 },
+                  outcomes: { type: 'array', maxItems: 8, items: { type: 'string', maxLength: 40 } },
+                },
+                required: ['run'],
+                additionalProperties: false,
+              },
+            },
+            summary: { type: 'string', maxLength: 1000, description: '非 command 证明可写一句说明。' },
+            note: { type: 'string', maxLength: 1000 },
+          },
+          required: ['kind'],
+          additionalProperties: false,
         },
         claimId: {
           type: 'string',
@@ -253,7 +278,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'submit_plan',
-    description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（每位只写 engine；name 可以留空，默认用引擎的名字；模型由引擎自己决定，不要写）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界。input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判。检查命令由执行官交回时给；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。证明清单是交付的一部分，不是工作包里的文件：lodge-proof.json 由执行官随交付写，不要写进包，也不要为它单开一步。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
+    description: '提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（每位只写 engine；name 可以留空，默认用引擎的名字；模型由引擎自己决定，不要写）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界。input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判。检查命令由执行官在 lodge_gate_submit_work 的 proof 字段交回时给；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。证明不写进工作包，也不是工作区文件；执行官交回时通过 proof 字段提交。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -642,7 +667,11 @@ const callTool = (id, params) => {
     }
     const claimed = Array.isArray(args.outcomes) ? args.outcomes.filter(item => typeof item === 'string' && item.trim() !== '') : []
     if (Array.isArray(args.checks) && args.checks.length > 0) {
-      return toolFailure(id, '不再单独提交 checks：把要跑的命令写进交付里的 lodge-proof.json——entry 是一条重跑命令，steps 里每条写 run，并用 outcomes 标出它证明的契约要求 id。平台会在交付副本里跑它们，并把结果映射到验收。')
+      return toolFailure(id, '不再单独提交 checks：把命令写进 submit_work 的 proof 字段——kind 写 "command"，entry 是一条重跑命令，steps 里每条写 run，并用 outcomes 标出它证明的契约要求 id。')
+    }
+    const proof = args.proof === undefined || args.proof === null ? null : normalizeProof(args.proof)
+    if (args.proof !== undefined && args.proof !== null && proof === null) {
+      return toolFailure(id, 'proof 格式不对：kind 写 "command"，entry 写一条能重跑的命令，steps 可写 [{run, outcomes}]；其他类型写 kind 和一句 summary。')
     }
     const context = gateContextOf()
     if (context?.claim !== undefined && context?.claim !== null) {
@@ -656,10 +685,16 @@ const callTool = (id, params) => {
         return toolFailure(id, `submit_work 要带上这一次派发的 claimId：${dispatchId}`)
       }
     }
-    return toolOk(id, `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}`, {
+    return toolOk(id, [
+      `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}`,
+      ...(proof === null || proofSupported(proof)
+        ? []
+        : [`证明类型 ${proof.kind} 平台不执行，会交给验收员或人判断。`]),
+    ].join(' '), {
       ok: true,
       kind: 'work',
       claimId: String(args.claimId ?? '').trim() || null,
+      ...(proof === null ? {} : { proof, proofSupported: proofSupported(proof) }),
     })
   }
   // 扩包申请：只收形状；放不放行由平台看“是不是别人的包”再定。

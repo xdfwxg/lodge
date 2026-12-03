@@ -1,6 +1,6 @@
 {
   "id": "revise-tone",
-  "goal": "把 draft/report.html 里 .title 的字号从 14px 改成 28px，并给 .figure 加 8px 圆角。其他文字和样式不要动。检查：node tools/check.mjs 另外交付 lodge-proof.json：entry 与每条 step 的 run 都是能在仓库根直接执行的命令；每条契约要求用一个 step 证明，并写 outcomes 对应契约 id。",
+  "goal": "把 draft/report.html 里 .title 的字号从 14px 改成 28px，并给 .figure 加 8px 圆角。其他文字和样式不要动。证明在 submit_work 的 proof 字段交回：kind 为 command，entry 与每条 step 的 run 都是能在仓库根直接执行的命令；每条契约要求用一个 step 证明，并用 outcomes 对应契约 id。",
   "fixture": "revise-tone",
   "acceptance": "node tools/check.mjs",
   "check": "tone.mjs",

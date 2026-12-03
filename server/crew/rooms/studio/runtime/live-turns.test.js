@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { createCrewPorts } from '../../../crew-ports.js'
 import { createLiveTurns } from './turns.js'
@@ -6,6 +9,7 @@ import { BusinessError } from '../../../result.js'
 import { withAssignments } from '../../../testing/room.js'
 
 const ports = createCrewPorts()
+const worktree = mkdtempSync(join(tmpdir(), 'lodge-live-turns-'))
 
 const store = messages => withAssignments({
   readRoom: () => ({
@@ -34,6 +38,7 @@ test('resume starts an active stage by waking the executor', async () => {
     leadMemberId: 'planner',
     members: ['planner', 'worker'],
     workers: ['worker'],
+    worktrees: { planner: join(worktree, 'planner'), worker: join(worktree, 'worker') },
     members: [
       { "id": "planner", "role": "lead", "name": "Planner", "roleKind": "planner", body: {"kind":"base","name":"Planner"} },
       { "id": "worker", "role": "worker", "name": "Worker", "roleKind": "executor", body: {"kind":"base","name":"Worker"} },
@@ -221,6 +226,7 @@ test('resume wakes only the assignments that have not reported', async () => {
     leadMemberId: 'planner',
     members: ['planner', 'w1', 'w2'],
     workers: ['w1', 'w2'],
+    worktrees: { planner: join(worktree, 'planner'), w1: join(worktree, 'w1'), w2: join(worktree, 'w2') },
     members: [
       { "id": "planner", "role": "lead", "name": "Planner", "roleKind": "planner", body: {"kind":"base","name":"Planner"} },
       { "id": "w1", "role": "worker", "name": "W1", "roleKind": "executor", body: {"kind":"base","name":"W1"} },

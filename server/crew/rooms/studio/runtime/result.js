@@ -9,8 +9,8 @@ import { workspaceOf } from './workspace.js'
 import { runProof } from '../delivery/proof-runner.js'
 import { addedFilesOf, allowedFilesFor, filesOutsidePackage, grantsOf, reservedFilesFor, withGrants } from '../delivery/write-boundary.js'
 import { missingSubmittedFilesOf } from '../delivery/missing-files.js'
+import { proofCommandsOf } from '../../../../../shared/proof.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
-import { PROOF_DIR, PROOF_FILE } from '../../../../../shared/proof.js'
 import { BLOCKED_REASON } from '../../../../../shared/states.js'
 import { decideResultReview, decideSelfCheckRetry } from '../plan/result-decision.js'
 
@@ -31,18 +31,6 @@ const changedSinceManifest = (before, current) => {
 
 // 写边界的唯一入口：回合结束后把工作包之外的改动退回去，并留下一条房间消息。
 // 单人和并行都用这一份——并行经理以前漏掉了这一步，两个执行官各自写出了整份交付。
-const proofTextOf = ({ repoPath, filePort }) => {
-  const texts = []
-  try { texts.push(String(filePort.read(join(repoPath, PROOF_FILE)))) } catch {}
-  try {
-    for (const name of filePort.list(join(repoPath, PROOF_DIR))) {
-      if (!String(name).endsWith('.json')) continue
-      try { texts.push(String(filePort.read(join(repoPath, PROOF_DIR, name)))) } catch {}
-    }
-  } catch {}
-  return texts.join('\n')
-}
-
 export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort, scope = [] }) => {
   if (repoPath === null || repoPath === undefined || repoPath === '') return null
   // 执行官在回合里当场申请过的文件，和包一样算数：放行只有一份，记在轮次上。
@@ -53,9 +41,6 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
   if (allowed === null) return null
   // 别的包认领的文件：辅助目录放行也不能碰，否则两个分支会在同一路径上撞车。
   const reserved = reservedFilesFor({ room, stage, memberId, root: repoPath, scope })
-  // 证明可能写在根目录，也可能按包写在 lodge-proof/<n>.json；两种都要读，
-  // 否则并行阶段的辅助脚本会被当成包外改动退掉。
-  const proofText = proofTextOf({ repoPath, filePort })
   if (provider.capabilities().vcs === 'git' && typeof provider.revertPaths === 'function') {
     let dirty = { files: [], status: '' }
     try {
@@ -75,7 +60,6 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
       files: dirty.files ?? [],
       allowed,
       added: addedFilesOf(dirty.status),
-      proofText,
       reserved,
     })
     if (outside.length === 0) return null
@@ -84,15 +68,10 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
       files: outside.slice(0, 50),
       reverted: Array.isArray(reverted.reverted) ? reverted.reverted.slice(0, 50) : [],
     }
-    // 别人的证明分片也按越界算，但提示不能指向“辅助脚本”：这里的修法是写自己那份。
-    const foreignProofs = outside.filter(file => file.startsWith(`${PROOF_DIR}/`))
-    const onlyForeignProofs = foreignProofs.length === outside.length && foreignProofs.length > 0
     store.appendMessage(roomId, {
       kind: 'system',
       text: outOfBounds.reverted.length > 0
-        ? onlyForeignProofs
-          ? `这一步写了别的包的证明分片，已退回：${outOfBounds.files.slice(0, 5).join('、')}。每份分片只归对应的执行官写。`
-          : `这一步改了这一步之外的文件，已退回：${outOfBounds.files.slice(0, 5).join('、')}。新加的辅助脚本要在证明里点名，或放在证明入口所在的目录。`
+        ? `这一步改了这一步之外的文件，已退回：${outOfBounds.files.slice(0, 5).join('、')}。`
         : `这一步改了这一步之外的文件：${outOfBounds.files.slice(0, 5).join('、')}；没有退回，请验收时核对。`,
     })
     return outOfBounds
@@ -109,7 +88,6 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
       files: changedSinceManifest(base, current),
       allowed,
       added: current.map(file => file.path).filter(path => !base.some(old => old.path === path)),
-      proofText,
       reserved,
     })
     if (outside.length === 0) return null
@@ -155,7 +133,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     return { files, diff, status, added }
   }
 
-  const markResultReady = async (room, stageIndex, turnId, worked, resultText = '', memberId = '', grant = null, { scope = [], egress = null, sources = null } = {}) => {
+  const markResultReady = async (room, stageIndex, turnId, worked, resultText = '', memberId = '', grant = null, { scope = [], egress = null, sources = null, submission = null } = {}) => {
     // 被写/读边界拦停的回合不算交付结果：平台没有接受它，也不能把它送去复核。
     if (room.blocked?.stage === stageIndex
       && (room.blocked.reason === 'boundary' || room.blocked.reason === 'read-boundary')) return
@@ -223,7 +201,6 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         files,
         allowed: allowedCommitted,
         added,
-        proofText: proofTextOf({ repoPath, filePort }),
         reserved: reservedFilesFor({ room, stage, memberId, root: repoPath, scope }),
       })
       if (outsideCommitted.length > 0) {
@@ -234,7 +211,11 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         })
       }
     }
-    const missingSubmittedFiles = missingSubmittedFilesOf({ submitted: worked?.files, checks: worked?.checks, files })
+    const missingSubmittedFiles = missingSubmittedFilesOf({
+      submitted: submission?.files,
+      commands: proofCommandsOf(submission?.proof),
+      files,
+    })
     // 复现包要能核对“交回来的就是这份内容”：每个交付文件一个内容指纹。
     // 读不到、太大或超过上限都要记下来，不能悄悄少一个——否则复现包假装自己齐全。
     const outputs = []
@@ -270,6 +251,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
       ref: acceptedRef,
       baseRef: baseline,
       behavior: stage?.behavior === 'preserve' ? 'preserve' : 'change',
+      proof: submission?.proof ?? null,
     })
 
     // 自检失败先交回执行官一次：同一拍、同一阶段只回灌一次，用完才进入复核或停下。
@@ -337,7 +319,8 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         diff,
         status,
         proof: proofRun,
-        // 检查来自交付里的证明清单（平台读、平台跑），不是执行官的提交；复核与未覆盖判断都读这一份。
+        ...(submission?.proof === undefined ? {} : { proofSubmission: submission.proof }),
+        // 检查来自执行官交回的 proof（平台跑），不是 proof 文件；复核与未覆盖判断都读这一份。
         ...(Array.isArray(proofRun.outcomeChecks) && proofRun.outcomeChecks.length > 0 ? { checks: proofRun.outcomeChecks } : {}),
         ...(missingSubmittedFiles.length === 0 ? {} : { missingSubmittedFiles }),
         ...(outOfBounds === null && committedOutOfBounds === null

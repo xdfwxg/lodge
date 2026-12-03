@@ -296,7 +296,7 @@ test('a counterexample that builds both states itself is recorded, not rejected'
   // 真房：验收员的命令自己 git archive 旧版本再补上新检查，两边都绿是对的。
   // 平台只认“在交付上跑红”这个事实；这条命令够不够狠是验收员的判断，记进证据给人看。
   registerWorkspaceProvider('test-both-green', {
-    capabilities: () => ({}),
+    capabilities: () => ({ vcs: 'git' }),
     isolatedCopy: ({ ref }) => ({ path: `/base-${ref}` }),
     removeIsolatedCopy: () => {},
   })
@@ -781,7 +781,7 @@ test('a PASS without reading a file or running a check is sent back once', async
 
 test('a preserve stage accepts a falsify that is green before and after', async () => {
   registerWorkspaceProvider('test-preserve-green', {
-    capabilities: () => ({}),
+    capabilities: () => ({ vcs: 'git' }),
     isolatedCopy: ({ ref }) => ({ path: `/base-${ref}` }),
     removeIsolatedCopy: () => {},
   })
@@ -823,7 +823,7 @@ test('a preserve stage accepts a falsify that is green before and after', async 
 
 test('a preserve stage records a falsify that is already red before the change', async () => {
   registerWorkspaceProvider('test-preserve-red', {
-    capabilities: () => ({}),
+    capabilities: () => ({ vcs: 'git' }),
     isolatedCopy: ({ ref }) => ({ path: `/base-${ref}` }),
     removeIsolatedCopy: () => {},
   })

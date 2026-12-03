@@ -1,6 +1,6 @@
 {
   "id": "self-check-recovery",
-  "goal": "把 src/slug.js 的 slugify 补完整：1) 空格变成 -；2) 全部小写；3) 去掉字母、数字、- 和中文以外的字符；4) 连续的 - 合并成一个；5) 首尾不留 -。仓库里已有 lodge-proof.json，交付前用它自检；证明必须能在干净副本里重跑。",
+  "goal": "把 src/slug.js 的 slugify 补完整：1) 空格变成 -；2) 全部小写；3) 去掉字母、数字、- 和中文以外的字符；4) 连续的 - 合并成一个；5) 首尾不留 -。平台会在干净副本里重跑 proof；交付前先自己跑通 entry 和每条 step。",
   "fixture": "self-check-recovery",
   "acceptance": "npm test",
   "check": "slug.mjs",

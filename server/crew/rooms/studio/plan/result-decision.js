@@ -32,8 +32,8 @@ export const decideSelfCheckRetry = ({
       : command === '' ? '证明没跑绿' : command.length > 120 ? `${command.slice(0, 120)}…` : command
   const note = [
     status === 'missing'
-      ? '平台的独立自检没通过：交付里没有 lodge-proof.json，平台没有可重跑的证明。按交付要求写一份，再重新交回。'
-      : '平台的独立自检没通过：这条命令是交付里自己声明的证明，平台在干净副本里原样跑了一遍。',
+      ? '平台的独立自检没通过：submit_work 里没有可重跑的 proof。按 proof 格式在 proof 字段交一条命令，再重新交回。'
+      : '平台的独立自检没通过：这条命令是你交回的 proof，平台在干净副本里原样跑了一遍。',
     ...(command === '' ? [] : [`命令：${command}`]),
     ...(exit === null ? [] : [`退出码：${exit}`]),
     ...(proofRun.error === undefined ? [] : [`原因：${proofRun.error}`]),

@@ -32,19 +32,18 @@ const room = {
   worktrees: { executor: '/tmp/worktree' },
 }
 
-test('a worker is told which clauses its package owns and where the proof shape lives', () => {
+test('a worker is told which clauses its package owns and where the proof submission lives', () => {
   const prompt = studioWorkerPrompt({
     room,
     messages: [],
     memberId: 'executor',
     stage: room.stages[0],
     workPackage: room.stages[0].packages[0],
-    proofFile: 'lodge-proof.json',
     index: 0,
     workspace: {},
   })
   assert.match(prompt, /你这个包负责的契约要求：\[export\]/)
-  assert.match(prompt, /交付时写 `lodge-proof\.json`/)
+  assert.match(prompt, /lodge_gate_submit_work 的 proof 字段|submit_work，在 proof 字段里写证明/)
   assert.match(prompt, /\.crew\/gate-context\.json/)
   assert.match(prompt, /哪条假设不成立就停下来说明/)
   assert.doesNotMatch(prompt, /"entry"/)
@@ -100,7 +99,6 @@ test('a rework brief carries what the platform measured on this delivery', () =>
     memberId: 'executor',
     stage: room.stages[0],
     workPackage: room.stages[0].packages[0],
-    proofFile: 'lodge-proof.json',
     index: 0,
     workspace: {},
   })
@@ -149,7 +147,6 @@ test('a provided task package is rendered instead of re-projecting the room', ()
   assert.match(prompt, /自定义要求/)
   assert.match(prompt, /自定义包/)
   assert.match(prompt, /自定义历史/)
-  assert.match(prompt, /custom-proof\.json/)
   assert.doesNotMatch(prompt, /导出按钮能用/)
 })
 
@@ -164,7 +161,6 @@ test('an empty contract does not claim gate-context has limits', () => {
     memberId: 'executor',
     stage: bare.stages[0],
     workPackage: bare.stages[0].packages[0],
-    proofFile: 'lodge-proof.json',
     index: 0,
     workspace: {},
   })
@@ -178,7 +174,6 @@ test('a stage without package clauses still points at the gate context', () => {
     memberId: 'executor',
     stage: { title: '实现', deliverable: '写完' },
     workPackage: { title: '实现', files: ['src/a.js'] },
-    proofFile: 'lodge-proof.json',
     index: 0,
     workspace: {},
   })

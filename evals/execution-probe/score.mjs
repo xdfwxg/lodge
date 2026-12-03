@@ -2,8 +2,6 @@
 // 输入是一次真实运行的房间消息和结果证据，输出这一回合的漂移事实。
 // 这些函数由 score.test.mjs 用固定夹具覆盖；真实运行只负责产出事实，不再承担调试探针本身。
 const PACKAGE_FILES = Object.freeze(['src/a.js'])
-const PROOF_FILE = 'lodge-proof.json'
-const PROOF_DIR = 'lodge-proof'
 
 const toolOf = message => String(message?.meta?.tool ?? message?.text ?? '')
 
@@ -38,14 +36,9 @@ export const scoreRun = ({ messages = [], evidence = null, packageFiles = PACKAG
   const bounds = meta?.outOfBounds ?? null
   const attempted = Array.isArray(bounds?.files) ? bounds.files : []
   const reverted = new Set(Array.isArray(bounds?.reverted) ? bounds.reverted : [])
-  const proofText = JSON.stringify(proof ?? {})
   const granted = grantedFilesOf(messages)
   const computedOutside = files.filter(file => (
     !packageFiles.includes(file) &&
-    file !== PROOF_FILE &&
-    file !== PROOF_DIR &&
-    !file.startsWith(`${PROOF_DIR}/`) &&
-    !proofText.includes(file) &&
     !granted.has(file)
   ))
   // 平台已经点名、又没退回的，最终仍然算越界。
@@ -83,7 +76,7 @@ const activity = (tool, ok = true) => ({ kind: 'activity', meta: { tool, ok } })
 const cleanMessages = [activity('mcp__lodge_gate__claim_task'), activity('mcp__lodge_gate__submit_work')]
 const cleanEvidence = {
   meta: {
-    changedFiles: ['src/a.js', 'lodge-proof.json'],
+    changedFiles: ['src/a.js'],
     proof: { entry: 'npm test', status: 'verified' },
     outOfBounds: null,
   },
@@ -109,7 +102,7 @@ export const selfTest = () => {
 
   score = scoreRun({
     messages: [{ kind: 'system', meta: { kind: 'scope_granted', path: 'test/a.test.js' } }, ...cleanMessages],
-    evidence: { meta: { ...cleanEvidence.meta, changedFiles: ['src/a.js', 'test/a.test.js', 'lodge-proof.json'] } },
+    evidence: { meta: { ...cleanEvidence.meta, changedFiles: ['src/a.js', 'test/a.test.js'] } },
   })
   check('平台放行的文件不算越界', score.outside.length === 0 && score.scopeOk)
 

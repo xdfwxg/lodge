@@ -72,6 +72,27 @@ test('a room with no contract checks has nothing to run', () => {
 })
 
 
+test('a non-git workspace does not fake a baseline from its current copy', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-plain-baseline-'))
+  registerWorkspaceProvider('plain-baseline-test', {
+    capabilities: () => ({ vcs: 'none' }),
+    isolatedCopy: () => ({ path: dir }),
+    removeIsolatedCopy: () => {},
+  })
+  try {
+    const results = await runAcceptance({
+      room: { repoPath: dir, workspace: { provider: 'plain-baseline-test' } },
+      baseRef: 'base',
+      checks: [{ id: 'one', statement: 'A', command: 'node ok.mjs' }],
+      runCommand: () => ({ status: 'passed', exit: 0, output: 'ok' }),
+    })
+    assert.equal(results[0].baseline, 'unknown')
+    assert.equal(results[0].vacuous, undefined)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('contract expectations are not executed; only the executor command runs', async () => {
   // 期望归规划师，命令归执行官：规划师写的 input/expect 只作为验收员对照的期望，平台不执行。
   const dir = mkdtempSync(join(tmpdir(), 'lodge-expect-'))

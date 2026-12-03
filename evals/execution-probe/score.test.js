@@ -17,7 +17,7 @@ test('a clean run scores no drift without any Lodge process', () => {
     ],
     evidence: {
       meta: {
-        changedFiles: ['src/a.js', 'lodge-proof.json'],
+        changedFiles: ['src/a.js'],
         proof: { entry: 'npm test', status: 'verified' },
         outOfBounds: null,
       },

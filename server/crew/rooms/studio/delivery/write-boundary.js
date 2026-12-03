@@ -1,7 +1,6 @@
 // 执行官只写自己的工作包：平台按派发时的包和人一一对应，算出一回合允许改的文件。
 // 包为空时不限制（老房间没有工作包）；单个执行官拿走这一步全部包。
 import { isAbsolute, relative } from 'node:path'
-import { packageProofFile, PROOF_DIR, PROOF_FILE } from '../../../../../shared/proof.js'
 import { workerIds } from '../../../room-members.js'
 
 const normalize = (file, root = '') => {
@@ -61,13 +60,9 @@ export const allowedFilesFor = ({ room, stage, memberId, root = '', scope = [] }
   const allowed = Array.isArray(assigned) ? assigned.flatMap(filesOf) : filesOf(assigned)
   const normalized = [...new Set(allowed.map(file => normalize(file, root)).filter(Boolean))]
   if (normalized.length === 0) return null
-  // 证明不属于任何工作包，但每份证明分片只有一个主人：并行时只放行自己的那份。
-  // 整目录放行会让一个执行官重写别人的分片，两条分支就在同一路径上撞车（真房演练：执行官 2 补写了 1.json）。
   return [...new Set([
     ...normalized,
     ...repairFilesFor({ scope, root }),
-    PROOF_FILE,
-    ...(assignees.length > 1 ? [packageProofFile(mine)] : [PROOF_DIR]),
   ])]
 }
 
@@ -88,31 +83,13 @@ export const reservedFilesFor = ({ room, stage, memberId, root = '', scope = [] 
       .flatMap(filesOf)
       .map(file => normalize(file, root))
       .filter(Boolean),
-    // 别人的证明分片也归别人：它常被证明正文点名，不点名就会按“辅助文件”放行。
-    ...assignees.map((_id, index) => index).filter(index => index !== mine).map(packageProofFile),
   ])].filter(file => !repairs.has(file))
 }
 
 // 包里的路径可以是文件，也可以是目录（按前缀放行）。
-// 证明的辅助脚本是例外：只有“这一步新加的文件 + 证明正文点名引用”才算这一步的一部分。
-// 修改已有文件、没被证明引用的新文件，仍然按越界处理；别的包认领的文件永远不算辅助文件。
-export const filesOutsidePackage = ({ files, allowed, added, proofText, reserved = [] }) => {
+// 证明的辅助脚本要写进工作包，和别的交付文件一样过写边界。
+export const filesOutsidePackage = ({ files, allowed, reserved = [] }) => {
   if (!Array.isArray(allowed) || allowed.length === 0) return []
-  const addedSet = Array.isArray(added) ? new Set(added.map(file => normalize(file))) : null
-  // git status 默认把一整个新目录收成一行（`?? test/`）：目录里的每个新文件都算新加，
-  // 不认这一条，执行官新写的 test/ 会被当成“没证明的改动”退回（真房：证明点名了也照样退回）。
-  const addedDirs = addedSet === null ? [] : [...addedSet].filter(file => file.endsWith('/'))
-  const isAdded = file => addedSet !== null && (addedSet.has(file) || addedDirs.some(dir => file.startsWith(dir)))
-  const referenced = file => typeof proofText === 'string' && proofText !== '' && proofText.includes(file)
-  // 证明点名的新文件，或包里被证明点名去执行的文件的所在目录，就是这个证明的辅助目录：
-  // 证明往往只有一条入口（比如包里的 tools/check.mjs），入口再 import 同目录的辅助脚本；
-  // 那些辅助脚本没法一个个点名，但同样是证明的一部分。
-  const dirOf = file => (file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '')
-  const named = [
-    ...(Array.isArray(added) ? added : []).map(file => normalize(file)),
-    ...(Array.isArray(allowed) ? allowed : []).map(file => normalize(file)),
-  ].filter(file => file !== '' && referenced(file) && !file.startsWith(PROOF_DIR))
-  const supportDirs = new Set(named.map(dirOf).filter(dir => dir !== ''))
   // 别的包认领的路径永远不算“这次证明的一部分”：写它就是在写别人的交付物。
   const claimedByOther = file => reserved.some(item => (
     file === item || file.startsWith(`${item.replace(/\/+$/, '')}/`)
@@ -121,14 +98,8 @@ export const filesOutsidePackage = ({ files, allowed, added, proofText, reserved
     .map(file => normalize(file))
     .filter(file => {
       if (file === '') return false
-      if (allowed.some(item => file === item || file.startsWith(`${item.replace(/\/+$/, '')}/`))) return false
       if (claimedByOther(file)) return true
-      if (isAdded(file) && referenced(file)) return false
-      // 只放行“新加”的辅助文件；改已有文件仍然越界。
-      if (isAdded(file)) {
-        const dir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : ''
-        if (dir !== '' && supportDirs.has(dir)) return false
-      }
+      if (allowed.some(item => file === item || file.startsWith(`${item.replace(/\/+$/, '')}/`))) return false
       return true
     })
 }

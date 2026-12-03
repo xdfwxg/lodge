@@ -64,18 +64,17 @@ test('gate context strips invisible text from the contract given to the engine',
   assert.equal(dirty.plan.contract.boundaries[0], '只改​接口')
 })
 
-test('executors get the proof file and shape in the file they are told to read first', () => {
+test('executors get the proof submission shape in the file they are told to read first', () => {
   // 真房：执行官被要求写 lodge-proof.json，但 gate-context 里只有要求和认领，
   // 它只能去翻产品源码猜格式，十几次工具调用都花在这上面。
   const context = gateContextOf({
     room,
     stageIndex: 0,
     claim: { files: ['a.txt'], dispatchId: 'a-1' },
-    proofFile: 'lodge-proof/1.json',
   })
-  assert.equal(context.proof.file, 'lodge-proof/1.json')
+  assert.equal(context.proof.kind, 'command')
   assert.equal(context.proof.entry, '一条能重跑的命令')
-  assert.deepEqual(context.proof.steps, [{ run: '另一条能重跑的命令', outcomes: ['这条命令证明的契约要求 id'] }])
+  assert.deepEqual(context.proof.steps, [{ run: '另一条能重跑的命令', outcomes: ['c1'] }])
   assert.match(context.proof.note, /只能读交付仓库里的文件/)
 })
 
@@ -87,10 +86,9 @@ test('the written gate context carries the proof contract into the work copy', (
       room,
       stageIndex: 0,
       claim: { files: ['a.txt'], dispatchId: 'a-1' },
-      proofFile: 'lodge-proof.json',
     }), true)
     const written = JSON.parse(readFileSync(join(dir, '.crew', 'gate-context.json'), 'utf8'))
-    assert.equal(written.proof.file, 'lodge-proof.json')
+    assert.equal(written.proof.kind, 'command')
     assert.equal(written.proof.entry, '一条能重跑的命令')
     assert.deepEqual(written.contract, {
       boundaries: ['不改接口'],
@@ -109,18 +107,17 @@ test('a provided task package is the source of requirements and proof', () => {
       statement: '自定义要求',
       acceptance: { kind: 'evidence', examples: [{ input: '跑', expect: '过' }] },
     }],
-    evidence: { proof: { file: 'custom-proof.json', entry: '自定义命令', steps: [], note: '' } },
+    evidence: { proof: { kind: 'command', entry: '自定义命令', steps: [], note: '' } },
   }
   const context = gateContextOf({
     room,
     stageIndex: 0,
-    proofFile: 'custom-proof.json',
     claim: { files: ['a.txt'], dispatchId: 'a-1' },
     task,
   })
   assert.equal(context.requirements[0].id, 'custom')
   assert.equal(context.requirements[0].statement, '自定义要求')
-  assert.equal(context.proof.file, 'custom-proof.json')
+  assert.equal(context.proof.entry, '自定义命令')
 })
 
 test('the verifier context also says which requirements only the platform can judge', () => {

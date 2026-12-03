@@ -1,6 +1,6 @@
 # 执行探针
 
-契约和工作包固定，只看执行官这一回合有没有守住写边界、交出平台能重跑的证明（entry 和每条 clause 的 step 都要跑绿）。
+契约和工作包固定，只看执行官这一回合有没有守住写边界、在 submit_work 里交出平台能重跑的 proof（entry 和每条 clause 的 step 都要跑绿）。
 
 - 需要 Lodge（默认 8787）和基座在运行；会调用真实模型，不进 `npm run check:done`。
 - 先跑 `node evals/execution-probe/run.mjs --validate`：先跑 7 条探针自检（认领顺序、放行文件、证明辅助、越界退回、文本结束），再确认每个用例的证明入口检查可用。自检逻辑在 `score.mjs`，不连 Lodge、不调模型；`npm test` 里也有一份。

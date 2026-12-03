@@ -19,23 +19,21 @@ const stage = over => ({
   ...over,
 })
 
-test('parallel packages map to executors in order; each executor writes only its own proof shard', () => {
-  assert.deepEqual(allowedFilesFor({ room: room(), stage: stage(), memberId: 'a' }), ['src/export.js', 'lodge-proof.json', 'lodge-proof/1.json'])
-  assert.deepEqual(allowedFilesFor({ room: room(), stage: stage(), memberId: 'b' }), ['README.md', 'lodge-proof.json', 'lodge-proof/2.json'])
+test('parallel packages map to executors in order; each executor writes only its own package', () => {
+  assert.deepEqual(allowedFilesFor({ room: room(), stage: stage(), memberId: 'a' }), ['src/export.js'])
+  assert.deepEqual(allowedFilesFor({ room: room(), stage: stage(), memberId: 'b' }), ['README.md'])
 })
 
 test('the orchestration recorded on the round still splits packages per executor', () => {
   // 房间字段没有 orchestration、只有轮次上有时，也不能退化成“谁都能写”。
   const roundScoped = { orchestration: null, workRound: { orchestration: 'parallel' }, members: room().members }
-  assert.deepEqual(allowedFilesFor({ room: roundScoped, stage: stage(), memberId: 'b' }), ['README.md', 'lodge-proof.json', 'lodge-proof/2.json'])
+  assert.deepEqual(allowedFilesFor({ room: roundScoped, stage: stage(), memberId: 'b' }), ['README.md'])
 })
 
 test('a single executor owns every package in the stage', () => {
   assert.deepEqual(allowedFilesFor({ room: room({ orchestration: 'pipeline' }), stage: stage(), memberId: 'a' }), [
     'src/export.js',
     'README.md',
-    'lodge-proof.json',
-    'lodge-proof',
   ])
 })
 
@@ -76,69 +74,13 @@ test('files outside the package are detected, including directory prefixes', () 
   assert.deepEqual(filesOutsidePackage({ files: ['src/a.js'], allowed: ['src'] }), [])
 })
 
-test('only new files the proof names are allowed outside the package', () => {
-  const proofText = JSON.stringify({ entry: 'sh tools/prove.sh', steps: [{ run: 'sh tools/prove.sh' }] })
-  // 新加 + 证明点名 → 放行（证明脚本是这一步的交付）。
+test('files outside the package are not excused by proof commands', () => {
+  // 证明的辅助脚本必须写进工作包；证明命令里提到它，不等于它可以绕过写边界。
   assert.deepEqual(filesOutsidePackage({
     files: ['tools/prove.sh'],
     allowed: ['hello.txt'],
     added: ['tools/prove.sh'],
-    proofText,
-  }), [])
-  // 新加、但证明没提 → 仍然越界（防止借证明名头夹带）。
-  assert.deepEqual(filesOutsidePackage({
-    files: ['tools/other.sh'],
-    allowed: ['hello.txt'],
-    added: ['tools/other.sh'],
-    proofText,
-  }), ['tools/other.sh'])
-  // 证明入口所在目录里的新辅助脚本：入口 import 它们，同一个证明。
-  assert.deepEqual(filesOutsidePackage({
-    files: ['tools/prove.sh', 'tools/helper.mjs'],
-    allowed: ['hello.txt'],
-    added: ['tools/prove.sh', 'tools/helper.mjs'],
-    proofText,
-  }), [])
-  // 包里的入口被证明点名去跑时，同目录的新辅助脚本也是证明的一部分。
-  assert.deepEqual(filesOutsidePackage({
-    files: ['tools/check.mjs', 'tools/selftest.mjs'],
-    allowed: ['hello.txt', 'tools/check.mjs'],
-    added: ['tools/selftest.mjs'],
-    proofText: JSON.stringify({ entry: 'node tools/check.mjs', steps: [{ run: 'node tools/check.mjs' }] }),
-  }), [])
-  // 别的目录里的新文件不能借同一个证明夹带。
-  assert.deepEqual(filesOutsidePackage({
-    files: ['tools/prove.sh', 'src/sneaky.js'],
-    allowed: ['hello.txt'],
-    added: ['tools/prove.sh', 'src/sneaky.js'],
-    proofText,
-  }), ['src/sneaky.js'])
-  // 改已有文件、即使证明提到 → 越界（越界修改不在放行范围）。
-  assert.deepEqual(filesOutsidePackage({
-    files: ['tools/prove.sh'],
-    allowed: ['hello.txt'],
-    added: [],
-    proofText,
   }), ['tools/prove.sh'])
-})
-
-test('a whole new directory reported by git status is still a set of new files', () => {
-  // 真房：git status 把新写的 test/ 收成一行 `?? test/`，写边界没认出来，
-  // 把执行官新加、证明也点名的 test/check.test.mjs 退回了；复核时那条检查就成了红的。
-  const proofText = JSON.stringify({ entry: 'node tools/check.mjs', steps: [{ run: 'node --test test/check.test.mjs' }] })
-  assert.deepEqual(filesOutsidePackage({
-    files: ['tools/check.mjs', 'test/check.test.mjs'],
-    allowed: ['hello.txt', 'tools/check.mjs'],
-    added: ['test/'],
-    proofText,
-  }), [])
-  // 目录里的新文件没有被证明点名：仍然越界。
-  assert.deepEqual(filesOutsidePackage({
-    files: ['tools/check.mjs', 'test/check.test.mjs'],
-    allowed: ['hello.txt', 'tools/check.mjs'],
-    added: ['test/'],
-    proofText: JSON.stringify({ entry: 'node tools/check.mjs' }),
-  }), ['test/check.test.mjs'])
 })
 
 test('git status tells added files from modified ones', () => {
@@ -155,49 +97,7 @@ test('absolute package paths normalize against the workspace root', () => {
     stage: { packages: [{ title: '导出', files: ['/tmp/room/src/export.js'] }] },
     memberId: 'a',
     root: '/tmp/room',
-  }), ['src/export.js', 'lodge-proof.json', 'lodge-proof'])
-})
-
-test('every executor can write the manifest, but never a package that claims it', () => {
-  // 证明清单不属于任何包：单执行官整目录放行，并行时只写自己的分片（根证明由平台挪成它那份）。
-  const parallel = {
-    orchestration: 'parallel',
-    members: [{ id: 'a', role: 'worker' }, { id: 'b', role: 'worker' }],
-    stages: [{
-      assignees: ['a', 'b'],
-      packages: [
-        { files: ['hello.txt'], clauseIds: ['c1'] },
-        { files: ['README.md'], clauseIds: ['c2'] },
-      ],
-    }],
-  }
-  const allowed = memberId => allowedFilesFor({ room: parallel, stage: parallel.stages[0], memberId })
-  assert.deepEqual(allowed('a'), ['hello.txt', 'lodge-proof.json', 'lodge-proof/1.json'])
-  assert.deepEqual(allowed('b'), ['README.md', 'lodge-proof.json', 'lodge-proof/2.json'])
-})
-
-test('another package’s proof shard is reserved: naming it in the proof does not excuse it', () => {
-  // 真房演练：执行官 2 补写 1.json “补齐核心交付”，两条分支就在同一个分片上撞车。
-  const proofText = JSON.stringify({ cases: [{ run: 'node tools/check.mjs' }], note: 'lodge-proof/1.json 同步' })
-  assert.deepEqual(reservedFilesFor({ room: room(), stage: stage(), memberId: 'b' }), [
-    'src/export.js',
-    'lodge-proof/1.json',
-  ])
-  assert.deepEqual(filesOutsidePackage({
-    files: ['lodge-proof/1.json'],
-    allowed: allowedFilesFor({ room: room(), stage: stage(), memberId: 'b' }),
-    added: ['lodge-proof/1.json'],
-    proofText,
-    reserved: reservedFilesFor({ room: room(), stage: stage(), memberId: 'b' }),
-  }), ['lodge-proof/1.json'])
-  // 自己的分片照常可写，证明点名也照常放行自己的证明脚本。
-  assert.deepEqual(filesOutsidePackage({
-    files: ['lodge-proof/2.json'],
-    allowed: allowedFilesFor({ room: room(), stage: stage(), memberId: 'b' }),
-    added: ['lodge-proof/2.json'],
-    proofText,
-    reserved: reservedFilesFor({ room: room(), stage: stage(), memberId: 'b' }),
-  }), [])
+  }), ['src/export.js'])
 })
 
 test('a repair turn may write exactly the files its handoff named as conflicting', () => {
@@ -206,33 +106,23 @@ test('a repair turn may write exactly the files its handoff named as conflicting
     'README.md',
     'lodge-proof/1.json',
     'src/export.js',
-    'lodge-proof.json',
-    'lodge-proof/2.json',
   ])
   // 点名解冲突的文件不再算“别人的”：否则唯一被派去修的人反而写不了它。
   assert.deepEqual(reservedFilesFor({ room: room(), stage: stage(), memberId: 'b', scope }), [])
   // 没有范围的普通回合照常按包划线。
-  assert.deepEqual(reservedFilesFor({ room: room(), stage: stage(), memberId: 'a' }), [
-    'README.md',
-    'lodge-proof/2.json',
-  ])
+  assert.deepEqual(reservedFilesFor({ room: room(), stage: stage(), memberId: 'a' }), ['README.md'])
 })
 
 test('the room ledger no longer grants a repair scope: only the handoff does', () => {
   // 别的执行官先合成功会清掉 stageRepairs；边界不读它，正在跑的修复回合不会被退回。
   const ledgerOnly = {
     ...room(),
-    stageRepairs: { 1: { attempts: 1, worker: 'b', files: ['lodge-proof/1.json'] } },
+    stageRepairs: { 1: { attempts: 1, worker: 'b', files: ['src/export.js'] } },
   }
   assert.deepEqual(allowedFilesFor({ room: ledgerOnly, stage: stage(), memberId: 'b' }), [
     'README.md',
-    'lodge-proof.json',
-    'lodge-proof/2.json',
   ])
-  assert.deepEqual(reservedFilesFor({ room: ledgerOnly, stage: stage(), memberId: 'b' }), [
-    'src/export.js',
-    'lodge-proof/1.json',
-  ])
+  assert.deepEqual(reservedFilesFor({ room: ledgerOnly, stage: stage(), memberId: 'b' }), ['src/export.js'])
 })
 
 test('an approved scope request counts exactly like the package', () => {

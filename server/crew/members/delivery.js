@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { hostAddress, memberAddress, memberDisplayName, toBaseMentions } from './labels.js'
 import { memberOf } from '../room-members.js'
 import { humanNameOf } from '../human-name.js'
-import { sessionContractOf } from '../rooms/session-scope.js'
+import { sessionContractOf } from '../rooms/kinds.js'
 import { inputGroupsOf } from '../inputs.js'
 import { environmentLinesOf, taskEnvironmentOf } from '../task-environment.js'
 

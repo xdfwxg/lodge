@@ -83,7 +83,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     })
     const text = [
       ...(missed.length === 0 ? [] : [`这一步交回的结果没有认领全部契约要求：${missed.join('、')}。做到的那几条，在 lodge_gate_submit_work 的 outcomes 里写上契约 id。`]),
-      ...(uncheckedIds.length === 0 ? [] : [`这几条要求还没有检查：${uncheckedIds.join('、')}。把它们写进交付里的 lodge-proof.json 的 steps，用 outcomes 标出证明的是哪条要求；平台在交付副本里跑。`]),
+      ...(uncheckedIds.length === 0 ? [] : [`这几条要求还没有检查：${uncheckedIds.join('、')}。把它们写进 submit_work 的 proof.steps，用 outcomes 标出证明的是哪条要求；平台在交付副本里跑。`]),
       '确实没做到的，说明卡在哪，不要硬认领，也不要硬凑检查。',
       INTERNAL_PROMPT_MARKER,
     ].join('\n')
@@ -483,12 +483,14 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         ref: null,
         behavior: 'preserve',
         provider: workspaceOf(room),
+        proof: meta?.proofSubmission ?? null,
       }).catch(error => ({ status: 'unsupported', error: String(error?.message ?? error) }))
       : null
     const proofFacts = reviewProof === null
       ? facts.proof
       : {
         status: reviewProof.status,
+        explicit: true,
         weak: false,
         error: reviewProof.error ?? '',
         entries: [],

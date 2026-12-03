@@ -1,6 +1,5 @@
 import { planDispatch } from '../../../orchestration/index.js'
 import { clauseIdsOf, packageOfWorker } from '../delivery/write-boundary.js'
-import { PROOF_FILE, packageProofFile } from '../../../../../shared/proof.js'
 
 // 这一步派给谁、并行还是单跑、每人拿哪一块工作包、证明写在哪。
 // 合并能力不足时退回一个人；store、发消息和摆工作副本由 runtime/stage 执行。
@@ -37,8 +36,6 @@ export const decideStageDispatch = ({
     memberId,
     workPackage: packageOfWorker({ packages, assignees, memberId }),
     clauseIds: clauseIdsOf({ packages, assignees, memberId }),
-    // 并行阶段一个包一份证明，根目录的 lodge-proof.json 只给单包阶段。
-    proofFile: parallel ? packageProofFile(Math.max(0, at)) : PROOF_FILE,
   }))
 
   return {

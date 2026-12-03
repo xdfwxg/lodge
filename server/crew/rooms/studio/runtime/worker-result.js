@@ -12,9 +12,7 @@ import { isWorkStage } from './turn-utils.js'
 import { vcsOf, workspaceOf } from './workspace.js'
 import { systemNotice } from '../../../notices.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
-import { parkPackageProof } from '../delivery/proof-assembly.js'
 import { enforceWriteBoundary } from './result.js'
-import { packageProofFile } from '../../../../../shared/proof.js'
 import { decideWorkerDuplicate } from '../plan/result-decision.js'
 
 export const captureWorkerResult = async (deps) => {
@@ -95,6 +93,7 @@ export const captureWorkerResult = async (deps) => {
         // 结果挂在工作项上：提交、判定和退回都以它为单位，不再靠消息反推。
         ...(assignment === null || assignment === undefined ? {} : { workItemId: assignment.id }),
         ...(work === null ? {} : { submittedFiles: work.files, claimedOutcomes: work.outcomes }),
+        ...(work?.proof === undefined ? {} : { proofSubmission: work.proof }),
         // 这一步实际跑在什么边界里：平台自己的事实，随结果一起进证据。
         ...(turn.grant === undefined ? {} : { grant: turn.grant }),
       },
@@ -122,12 +121,6 @@ export const captureWorkerResult = async (deps) => {
         })
         // 读不到改动：边界已经把人叫停了，这一拍不再提交候选、不进证据。
         if (outOfBounds?.unread === true) return
-        // 并行阶段一个包一份证明：执行官写的根证明一律挪成它这一包的分片——
-        // 证明不属于任何一个包，两个包的根证明合并时才会撞同一路径。
-        const workerIndex = Math.max(0, (dispatch?.workers ?? []).indexOf(memberId))
-        if (worktree !== undefined && parkPackageProof({ path: worktree, index: workerIndex })) {
-          store.appendEvent(roomId, 'proof.parked', { stage, memberId, file: packageProofFile(workerIndex) })
-        }
         let candidate = null
         if (worktree !== undefined && workspaceOf(current).capabilities().candidate === true) {
           try {
@@ -219,6 +212,7 @@ export const captureWorkerResult = async (deps) => {
           scope: assignment?.context?.repairScope ?? [],
           egress: turn?.egress ?? null,
           sources: turn?.sources ?? null,
+          submission: work,
         }).catch(error => {
           systemNotice({ store, roomId, text: '这一步的结果没能固定下来；待处理。', error })
         })

@@ -2,7 +2,7 @@
 // 它不是第二份真相：不落库、不能编辑，prompt 只是它的渲染；输入路径仍由 surface 解析。
 import { taskEnvironmentOf } from './task-environment.js'
 import { historyForTurnOf } from './history-contract.js'
-import { PROOF_FILE, proofSpecOf } from '../../shared/proof.js'
+import { proofSpecOf } from '../../shared/proof.js'
 import { STAGE_STATUS } from '../../shared/states.js'
 
 const listOf = (value, limit = 6) => (
@@ -43,7 +43,6 @@ export const taskPackageOf = ({
   stage = null,
   workPackage = null,
   stageIndex = null,
-  proofFile = PROOF_FILE,
   assignmentId = '',
   turnId = '',
 } = {}) => {
@@ -100,7 +99,7 @@ export const taskPackageOf = ({
     },
     history: historyForTurnOf({ room, memberId, messages }),
     evidence: {
-      proof: proofSpecOf(proofFile ?? PROOF_FILE),
+      proof: proofSpecOf(),
     },
   }
 }

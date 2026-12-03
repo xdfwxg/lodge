@@ -179,7 +179,7 @@ test('a file that already exists is an input, not a missing deliverable', async 
 test('a plan that covers every file named in the goal opens the crew', async () => {
   const ctx = setup()
   ctx.room.goal = '新建 hello.txt；写 tools/check.mjs；交付 lodge-proof.json。'
-  // 证明清单是交付的一部分，不用写进工作包：目标提到它，也不会把方案退回。
+  // 证明不是工作区文件，不用写进工作包：目标提到它，也不会把方案退回。
   const files = ['hello.txt', 'tools/check.mjs']
   await ctx.applier('room-1', proposal({
     plan: {
@@ -211,7 +211,7 @@ test('a valid plan opens the crew and starts the first work stage', async () => 
   assert.deepEqual(ctx.room.workRound.boundary.steps, [{
     index: 0,
     title: '实现',
-    files: ['src/export.js', 'lodge-proof.json', 'lodge-proof'],
+    files: ['src/export.js'],
   }])
   assert.equal(ctx.room.workRound.boundary.reads, 'repo')
   assert.equal(ctx.room.workRound.boundary.network, 'proxy')

@@ -85,11 +85,14 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
     ...(stateful.length === 0 ? {} : { falsifyIgnored: stateful.map(attempt => attempt.command) }),
   }
   const copy = room.worktrees?.[pending.verifier]
+  const workspace = workspaceOf(current)
   const baseRef = current.stageBases?.[pending.stage] ?? current.startHead ?? null
+  // 普通目录的 isolatedCopy 不认 ref；拿当前副本当 baseline 会把反例误判成两边都绿。
+  const supportsBaseRef = workspace.capabilities?.().vcs === 'git'
   let baseCopy = null
   try {
-    if (typeof baseRef === 'string' && baseRef !== '' && typeof workspaceOf(current).isolatedCopy === 'function') {
-      baseCopy = workspaceOf(current).isolatedCopy({ source: current.repoPath, ref: baseRef })
+    if (supportsBaseRef && typeof baseRef === 'string' && baseRef !== '' && typeof workspace.isolatedCopy === 'function') {
+      baseCopy = workspace.isolatedCopy({ source: current.repoPath, ref: baseRef })
     }
   } catch {
     baseCopy = null

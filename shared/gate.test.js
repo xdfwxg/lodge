@@ -20,14 +20,14 @@ test('a work submission is the last valid submit_work call, and only that', () =
     { name: 'mcp__lodge_gate__submit_work', input: '{"summary":"新","files":["b.txt"]}' },
     { name: 'mcp__lodge_gate__submit_plan', input: '{"plan":{"stages":[]}}' },
   ]
-  assert.deepEqual(workSubmissionOf(calls), { summary: '新', files: ['b.txt'], outcomes: [], checks: [] })
+  assert.deepEqual(workSubmissionOf(calls), { summary: '新', files: ['b.txt'], outcomes: [] })
   // 执行官认领的契约要求：去重、丢空值；没写就是没有认领。
   assert.deepEqual(
     workSubmissionOf([{
       name: 'mcp__lodge_gate__submit_work',
       input: '{"summary":"交了","files":["a.txt"],"outcomes":["c1"," c1 ","",3]}',
     }]),
-    { summary: '交了', files: ['a.txt'], outcomes: ['c1'], checks: [] },
+    { summary: '交了', files: ['a.txt'], outcomes: ['c1'] },
   )
   // 被工具拒掉的调用不是提交。
   assert.equal(workSubmissionOf([{ name: 'mcp__lodge_gate__submit_work', ok: false, input: '{"summary":"x","files":["a"]}' }]), null)
@@ -51,18 +51,6 @@ test('the claim id travels with the claim and the work submission', () => {
   // 认领没带 id、或被拒：没有归属身份。
   assert.equal(claimIdOf([{ name: 'mcp__lodge_gate__claim_task', input: '{"next":"x","files":["a"]}' }]), '')
   assert.equal(claimIdOf([{ ...claim, ok: false }]), '')
-})
-
-test('a long check command is stored exactly as submitted, not cut', () => {
-  // 真房：交回时命令 370 字，这里按 300 截断，平台拿半条命令去跑、报语法错，
-  // 再把一份对的交付判成没做到。存下来的必须就是执行官交的那一条。
-  const command = `node -e "${'console.log(1);'.repeat(30)}" && node tools/check.mjs`
-  assert.ok(command.length > 300 && command.length < 1000)
-  const submission = workSubmissionOf([{
-    name: 'mcp__lodge_gate__submit_work',
-    input: JSON.stringify({ summary: '交了', files: ['a.txt'], checks: [{ outcomeId: 'c1', command }] }),
-  }])
-  assert.deepEqual(submission.checks, [{ outcomeId: 'c1', command }])
 })
 
 test('an example longer than the limit is refused instead of cut', () => {
@@ -310,9 +298,23 @@ test('executor-written outcome ids are normalized like the contract ids', () => 
       summary: '交了',
       files: ['a.txt'],
       outcomes: ['C1', 'c-2'],
-      checks: [{ outcomeId: 'C1', command: 'npm test' }],
+      proof: { kind: 'command', entry: 'npm test', steps: [{ run: 'npm test', outcomes: ['C1'] }] },
     }),
   }])
   assert.deepEqual(submission.outcomes, ['c1', 'c-2'])
-  assert.deepEqual(submission.checks, [{ outcomeId: 'c1', command: 'npm test' }])
+  assert.deepEqual(submission.proof, { version: 1, kind: 'command', entry: 'npm test', steps: [{ run: 'npm test', outcomes: ['c1'] }] })
+})
+
+test('a work submission carries command proof and unsupported evidence', () => {
+  const command = workSubmissionOf([{
+    name: 'mcp__lodge_gate__submit_work',
+    input: JSON.stringify({ summary: '交了', files: ['a.txt'], proof: { kind: 'command', entry: 'npm test' } }),
+  }])
+  assert.equal(command.proof.entry, 'npm test')
+  const visual = workSubmissionOf([{
+    name: 'mcp__lodge_gate__submit_work',
+    input: JSON.stringify({ summary: '交了', files: ['a.txt'], proof: { kind: 'visual', summary: '截图' } }),
+  }])
+  assert.equal(visual.proof.kind, 'visual')
+  assert.equal(visual.proof.summary, '截图')
 })

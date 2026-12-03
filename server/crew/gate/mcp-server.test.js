@@ -28,7 +28,7 @@ test('the gate server lists the judgment tools and the planner rewind tool', () 
 
 
 
-test('checks are no longer submitted separately; they live in the proof manifest', () => {
+test('checks are no longer submitted separately; they live in submit_work proof', () => {
   const response = handleMessage({
     jsonrpc: '2.0', id: 17, method: 'tools/call',
     params: {
@@ -37,7 +37,7 @@ test('checks are no longer submitted separately; they live in the proof manifest
     },
   })
   assert.equal(response.result.isError, true)
-  assert.match(response.result.content[0].text, /lodge-proof\.json/)
+  assert.match(response.result.content[0].text, /proof/)
   assert.match(response.result.content[0].text, /outcomes/)
 })
 
@@ -71,6 +71,30 @@ test('a work submission is accepted with a summary and files, refused without th
     params: { name: 'submit_work', arguments: { summary: '  ', files: ['hello.txt'] } },
   })
   assert.equal(missingSummary.result.isError, true)
+})
+
+test('submit_work carries command proof and marks unsupported kinds', () => {
+  const command = handleMessage({
+    jsonrpc: '2.0', id: 18, method: 'tools/call',
+    params: {
+      name: 'submit_work',
+      arguments: { summary: '交回', files: ['a.txt'], proof: { kind: 'command', entry: 'npm test', steps: [{ run: 'npm test', outcomes: ['c1'] }] } },
+    },
+  })
+  assert.equal(command.result.isError, undefined)
+  assert.equal(command.result.structuredContent.proof.kind, 'command')
+  assert.equal(command.result.structuredContent.proofSupported, true)
+
+  const visual = handleMessage({
+    jsonrpc: '2.0', id: 19, method: 'tools/call',
+    params: {
+      name: 'submit_work',
+      arguments: { summary: '交回', files: ['a.txt'], proof: { kind: 'visual', summary: '截图在附件里' } },
+    },
+  })
+  assert.equal(visual.result.isError, undefined)
+  assert.equal(visual.result.structuredContent.proofSupported, false)
+  assert.match(visual.result.content[0].text, /验收员或人/)
 })
 
 test('a verdict call echoes a structured result', () => {
