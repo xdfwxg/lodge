@@ -148,6 +148,11 @@ pub async fn message(
         .and_then(Value::as_array)
         .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
         .unwrap_or_default();
+    let input_groups = body
+        .get("inputGroups")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
     let started = service::start_turn(
         &app,
         service::StartTurn {
@@ -156,6 +161,7 @@ pub async fn message(
             send_id: body.get("sendId").and_then(Value::as_str).unwrap_or("").to_string(),
             mentions,
             session_scope: body.get("sessionScope").and_then(Value::as_str).unwrap_or("").to_string(),
+            input_groups,
         },
     )
     .map_err(start_error)?;

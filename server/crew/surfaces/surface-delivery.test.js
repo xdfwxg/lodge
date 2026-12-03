@@ -52,6 +52,28 @@ test('a member bound to echo gets the same envelope without touching the base', 
   })
 })
 
+test('the task environment is the same on a non-base surface', async () => {
+  const current = room()
+  current.worktrees = { worker: '/work/worker' }
+  current.workRound = { inputs: { groups: ['g1'], files: [{ name: 'a.png', path: '/inputs/g1/a.png', mime: 'image/png' }] } }
+  current.members = current.members.map(member => member.id === 'worker'
+    ? { ...member, permissions: { read: true, write: true, exec: false } }
+    : member)
+  const ctx = setup(current)
+  await deliverToMember({
+    engine: ctx.engine,
+    store: ctx.store,
+    roomId: 'room-1',
+    memberId: 'worker',
+    surfaces: ctx.surfaces,
+    text: '开始这一步',
+    sendId: 'echo-env-0001',
+  })
+  assert.match(ctx.echo.deliveries[0].text, /【任务环境】/)
+  assert.match(ctx.echo.deliveries[0].text, /g1\/a\.png/)
+  assert.match(ctx.echo.deliveries[0].text, /工具面：read \/ write/)
+})
+
 test('a member with an unknown surface fails closed', async () => {
   const ctx = setup(room({ kind: 'robot' }))
   await assert.rejects(

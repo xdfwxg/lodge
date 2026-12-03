@@ -33,6 +33,8 @@ pub struct Boundary {
     pub work: PathBuf,
     pub scratch: PathBuf,
     pub writable: Vec<PathBuf>,
+    /// 只读根：输入组文件；只授 RX，不授写。
+    pub read: Vec<PathBuf>,
 }
 
 impl Boundary {
@@ -40,6 +42,17 @@ impl Boundary {
         work: &Path,
         scratch: &Path,
         writable: Vec<PathBuf>,
+        network: &Network,
+        local_ports: &[u16],
+    ) -> Result<Boundary, String> {
+        Boundary::plan_with_read(work, scratch, writable, Vec::new(), network, local_ports)
+    }
+
+    pub fn plan_with_read(
+        work: &Path,
+        scratch: &Path,
+        writable: Vec<PathBuf>,
+        read: Vec<PathBuf>,
         network: &Network,
         local_ports: &[u16],
     ) -> Result<Boundary, String> {
@@ -69,13 +82,14 @@ impl Boundary {
             work: work.to_path_buf(),
             scratch: scratch.to_path_buf(),
             writable,
+            read,
         })
     }
 
     /// 只需要“穿过”的祖先目录：给 traverse，不给读。
     pub fn traverse(&self) -> Vec<PathBuf> {
         let mut paths = Vec::new();
-        for root in [&self.work, &self.scratch] {
+        for root in [&self.work, &self.scratch].into_iter().chain(self.read.iter()) {
             let mut current = root.parent();
             while let Some(parent) = current {
                 if parent.as_os_str().is_empty() {

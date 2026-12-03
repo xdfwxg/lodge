@@ -174,7 +174,13 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         files: allowedFilesFor({ room, stage, memberId: worker, root: memberPath }) ?? [],
         dispatchId: assignment.id,
       }
-      if (!writeGateContext({ path: memberPath, room, stageIndex: index, claim })) {
+      if (!writeGateContext({
+        path: memberPath,
+        room,
+        stageIndex: index,
+        claim,
+        proofFile: targetsByMember.get(worker).proofFile,
+      })) {
         store.appendEvent(roomId, 'dispatch.context_unwritten', {
           stage: index,
           memberId: worker,

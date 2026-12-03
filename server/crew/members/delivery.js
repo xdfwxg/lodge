@@ -3,6 +3,8 @@ import { hostAddress, memberAddress, memberDisplayName, toBaseMentions } from '.
 import { memberOf } from '../room-members.js'
 import { humanNameOf } from '../human-name.js'
 import { sessionScopeOf } from '../rooms/kinds.js'
+import { inputGroupsOf } from '../inputs.js'
+import { environmentLinesOf, taskEnvironmentOf } from '../task-environment.js'
 
 const INTENTS = Object.freeze({
   handoff: { label: '阶段交接', authority: '按你的角色执行' },
@@ -41,10 +43,28 @@ export const deliverToBase = ({
   from = '',
   envelope = null,
   privateRoom = false,
+  inputs = null,
+  environment = null,
 }) => {
   const current = store.readRoom(roomId) ?? room
   // 会话范围跟着这一次活走：同轮返工接着上一回合，换轮/重开就重新开始。
   const sessionScope = sessionScopeOf(current)
+  // 输入组跟着房间/轮次走：调用方可以显式给，也可以沿用当前房间的输入。
+  const inputGroups = Array.isArray(inputs?.groups) ? inputs.groups : inputGroupsOf(current)
+  const taskEnvironment = environment ?? taskEnvironmentOf({ room: current, memberId, inputs })
+  const sourceFiles = inputs?.files ?? current.workRound?.inputs?.files ?? current.inputs?.files ?? []
+  const pathOf = file => {
+    const hit = sourceFiles.find(item => item?.name === file.name && (file.inputId === '' || item?.inputId === file.inputId))
+      ?? sourceFiles.find(item => item?.name === file.name)
+    return typeof hit?.path === 'string' ? hit.path : ''
+  }
+  const preamble = [
+    envelope ?? envelopeFor(current, from, intent),
+    ...environmentLinesOf(taskEnvironment, {
+      workDir: current.worktrees?.[memberId] ?? current.repoPath ?? '',
+      pathOf,
+    }),
+  ].filter(line => line !== '').join('\n')
   const address = memberId === 'host'
     ? hostAddress(current)
     : memberAddress(current, memberId)
@@ -70,7 +90,7 @@ export const deliverToBase = ({
       return Promise.reject(new Error(`${memberDisplayName(current, memberId)} 没有私有工作区，消息没有送出`))
     }
     const body = [
-      envelope ?? envelopeFor(current, from, intent),
+      preamble,
       withoutMention,
     ].filter(line => line !== '').join('\n')
     return engine.sendTurn({
@@ -78,6 +98,7 @@ export const deliverToBase = ({
       text: body,
       sendId,
       ...(sessionScope === '' ? {} : { sessionScope }),
+      ...(inputGroups.length === 0 ? {} : { inputGroups }),
     })
       .then(sent => ({ ...sent, sendId }))
   }
@@ -87,7 +108,7 @@ export const deliverToBase = ({
   }
   const body = [
     address.mention,
-    envelope ?? envelopeFor(current, from, intent),
+    preamble,
     withoutMention,
   ].filter(line => line !== '').join('\n')
   return engine.sendTurn({
@@ -96,6 +117,7 @@ export const deliverToBase = ({
     sendId,
     mentions: [address.memberRef],
     ...(sessionScope === '' ? {} : { sessionScope }),
+    ...(inputGroups.length === 0 ? {} : { inputGroups }),
   })
     .then(sent => ({ ...sent, sendId }))
 }

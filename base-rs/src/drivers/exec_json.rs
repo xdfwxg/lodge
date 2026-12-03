@@ -113,6 +113,7 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     };
     let mcp = mcp_args(ctx, profile, sandbox);
     let tool_args = tools_args(profile, ctx);
+    let images = image_args(profile, ctx);
     let model = if ctx.model.trim().is_empty() {
         profile.default_model.to_string()
     } else {
@@ -135,6 +136,7 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
         &system,
         &mcp,
         &tool_args,
+        &images,
         &resume_args,
         sandbox.session_home(),
     ) {
@@ -478,6 +480,7 @@ fn expand_args(
     system: &str,
     mcp: &[String],
     tools: &[String],
+    images: &[String],
     resume: &[String],
     session_home: Option<&std::path::Path>,
 ) -> Vec<String> {
@@ -486,6 +489,7 @@ fn expand_args(
         match *template {
             "{mcp}" => args.extend(mcp.iter().cloned()),
             "{tools}" => args.extend(tools.iter().cloned()),
+            "{images}" => args.extend(images.iter().cloned()),
             // 续跑旗标加会话 id；没有会话就整条丢掉，不留一个悬空参数。
             "{resume}" => args.extend(resume.iter().cloned()),
             other => {
@@ -549,6 +553,23 @@ fn tools_args(profile: &Profile, ctx: &DriverContext) -> Vec<String> {
     if !profile.permission_mode.is_empty() {
         args.push("--permission-mode".to_string());
         args.push(profile.permission_mode.to_string());
+    }
+    args
+}
+
+/// 图片原生附件：只给声明了旗标的引擎；路径标签仍由产品写在提示词里，
+/// 模型既能看图，也能用文件工具打开原图。
+fn image_args(profile: &Profile, ctx: &DriverContext) -> Vec<String> {
+    if profile.image_flag.is_empty() {
+        return Vec::new();
+    }
+    let mut args = Vec::new();
+    for file in &ctx.inputs {
+        if !file.mime.starts_with("image/") {
+            continue;
+        }
+        args.push(profile.image_flag.to_string());
+        args.push(file.path.display().to_string());
     }
     args
 }

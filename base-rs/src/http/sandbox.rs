@@ -93,8 +93,9 @@ pub async fn run(
         engine_binary: None,
         mcp_reads: Vec::new(),
         local_ports: Vec::new(),
-        // 平台自己跑检查，不带引擎会话。
+        // 平台自己跑检查，不带引擎会话或用户输入。
         session_home: None,
+        input_roots: Vec::new(),
     })
     .map_err(|reason| {
         fail(

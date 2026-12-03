@@ -333,7 +333,13 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       })
       projectId = createdProject.id
     }
-    const firstRound = buildRoundFromRoom({ room, projectId, ordinal: 1, status: ROUND_STATUS.active })
+    const firstRound = buildRoundFromRoom({
+      room,
+      projectId,
+      ordinal: 1,
+      status: ROUND_STATUS.active,
+      inputs: body?.inputs ?? null,
+    })
     // 同一间房：id、名字、创建时间沿用聊天室那一间；对话留在消息表里，时间线接着往下走。
     const studio = intoRoom === null
       ? studioFromRoom(room, firstRound)

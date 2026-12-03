@@ -8,6 +8,7 @@ import { roomModeOfRoom, roomPresentationOfRoom, sessionScopeOf } from '../../ro
 import { supportsRuntime } from '../../runtime-port.js'
 import { toBaseMentions, toDisplayMentions, toDisplayText, toIdMentions, unknownMentionsOf } from '../../members/labels.js'
 import { systemNotice } from '../../notices.js'
+import { inputGroupsOf } from '../../inputs.js'
 
 // 隐藏主持与当前发言人由房型的 presentation 提供；总线不认识任何具体房型。
 const FINAL_IDS_KEEP = 500
@@ -505,7 +506,7 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
     })
   }
 
-  const send = async (room, text, { displayText = text, mentions = [], meta = {} } = {}) => {
+  const send = async (room, text, { displayText = text, mentions = [], meta = {}, inputs = null } = {}) => {
     const chat = room.chatRoom
     if (chat === undefined) throw new Error('房间聊天室还没准备好；重连房间后再试')
     // 基座原生支持 @everyone；产品文案 @所有人 只在这里映射，不自己展开成员。
@@ -521,6 +522,8 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
     const sendId = randomUUID()
     // 同一轮讨论里续上成员自己的会话；换一轮就重新开始。
     const sessionScope = sessionScopeOf(room)
+    // 输入组跟着房间走：新消息可以显式给，旧讨论里的图片沿用房间已物化的组。
+    const inputGroups = Array.isArray(inputs?.groups) ? inputs.groups : inputGroupsOf(room)
     let sent
     try {
       sent = await engine.sendTurn({
@@ -528,6 +531,7 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
         text: outgoing,
         sendId,
         ...(sessionScope === '' ? {} : { sessionScope }),
+        ...(inputGroups.length === 0 ? {} : { inputGroups }),
       })
     } catch (error) {
       // 成员正忙（基座 409）：这句话不丢，先落成“待发”，交给持久队列等它空出来重投。
@@ -537,7 +541,7 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
         roomId: room.id,
         text: displayText,
         sendId,
-        meta: { ...meta, pending: true, pendingSend: { text: outgoing, mentions } },
+        meta: { ...meta, pending: true, pendingSend: { text: outgoing, mentions, inputGroups } },
       })
       store.enqueueWork?.({
         roomId: room.id,

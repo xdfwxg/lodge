@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use super::{fail, internal, ApiError};
 use crate::state::App;
+use crate::store::valid_attachment_name;
 
 const MAX_BYTES: usize = 12 * 1024 * 1024;
 
@@ -43,20 +44,6 @@ fn extension_for(mime: &str, original: &str) -> String {
 
 fn name_of(ext: &str) -> String {
     format!("{}.{ext}", uuid::Uuid::new_v4())
-}
-
-/// 只认基座生成的 uuid 文件名；路径分隔符和 `..` 进不来。
-fn valid_attachment_name(name: &str) -> bool {
-    let Some((stem, ext)) = name.rsplit_once('.') else {
-        return false;
-    };
-    if ext.is_empty() || ext.len() > 10 || !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
-        return false;
-    }
-    match uuid::Uuid::parse_str(stem) {
-        Ok(id) => id.get_version_num() == 4,
-        Err(_) => false,
-    }
 }
 
 fn write_file(app: &App, name: &str, bytes: &Bytes) -> Result<(), ApiError> {

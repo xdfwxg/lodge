@@ -10,6 +10,21 @@ import { independenceOf } from '../../independence.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../../shared/desktop-mcp.js'
 import { desktopGrant } from '../../../desktop-mcp.js'
 
+// 这一轮带图时，先让还没声明图片能力的引擎真的看一张图，再选人。
+// 结果缓存在基座引擎事实里；同一版二进制不会每间房都重跑。
+export const probeVisionForGoal = async ({ engine, instances, goal }) => {
+  if (typeof goal !== 'string' || !/<attached-image\b/.test(goal) || typeof engine?.probeVision !== 'function') {
+    return instances
+  }
+  const candidates = instances.filter(item => item?.available === true
+    && engineReady(item, { requireActing: true })
+    && item.capabilities?.images !== true
+    && item.capabilities?.imagesChecked !== true)
+  if (candidates.length === 0) return instances
+  await Promise.allSettled(candidates.map(item => engine.probeVision(item.id)))
+  return instancesAtNeed(engine)
+}
+
 // 验收员先要眼睛：有声明能看图的实例就先选它，其中再优先不同厂商；
 // 没有能看图的，才退回跨厂商独立复核。两者只能保一个时，先保有眼睛。
 export const pickVerifierEngine = (instances, workerKinds, policy = null) => {
@@ -40,7 +55,8 @@ export const createProvisioner = ({ engine }) => {
   const provision = async ({ roster, short, title, goal, handoffBrief = null, workspaces, roomType = 'studio', align = false, policy = null, desktop = false }) => {
     const mode = roomModeForType(roomType)
     // 建房是真实需要：先检查一次，才谈谁能在这一回合干活。
-    const instances = await instancesAtNeed(engine)
+    let instances = await instancesAtNeed(engine)
+    instances = await probeVisionForGoal({ engine, instances, goal })
     const engineKind = id => instances.find(item => item.id === id)?.engine ?? id
     // “会不会先问你外部动作”是驱动的一项能力，不是能不能进房间的门票；
     // 进工作室看的是能动手 + 交得回（requireActing）。原生审批通道与网关审批

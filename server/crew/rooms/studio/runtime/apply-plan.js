@@ -10,6 +10,7 @@ import { activateStage } from '../plan/stage-transitions.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
 import { instancesAtNeed } from '../../../instances.js'
 import { boundaryOf, sandboxFactsOf } from '../../../../../shared/round-boundary.js'
+import { isAbsolutePath } from '../../../../../shared/crew-proposal.js'
 import { decidePlan, preparePlan } from '../plan/plan-decision.js'
 
 // 退回是平台在教规划师改：给三次机会再停下来问人。三次都改不对，说明不是措辞问题。
@@ -145,7 +146,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   // 输入必须真的存在：点了名却找不到，多半是路径写错，等执行官跑起来才发现就白烧一轮。
   const missingInputs = repoRoot === ''
     ? []
-    : declaredInputs.filter(path => !existsSync(join(repoRoot, path)))
+    : declaredInputs.filter(path => !isAbsolutePath(path)).filter(path => !existsSync(join(repoRoot, path)))
   const prepared = preparePlan({ proposal, instances })
   proposal = prepared.proposal
   if (prepared.pending.length > 0 && typeof engine?.ensureEngine === 'function') {

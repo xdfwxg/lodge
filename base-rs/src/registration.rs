@@ -55,6 +55,7 @@ pub async fn register(
         let profile = acp_profile(&kind, &display, &binary, args);
         profiles::register(&profile)?;
         crate::discovery::probe(store, &[kind.to_string()]).await;
+        let _ = crate::discovery::vision(store, &kind).await;
         let _ = std::fs::remove_dir_all(&work);
         let discovered = crate::discovery::list(store)
             .into_iter()
@@ -191,6 +192,7 @@ pub async fn register(
     profiles::register(&profile)?;
     // 冒烟已经证明它能跑：顺手走一遍探针，把“可用 + 能力面”落成事实。
     crate::discovery::probe(store, &[kind.to_string()]).await;
+    let _ = crate::discovery::vision(store, &kind).await;
     let discovered = crate::discovery::list(store)
         .into_iter()
         .find(|item| item.kind == kind)

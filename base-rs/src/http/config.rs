@@ -64,6 +64,27 @@ pub async fn probe(
 }
 
 /// 自动注册：扫到一台还没接的 Agent，跑一次冒烟回合，把画像写进用户目录。
+/// 图片能力检查：让这台引擎真的看一张已知颜色的图，结果写回它的能力事实。
+/// 只在用户明确检查时跑，不混进普通发现列表。
+pub async fn vision(
+    State(app): State<Arc<App>>,
+    body: Option<Json<Value>>,
+) -> Json<Value> {
+    let kind = body
+        .as_ref()
+        .and_then(|Json(value)| value.get("kind"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if kind.is_empty() {
+        return Json(json!({ "error": "说一句要检查哪台引擎" }));
+    }
+    match crate::discovery::vision(&app.store, &kind).await {
+        Ok(instance) => Json(json!({ "instance": instance })),
+        Err(error) => Json(json!({ "error": error })),
+    }
+}
+
 pub async fn register(
     State(app): State<Arc<App>>,
     body: Option<Json<Value>>,

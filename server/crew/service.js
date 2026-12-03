@@ -287,6 +287,7 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
       goal: room.goal,
       name: room.name,
       handoffBrief: input.handoffBrief ?? null,
+      ...(room.workRound?.inputs === undefined || room.workRound.inputs === null ? {} : { inputs: room.workRound.inputs }),
     },
   })
 

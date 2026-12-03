@@ -21,6 +21,7 @@ import { supportsRuntime } from '../../runtime-port.js'
 import { createChatRuntime } from '../chat/runtime.js'
 import { createStudioRuntime } from '../studio/runtime/runtime.js'
 import { retireRoomResources } from './retire.js'
+import { inputGroupsOf } from '../../inputs.js'
 
 // 一句没赶上的人话最多等多久：超过就摆成没发出去，不再无限重投。
 const RESEND_MAX_MS = 2 * 60 * 60 * 1000
@@ -437,7 +438,7 @@ export const createLiveRooms = ({
     }
   }
 
-  const send = async (roomId, text, { mentions = [], meta = {} } = {}) => {
+  const send = async (roomId, text, { mentions = [], meta = {}, inputs = null } = {}) => {
     const entry = entries.get(roomId)
     if (entry === undefined) throw new Error('房间还没有连上')
     if (entry.strategy.busyReview(entry)) throw new Error('验收员还在看，等结论出来再继续')
@@ -449,7 +450,7 @@ export const createLiveRooms = ({
       ? memberDisplayName(room, leadMemberOf(room)?.id ?? '')
       : ''
     // 自动唤醒的 @ 只发给基座，不写进房间记录；人看到的仍是自己说的话。
-    return chat.send(room, lead === '' ? text : `@${lead} ${text}`, { displayText: text, mentions, meta })
+    return chat.send(room, lead === '' ? text : `@${lead} ${text}`, { displayText: text, mentions, meta, inputs })
   }
 
   const requestReview = async (roomId, stage) => {
@@ -608,12 +609,14 @@ export const createLiveRooms = ({
     if (room.chatRoom === undefined) defer(2000, '房间聊天室还没准备好')
     try {
       const sessionScope = sessionScopeOf(room)
+      const inputGroups = Array.isArray(pending.inputGroups) ? pending.inputGroups : inputGroupsOf(room)
       await engine.sendTurn({
         roomId: room.chatRoom.id,
         text: pending.text,
         sendId,
         mentions: pending.mentions ?? [],
         ...(sessionScope === '' ? {} : { sessionScope }),
+        ...(inputGroups.length === 0 ? {} : { inputGroups }),
       })
     } catch (error) {
       if (error?.status === 409) defer(1500, '成员还在跑')

@@ -66,6 +66,14 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
       timeout: 30_000,
     }),
 
+    // 图片能力要真看一眼：只在图片任务/用户明确检查时跑，不混进普通列表。
+    probeVision: kind => json('/api/instances/vision', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind }),
+      timeout: 90_000,
+    }),
+
     // 自动注册：跑冒烟回合、写出画像。会执行用户机器上的命令，只在用户点了“注册”时调。
     registerInstance: (payload = {}) => json('/api/instances/register', {
       method: 'POST',
@@ -91,6 +99,25 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
 
     attachment: name => raw(`/api/attachments/${encodeURIComponent(name)}`, { timeout: 15_000 }),
     deleteAttachment: name => json(`/api/attachments/${encodeURIComponent(name)}`, { method: 'DELETE', timeout: 15_000 }),
+
+    // 输入组：产品给组 id 和附件名，基座只把字节物化到引擎可读的只读根。
+    // 产品层叫 inputId；基座端点叫 groupId，映射只在这一层。
+    materializeInputs: async ({ inputId, files }) => {
+      const result = await json('/api/inputs', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ groupId: inputId, files }),
+        timeout: 30_000,
+      })
+      return {
+        ...result,
+        inputId: typeof result?.groupId === 'string' ? result.groupId : inputId,
+      }
+    },
+    deleteInputs: inputId => json(`/api/inputs/${encodeURIComponent(inputId)}`, {
+      method: 'DELETE',
+      timeout: 15_000,
+    }),
 
     config: () => json('/api/config'),
 
@@ -126,7 +153,7 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
 
     threadMessages: (threadId, limit = 1000) => json(`/api/threads/${threadId}/messages?limit=${limit}`),
 
-    sendGroupMessage: (groupId, text, { sendId, mentions = [], sessionScope = '' } = {}) => json(`/api/groups/${groupId}/messages`, {
+    sendGroupMessage: (groupId, text, { sendId, mentions = [], sessionScope = '', inputGroups = [] } = {}) => json(`/api/groups/${groupId}/messages`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -135,6 +162,8 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
         ...(mentions.length === 0 ? {} : { mentions }),
         // 产品给的会话范围：基座只比较，不解释；空串保持旧行为（按线程续跑）。
         ...(sessionScope === '' ? {} : { sessionScope }),
+        // 输入组：基座只解析组和文件，不认房间。
+        ...(inputGroups.length === 0 ? {} : { inputGroups }),
       }),
       timeout: 15_000,
     }),

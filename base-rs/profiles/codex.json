@@ -50,9 +50,11 @@
     "-m",
     "{model}",
     "{mcp}",
+    "{images}",
     "--",
     "{prompt}"
   ],
+  "imageFlag": "-i",
   "env": {
     "CODEX_HOME": "{scratch}/codex"
   },

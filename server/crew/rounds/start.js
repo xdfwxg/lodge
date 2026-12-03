@@ -36,6 +36,7 @@ export const startRound = async ({ store, live, emit, room, body, roomFiles, sta
     autoDeliver: body?.autoDeliver === true,
     projectId: typeof body?.projectId === 'string' && body.projectId !== '' ? body.projectId : (room.defaultProjectId ?? null),
     ordinal: store.nextWorkRoundOrdinal(room.id),
+    inputs: body?.inputs ?? null,
     plan: planned.plan,
     stages: built.stages,
     orchestration: room.orchestration ?? null,

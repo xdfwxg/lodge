@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { executorsNeeded, independentPackagesOf, normalizeCrewProposal } from './crew-proposal.js'
+import { executorsNeeded, independentPackagesOf, normalizeCrewProposal, pathsOf } from './crew-proposal.js'
 
 const contract = {
   outcomes: [{
@@ -333,6 +333,13 @@ test('the proof manifest is part of the delivery, never a work package', () => {
     { title: 'hello', files: ['hello.txt'], clauseIds: ['hello'] },
   ]))
   assert.equal(real.error, undefined)
+})
+
+test('absolute runtime inputs are not mistaken for repository files', () => {
+  assert.deepEqual(
+    pathsOf('看 /Users/me/.data/inputs/group-1/a.png，然后把颜色写进 answer.txt'),
+    ['answer.txt'],
+  )
 })
 
 test('a package may cover a directory, not just an exact path', () => {

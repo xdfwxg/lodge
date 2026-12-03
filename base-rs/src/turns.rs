@@ -1301,7 +1301,7 @@ mod tests {
             cancel: CancelToken::new(),
         }));
         registry.record_sources("turn-1", json!({
-            "skills": [{ "name": "executor", "sha256": "d".repeat(64) }],
+            "skills": [{ "name": "skill-a", "sha256": "d".repeat(64) }],
             "mcp": { "sha256": "e".repeat(64) },
         }));
         settle(
@@ -1321,7 +1321,7 @@ mod tests {
             .find(|message| message.get("kind").and_then(serde_json::Value::as_str) == Some("digest"))
             .and_then(|message| message.get("digest"))
             .expect("digest");
-        assert_eq!(digest["sources"]["skills"][0]["name"], "executor");
+        assert_eq!(digest["sources"]["skills"][0]["name"], "skill-a");
         assert_eq!(digest["sources"]["mcp"]["sha256"], "e".repeat(64));
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("db-wal"));

@@ -91,6 +91,61 @@ test('private delivery goes to the member room without a group mention', async (
   })
 })
 
+test('the room input groups ride along with every delivery', async () => {
+  const ctx = setup(room({ inputs: { groups: ['group-1'], files: [] } }))
+  await deliverToMember({
+    engine: ctx.engine,
+    store: ctx.store,
+    roomId: 'room-1',
+    memberId: 'worker',
+    sendId: 'test-delivery-inputs',
+    text: '看看这张图',
+  })
+  assert.deepEqual(ctx.calls[0].inputGroups, ['group-1'])
+})
+
+test('the task environment carries the work copy, inputs and tool surface for every member', async () => {
+  const ctx = setup(room({
+    worktrees: { worker: '/work/worker' },
+    workRound: { inputs: { groups: ['g1'], files: [{ name: 'a.png', path: '/inputs/g1/a.png', mime: 'image/png' }] } },
+    members: [{
+      id: 'worker',
+      name: '执行官',
+      permissions: { read: true, write: true, exec: false },
+      body: { kind: 'base', ref: 'member-1', name: 'Worker123' },
+    }],
+  }))
+  await deliverToMember({
+    engine: ctx.engine,
+    store: ctx.store,
+    roomId: 'room-1',
+    memberId: 'worker',
+    sendId: 'test-delivery-environment',
+    text: '做这一步',
+  })
+  assert.match(ctx.calls[0].text, /【任务环境】/)
+  assert.match(ctx.calls[0].text, /工作文件夹：\/work\/worker/)
+  assert.match(ctx.calls[0].text, /\/inputs\/g1\/a\.png/)
+  assert.match(ctx.calls[0].text, /工具面：read \/ write/)
+  assert.doesNotMatch(ctx.calls[0].text, /find \//)
+})
+
+test('the current round inputs take precedence over the room inputs', async () => {
+  const ctx = setup(room({
+    inputs: { groups: ['room-input'], files: [] },
+    workRound: { inputs: { groups: ['round-input'], files: [] } },
+  }))
+  await deliverToMember({
+    engine: ctx.engine,
+    store: ctx.store,
+    roomId: 'room-1',
+    memberId: 'worker',
+    sendId: 'test-delivery-round-inputs',
+    text: '继续',
+  })
+  assert.deepEqual(ctx.calls[0].inputGroups, ['round-input'])
+})
+
 test('a held member is not woken by an automated delivery', async () => {
   const ctx = setup(room({
     heldMembers: ['worker'],

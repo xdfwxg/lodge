@@ -97,6 +97,8 @@ pub struct TurnInputs {
     pub local_ports: Vec<u16>,
     /// 引擎自己的会话目录：跨回合保留，落在基座数据目录里；只放开这一份。
     pub session_home: Option<PathBuf>,
+    /// 这次回合的输入组根：只读；在基座数据目录里时排在 deny 之后重新放开。
+    pub input_roots: Vec<PathBuf>,
 }
 
 /// 这一回合需要的系统服务类别：规则按类别生成，不按引擎名字枚举。
@@ -148,8 +150,14 @@ pub struct TurnSandbox {
     local_ports: Vec<u16>,
     /// 引擎自己的会话目录：在基座数据目录里，规则里排在最后单独放开。
     session_home: Option<PathBuf>,
+    /// 这一回合的输入组根：只读，不授予写。
+    input_roots: Vec<PathBuf>,
     /// 被 deny 盖住但确实可写的根：规则里排在 deny 之后重新放开。
     late_allow: Vec<PathBuf>,
+    /// 被 deny 盖住、只读的输入根：排在 deny 之后只放开读。
+    late_read_allow: Vec<PathBuf>,
+    #[cfg_attr(windows, allow(dead_code))]
+    late_read_allow_ancestors: Vec<PathBuf>,
     /// late_allow 那些根的祖先：被 deny 盖住时，路径查找要能 lstat 到每一级目录。
     #[cfg_attr(windows, allow(dead_code))]
     late_allow_ancestors: Vec<PathBuf>,
@@ -195,6 +203,7 @@ impl TurnSandbox {
             mcp_reads: Vec::new(),
             local_ports: Vec::new(),
             session_home: None,
+            input_roots: Vec::new(),
         })?;
         for root in roots {
             // 原样和真实路径都要：Seatbelt 按打开时的路径匹配（`/tmp` 与 `/private/tmp`）。
@@ -230,6 +239,22 @@ impl TurnSandbox {
         let scratch_root = std::env::temp_dir().join("lodge-turns");
         let scratch = Scratch::create(scratch_root.join(&inputs.turn_id))?;
         let mut writable = writable_roots(&work, scratch.path(), inputs.allow_work_write);
+        // 输入组根：必须已经存在（物化先于回合），只读，原样和真实路径都收。
+        let mut input_roots = Vec::new();
+        for raw in inputs.input_roots {
+            let real = std::fs::canonicalize(&raw)
+                .map_err(|_| format!("输入目录不存在：{}", raw.display()))?;
+            if !real.is_dir() {
+                return Err(format!("输入根不是目录：{}", raw.display()));
+            }
+            for form in [raw, real] {
+                if !input_roots.contains(&form) {
+                    input_roots.push(form);
+                }
+            }
+        }
+        input_roots.sort();
+        input_roots.dedup();
         // 引擎会话目录：建出来，写进去；只放开这一个目录，基座数据目录其余部分仍然读不到。
         let session_home = match &inputs.session_home {
             Some(dir) => {
@@ -264,6 +289,9 @@ impl TurnSandbox {
         late_allow.sort();
         late_allow.dedup();
         let late_allow_ancestors = ancestors_of(&late_allow);
+        // 输入根在基座数据目录里时会被 read_deny 盖住；排在 deny 之后只放开读。
+        let late_read_allow = input_roots.clone();
+        let late_read_allow_ancestors = ancestors_of(&late_read_allow);
         let scratch_deny = path_forms(&scratch_root);
         let scratch_allow = path_forms(scratch.path());
         let mut git_deny = git_deny_roots(&work);
@@ -311,6 +339,9 @@ impl TurnSandbox {
                 roots.extend(path_forms(common));
             }
             roots.extend(path_forms(scratch.path()));
+            for root in &input_roots {
+                roots.extend(path_forms(root));
+            }
             roots.extend(path_forms(&std::env::temp_dir()));
             if let Some(home) = &inputs.home {
                 roots.extend(path_forms(&home.join("Library").join("Keychains")));
@@ -368,7 +399,10 @@ impl TurnSandbox {
             engine_binary: inputs.engine_binary.clone(),
             local_ports,
             session_home,
+            input_roots,
             late_allow,
+            late_read_allow,
+            late_read_allow_ancestors,
             late_allow_ancestors,
             unix_bind: Vec::new(),
             mach_register: Vec::new(),
@@ -542,6 +576,7 @@ impl TurnSandbox {
             "writable": paths(&self.writable),
             "readDeny": paths(&self.read_deny),
             "readAllow": paths(&self.read_allow),
+            "inputs": paths(&self.input_roots),
             "scratchDeny": paths(&self.scratch_deny),
             "scratchAllow": paths(&self.scratch_allow),
             "gitDeny": paths(&self.git_deny),
@@ -582,6 +617,23 @@ impl TurnSandbox {
     /// 引擎会话目录：跨回合保留，规则里最后单独放开。
     pub fn session_home(&self) -> Option<&Path> {
         self.session_home.as_deref()
+    }
+
+    /// 这一回合的输入组根：只读。
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn input_roots(&self) -> &[PathBuf] {
+        &self.input_roots
+    }
+
+    /// 被 deny 盖住、只读的输入根：渲染规则时排在 deny 之后。
+    #[cfg_attr(windows, allow(dead_code))]
+    pub fn late_read_allow(&self) -> &[PathBuf] {
+        &self.late_read_allow
+    }
+
+    #[cfg_attr(windows, allow(dead_code))]
+    pub fn late_read_allow_ancestors(&self) -> &[PathBuf] {
+        &self.late_read_allow_ancestors
     }
 
     /// 排在 deny 之后放开的可写根：工作副本（在 HOME/基座目录下时）和引擎会话目录。
@@ -840,6 +892,7 @@ mod tests {
             mcp_reads: Vec::new(),
             local_ports: Vec::new(),
             session_home: None,
+            input_roots: Vec::new(),
         })
         .unwrap();
         let base_real = std::fs::canonicalize(&base).unwrap();
@@ -976,6 +1029,7 @@ mod tests {
             mcp_reads: Vec::new(),
             local_ports: Vec::new(),
             session_home: None,
+            input_roots: Vec::new(),
         })
         .unwrap();
         for relative in SECRET_PATHS {
@@ -985,6 +1039,42 @@ mod tests {
                 "{relative} must be readable-denied"
             );
         }
+        drop(plan);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn an_input_root_is_readable_but_never_writable_inside_the_denied_data_dir() {
+        let root = temp_root("input-root");
+        let work = root.join("work");
+        let base = root.join("base");
+        let input = base.join("inputs").join("group-1");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&input).unwrap();
+        let plan = TurnSandbox::plan(TurnInputs {
+            turn_id: format!("input-root-{}", std::process::id()),
+            work: work.display().to_string(),
+            other_worktrees: Vec::new(),
+            base_dir: base.display().to_string(),
+            home: None,
+            network: Network::Open,
+            file_bytes: None,
+            processes: None,
+            strict: false,
+            allow_work_write: true,
+            engine_binary: None,
+            mcp_reads: Vec::new(),
+            local_ports: Vec::new(),
+            session_home: None,
+            input_roots: vec![input.clone()],
+        })
+        .unwrap();
+        let real = std::fs::canonicalize(&input).unwrap();
+        let base_real = std::fs::canonicalize(&base).unwrap();
+        assert!(plan.read_deny().contains(&base_real));
+        assert!(plan.late_read_allow().contains(&real), "the input root comes back read-only");
+        assert!(plan.late_read_allow_ancestors().contains(&base_real), "the path can be looked up");
+        assert!(!plan.writable().contains(&real), "the input root is not writable");
         drop(plan);
         std::fs::remove_dir_all(&root).ok();
     }
@@ -1012,6 +1102,7 @@ mod tests {
             mcp_reads: Vec::new(),
             local_ports: Vec::new(),
             session_home: Some(session.clone()),
+            input_roots: Vec::new(),
         })
         .unwrap();
         assert!(session.is_dir(), "the session dir is created for the CLI");
@@ -1050,6 +1141,7 @@ mod tests {
             mcp_reads: vec![scripts.clone()],
             local_ports: Vec::new(),
             session_home: None,
+            input_roots: Vec::new(),
         };
         let strict = TurnSandbox::plan(inputs(true)).unwrap();
         let real = std::fs::canonicalize(&scripts).unwrap();
@@ -1083,6 +1175,7 @@ mod tests {
             mcp_reads: Vec::new(),
             local_ports: Vec::new(),
             session_home: None,
+            input_roots: Vec::new(),
         };
         let proxied = TurnSandbox::plan(inputs(Network::Proxy { port: 8899 }, true)).unwrap();
         let same = TurnSandbox::plan(inputs(Network::Proxy { port: 8899 }, true)).unwrap();
@@ -1125,6 +1218,7 @@ mod tests {
             mcp_reads: Vec::new(),
             local_ports: vec![8799],
             session_home: None,
+            input_roots: Vec::new(),
         })
         .unwrap();
         assert!(plan.local_ports().contains(&8799));
@@ -1137,6 +1231,8 @@ mod tests {
             scratch_allow: plan.scratch_allow(),
             git_deny: plan.git_deny(),
             late_allow: plan.late_allow(),
+            late_read_allow: plan.late_read_allow(),
+            late_read_allow_ancestors: plan.late_read_allow_ancestors(),
             network: plan.network(),
             services: plan.services(),
             local_ports: plan.local_ports(),
@@ -1169,6 +1265,7 @@ mod tests {
             mcp_reads: Vec::new(),
             local_ports: Vec::new(),
             session_home: None,
+            input_roots: Vec::new(),
         })
         .unwrap();
         let scratch = plan.scratch().to_path_buf();
@@ -1221,6 +1318,7 @@ mod tests {
             mcp_reads: Vec::new(),
             local_ports: Vec::new(),
             session_home: None,
+            input_roots: Vec::new(),
         })
         .unwrap();
         let profile = plan.scratch().join("sandbox.sb");
@@ -1235,6 +1333,8 @@ mod tests {
             scratch_allow: plan.scratch_allow(),
             git_deny: plan.git_deny(),
             late_allow: plan.late_allow(),
+            late_read_allow: plan.late_read_allow(),
+            late_read_allow_ancestors: plan.late_read_allow_ancestors(),
             network: plan.network(),
             services: plan.services(),
             local_ports: plan.local_ports(),
@@ -1334,6 +1434,7 @@ mod tests {
             mcp_reads: Vec::new(),
             local_ports: Vec::new(),
             session_home: None,
+            input_roots: Vec::new(),
         })
         .unwrap();
         let profile = plan.scratch().join("sandbox.sb");
@@ -1348,6 +1449,8 @@ mod tests {
             scratch_allow: plan.scratch_allow(),
             git_deny: plan.git_deny(),
             late_allow: plan.late_allow(),
+            late_read_allow: plan.late_read_allow(),
+            late_read_allow_ancestors: plan.late_read_allow_ancestors(),
             network: plan.network(),
             services: plan.services(),
             local_ports: plan.local_ports(),
@@ -1453,6 +1556,7 @@ mod tests {
             mcp_reads: vec![repo.clone()],
             local_ports: Vec::new(),
             session_home: None,
+            input_roots: Vec::new(),
         })
         .unwrap();
         let profile = plan.scratch().join("sandbox.sb");
@@ -1467,6 +1571,8 @@ mod tests {
             scratch_allow: plan.scratch_allow(),
             git_deny: plan.git_deny(),
             late_allow: plan.late_allow(),
+            late_read_allow: plan.late_read_allow(),
+            late_read_allow_ancestors: plan.late_read_allow_ancestors(),
             network: plan.network(),
             services: plan.services(),
             local_ports: plan.local_ports(),

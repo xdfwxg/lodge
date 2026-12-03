@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { assignmentPhaseOf, closeReasonOf, createAssignment, markDeliveryFailed, markSent, updateAssignment } from '../../../assignments.js'
+import { taskEnvironmentOf } from '../../../task-environment.js'
 import { assignmentDigest, beatOf, decideHandoffDelivery } from '../plan/handoff-decision.js'
 
 // 接力只做一件事：写一条 Assignment，再把它投递给目标成员。
@@ -54,6 +55,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
       done: Array.isArray(current.plan?.done) ? current.plan.done.slice(0, 6) : [],
       constraints: Array.isArray(current.constraints) ? current.constraints.slice(0, 6) : [],
       prompt: body,
+      environment: taskEnvironmentOf({ room: current, memberId: to }),
     }
     const nextContext = {
       ...context,

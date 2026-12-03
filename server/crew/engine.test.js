@@ -294,6 +294,20 @@ test('exact mention ids cross the engine port with the text', async () => {
   assert.equal(result.messageId, 'm1')
 })
 
+test('input groups cross the engine port without changing the text', async () => {
+  const calls = []
+  const engine = createEngine({
+    client: {
+      sendGroupMessage: async (...args) => {
+        calls.push(args)
+        return { message: { id: 'm1', sendId: 's1' } }
+      },
+    },
+  })
+  await engine.sendTurn({ roomId: 'group-1', text: '看看图', inputGroups: ['g1'] })
+  assert.deepEqual(calls[0], ['group-1', '看看图', { sendId: undefined, mentions: [], inputGroups: ['g1'] }])
+})
+
 test('room tools ride in the lease next to external MCP grants', async () => {
   const client = fakeClient()
   const engine = createEngine({ client })

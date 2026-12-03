@@ -6,6 +6,7 @@ pub mod config;
 pub mod events;
 pub mod files;
 pub mod groups;
+pub mod inputs;
 pub mod mcp;
 pub mod sandbox;
 pub mod skills;
@@ -49,6 +50,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/health", get(config::health))
         .route("/api/instances", get(config::instances))
         .route("/api/instances/probe", post(config::probe))
+        .route("/api/instances/vision", post(config::vision))
         .route("/api/instances/register", post(config::register))
         .route("/api/config", get(config::get_config).patch(config::patch_config))
         .route("/api/bots", get(bots::list).post(bots::create))
@@ -91,6 +93,9 @@ pub fn router(app: Arc<App>) -> Router {
             "/api/files",
             post(files::upload_file).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
         )
+        // 产品把消息里的附件变成一组引擎可读的文件；基座只认组和附件名。
+        .route("/api/inputs", post(inputs::materialize))
+        .route("/api/inputs/:group", delete(inputs::delete))
         .route("/api/events", get(events::stream))
         .with_state(app)
 }

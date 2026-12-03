@@ -10,6 +10,7 @@ mod drivers;
 mod egress;
 mod events;
 mod http;
+mod inputs;
 mod mcp_gate;
 mod model;
 mod platform;
@@ -24,6 +25,7 @@ mod state;
 mod store;
 mod text;
 mod turns;
+mod vision;
 
 use std::path::PathBuf;
 #[cfg(unix)]

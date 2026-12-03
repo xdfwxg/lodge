@@ -15,6 +15,21 @@ fn db<T>(result: rusqlite::Result<T>) -> StoreResult<T> {
     result.map_err(|error| error.to_string())
 }
 
+/// 只认基座生成的 uuid 文件名；路径分隔符和 `..` 进不来。
+/// 名字规则属于附件存储，HTTP 和输入组都只调用这一份。
+pub(crate) fn valid_attachment_name(name: &str) -> bool {
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    if ext.is_empty() || ext.len() > 10 || !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return false;
+    }
+    match uuid::Uuid::parse_str(stem) {
+        Ok(id) => id.get_version_num() == 4,
+        Err(_) => false,
+    }
+}
+
 pub struct Store {
     conn: Mutex<Connection>,
     /// 附件和文件的落盘目录：跟数据库放在一起，换库就换目录。
@@ -41,6 +56,14 @@ pub struct SessionRow {
     pub scope: String,
     pub fingerprint: String,
     pub work_dir: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InputRow {
+    pub name: String,
+    pub mime: String,
+    pub sha256: String,
+    pub bytes: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -134,6 +157,18 @@ impl Store {
                 bytes INTEGER NOT NULL,
                 at INTEGER NOT NULL
             );
+            -- 输入组：附件库里的字节物化到只读根之后的索引。组是产品给的不透明 id；
+            -- 同一组同名文件只留一条，sha256 是幂等与冲突判断的唯一事实。
+            CREATE TABLE IF NOT EXISTS inputs (
+                group_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                mime TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                bytes INTEGER NOT NULL,
+                at INTEGER NOT NULL,
+                PRIMARY KEY (group_id, name)
+            );
+            CREATE INDEX IF NOT EXISTS inputs_group ON inputs(group_id);
             CREATE TABLE IF NOT EXISTS mcp_servers (
                 name TEXT PRIMARY KEY,
                 payload TEXT NOT NULL,
@@ -232,6 +267,72 @@ impl Store {
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?)),
             )
             .optional())
+    }
+
+    // ---- inputs ----
+
+    pub fn input(&self, group_id: &str, name: &str) -> StoreResult<Option<InputRow>> {
+        let conn = self.conn();
+        db(conn
+            .query_row(
+                "SELECT name, mime, sha256, bytes FROM inputs WHERE group_id = ?1 AND name = ?2",
+                params![group_id, name],
+                |row| {
+                    Ok(InputRow {
+                        name: row.get(0)?,
+                        mime: row.get(1)?,
+                        sha256: row.get(2)?,
+                        bytes: row.get(3)?,
+                    })
+                },
+            )
+            .optional())
+    }
+
+    pub fn input_group(&self, group_id: &str) -> StoreResult<Vec<InputRow>> {
+        let conn = self.conn();
+        let mut statement = db(conn.prepare(
+            "SELECT name, mime, sha256, bytes FROM inputs WHERE group_id = ?1 ORDER BY name",
+        ))?;
+        let rows = db(statement.query_map(params![group_id], |row| {
+            Ok(InputRow {
+                name: row.get(0)?,
+                mime: row.get(1)?,
+                sha256: row.get(2)?,
+                bytes: row.get(3)?,
+            })
+        }))?;
+        let mut result = Vec::new();
+        for row in rows {
+            result.push(db(row)?);
+        }
+        Ok(result)
+    }
+
+    pub fn save_input(
+        &self,
+        group_id: &str,
+        name: &str,
+        mime: &str,
+        sha256: &str,
+        bytes: i64,
+    ) -> StoreResult<()> {
+        let conn = self.conn();
+        db(conn.execute(
+            "INSERT INTO inputs (group_id, name, mime, sha256, bytes, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(group_id, name) DO UPDATE SET
+               mime = excluded.mime,
+               sha256 = excluded.sha256,
+               bytes = excluded.bytes",
+            params![group_id, name, mime, sha256, bytes, now()],
+        ))?;
+        Ok(())
+    }
+
+    pub fn delete_input_group(&self, group_id: &str) -> StoreResult<usize> {
+        let conn = self.conn();
+        db(conn.execute("DELETE FROM inputs WHERE group_id = ?1", params![group_id]))
     }
 
     pub fn degraded(&self) -> bool {

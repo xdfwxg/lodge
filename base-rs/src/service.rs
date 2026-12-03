@@ -25,6 +25,8 @@ pub struct StartTurn {
     pub mentions: Vec<String>,
     /// 产品给的不透明会话范围（一次活、一轮讨论）；基座只比较，不解释。
     pub session_scope: String,
+    /// 这一回合要读的输入组；基座只解析组和附件名，不认房间或消息。
+    pub input_groups: Vec<String>,
 }
 
 pub struct Started {
@@ -418,6 +420,10 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     let sites = with_control_hosts(crate::model::lease_sites(&settings), kind, &network);
     app.turns.record_sites(&turn_id, sites.clone());
     let allow_work_write = work_copy_writable(&settings);
+    // 输入组先解析成具体文件：组或文件不在了，这一回合在起驱动之前就诚实失败。
+    let input_files = crate::inputs::files_for_groups(&app.store, &request.input_groups)
+        .map_err(StartError::BadRequest)?;
+    let input_roots = crate::inputs::roots_of(&input_files);
     // proxy 既有“只连模型”也有“按网站清单”，指纹不能把两种权限当成同一种。
     let network_label = format!(
         "{}:{}",
@@ -444,6 +450,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             // 每位成员一份会话目录：同一个线程的下一个回合接着上一回合说。
             // 它在基座数据目录里；沙箱只放开这一份，其余仍读不到。
             session_home: Some(app.store.dir().join("engines").join(&bot_id)),
+            input_roots,
         }) {
             Ok(mut sandbox) => {
                 if crate::model::lease_denials(&settings) && cfg!(target_os = "macos") {
@@ -604,9 +611,20 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     let mcp_source = mcp_json
         .as_deref()
         .map(|text| json!({ "sha256": crate::session::sha256_hex(text) }));
+    let input_sources: Vec<Value> = input_files
+        .iter()
+        .map(|file| {
+            json!({
+                "group": file.group,
+                "name": file.name,
+                "mime": file.mime,
+                "sha256": file.sha256,
+            })
+        })
+        .collect();
     app.turns.record_sources(
         &turn_id,
-        json!({ "skills": skill_sources, "mcp": mcp_source }),
+        json!({ "skills": skill_sources, "mcp": mcp_source, "inputs": input_sources }),
     );
     drivers::spawn(
         app.clone(),
@@ -619,6 +637,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             system,
             skills,
             model,
+            inputs: input_files,
             sandbox,
             native_tools,
             mcp_tools,

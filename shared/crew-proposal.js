@@ -12,12 +12,15 @@ const NEGATED = /(不要|不改|禁止|别改|不得)/u
 const PATH_TOKEN = /(?:\.\/)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]*[A-Za-z0-9_-]|\b[A-Za-z0-9_-]+\.(?:txt|md|json|js|mjs|cjs|ts|tsx|jsx|css|html|yml|yaml|toml|sh|py|rs|go|java|rb)\b/gu
 const cleanPath = value => String(value).trim().replace(/^\.\//, '').replace(/[.,。；;]+$/u, '')
 // 平台不替规划师把绝对路径改相对：写错路径是它的事，改也是它的事。
-const isAbsolutePath = value => /^([/\\]|~\/|[A-Za-z]:[\\/])/.test(String(value ?? ''))
+export const isAbsolutePath = value => /^([/\\]|~\/|[A-Za-z]:[\\/])/.test(String(value ?? ''))
 export const pathsOf = value => {
   const found = []
   for (const clause of String(value ?? '').split(/[；;。\n]/u)) {
     if (clause.trim() === '' || NEGATED.test(clause)) continue
     for (const match of clause.matchAll(PATH_TOKEN)) {
+      // 绝对路径是运行时输入/环境路径，不是仓库里的产出；不要把它当 plan.inputs 的候选。
+      const before = match.index > 0 ? clause[match.index - 1] : ''
+      if (before === '/' || before === '\\') continue
       const path = cleanPath(match[0])
       if (path !== '') found.push(path)
     }

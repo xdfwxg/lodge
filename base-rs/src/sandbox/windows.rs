@@ -103,6 +103,9 @@ struct Package {
     cwd: String,
     #[serde(default)]
     writable: Vec<String>,
+    /// 只读输入根：只授 RX，回合结束收回。
+    #[serde(default)]
+    read: Vec<String>,
     #[serde(default)]
     traverse: Vec<String>,
     #[serde(default)]
@@ -330,6 +333,12 @@ pub fn apply(boundary: &Boundary, engine_binary: Option<&Path>, command: Command
             .to_string_lossy()
             .to_string(),
         writable,
+        read: boundary
+            .read
+            .iter()
+            .filter(|path| path.exists())
+            .map(|path| path.to_string_lossy().to_string())
+            .collect(),
         traverse: boundary
             .traverse()
             .into_iter()
@@ -449,6 +458,14 @@ fn launch_bootstrap(package_path: &Path) -> Result<i32, String> {
         for ancestor in Path::new(binary).ancestors().skip(1) {
             let _ = grant(ancestor, &sid, "(X)");
         }
+    }
+    for path in &package.read {
+        let target = Path::new(path);
+        if !target.exists() {
+            continue;
+        }
+        grant(target, &sid, "(OI)(CI)RX")?;
+        revoke.paths.push(path.clone());
     }
     for path in &package.writable {
         let target = Path::new(path);
@@ -907,7 +924,13 @@ pub fn revoke_turn(scratch: &Path) {
     let Ok(package) = serde_json::from_slice::<Package>(&bytes) else {
         return;
     };
-    if package.writable.is_empty() {
+    let paths: Vec<String> = package
+        .writable
+        .iter()
+        .chain(package.read.iter())
+        .cloned()
+        .collect();
+    if paths.is_empty() {
         return;
     }
     let Some(slot) = package.slot else {
@@ -918,7 +941,7 @@ pub fn revoke_turn(scratch: &Path) {
     };
     // 槽位锁归内核：helper 进程退出就自动释放。这里不能删锁文件——
     // 下一回合可能已经接住了这个槽位，删掉会把别人的活锁清掉。
-    revoke_grants(&sid, &package.writable);
+    revoke_grants(&sid, &paths);
 }
 
 // ---- WFP ----
@@ -1311,6 +1334,7 @@ mod tests {
             args: vec!["--mode".into(), "rpc".into()],
             cwd: "C:\\work".into(),
             writable: Vec::new(),
+            read: Vec::new(),
             traverse: Vec::new(),
             engine_dir: None,
             engine_binary: None,

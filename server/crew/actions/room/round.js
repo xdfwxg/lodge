@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import { roomModeOfRoom } from '../../rooms/kinds.js'
 import { accepted, created, fail, ok } from '../../result.js'
 import { withAttachments } from '../../../../shared/attachments.js'
 import { normalizeAttachments } from '../../attachments.js'
+import { materializeAttachments, mergeInputs } from '../../inputs.js'
 import { PAUSE_REASON, ROOM_STATE, ROUND_STATUS, STAGE_STATE } from '../../../../shared/states.js'
 import { usageBudgetExceeded } from '../../../../shared/usage.js'
 import { BUDGET_SPENT, pauseForBudget } from '../../rounds/budget.js'
@@ -18,6 +20,7 @@ export const createRoundActions = deps => {
     store, live, emit, roomFiles, startRound, stopRound, resumeRound, failRound, rejectRound,
     supersedeRound, humanHandoffStageOf, stages, chat, messageHandlers = {},
     recordMemory, resolveMerge, createRoom, executeRoom, readRoom, readMessages, appendMessage, updateRound,
+    attachments: attachmentsPort = null,
   } = deps
 
   return {
@@ -30,13 +33,20 @@ export const createRoundActions = deps => {
       if (normalized.error !== undefined) return fail('invalid', normalized.error)
       const attachments = normalized.attachments
       if (text === '' && attachments.length === 0) return fail('invalid', '说一句这一轮要做什么')
+      const prepared = await materializeAttachments({
+        port: attachmentsPort,
+        inputId: randomUUID(),
+        attachments,
+      })
+      if (prepared.error !== undefined) return fail('upstream', prepared.error)
       const result = await startRound({
         store,
         live,
         emit,
         room,
         body: {
-          goal: withAttachments(text, attachments),
+          goal: withAttachments(text, prepared.attachments),
+          ...(prepared.inputs.groups.length === 0 ? {} : { inputs: prepared.inputs }),
           ...(typeof body.projectId === 'string' ? { projectId: body.projectId } : {}),
           ...(body.plan !== null && typeof body.plan === 'object' ? { plan: body.plan } : {}),
           ...(Number.isFinite(Number(body.budgetMicroUsd)) ? { budgetMicroUsd: Number(body.budgetMicroUsd) } : {}),
@@ -93,8 +103,28 @@ export const createRoundActions = deps => {
       const mentions = Array.isArray(body.mentions)
         ? body.mentions.filter(id => typeof id === 'string' && id !== '').slice(0, 8)
         : []
+      // 附件先物化成引擎可读的只读输入；提示词用返回的路径，消息里仍只留附件身份。
+      // 房间还没连上也要物化：恢复/重新连上后，历史里的附件仍然要能被引擎读到。
+      let promptAttachments = attachments
+      let inputs = null
+      if (attachments.length > 0) {
+        const prepared = await materializeAttachments({
+          port: attachmentsPort,
+          inputId: randomUUID(),
+          attachments,
+        })
+        if (prepared.error !== undefined) return fail('upstream', prepared.error)
+        promptAttachments = prepared.attachments
+        inputs = prepared.inputs
+        // 输入组属于这一轮：房间的 inputs 由轮次视图组合，不能写进 room payload。
+        const updated = updateRound(room.id, current => {
+          current.inputs = mergeInputs(current.inputs, inputs)
+          return { events: [] }
+        })
+        if (updated !== null) room = updated
+      }
       const attachmentMeta = attachments.length === 0 ? {} : { attachments }
-      const promptText = withAttachments(text, attachments)
+      const promptText = withAttachments(text, promptAttachments)
       if (room.live === true) {
         // 刚取消归档或刚恢复的房间可能还没 attach；先连上，再按房型送消息。
         if (live.isAttached?.(room.id) !== true) {
@@ -121,10 +151,10 @@ export const createRoundActions = deps => {
           const lead = leadMemberOf(current)?.id ?? null
           // 工作室的群不靠 @ 唤醒（followMentions 关着）；用户开口就直接送给规划师。
           if (roomModeOfRoom(current)?.id === 'studio' && lead !== null) {
-            await live.sendToMember(room.id, lead, promptText, { intent: 'message', from: 'you' })
+            await live.sendToMember(room.id, lead, promptText, { intent: 'message', from: 'you', ...(inputs === null ? {} : { inputs }) })
             return accepted({ accepted: true })
           }
-          await live.send(room.id, promptText, { mentions: lead === null ? [] : [lead] })
+          await live.send(room.id, promptText, { mentions: lead === null ? [] : [lead], ...(inputs === null ? {} : { inputs }) })
           return accepted({ accepted: true })
         }
         if (live.isAttached(room.id) !== true) return fail('conflict', '房间现在没有连上，稍后再试')
@@ -166,13 +196,13 @@ export const createRoundActions = deps => {
             })
             if (reset !== null) emit('room', reset)
           }
-          await live.sendToMember(room.id, studioLead, promptText, { intent: 'message', from: 'you' })
+          await live.sendToMember(room.id, studioLead, promptText, { intent: 'message', from: 'you', ...(inputs === null ? {} : { inputs }) })
           return accepted({ accepted: true })
         }
-        await live.send(room.id, promptText, { mentions: targets })
+        await live.send(room.id, promptText, { mentions: targets, ...(inputs === null ? {} : { inputs }) })
         return accepted({ accepted: true })
       }
-      const message = appendMessage(roomId, { kind: 'chat', authorId: 'you', text, ...(attachments.length === 0 ? {} : { meta: attachmentMeta }) })
+      const message = appendMessage(roomId, { kind: 'chat', authorId: 'you', text: promptText, ...(attachments.length === 0 ? {} : { meta: attachmentMeta }) })
       const demoMessage = roomModeOfRoom(room)?.demoMessage
       if (room.demo === true && typeof demoMessage === 'string' && demoMessage !== '') {
         appendMessage(roomId, { kind: 'system', text: demoMessage })

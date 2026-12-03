@@ -180,6 +180,8 @@ impl TurnSandbox {
                     scratch_allow: self.scratch_allow(),
                     git_deny: self.git_deny(),
                     late_allow: self.late_allow(),
+                    late_read_allow: self.late_read_allow(),
+                    late_read_allow_ancestors: self.late_read_allow_ancestors(),
                     network: self.network(),
                     services: self.services(),
                     local_ports: self.local_ports(),
@@ -200,7 +202,7 @@ impl TurnSandbox {
             if self.is_strict() {
                 return Err("Windows 还没有严格档；把成员设置里的 profile 改回标准档。".to_string());
             }
-            let boundary = win_plan::Boundary::plan(
+            let boundary = win_plan::Boundary::plan_with_read(
                 self.work(),
                 self.scratch(),
                 // 只授权成员副本和回合临时目录；`writable()` 里还有整片用户临时目录，
@@ -212,6 +214,7 @@ impl TurnSandbox {
                     }
                     roots
                 },
+                self.input_roots().to_vec(),
                 self.network(),
                 self.local_ports(),
             )?;

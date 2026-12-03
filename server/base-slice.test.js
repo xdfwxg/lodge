@@ -14,6 +14,7 @@ const SLICE = [
   /^\/api\/files(\?|$)/,
   /^\/api\/health$/,
   /^\/api\/groups(\/|$)/,
+  /^\/api\/inputs(\/|$)/,
   /^\/api\/instances(\/|$)/,
   /^\/api\/mcp\/servers(\/|$)/,
   /^\/api\/sandbox\/run$/,

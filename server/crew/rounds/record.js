@@ -54,6 +54,7 @@ export const buildRoundFromRoom = ({
   projectId = null,
   ordinal = 1,
   status = ROUND_STATUS.active,
+  inputs = null,
 }) => ({
   id,
   roomId: room.id,
@@ -62,6 +63,7 @@ export const buildRoundFromRoom = ({
   status,
   name: titleOf(room.goal) ?? room.name,
   ...roundFieldsOf(room),
+  ...(inputs === null ? {} : { inputs }),
   // 新轮沿用房间的显式预算；没有就用默认保险丝，不把“没设”当成“不封顶”。
   budgetMicroUsd: Number.isFinite(Number(room.budgetMicroUsd)) && Number(room.budgetMicroUsd) > 0
     ? Number(room.budgetMicroUsd)
@@ -100,6 +102,7 @@ export const buildRound = ({
   budgetMicroUsd = null,
   budgetTokens = null,
   origin = null,
+  inputs = null,
 }) => ({
   id: newRoundId(),
   roomId: room.id,
@@ -108,6 +111,7 @@ export const buildRound = ({
   status,
   name: name || goal,
   goal,
+  ...(inputs === null ? {} : { inputs }),
   plan,
   boundary,
   stages,

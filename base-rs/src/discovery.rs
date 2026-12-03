@@ -40,6 +40,8 @@ pub struct Discovered {
     pub reason: Option<String>,
     /// 只有检查过、且能驱动时才给能力面；没验证过就不声明。
     pub capabilities: Option<Capabilities>,
+    /// 图片能力是否被真实探针检查过（true/false 都是结论；没检查过不冒充）。
+    pub images_checked: bool,
     pub checked_at: Option<i64>,
     pub last_turn: Option<Value>,
 }
@@ -99,6 +101,7 @@ impl Discovered {
                     "approvalReview": capabilities.approval_review,
                     "mcpApproval": capabilities.mcp_approval,
                     "images": capabilities.images,
+                    "imagesChecked": self.images_checked,
                     "tools": capabilities.tools,
                     "contracts": capabilities.contracts,
                     "scope": capabilities.scope,
@@ -164,6 +167,7 @@ pub fn list(store: &Store) -> Vec<Discovered> {
             state: STATE_UNSUPPORTED.to_string(),
             reason: Some("还没有接入驱动".to_string()),
             capabilities: None,
+            images_checked: false,
             checked_at: None,
             last_turn: None,
         });
@@ -185,6 +189,7 @@ fn describe(spec: &DriverSpec, store: &Store) -> Discovered {
             state: STATE_UNAVAILABLE.to_string(),
             reason: Some(format!("没找到 {} 命令", spec.kind)),
             capabilities: None,
+            images_checked: false,
             checked_at: None,
             last_turn: None,
         };
@@ -207,6 +212,7 @@ fn describe(spec: &DriverSpec, store: &Store) -> Discovered {
             state: STATE_UNKNOWN.to_string(),
             reason: Some("还没有检查过这个 Agent".to_string()),
             capabilities: None,
+            images_checked: false,
             checked_at: None,
             last_turn: None,
         };
@@ -272,6 +278,7 @@ fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
         state,
         reason: fact.get("reason").and_then(Value::as_str).map(str::to_string),
         capabilities,
+        images_checked: fact.get("visionCheckedAt").is_some(),
         checked_at: fact.get("checkedAt").and_then(Value::as_i64),
         last_turn: fact.get("lastTurn").cloned(),
     }
@@ -298,12 +305,68 @@ pub async fn probe(store: &Store, kinds: &[String]) -> Vec<Discovered> {
     list(store)
 }
 
+/// 图片能力探针：让当前引擎真的看一张已知颜色的图，结果写回这台引擎的事实。
+/// 只在注册或用户明确点“检查图片能力”时调用；发现列表不会因此执行程序。
+pub async fn vision(store: &Store, kind: &str) -> Result<Value, String> {
+    let profile = crate::drivers::profiles::find(kind)
+        .ok_or_else(|| format!("没有 {kind} 的画像"))?;
+    let binary = crate::drivers::profile_binary(profile)
+        .ok_or_else(|| format!("没有找到 {} 命令", profile.display))?;
+    // 先跑一次普通检查：保证状态、指纹和能力事实都是当前这一版二进制的。
+    probe(store, &[kind.to_string()]).await;
+    let work = store
+        .dir()
+        .join("vision-probe")
+        .join(format!("{kind}-{}", crate::store::now()));
+    std::fs::create_dir_all(&work)
+        .map_err(|error| format!("探针目录建不起来：{error}"))?;
+    let seen = crate::vision::probe(profile, &binary, &work).await;
+    let _ = std::fs::remove_dir_all(&work);
+    let Some(seen) = seen else {
+        return Err("图片探针没有跑完；稍后再试".to_string());
+    };
+    let mut fact = store
+        .engine_fact(kind)
+        .map_err(|error| format!("读不到引擎事实：{error}"))?
+        .ok_or_else(|| "这台引擎还没有检查过；先点一次检查。".to_string())?;
+    let fingerprint = fact
+        .get("fingerprint")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| fingerprint_of(&binary))
+        .ok_or_else(|| "读不到引擎指纹".to_string())?;
+    if !fact["capabilities"].is_object() {
+        fact["capabilities"] = json!({});
+    }
+    fact["capabilities"]["images"] = json!(seen);
+    fact["visionCheckedAt"] = json!(crate::store::now());
+    store
+        .put_engine_fact(kind, &fingerprint, &fact)
+        .map_err(|error| format!("写不回图片能力：{error}"))?;
+    list(store)
+        .into_iter()
+        .find(|item| item.kind == kind)
+        .map(|item| item.to_public_instance())
+        .ok_or_else(|| "探针跑完了，但发现层还没有看到这台引擎".to_string())
+}
+
 async fn probe_one(spec: &DriverSpec, binary: &Path, fingerprint: &str, store: &Store) -> Value {
     let previous = store.engine_fact(spec.kind).ok().flatten();
+    let same_binary = |fact: &&Value| fact.get("fingerprint").and_then(Value::as_str) == Some(fingerprint);
     let last_turn = previous
         .as_ref()
-        .filter(|fact| fact.get("fingerprint").and_then(Value::as_str) == Some(fingerprint))
+        .filter(same_binary)
         .and_then(|fact| fact.get("lastTurn").cloned());
+    // 普通检查不该把已经真实验证过的图片能力抹掉；换二进制才会自然失效。
+    let previous_vision = previous
+        .as_ref()
+        .filter(same_binary)
+        .and_then(|fact| fact.get("capabilities").and_then(|value| value.get("images")))
+        .and_then(Value::as_bool);
+    let previous_vision_at = previous
+        .as_ref()
+        .filter(same_binary)
+        .and_then(|fact| fact.get("visionCheckedAt").cloned());
     let mut fact = json!({
         "fingerprint": fingerprint,
         "checkedAt": crate::store::now(),
@@ -349,13 +412,16 @@ async fn probe_one(spec: &DriverSpec, binary: &Path, fingerprint: &str, store: &
     fact["capabilities"] = json!({
         "approvalReview": spec.capabilities.approval_review,
         "mcpApproval": spec.capabilities.mcp_approval,
-        "images": spec.capabilities.images,
+        "images": previous_vision.unwrap_or(spec.capabilities.images),
         "tools": spec.capabilities.tools,
         "contracts": spec.capabilities.contracts,
         "scope": spec.capabilities.scope,
         "controlHosts": spec.capabilities.control_hosts,
         "controlHostsDeclared": spec.capabilities.control_hosts_declared,
     });
+    if let Some(checked_at) = previous_vision_at {
+        fact["visionCheckedAt"] = checked_at;
+    }
     fact
 }
 

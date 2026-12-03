@@ -165,6 +165,8 @@ pub struct RenderInputs<'a> {
     pub scratch_allow: &'a [PathBuf],
     pub git_deny: &'a [PathBuf],
     pub late_allow: &'a [PathBuf],
+    pub late_read_allow: &'a [PathBuf],
+    pub late_read_allow_ancestors: &'a [PathBuf],
     pub network: &'a Network,
     pub services: ServiceNeeds,
     pub local_ports: &'a [u16],
@@ -185,6 +187,8 @@ pub fn render(inputs: RenderInputs<'_>) -> String {
         scratch_allow,
         git_deny,
         late_allow,
+        late_read_allow,
+        late_read_allow_ancestors,
         network,
         services,
         local_ports,
@@ -269,6 +273,15 @@ pub fn render(inputs: RenderInputs<'_>) -> String {
         .iter()
         .map(|path| format!("(allow file-read* file-write* (subpath \"{}\"))\n", escape(path)))
         .collect::<String>();
+    // 输入根同样可能落在基座数据目录里：deny 之后只放开读，不放开写。
+    let late_read_allow_rules = late_read_allow
+        .iter()
+        .map(|path| format!("(allow file-read* (subpath \"{}\"))\n", escape(path)))
+        .collect::<String>();
+    let late_read_allow_ancestor_rules = late_read_allow_ancestors
+        .iter()
+        .map(|path| format!("(allow file-read* (literal \"{}\"))\n", escape(path)))
+        .collect::<String>();
     // 这些根被 deny 盖住时，走到它们要经过的每一级目录也得能 lstat 到（只放这一级本身）。
     let late_allow_ancestor_rules = late_allow_ancestors
         .iter()
@@ -291,7 +304,7 @@ pub fn render(inputs: RenderInputs<'_>) -> String {
          {scratch_deny_rules}\
          {scratch_root_literal}\
          {scratch_allow_rules}\
-         {late_allow_rules}{late_allow_ancestor_rules}",
+         {late_allow_rules}{late_read_allow_rules}{late_read_allow_ancestor_rules}{late_allow_ancestor_rules}",
     );
     match denial_tag {
         Some(tag) => tag_denies(&profile, tag),
@@ -385,6 +398,8 @@ mod tests {
             scratch_allow: &[PathBuf::from("/tmp/lodge-turns/turn-1")],
             git_deny: &[PathBuf::from("/tmp/work/.git")],
             late_allow: &[],
+            late_read_allow: &[],
+            late_read_allow_ancestors: &[],
             network: &network,
             services: ServiceNeeds {
                 tls: !matches!(network, Network::None),
@@ -435,6 +450,8 @@ mod tests {
             scratch_allow: &[],
             git_deny: &[],
             late_allow: &[],
+            late_read_allow: &[],
+            late_read_allow_ancestors: &[],
             network: &Network::Proxy { port: 8899 },
             services: ServiceNeeds { tls: true, proxy: true, native: true },
             local_ports: &[8799],
@@ -541,6 +558,8 @@ mod tests {
             scratch_allow: &[],
             git_deny: &[],
             late_allow: &[session.clone()],
+            late_read_allow: &[],
+            late_read_allow_ancestors: &[],
             network: &Network::Open,
             services: ServiceNeeds { tls: true, proxy: true, native: true },
             local_ports: &[],
@@ -581,6 +600,8 @@ mod tests {
             scratch_allow: &[],
             git_deny: &[],
             late_allow: &[],
+            late_read_allow: &[],
+            late_read_allow_ancestors: &[],
             network: &Network::Proxy { port: 8899 },
             services: ServiceNeeds { tls: true, proxy: true, native: true },
             local_ports: &[8897],
@@ -614,6 +635,8 @@ mod tests {
             scratch_allow: &[],
             git_deny: &[],
             late_allow: &[],
+            late_read_allow: &[],
+            late_read_allow_ancestors: &[],
             network: &Network::None,
             services: ServiceNeeds { tls: true, proxy: true, native: true },
             local_ports: &[],
@@ -640,6 +663,8 @@ mod tests {
             scratch_allow: &[],
             git_deny: &[],
             late_allow: &[],
+            late_read_allow: &[],
+            late_read_allow_ancestors: &[],
             network: &Network::None,
             services: ServiceNeeds { tls: true, proxy: true, native: true },
             local_ports: &[],
@@ -665,6 +690,8 @@ mod tests {
             scratch_allow: &[],
             git_deny: &[],
             late_allow: &[],
+            late_read_allow: &[],
+            late_read_allow_ancestors: &[],
             network: &Network::Open,
             services: ServiceNeeds { tls: true, proxy: true, native: true },
             local_ports: &[],

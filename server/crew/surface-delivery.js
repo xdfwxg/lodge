@@ -1,6 +1,7 @@
 import { createBaseSurface } from './surfaces/base.js'
 import { envelopeFor } from './members/delivery.js'
 import { createSurfaceRegistry } from './surface-port.js'
+import { taskEnvironmentOf } from './task-environment.js'
 
 export const createSurfaces = ({ engine, store, extra = [] }) => createSurfaceRegistry({
   surfaces: [createBaseSurface({ engine }), ...extra],
@@ -20,6 +21,8 @@ export const deliverToMember = async ({
   const current = store.readRoom(roomId) ?? room
   const registry = surfaces ?? createSurfaces({ engine, store })
   const surface = registry.of(current, memberId)
+  // 任务环境是 surface-neutral 的身份：输入只带 inputId/name/mime，本地路径由 surface 解析。
+  const environment = taskEnvironmentOf({ room: current, memberId, inputs: message.inputs ?? null })
   return surface.send({
     engine,
     store,
@@ -27,6 +30,7 @@ export const deliverToMember = async ({
     room: current,
     memberId,
     ...message,
+    environment,
     envelope: envelope ?? envelopeFor(current, message.from ?? '', message.intent ?? 'handoff'),
   })
 }

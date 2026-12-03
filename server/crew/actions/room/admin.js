@@ -239,8 +239,14 @@ export const createAdminActions = deps => {
         }
       }
       collectAttachments(room.goal)
+      const inputIds = new Set()
       if (typeof readWorkRounds === 'function') {
-        for (const round of readWorkRounds(room.id) ?? []) collectAttachments(round?.goal)
+        for (const round of readWorkRounds(room.id) ?? []) {
+          collectAttachments(round?.goal)
+          for (const inputId of round?.inputs?.groups ?? []) {
+            if (typeof inputId === 'string' && inputId !== '') inputIds.add(inputId)
+          }
+        }
       }
       if (typeof readMessages === 'function') {
         for (const message of readMessages(room.id) ?? []) collectAttachments(message?.text)
@@ -256,6 +262,14 @@ export const createAdminActions = deps => {
       }
       try { forgetRoomMemory?.(room) } catch (error) {
         log.warn(`room memory remove failed: ${room.id} ${error?.message ?? error}`)
+      }
+      // 输入组是房间的派生文件：房间不在了就一起删；基座端幂等。
+      for (const inputId of inputIds) {
+        try {
+          await attachments?.deleteInputs?.(inputId)
+        } catch (error) {
+          log.warn(`room inputs remove failed: ${room.id} ${inputId} ${error?.message ?? error}`)
+        }
       }
       // 没发出去的附件没有线索可查，这里不猜；发过的那几张跟着房间走。
       for (const name of attachmentNames) {

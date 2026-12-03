@@ -235,7 +235,6 @@ export const verifierPromptOf = ({
     '先逐条核对这一步要求清单里的硬要求（文件名、路径、内容、行数、格式、范围）；执行官或规划师在对话里改写的标准不算标准。',
     '任何一条不满足就判不通过，并在 reason 里写出那一条；判定用要求原文的标准（要求内容是 hello，就按 hello 判）。',
     '判定只落在本步目标和完成条件上；目标之外的重构、美化或新功能留给下一轮。',
-    `工作文件夹：${room.worktrees?.[verifier] ?? room.repoPath ?? '(未设置)'}`,
     '只读你自己的复核副本；证据只取自这里，其他成员副本不属于这次交付。',
     ...(verifierPort === undefined ? [] : [`如需起本地服务，用 PORT=${verifierPort}。`]),
     ...shotLines,

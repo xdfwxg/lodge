@@ -198,11 +198,12 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     return { messages }
   }
 
-  const sendTurn = async ({ roomId, text, sendId, mentions = [], sessionScope = '' }) => {
+  const sendTurn = async ({ roomId, text, sendId, mentions = [], sessionScope = '', inputGroups = [] }) => {
     const body = await client.sendGroupMessage(roomId, text, {
       sendId,
       mentions,
       ...(sessionScope === '' ? {} : { sessionScope }),
+      ...(inputGroups.length === 0 ? {} : { inputGroups }),
     })
     return {
       accepted: true,
@@ -435,6 +436,15 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     if (typeof client.probeInstances !== 'function') return instances()
     const page = await client.probeInstances(kinds)
     return visible((page?.instances ?? []).map(toInstance))
+  }
+
+  // 图片能力只在这台引擎真要接图片时验：让模型看一张已知颜色的图。
+  // 结果由基座写回能力事实；调用方随后刷新 instances 即可读到。
+  const probeVision = async kind => {
+    if (typeof client.probeVision !== 'function') return null
+    const page = await client.probeVision(kind)
+    if (page?.error !== undefined) throw new Error(page.error)
+    return page?.instance === undefined ? null : toInstance(page.instance)
   }
 
   // 自动注册：只对一台还没接驱动的 Agent 跑一次冒烟，画像写进用户目录；返回这台的最新事实。
@@ -831,6 +841,7 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     history,
     instances,
     probe,
+    probeVision,
     // 发现即可登记：第一次真的要用时，没接的引擎先登记；业务只问结果。
     ensureEngine,
     // 在真实边界里跑一个最小回合：起不来就不该占席位。由适配层提供，

@@ -152,7 +152,8 @@ pub struct Capabilities {
     /// （`mcp_gate`）；有原生通道的（pi / ACP）走原生这条，不重复问。
     /// 它说的是“这类调用会交给人决定”，不是“引擎原生支持审批”。
     pub mcp_approval: bool,
-    /// 引擎能不能接收图片输入（视觉）。
+    /// 引擎能不能确定图片内容：原生视觉，或用它自己的文件/执行工具读出像素。
+    /// 探针只看模型正文有没有答对，不要求走哪条路。
     pub images: bool,
     pub tools: bool,
     /// 能不能把房间声明的契约工具（gate）挂进这一回合。
@@ -199,6 +200,8 @@ pub struct DriverContext {
     /// 这个成员分到的技能（名字, 正文）。正文按需读：pi 由 use_skill 工具取，别的驱动直接拼。
     pub skills: Vec<(String, String)>,
     pub model: String,
+    /// 这一回合的输入组文件：图片可以走原生附件，其他文件只给路径。
+    pub inputs: Vec<crate::inputs::InputFile>,
     /// 这一回合的边界（工作目录、可写根、读隔离、出网）。只有落在进程里的驱动用得到；
     /// 建不起来时它就不存在，驱动必须让回合诚实失败。
     pub sandbox: Option<crate::sandbox::TurnSandbox>,

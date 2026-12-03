@@ -87,6 +87,8 @@ pub struct Profile {
     pub tools_map: &'static [(&'static str, &'static [&'static str])],
     /// 有工具时进哪个权限模式（claude 的 `bypassPermissions`）；空就不传。
     pub permission_mode: &'static str,
+    /// 能把图片当原生附件传给引擎的旗标（codex 的 `-i`）；空表示只走路径。
+    pub image_flag: &'static str,
     /// 参数模板；`{model}` `{sandbox}` `{scratch}` 逐项替换，`{prompt}` 传提示词，
     /// `{mcp}` 展开成 0..n 个参数（不同引擎的 MCP 形状不同）。
     pub args: &'static [&'static str],
@@ -387,6 +389,13 @@ fn parse(text: &str) -> Option<&'static Profile> {
         permission_mode: leak(
             tools
                 .and_then(|tools| tools.get("permissionMode"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        ),
+        image_flag: leak(
+            value
+                .get("imageFlag")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),

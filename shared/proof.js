@@ -7,6 +7,18 @@ export const PROOF_DIR = 'lodge-proof'
 export const packageProofFile = index => `${PROOF_DIR}/${index + 1}.json`
 // 证明清单是交付的一部分，不是工作包里的文件：执行官随交付写，规划师不规划它。
 export const isProofPath = file => file === PROOF_FILE || file === PROOF_DIR || String(file).startsWith(`${PROOF_DIR}/`)
+
+// 证明格式只定义一次：成员工作区里的 .crew/gate-context.json 直接带这一份。
+// 执行官先读的是门禁上下文，不是提示词末尾；格式放在它读的那份文件里，才不会靠猜。
+export const proofSpecOf = (file = PROOF_FILE) => ({
+  file,
+  entry: '一条能重跑的命令',
+  steps: [{
+    run: '另一条能重跑的命令',
+    outcomes: ['这条命令证明的契约要求 id'],
+  }],
+  note: '平台在干净副本里跑；证明和辅助脚本只能读交付仓库里的文件，原图等输入先复制进仓库。',
+})
 const PROOF_VERSION = 1
 // 命令可以是一条长管道或 node -e；截断命令等于把它改成另一条坏命令，
 // 所以超长时宁可当“没有证明”，也不执行半条。
