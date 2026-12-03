@@ -37,7 +37,7 @@ export const pauseForMemberFailure = (store, entry, message) => {
 
 // 成员私聊线程里的说话不是房间发言：同一句回答也会从群聊来一遍，投影进来就是两条一样的气泡。
 // 私聊只取回合（成为证据），文字、活动和卡片仍以群聊为准。
-export const createMemberSync = ({ store, engine, projector, onHeartbeat = null }) => {
+export const createMemberSync = ({ store, engine, projector, onHeartbeat = null, onTurn = null }) => {
   const syncMember = async (entry, memberId) => {
     if (entry.syncing.has(memberId)) return
     const target = entry.members.get(memberId)
@@ -50,6 +50,8 @@ export const createMemberSync = ({ store, engine, projector, onHeartbeat = null 
         if (message.card?.requestType === 'permission') continue
         entry.turns?.trackTool?.(message)
         if (message.kind === 'turn') {
+          // 回合确实存在：先销派工预期，再采集；短回合没有心跳也不能被当成没开工。
+          onTurn?.(entry, memberId, message)
           // 重放历史是开机路径：一条旧回合处理失败只能记下来，不能把整个 Lodge 带下去。
           try {
             await entry.turns?.captureTurn?.(message.turn, message.authorRef)
@@ -105,6 +107,7 @@ export const createMemberSync = ({ store, engine, projector, onHeartbeat = null 
         }
         entry.turns?.trackTool?.(message)
         if (message.kind === 'turn') {
+          onTurn?.(entry, memberId, message)
           // 同步路径上的回合处理失败只能记下来：它不该把一个房间的错变成整台 Lodge 的错。
           void Promise.resolve(entry.turns?.captureTurn?.(message.turn, message.authorRef)).catch(error => {
             log.warn(`[lodge] 回合没能采集：${message.turn?.turnId ?? '?'} ${error?.message ?? error}`)

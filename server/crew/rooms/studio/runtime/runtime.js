@@ -61,31 +61,19 @@ export const createStudioRuntime = ({
 
     create(entry, room) {
       entry.voicePending = false
-      entry.voiceTurns = new Set()
-      // 规划师自己的话：唤醒它、等它开口，再把它说的话交给下一位。平台不代写。
-      const askPlanner = async prompt => {
+      // 规划师自己的话：只投递，不等它开口。这句话是对重做的解释，不是控制；
+      // 等它只会多一个回合和最多 90 秒，派活本身已经带着退回理由。
+      const askPlanner = prompt => {
         const current = store.readRoom(room.id) ?? room
         const lead = leadMemberOf(current)
-        if (lead === undefined || lead === null) throw new Error('房间没有规划师')
-        const before = store.readMessages(room.id).reduce((max, item) => Math.max(max, item.seq ?? 0), 0)
+        if (lead === undefined || lead === null) return Promise.reject(new Error('房间没有规划师'))
         entry.voicePending = true
-        try {
-          await sendMember(room.id, current, lead.id, `${prompt}\n${INTERNAL_PROMPT_MARKER}`, { intent: 'handoff', from: 'you' })
-          const deadline = Date.now() + 90_000
-          while (Date.now() < deadline) {
-            const spoken = [...store.readMessages(room.id)].reverse().find(item => (
-              item.kind === 'chat' &&
-              item.authorId === lead.id &&
-              (item.seq ?? 0) > before &&
-              String(item.text ?? '').trim() !== ''
-            ))
-            if (spoken !== undefined) return String(spoken.text).trim()
-            await new Promise(resolve => setTimeout(resolve, 750))
-          }
-          throw new Error('规划师没有回应')
-        } finally {
-          entry.voicePending = false
-        }
+        return sendMember(room.id, current, lead.id, `${prompt}\n${INTERNAL_PROMPT_MARKER}`, { intent: 'handoff', from: 'you' })
+          .catch(error => {
+            // 没送出去就不会有旁白回合要跳过。
+            entry.voicePending = false
+            throw error
+          })
       }
       entry.turns = createLiveTurns({
         store,
@@ -117,10 +105,16 @@ export const createStudioRuntime = ({
 
     captureTurn: (entry, message) => {
       const lead = leadMemberOf(store.readRoom(entry.roomId) ?? {})
-      const voiceTurn = lead?.body?.roomRef === message.authorRef &&
-        (entry.voicePending === true || entry.voiceTurns?.has(message.id) === true)
+      // authorRef 是基座的成员引用，成员身上对应的是 body.ref；body.roomRef 是房间 id，永远对不上。
+      // 旁白回合没有交任何判定才算旁白：同一条回合里交了判定，仍要走正常采集，不能吞掉。
+      const submissions = Array.isArray(message?.turn?.receipt?.submissions)
+        ? message.turn.receipt.submissions
+        : []
+      const voiceTurn = entry.voicePending === true &&
+        lead?.body?.ref === message.authorRef &&
+        submissions.length === 0
       if (voiceTurn) {
-        entry.voiceTurns?.delete(message.id)
+        entry.voicePending = false
         return
       }
       return entry.turns.captureTurn(message.turn, message.authorRef)
@@ -170,6 +164,8 @@ export const createStudioRuntime = ({
     },
 
     resume: async (entry, options) => {
+      // 上一次唤醒没等到旁白：接回后先把这个标记清掉，别吞了规划师真正的决定。
+      entry.voicePending = false
       await entry.turns.resume(options)
     },
 

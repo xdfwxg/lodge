@@ -49,7 +49,7 @@ test('a silent planner is nudged, then handed to the human', () => {
   const nudged = decidePlannerTurn({ room: room(), stageIndex: 0, turn: { reply: '' }, messages: [verdict()] })
   assert.equal(nudged.action, 'nudge')
   assert.equal(nudged.nudgeKey, '0:v1')
-  const missing = decidePlannerTurn({ room: room(), stageIndex: 0, turn: { reply: '' }, messages: [verdict()], nudged: true })
+  const missing = decidePlannerTurn({ room: room(), stageIndex: 0, turn: { reply: '' }, messages: [verdict()], nudged: new Set(['0:v1']) })
   assert.equal(missing.action, 'missing')
   assert.equal(missingPlannerDecision({ stageIndex: 0, lead: 'planner', verdictId: 'v1' }).decision, 'human')
 })

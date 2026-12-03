@@ -126,29 +126,33 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
   const seen = new Set()
 
   const collect = async (room, repoPath, stageIndex, candidate, head, baseline) => {
-    if (repoPath === null) return { files: [], diff: '', status: '' }
+    if (repoPath === null) return { files: [], diff: '', status: '', added: [] }
     const provider = workspaceOf(room)
     let files = []
     let diff = ''
     let status = ''
+    let added = []
     try {
       const dirty = await provider.changes({ path: repoPath })
       files = dirty.files ?? []
       diff = dirty.diff ?? ''
       status = dirty.status ?? ''
+      added = addedFilesOf(status)
     } catch {}
     if (files.length === 0 && baseline !== null && typeof provider.rangeChanges === 'function') {
       try {
         const range = await provider.rangeChanges({ path: repoPath, base: baseline })
         files = range.files ?? []
         diff = range.diff ?? ''
+        // 执行官自己 commit 过时工作树是干净的，status 为空；新文件只能从提交区间认。
+        if (added.length === 0 && Array.isArray(range.added)) added = range.added
       } catch {}
     }
     if (files.length === 0 && typeof provider.filesInCommit === 'function') {
       const commit = candidate ?? (head !== baseline ? head : null)
       if (typeof commit === 'string' && commit !== '') files = provider.filesInCommit({ path: repoPath, commit }) ?? []
     }
-    return { files, diff, status }
+    return { files, diff, status, added }
   }
 
   const markResultReady = async (room, stageIndex, turnId, worked, resultText = '', memberId = '', grant = null, { scope = [], egress = null } = {}) => {
@@ -206,7 +210,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     }
     const acceptedRef = candidate ?? head
     const baseline = room.stageBases?.[stageIndex] ?? room.startHead ?? null
-    const { files, diff, status } = await collect(room, repoPath, stageIndex, candidate, head, baseline)
+    const { files, diff, status, added } = await collect(room, repoPath, stageIndex, candidate, head, baseline)
     // 执行官自己 commit 过时，工作区是干净的；写边界只看脏文件会被绕开。
     // 这里按“候选/HEAD 对基线”的改动再核一次，包外的照样记成事实，交给验收拦。
     let committedOutOfBounds = null
@@ -218,7 +222,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
       const outsideCommitted = filesOutsidePackage({
         files,
         allowed: allowedCommitted,
-        added: addedFilesOf(status),
+        added,
         proofText: proofTextOf({ repoPath, filePort }),
         reserved: reservedFilesFor({ room, stage, memberId, root: repoPath, scope }),
       })

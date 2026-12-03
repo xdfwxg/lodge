@@ -5,7 +5,7 @@ import { buildMemberHandoff } from '../delivery/member-handoff.js'
 import { coverageClausesOf, coverageRequirementsOf } from './coverage.js'
 import { needsVerifierOf } from './proofs.js'
 import { hasLaterWorkStage } from './review-policy.js'
-import { tail } from '../runtime/turn-utils.js'
+import { tail } from '../text.js'
 
 export const VERDICT_FORMAT = `如果工具列表里有 submit_verdict，直接调用它提交判定；工具不可用时才按文本回复。第一行写 通过 或 不通过，紧接着一句结论（不超过 50 字，说清结果是否达标）。${VERDICT_JSON_HINT}题面没写到的边界，挑一两个最能打穿规则的输入复核（例如 Unicode 标点、空串、连续符号）；发现问题直接判不通过并给证据。判词里写清你实际验了什么（跑了哪条命令、看了哪些文件、用了哪些输入），包括你亲手复跑的那一条。coverage 的 evidence 要写清“哪个输入、看到什么输出”或“读了哪个文件的哪一行”；只写“跑了 npm test”“测试全绿”不算证据。`
 

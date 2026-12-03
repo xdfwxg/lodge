@@ -769,6 +769,8 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
             roomId,
             sessionRef: event.threadId,
             turnId: event.turnId ?? '',
+            // 群线程的心跳也要说清是谁在跑：工作室的成员回合就发生在群线程里。
+            memberRef: typeof event.botId === 'string' ? event.botId : '',
             heartbeat: event.heartbeat,
             at: Date.now(),
           })

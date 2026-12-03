@@ -11,7 +11,8 @@ import { createSupervisorRunner } from '../../supervisor-runner.js'
 import { applySupervisorFact, clearSupervisorFact } from '../../supervisor-consumer.js'
 import { PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 import { memberDisplayName } from '../../members/labels.js'
-import { leadMemberOf } from '../../room-members.js'
+import { chatPartyOfRef, leadMemberOf } from '../../room-members.js'
+import { heartbeatOwnerOf, turnStartedAtOf } from './liveness.js'
 import { createSurfaces } from '../../surface-delivery.js'
 import { resetWriteGuard } from '../../workspace/guard.js'
 import { roomModeOfRoom } from '../kinds.js'
@@ -119,9 +120,12 @@ export const createLiveRooms = ({
   const pauseForMissingDispatch = async fact => {
     const room = store.readRoom(fact.roomId)
     if (room === null || room.state !== ROOM_STATE.active) return
+    const name = fact.memberId === 'host'
+      ? (room.chatHost?.name ?? '主持人')
+      : memberDisplayName(room, fact.memberId)
     store.appendMessage?.(fact.roomId, {
       kind: 'system',
-      text: `这一步派出去以后，${memberDisplayName(room, fact.memberId)}一直没有开工；先把房间停在这里，接回会重新叫它。`,
+      text: `这一步派出去以后，${name}一直没有开工；先把房间停在这里，接回会重新叫它。`,
       meta: { kind: 'dispatch_missing', memberId: fact.memberId },
     })
     await pauseForSupervisor(fact.roomId)
@@ -139,10 +143,30 @@ export const createLiveRooms = ({
     projector,
     // 成员线程的心跳自带成员身份：派工预期就靠它销账。
     onHeartbeat: (entry, event, memberId) => supervisor.observe(entry.roomId, { ...event, memberId }),
+    // 短回合可能一个心跳都没有：回合消息本身就是“已经开工”的事实。
+    // 带上开始时刻：成员同步会重放历史，旧回合不能替刚派出的活销账。
+    onTurn: (entry, memberId, message) => supervisor.settle({
+      roomId: entry.roomId,
+      memberId,
+      startedAt: turnStartedAtOf(message),
+    }),
   })
   const refreshRoom = refresher.refresh
   const strategies = [
-    createChatRuntime({ store, engine, emit, refreshRoom }),
+    createChatRuntime({
+      store,
+      engine,
+      emit,
+      refreshRoom,
+      // 聊天的送出也预期一个回合；群线程任意心跳到达即算这一位已经开工。
+      onSendTurn: ({ roomId, memberId, sendId }) => supervisor.expect({
+        roomId,
+        memberId,
+        assignmentId: sendId,
+        kind: 'chat',
+        sentAt: Date.now(),
+      }),
+    }),
     createStudioRuntime({
       store,
       engine,
@@ -183,9 +207,26 @@ export const createLiveRooms = ({
     refresh: refreshRoom,
     emit,
     onPermission: (entry, memberId, message, chatRoom) => entry.strategy.permissionCard(entry, memberId, message, chatRoom),
-    onTurn: (entry, room, message) => entry.strategy.captureTurn?.(entry, message),
+    onTurn: (entry, room, message) => {
+      const pending = entry.strategy.captureTurn?.(entry, message)
+      const current = store.readRoom(entry.roomId) ?? room
+      const memberId = chatPartyOfRef(current, message.authorRef)
+      if (memberId !== null) {
+        supervisor.settle({
+          roomId: entry.roomId,
+          memberId,
+          startedAt: turnStartedAtOf(message),
+        })
+      }
+      return pending
+    },
     onTool: (entry, room, message) => entry.strategy.toolGuard?.(entry, room, message),
-    onHeartbeat: (entry, event) => supervisor.observe(entry.roomId, event),
+    onHeartbeat: (entry, event) => {
+      const owner = heartbeatOwnerOf({ room: store.readRoom(entry.roomId), event, members: entry.members })
+      if (owner === null) return
+      // 群聊订阅也收成员私有线程的心跳；那些要按成员销账，不能都当成聊天室心跳。
+      supervisor.observe(entry.roomId, { ...event, ...owner })
+    },
   })
 
   const markDisconnected = (roomId, error) => {

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 
 // 一次交接的身份和重投判断：同一拍只发一次，新一拍必须生成新 Assignment。
 export const assignmentDigest = ({ roomId, index, from, to, reason, evidence, candidate, rework, parentAssignmentId, beat }) => (
@@ -19,10 +19,14 @@ export const assignmentDigest = ({ roomId, index, from, to, reason, evidence, ca
     .slice(0, 32)
 )
 
-// 一拍由平台从事实派生：fresh 是明确重发；message/evidence/verdict 指认已有事实；attempt 是第几次重试。
-export const beatOf = beat => {
+// 一拍由平台从事实派生：fresh 是明确重发（新身份的 id 由 runtime 生成后传进来）；message/evidence/verdict
+// 指认已有事实；attempt 是第几次重试。纯函数不生成随机身份，同样的输入要得到同样的拍。
+export const beatOf = (beat, freshId = '') => {
   if (beat === null || beat === undefined) return ''
-  if (beat.fresh === true) return `fresh:${randomUUID()}`
+  if (beat.fresh === true) {
+    if (typeof freshId !== 'string' || freshId === '') throw new Error('“新一拍”的交接要带一个 fresh id')
+    return `fresh:${freshId}`
+  }
   for (const kind of ['message', 'evidence', 'verdict']) {
     const value = beat[kind]
     if (typeof value === 'string' && value.trim() !== '') return `${kind}:${value.trim()}`

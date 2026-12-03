@@ -50,6 +50,8 @@ test('file lists keep Chinese names readable instead of git-quoted escapes', asy
     execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@local', 'commit', '-q', '-m', 'add chinese file'], { cwd: sourceRepo })
     const ranged = await rangeChanges({ path: sourceRepo, base: `${head({ path: sourceRepo })}~1` })
     assert.deepEqual(ranged.files, [name])
+    // 已提交的新文件也要被认成“新加”；否则写边界会把证明点名的辅助脚本当成越界。
+    assert.deepEqual(ranged.added, [name])
   } finally {
     rmSync(sourceRepo, { recursive: true, force: true })
   }

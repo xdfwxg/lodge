@@ -16,22 +16,9 @@ export const deliverableStageIndex = room => {
   return first >= 0 ? first : 0
 }
 
-export const memberForRef = (room, ref) => {
-  if (typeof ref !== 'string' || ref === '') return null
-  for (const member of room?.members ?? []) {
-    if (member?.body?.ref === ref) return member.id
-  }
-  return null
-}
-
 export const parsePlannerDecision = reply => {
   const judgment = normalizeJudgment({ type: 'planner', text: reply })
   return { kind: judgment.decision, note: judgment.reason }
-}
-
-export const tail = (text, limit) => {
-  const value = String(text ?? '')
-  return value.length > limit ? `…\n${value.slice(-limit)}` : value
 }
 
 

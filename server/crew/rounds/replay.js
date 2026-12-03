@@ -21,6 +21,9 @@ const assignmentOf = (payload, phase) => ({
   id: payload.assignmentId,
   stage: payload.stage ?? 0,
   memberId: payload.memberId ?? payload.to ?? null,
+  // 交接身份也要能重放：谁派的、上一拍是谁，都是“这一条义务”的一部分。
+  fromMemberId: payload.fromMemberId ?? payload.from ?? null,
+  parentAssignmentId: payload.parentAssignmentId ?? null,
   phase,
   closeReason: payload.closeReason ?? null,
   reason: payload.reason ?? null,

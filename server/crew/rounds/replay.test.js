@@ -32,11 +32,29 @@ test('replay rebuilds stage and assignment state from events', () => {
     id: 'a-1',
     stage: 0,
     memberId: 'worker',
+    fromMemberId: null,
+    parentAssignmentId: null,
     phase: 'submitted',
     closeReason: null,
     reason: 'dispatch',
   }])
   assert.deepEqual(replay.warnings, [])
+})
+
+test('replay keeps who dispatched and which handoff it followed', () => {
+  const replay = replayRound([
+    event(1, 'round.started', { roundId: 'round-1', stages: [{ title: '实现', kind: 'deliverable' }] }),
+    event(2, 'assignment.created', {
+      assignmentId: 'a-2',
+      stage: 0,
+      fromMemberId: 'planner',
+      to: 'worker',
+      reason: 'rework',
+      parentAssignmentId: 'a-1',
+    }),
+  ], 'round-1')
+  assert.equal(replay.assignments[0].fromMemberId, 'planner')
+  assert.equal(replay.assignments[0].parentAssignmentId, 'a-1')
 })
 
 test('a rewind moves the target back to active and later stages back to pending', () => {

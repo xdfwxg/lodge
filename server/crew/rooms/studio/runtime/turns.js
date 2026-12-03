@@ -4,7 +4,8 @@ import { createHandoff } from '../delivery/handoff.js'
 import { createStageStarter } from './stage.js'
 import { createTurnState } from './turn-state.js'
 import { activeDispatchAssignments, isOpenAssignment } from '../../../assignments.js'
-import { deliverableStageIndex, memberForRef, repoPathOf } from './turn-utils.js'
+import { deliverableStageIndex, repoPathOf } from './turn-utils.js'
+import { memberIdOfRef } from '../../../room-members.js'
 import { createResultMarker } from './result.js'
 import { createPlannerRouting } from './planner-decision.js'
 import { createTurnCapture } from './turn-capture.js'
@@ -48,7 +49,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     if (message?.kind !== 'activity') return
     const room = store.readRoom(roomId)
     if (room === null) return
-    const memberId = memberForRef(room, message.authorRef)
+    const memberId = memberIdOfRef(room, message.authorRef)
     if (memberId === null) return
     // 有人在干活就开始看这棵树；scopeOf 自己判断它是不是有包的执行官。
     boundaryWatch.watch(memberId)

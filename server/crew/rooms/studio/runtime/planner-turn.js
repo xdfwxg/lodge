@@ -147,7 +147,33 @@ export const handlePlannerTurn = async (deps) => {
     }
     state.recordTurn(true)
     void Promise.resolve(amendAcceptance(amend)).then(result => {
-      if (result?.ok === false) systemNotice({ store, roomId, text: `验收要求没改成：${result.error ?? '再试一次'}` })
+      if (result?.ok === false) {
+        const stageIndex = room === null ? 0 : deliverableStageIndex(room)
+        const alreadyTried = store.readMessages(roomId).some(message => (
+          message.meta?.kind === 'amend_failed' && (message.meta?.stage ?? 0) === stageIndex
+        ))
+        systemNotice({
+          store,
+          roomId,
+          text: `验收要求没改成：${result.error ?? '再试一次'}`,
+          meta: { kind: 'amend_failed', stage: stageIndex },
+        })
+        // 契约没改成时这一回合已经用掉了；只为同一阶段重试一次，别让房间停在“已退回、没人接手”，
+        // 也别让一个确定失败（错误的 outcomeId）无限重开——重试一次后交给人/下一次事件。
+        if (
+          !alreadyTried &&
+          roundOpen !== false &&
+          typeof sendToMember === 'function' &&
+          typeof memberId === 'string' &&
+          memberId !== ''
+        ) {
+          void Promise.resolve(sendToMember(memberId, [
+            `验收要求没改成：${result.error ?? '再试一次'}。`,
+            '用契约里现有的 outcomeId 重新提交 lodge_gate_amend_acceptance；改不了就 lodge_gate_submit_decision 说清为什么。',
+            INTERNAL_PROMPT_MARKER,
+          ].join('\n'), { intent: 'decision', from: '验收流程' })).catch(() => {})
+        }
+      }
     }).catch(error => {
       systemNotice({ store, roomId, text: '验收要求没改成；待处理。', error })
     })

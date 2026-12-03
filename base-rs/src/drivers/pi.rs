@@ -329,7 +329,7 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
             tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(Duration::from_secs(2)).await;
-                    if cancel.is_cancelled() {
+                    if cancel.is_finished() {
                         break;
                     }
                     let too_many = job_for_watch

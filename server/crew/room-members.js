@@ -7,6 +7,19 @@ export const memberOf = (room, id) => (
   (room?.members ?? []).find(member => member?.id === id) ?? null
 )
 
+// 基座的作者引用 → 房间成员 id。对不上返回 null；这是全仓唯一一份映射。
+export const memberIdOfRef = (room, ref) => {
+  if (typeof ref !== 'string' || ref === '') return null
+  return (room?.members ?? []).find(member => member?.body?.ref === ref)?.id ?? null
+}
+
+// 聊天室里主持人不是成员：同一个作者引用先认主持人，再认成员。
+export const chatPartyOfRef = (room, ref) => {
+  if (typeof ref !== 'string' || ref === '') return null
+  if (typeof room?.chatHost?.memberRef === 'string' && room.chatHost.memberRef === ref) return 'host'
+  return memberIdOfRef(room, ref)
+}
+
 export const memberName = (room, id) => memberOf(room, id)?.name ?? id
 
 export const leadMemberOf = room => {

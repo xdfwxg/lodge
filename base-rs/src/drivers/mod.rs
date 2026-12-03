@@ -802,7 +802,8 @@ pub(crate) fn watch_tree(
         loop {
             tokio::time::sleep(Duration::from_secs(2)).await;
             ticks += 1;
-            if cancel.is_cancelled() {
+            // 正常收尾也要退出：只看 is_cancelled 会让每个 pi 回合漏一个循环。
+            if cancel.is_finished() {
                 break;
             }
             let measure_disk = disk_baseline.is_none() || ticks % 5 == 0;

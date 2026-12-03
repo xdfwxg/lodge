@@ -64,6 +64,67 @@ test('chat turns accumulate room usage without stage diagnostics', () => {
   assert.equal(room.usage.turns, 1)
 })
 
+test('a chat turn wakes the reply waiter for its member', async () => {
+  const room = {
+    id: 'room-1',
+    roomType: 'chat',
+    members: [{ id: 'a', body: { ref: 'bot-a' } }],
+    chatHost: { memberRef: 'host-ref' },
+  }
+  const strategy = createChatRuntime({
+    store: {
+      readRoom: () => room,
+      appendMessage: () => {},
+      updateRoom: () => null,
+      updateRound: () => null,
+    },
+    engine: { answerCard: async () => ({ ok: true }) },
+    emit: () => {},
+    refreshRoom: async () => {},
+  })
+  const entry = { roomId: 'room-1' }
+  strategy.create(entry, room)
+  const waited = entry.chatSignals.wait({ match: message => message.memberId === 'a' })
+  strategy.captureTurn(entry, { id: 'm1', authorRef: 'bot-a', turn: { reply: '这是发言。', turnId: 't1' } })
+  const message = await waited.promise
+  assert.equal(message.memberId, 'a')
+  assert.equal(message.text, '这是发言。')
+  assert.equal(message.messageId, 'm1')
+})
+
+test('an empty or stopped chat turn wakes the waiter as a miss instead of hanging', async () => {
+  const room = {
+    id: 'room-1',
+    roomType: 'chat',
+    members: [{ id: 'a', body: { ref: 'bot-a' } }],
+    chatHost: { memberRef: 'host-ref' },
+  }
+  const strategy = createChatRuntime({
+    store: {
+      readRoom: () => room,
+      appendMessage: () => {},
+      updateRoom: () => null,
+      updateRound: () => null,
+    },
+    engine: { answerCard: async () => ({ ok: true }) },
+    emit: () => {},
+    refreshRoom: async () => {},
+  })
+  const entry = { roomId: 'room-1' }
+  strategy.create(entry, room)
+  const turns = [
+    { id: 'm1', authorRef: 'bot-a', turn: { reply: '', turnId: 't1', stopReason: 'completed' } },
+    { id: 'm2', authorRef: 'bot-a', turn: { reply: '被打断的半句', turnId: 't2', stopReason: 'stopped' } },
+    { id: 'm3', authorRef: 'bot-a', turn: { reply: '   ', turnId: 't3' } },
+  ]
+  for (const message of turns) {
+    const waited = entry.chatSignals.wait({ match: () => true })
+    strategy.captureTurn(entry, message)
+    assert.equal(await waited.promise, null, '回合结束了就按“没回应”叫醒，不挂着')
+    assert.equal(entry.chatSignals.size(), 0)
+  }
+})
+
 test('a due chat work item resumes the round', async () => {
   const { strategy, room } = setup()
   room.state = 'active'

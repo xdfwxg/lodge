@@ -16,7 +16,8 @@ import {
 import { dispatchOf } from '../../../assignment-projections.js'
 import { captureWorkerResult } from './worker-result.js'
 import { leadMemberOf, memberOf } from '../../../room-members.js'
-import { deliverableStageIndex, isWorkStage, memberForRef } from './turn-utils.js'
+import { deliverableStageIndex, isWorkStage } from './turn-utils.js'
+import { memberIdOfRef } from '../../../room-members.js'
 import { vcsOf, workspaceOf } from './workspace.js'
 import { systemNotice } from '../../../notices.js'
 import { handlePlannerTurn } from './planner-turn.js'
@@ -76,7 +77,7 @@ export const createTurnCapture = ({
         return { events: [] }
       })
     }
-    const memberId = memberForRef(room, authorRef)
+    const memberId = memberIdOfRef(room, authorRef)
     // 回执与角色对账：基座说它实际拿到了什么，业务对照自己要求了什么；对不上记一条事实。
     if (room !== null && memberId !== null && turn?.receipt !== undefined && !state.receiptChecked.has(turnId)) {
       state.receiptChecked.add(turnId)

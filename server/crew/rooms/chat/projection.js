@@ -1,4 +1,6 @@
 // 聊天室的消息投影规则：只看聊天内容，同一条发言只保留最终版本。
+import { memberIdOfRef } from '../../room-members.js'
+
 const DUPLICATE_WINDOW_MS = 5_000
 
 export const dropStaleStreams = messages => {
@@ -68,9 +70,6 @@ export const dropTurnPreambles = messages => {
 
 // 结论复核是内部检查，不是发言：复核窗口内该成员的回答、以及已经复核过的回合，
 // 都不进时间线。窗口和回合 id 由调度器写在 chat 状态上。
-const memberIdOfRef = (room, ref) => (
-  (room?.members ?? []).find(member => member?.body?.ref === ref)?.id ?? null
-)
 
 export const hiddenByReview = (room, message) => {
   const turnId = typeof message?.turnId === 'string' ? message.turnId : message?.turn?.turnId

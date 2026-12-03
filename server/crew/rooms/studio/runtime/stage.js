@@ -158,12 +158,10 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         '不要写自己的名字，不要分点、小标题或第二段。',
         history.text,
       ].filter(Boolean).join('\n')
-      try {
-        await askPlanner(planPrompt)
-      } catch (error) {
-        systemNotice({ store, roomId, text: '规划师没有开口，这一步还没开始。', error })
-        return
-      }
+      // 只叫它说一句，不等它开口：交接里已经有这一步做什么和退回理由。
+      void Promise.resolve(askPlanner(planPrompt)).catch(error => {
+        systemNotice({ store, roomId, text: '规划师没有开口；这一步先按交接里的说明继续。', error })
+      })
     }
 
     // 执行官的工作副本里也放一份门禁上下文：交回时 gate 会按契约例子先自查，

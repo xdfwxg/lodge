@@ -685,7 +685,7 @@ test('a round with everyone muted stops cleanly instead of staying running', asy
   assert.equal(ctx.messages.some(message => message.kind === 'chat_conclusion'), false)
 })
 
-test('three silent speakers end the round early', async () => {
+test('a silent speaker is left to the supervisor; cancelling ends the round interrupted', async () => {
   const ctx = setup({ silent: true, count: 3 })
   const scheduler = createChatScheduler({
     store: ctx.store,
@@ -693,12 +693,18 @@ test('three silent speakers end the round early', async () => {
     sendToMember: ctx.sendToMember,
     roomId: 'room-chat',
     random: () => 0,
-    waitMs: 5,
-    pollMs: 1,
+    waitMs: 5_000,
   })
-  await scheduler.start(ctx.room())
-  assert.ok(ctx.messages.some(message => /本轮提前收尾/.test(message.text ?? '')))
-  assert.equal(ctx.history.filter(message => message.role === 'user' && /@[ABC]/.test(message.text)).length, 3)
+  const run = scheduler.start(ctx.room())
+  // 真实环境里这是监督面判到“派工没有回合”后做的 pause -> cancel。
+  setTimeout(() => scheduler.cancel(), 10)
+  const result = await run
+  assert.equal(result.cancelled, true)
+  // 只送出了一位，没有按时间试完三个人。
+  assert.equal(ctx.history.filter(message => message.role === 'user' && /@[ABC]/.test(message.text)).length, 1)
+  assert.equal(ctx.messages.some(message => /本轮提前收尾/.test(message.text ?? '')), false)
+  assert.equal(ctx.room().chat.running, false)
+  assert.equal(ctx.room().chat.interrupted, true)
 })
 
 test('a history failure stops the round instead of writing a fake conclusion', async () => {

@@ -14,6 +14,8 @@ use crate::store::{now, Store};
 
 pub struct CancelToken {
     cancelled: AtomicBool,
+    /// 回合已经结束（正常收尾或被停下）。看门狗只认这一位，不再一直数进程。
+    finished: AtomicBool,
     pid: Mutex<Option<u32>>,
     notify: tokio::sync::Notify,
 }
@@ -22,6 +24,7 @@ impl CancelToken {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             cancelled: AtomicBool::new(false),
+            finished: AtomicBool::new(false),
             pid: Mutex::new(None),
             notify: tokio::sync::Notify::new(),
         })
@@ -29,6 +32,15 @@ impl CancelToken {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
+    }
+
+    /// 回合结束：正常收尾和取消都会置位。看门狗与其它影子任务据此退出。
+    pub fn is_finished(&self) -> bool {
+        self.finished.load(Ordering::SeqCst)
+    }
+
+    pub fn finish(&self) {
+        self.finished.store(true, Ordering::SeqCst);
     }
 
     pub fn set_pid(&self, pid: u32) {
@@ -43,12 +55,15 @@ impl CancelToken {
     /// 先 TERM 整个进程组，再 KILL；驱动子进程不留孤儿。
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
+        self.finish();
         self.notify.notify_waiters();
         self.kill();
     }
 
-    /// 回合正常收尾：只 TERM 进程组，让看门人把驱动带走；不标记取消。
+    /// 回合正常收尾：只 TERM 进程组并标记结束；不标记取消。
+    /// 不置 finished 的话看门狗永远不停——真机上一个 pi 回合漏一个，一天下来几百个 `ps`。
     pub fn stop(&self) {
+        self.finish();
         let pid = self.pid.lock().ok().and_then(|slot| *slot);
         if let Some(pid) = pid {
             stop_tree(pid);
@@ -553,6 +568,9 @@ impl TurnRegistry {
         let Ok(mut turns) = self.turns.lock() else { return false };
         match turns.get(thread_id) {
             Some(handle) if handle.turn_id == turn_id => {
+                // 终态一落就标记结束：驱动自己的收尾没走到（例如启动失败提前 return）时，
+                // 看门狗也不能继续数进程。
+                handle.cancel.finish();
                 turns.remove(thread_id);
                 // 回合一落终态，清单和截止时刻就作废：代理拿到旧清单也不能再开新的口子。
                 if let Ok(mut sites) = self.sites.lock() {
@@ -1397,6 +1415,25 @@ mod tests {
         }));
         assert_eq!(registry.turn_of("turn-1"), Some(("t1".into(), "b1".into())));
         assert_eq!(registry.turn_of("turn-2"), None);
+    }
+
+    #[test]
+    fn a_finished_turn_stops_the_watchdog_without_looking_cancelled() {
+        let token = CancelToken::new();
+        token.stop();
+        assert!(token.is_finished());
+        assert!(!token.is_cancelled());
+    }
+
+    #[test]
+    fn settling_a_turn_finishes_the_watchdog_token() {
+        let registry = TurnRegistry::default();
+        let token = CancelToken::new();
+        assert!(registry.try_register("t1", TurnHandle {
+            thread_id: "t1".into(), bot_id: "b1".into(), turn_id: "turn-1".into(), cancel: token.clone(),
+        }));
+        assert!(registry.claim("t1", "turn-1"));
+        assert!(token.is_finished());
     }
 
     #[test]

@@ -47,7 +47,8 @@ test('the main loop only sends heartbeats and receives facts from the worker', (
 
 test('the worker has its own loop and emits a nudge without the main timer', async () => {
   const fact = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('worker did not emit a nudge')), 3_000)
+    // 看门人每秒一拍；全套测试并发跑时机器很忙，给足几拍的时间。
+    const timer = setTimeout(() => reject(new Error('worker did not emit a nudge')), 10_000)
     const runner = createSupervisorRunner({
       windowMs: 60,
       onFact: received => {

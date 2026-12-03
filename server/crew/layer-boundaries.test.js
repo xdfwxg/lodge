@@ -126,6 +126,23 @@ test('studio decision layers stay pure: no timers, turn state, writes or sends',
   }
 })
 
+test('pure studio layers never reach into runtime or process I/O', () => {
+  // 关键词黑名单挡不住“换个写法”：纯层只要 import 了 runtime 或进程 I/O，
+  // 就已经能做副作用了。suite-run 曾经就这么藏在 plan/ 里跑命令。
+  for (const dir of ['rooms/studio/plan', 'rooms/studio/acceptance']) {
+    for (const file of walk(dir)) {
+      if (!file.endsWith('.js') || file.endsWith('.test.js')) continue
+      const text = readFileSync(join(root, file), 'utf8')
+      assert.doesNotMatch(text, /from\s+['"][^'"]*\/runtime\//, `${file} imports runtime (effects)`)
+      assert.doesNotMatch(
+        text,
+        /from\s+['"]node:(child_process|fs|http|https|net|worker_threads)['"]/,
+        `${file} imports process I/O`,
+      )
+    }
+  }
+})
+
 test('timer holders are a closed list', () => {
   // 定时器本身不是罪；但每一处都要写明为什么在等，不能悄悄长出新的一处。
   // 存活判断只归 supervisor.js；标了「待事件化」的是已知缺口，事件化后从这里删掉。
@@ -134,18 +151,24 @@ test('timer holders are a closed list', () => {
     ['base-cursor.js', '基座游标落盘防抖'],
     ['kernel/live/approvals.js', '审批超时（业务动作，不判活）'],
     ['kernel/live/bus.js', '流式输出合并防抖'],
-    ['rooms/chat/scheduler.js', '聊天单次回复等待（待事件化）'],
+    ['rooms/chat/scheduler.js', '交互式提问的超时（排到谁发言不设时限）'],
     ['rooms/live/live.js', '房间重连退避'],
     ['rooms/lodge.js', '连接重试退避'],
     ['rooms/scheduler.js', '持久工作项定时（业务动作）'],
-    ['rooms/studio/runtime/boundary-watch.js', '回合中写边界轮询（待事件化）'],
-    ['rooms/studio/runtime/runtime.js', '规划师唤醒轮询（待事件化）'],
   ])
   const holders = walk('.')
     .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
     .filter(file => /setTimeout|setInterval/.test(readFileSync(join(root, file), 'utf8')))
     .sort()
   assert.deepEqual(holders, [...allowed.keys()].sort(), `新的定时器要先登记并写明理由：${holders.join('、')}`)
+})
+
+test('only the supervisor emits liveness facts', () => {
+  // nudge / pause / dispatch-missing 是判活的结果；房间只读事实，不生产。
+  const emitters = walk('.')
+    .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
+    .filter(file => /\bemit\(\s*['"](?:nudge|pause|dispatch-missing)['"]/.test(readFileSync(join(root, file), 'utf8')))
+  assert.deepEqual(emitters, ['supervisor.js'], `判活事实只允许 supervisor.js 产出：${emitters.join('、')}`)
 })
 
 test('only the supervisor reads heartbeat fields', () => {

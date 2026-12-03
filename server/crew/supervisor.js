@@ -41,15 +41,30 @@ export const createSupervisor = ({
   }
 
   // 一次派工送出后，预期这一位会起一个回合；真起了就销账，没起就由 sweep 交出来。
-  const expectDispatch = ({ roomId, memberId, assignmentId = '', sentAt = now() } = {}) => {
+  const expectDispatch = ({ roomId, memberId, assignmentId = '', kind = 'member', sentAt = now() } = {}) => {
     if (typeof roomId !== 'string' || roomId === '' || typeof memberId !== 'string' || memberId === '') return
     expectations.set(expectKeyOf(roomId, memberId), {
       roomId,
       memberId,
       assignmentId,
+      kind,
       sentAt: Number(sentAt) || now(),
       firedAt: null,
     })
+  }
+
+  // 回合真的起来了（哪怕短到没有心跳）：按成员销账，不等心跳节奏。
+  // startedAt 是回合的开始时刻：重放的历史回合不能替新派工销账（同 observe 的守卫）。
+  const settle = ({ roomId, memberId, startedAt = null } = {}) => {
+    if (typeof roomId !== 'string' || roomId === '' || typeof memberId !== 'string' || memberId === '') return
+    const key = expectKeyOf(roomId, memberId)
+    const expected = expectations.get(key)
+    if (
+      expected !== undefined &&
+      Number.isFinite(startedAt) &&
+      startedAt + 5000 < expected.sentAt
+    ) return
+    expectations.delete(key)
   }
 
   const observe = (roomId, event) => {
@@ -67,6 +82,13 @@ export const createSupervisor = ({
         if (!Number.isFinite(startedAt) || startedAt === 0 || startedAt + 5000 >= expected.sentAt) {
           expectations.delete(expectedKey)
         }
+      }
+    }
+    // 聊天室同一刻只点一个人：群线程的任意心跳都说明这次送出已经开跑，按房间销 chat 预期。
+    // 成员线程的心跳带成员身份，走上面的按成员销账；没有身份的心跳不替任何 member 预期销账。
+    if (event?.chat === true) {
+      for (const [key, expected] of expectations) {
+        if (expected.roomId === roomId && expected.kind === 'chat') expectations.delete(key)
       }
     }
     const key = keyOf(roomId, turnId)
@@ -155,6 +177,7 @@ export const createSupervisor = ({
   return {
     observe,
     expectDispatch,
+    settle,
     sweep,
     start,
     stop,

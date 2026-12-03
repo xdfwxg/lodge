@@ -22,15 +22,21 @@ test('a broken event stream is retried with backoff, not in a tight loop', async
   const baseUrl = await listen(server)
   const client = createBaseClient({ baseUrl })
   const controller = new AbortController()
-  void client.watchEvents({ signal: controller.signal, retryMs: 20, onState: () => {} })
-  await sleep(600)
-  controller.abort()
-  await sleep(50)
-  server.closeAllConnections?.()
-  server.close()
-  // 固定 20ms 重试会撞出 30 次以上；退避后 600ms 内只该有几次。
-  assert.ok(attempts <= 8, `重连太密：600ms 里试了 ${attempts} 次`)
-  assert.ok(attempts >= 2, '断了还是要重连')
+  try {
+    // 不看固定墙钟窗口（机器忙时 sleep 会被拉长，次数跟着变）：看第 4 次重连用了多久。
+    // 退避是 40/80/160ms，第 4 次约 280ms；固定 20ms 重试只要 60ms 左右。
+    const startedAt = Date.now()
+    void client.watchEvents({ signal: controller.signal, retryMs: 20, onState: () => {} })
+    const deadline = startedAt + 10_000
+    while (attempts < 4 && Date.now() < deadline) await sleep(10)
+    const elapsed = Date.now() - startedAt
+    assert.ok(attempts >= 4, `断了要重连：10 秒只试了 ${attempts} 次`)
+    assert.ok(elapsed >= 200, `重连太密：第 4 次只用了 ${elapsed}ms`)
+  } finally {
+    controller.abort()
+    server.closeAllConnections?.()
+    server.close()
+  }
 })
 
 // 基座的真实协议：hello 是带事件名的一帧（`event: hello`），没有 id。
@@ -57,15 +63,19 @@ test('a named hello says whether the cursor was honoured and is not handed to ro
     onState: state => states.push(state),
     onFrame: frame => frames.push(frame),
   })
-  await sleep(100)
+  // 等真值到齐：固定 100ms 在机器忙的时候不够，读流本身就要花时间。
+  const deadline = Date.now() + 5_000
+  while ((frames.length === 0 || hellos.length === 0 || states.length === 0) && Date.now() < deadline) {
+    await sleep(20)
+  }
   controller.abort()
+  server.closeAllConnections?.()
+  server.close()
   assert.deepEqual(frames, [{ kind: 'group', group: { id: 'g1', threadId: 'thread-1' } }], 'hello 不进房间的事件流')
   assert.equal(hellos.length, 1)
   assert.equal(hellos[0].resumed, false, '基座没接住游标，客户端要能知道')
   assert.equal(states[0].connected, true)
   assert.equal(states[0].resumed, false, '“已连接”带着续传的结论，调用方不用自己猜')
-  server.closeAllConnections?.()
-  server.close()
 })
 
 test('a clean stream end is reported as a disconnect, not silently ignored', async () => {
@@ -79,11 +89,14 @@ test('a clean stream end is reported as a disconnect, not silently ignored', asy
   const controller = new AbortController()
   const states = []
   void client.watchEvents({ signal: controller.signal, retryMs: 5_000, onState: state => states.push(state) })
-  await sleep(150)
+  const deadline = Date.now() + 5_000
+  while (!states.some(state => state.connected === false) && Date.now() < deadline) {
+    await sleep(20)
+  }
   controller.abort()
-  assert.ok(states.some(state => state.connected === false), '基座干净地关掉连接也是断开')
   server.closeAllConnections?.()
   server.close()
+  assert.ok(states.some(state => state.connected === false), '基座干净地关掉连接也是断开')
 })
 
 test('a frame off the contract is reported and the stream keeps going', async () => {
@@ -105,7 +118,14 @@ test('a frame off the contract is reported and the stream keeps going', async ()
     onFrame: frame => frames.push(frame),
     onFrameError: error => errors.push(error),
   })
-  await sleep(100)
+  // 等事实到齐再断言：固定 100ms 在机器忙的时候不够，读流本身就要花时间。
+  const deadline = Date.now() + 5_000
+  while (
+    (frames.length === 0 || !errors.some(error => error.kind === 'contract')) &&
+    Date.now() < deadline
+  ) {
+    await sleep(20)
+  }
   controller.abort()
   server.closeAllConnections?.()
   server.close()
@@ -127,14 +147,19 @@ test('aborting the watch releases the connection instead of leaking it', async (
   const client = createBaseClient({ baseUrl })
   const controller = new AbortController()
   let frames = 0
-  void client.watchEvents({ signal: controller.signal, retryMs: 20, onFrame: () => { frames += 1 } })
-  await sleep(100)
-  assert.ok(frames >= 1, '先收到一帧')
-  const before = sockets()
-  controller.abort()
-  await sleep(200)
-  assert.equal(closed, accepted, '取消之后服务端看到每条连接都关了')
-  assert.ok(sockets() <= before, `取消之后 socket 没有减少：${before} → ${sockets()}`)
-  server.closeAllConnections?.()
-  server.close()
+  try {
+    void client.watchEvents({ signal: controller.signal, retryMs: 20, onFrame: () => { frames += 1 } })
+    const frameDeadline = Date.now() + 5_000
+    while (frames === 0 && Date.now() < frameDeadline) await sleep(20)
+    assert.ok(frames >= 1, '先收到一帧')
+    const before = sockets()
+    controller.abort()
+    const closeDeadline = Date.now() + 5_000
+    while (closed < accepted && Date.now() < closeDeadline) await sleep(20)
+    assert.equal(closed, accepted, '取消之后服务端看到每条连接都关了')
+    assert.ok(sockets() <= before, `取消之后 socket 没有减少：${before} → ${sockets()}`)
+  } finally {
+    server.closeAllConnections?.()
+    server.close()
+  }
 })

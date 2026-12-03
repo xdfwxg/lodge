@@ -12,12 +12,11 @@ import { conclusionReviewPrompt, digestText, hostPrompt, speakerPrompt, stripRou
 import { systemNotice } from '../../notices.js'
 import { humanLabelOf } from '../../human-name.js'
 import { CHAT_PHASE, ROOM_STATE } from '../../../../shared/states.js'
+import { createTurnSignals } from './signals.js'
 
+// 交互式提问（人对主持人）的等待上限；排到谁发言的等待不设时限，由监督面判活。
 const DEFAULT_WAIT_MS = 120_000
-const POLL_MS = 750
 const MAX_MISSES = 3
-
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 const STANCE_NEXT = Object.freeze({
   proposer: 'critic',
@@ -90,7 +89,7 @@ export const createChatScheduler = ({
   refresh = () => {},
   random = Math.random,
   waitMs = DEFAULT_WAIT_MS,
-  pollMs = POLL_MS,
+  signals = createTurnSignals(),
   syncChat = async () => {},
 }) => {
   const runs = new Map()
@@ -109,33 +108,53 @@ export const createChatScheduler = ({
     })
   }
 
-  const waitForBot = async (memberId, before, run, timeout = waitMs) => {
-    const deadline = Date.now() + timeout
-    while (Date.now() < deadline) {
-      if (run.cancelled) return null
-      const hit = await transport.findReply(memberId, before)
-      if (hit !== null) return hit
-      await sleep(pollMs)
+  // 等下一次回复：先登记等待器再查历史，避免回复在两步之间到达被漏掉。
+  // timeout 只给交互式提问用；排到谁发言不设时限，停下或取消由监督面和 run.cancelled 回答。
+  const waitForReply = async (memberId, before, run, timeout = null) => {
+    if (run.cancelled) return null
+    const waiter = signals.wait({
+      match: message => message.memberId === memberId && !before.has(message.messageId),
+    })
+    let hit = null
+    try {
+      hit = await transport.findReply(memberId, before)
+    } catch (error) {
+      // 读历史失败不是“没回应”：先把这一次登记撤掉，别让一个没人等的 promise 留在集合里。
+      waiter.cancel()
+      throw error
     }
-    return null
+    if (hit !== null) {
+      waiter.cancel()
+      return hit
+    }
+    if (timeout === null) return waiter.promise
+    const timer = setTimeout(() => waiter.cancel(), timeout)
+    timer.unref?.()
+    try {
+      return await waiter.promise
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   // 主持人按话题选今晚的班底；只做一次，之后阵容固定。
-  const chooseCast = async room => {
+  // 主持人不起回合时由监督面停下房间并取消这次运行，不在房间里等到某个时间。
+  const chooseCast = async (room, run) => {
     const members = room.members ?? []
     if (members.length === 0) return null
     const before = await transport.messageIds()
     const sent = await sendToMember('host', castPrompt({ room, members }))
     hidePrompt(sent?.messageId)
-    // 选班底只是开场的一步；主持人慢就先用固定顺序，不让房间空等两分钟。
-    const reply = await waitForBot('host', before, { cancelled: false }, Math.min(waitMs, 30_000))
-    return (reply === null ? null : parseCast(String(reply.text ?? reply.turn?.reply ?? ''), { members })) ?? fallbackCast(members)
+    const reply = await waitForReply('host', before, run)
+    return (reply === null ? null : parseCast(String(reply.text ?? ''), { members })) ?? fallbackCast(members)
   }
 
   const cancel = () => {
     const room = store.readRoom(roomId)
     const round = Number(room?.chat?.round) || 1
     store.cancelWork?.(`chat-run:${roomId}:${round}`)
+    // 叫停也要叫醒等待器：没有回复的那一拍不会再等到任何事件。
+    signals.cancelAll()
     const run = runs.get(roomId)
     if (run === undefined) return false
     run.cancelled = true
@@ -146,6 +165,9 @@ export const createChatScheduler = ({
     if (runs.has(roomId)) return { started: false, reason: '聊天讨论已经在进行' }
     let room = store.readRoom(roomId) ?? inputRoom
     if (transport.ready() !== true) throw new Error('房间聊天室还没准备好')
+    // 选班底也属于这一轮：取消要能叫醒它，所以先登记运行。
+    const run = { cancelled: false }
+    runs.set(roomId, run)
     // 主持人是 Lodge 自己的隐藏成员，不占发言位置。成员和轮数都是房间固定配置。
     const hostAuthor = 'lodge'
     const allowedSpeakers = (room.members ?? []).map(member => member.id)
@@ -161,7 +183,10 @@ export const createChatScheduler = ({
       })
       let picked = null
       try {
-        picked = await chooseCast(room)
+        picked = await chooseCast(room, run)
+      } catch (error) {
+        runs.delete(roomId)
+        throw error
       } finally {
         if (picked === null) {
           patch(current => {
@@ -185,6 +210,14 @@ export const createChatScheduler = ({
         })
         room = store.readRoom(roomId) ?? room
         castIds = picked.cast.map(item => item.id)
+      }
+    }
+    if (run.cancelled) {
+      runs.delete(roomId)
+      return {
+        started: true,
+        cancelled: true,
+        round: Number(store.readRoom(roomId)?.chat?.round) || 1,
       }
     }
     const muted = new Set(Array.isArray(room.chat?.mutedIds) ? room.chat.mutedIds : [])
@@ -215,8 +248,6 @@ export const createChatScheduler = ({
     const turnLimit = speakers.length === 0 ? 0 : Math.min(leftover === null ? defaultLimit : leftover, defaultLimit)
     // 多出的两次要有人讲第二遍，所以每人最多两次，最终仍由 turnLimit 收口。
     const perMember = 2
-    const run = { cancelled: false }
-    runs.set(roomId, run)
     const round = Number.isInteger(room.chat?.round) && room.chat.round > 0 ? room.chat.round : 1
     const counts = new Map()
     // 重启后续跑：从已经落库的发言次数接着走，不从第一句重来。
@@ -343,7 +374,11 @@ export const createChatScheduler = ({
             }
             return { events: [{ type: 'chat.speaker', payload: { memberId, turn } }] }
           })
-          const reply = await waitForBot(memberId, before, run)
+          // 重启时那一拍常常还在基座里跑：给它一次有界等待，不能只查一次历史就判“没回应”。
+          // 这不是房间判活，是补账的请求上限；超时后才记一次未回应。
+          const reply = resumed
+            ? await waitForReply(memberId, before, run, waitMs)
+            : await waitForReply(memberId, before, run)
           if (run.cancelled) break
           if (reply === null) {
             misses += 1
@@ -438,7 +473,7 @@ export const createChatScheduler = ({
         structured: structuredSummary,
       }))
       hidePrompt(sent?.messageId)
-      let reply = await waitForBot('host', before, run)
+      let reply = await waitForReply('host', before, run)
       if (reply === null && !run.cancelled) {
         before = await transport.messageIds()
         sent = await sendToMember('host', hostPrompt({
@@ -449,7 +484,7 @@ export const createChatScheduler = ({
         structured: structuredSummary,
       }))
         hidePrompt(sent?.messageId)
-        reply = await waitForBot('host', before, run)
+        reply = await waitForReply('host', before, run)
       }
       if (run.cancelled) return { started: true, cancelled: true, round }
 
@@ -540,7 +575,8 @@ export const createChatScheduler = ({
         throw error
       }
       hidePrompt(sent?.messageId)
-      const reply = await waitForBot('host', before, { cancelled: false })
+      // 人在等一个回答：这是交互式请求，保留一次上限，不让浏览器永久挂着。
+      const reply = await waitForReply('host', before, { cancelled: false }, waitMs)
       return reply === null ? null : String(reply.text ?? reply.turn?.reply ?? '')
     }
     const allowOpen = room.lodge === true && speakers.length === 0
@@ -595,7 +631,7 @@ export const createChatScheduler = ({
         transcript: discussionLines(store, roomId),
       }))
       hidePrompt(sent?.messageId)
-      const reply = await waitForBot(reviewerId, before, { cancelled: false })
+      const reply = await waitForReply(reviewerId, before, { cancelled: false }, waitMs)
       if (reply === null) throw new Error('结论复核没有在限定时间内回答')
       // 回复可能已经晚于事件进房间；先同步一次让窗口吞掉它，再记回合 id 兜住迟到的事件。
       try {

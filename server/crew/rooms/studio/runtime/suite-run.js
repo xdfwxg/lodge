@@ -1,7 +1,7 @@
 // 项目套件先跑一遍：新任务对齐前，把这些检查在当前版本上的结果交给规划师。
 // 跑的是干净副本，命令的副作用不落回房间；结果只作事实，决定仍由规划师写进契约。
 import { CHECK_ORIGINS, runCheck } from '../checks/runner.js'
-import { workspaceOf } from '../runtime/workspace.js'
+import { workspaceOf } from './workspace.js'
 
 const DEFAULT_LIMIT = 8
 

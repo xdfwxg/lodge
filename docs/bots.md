@@ -149,11 +149,11 @@
 | --- | --- | --- | --- |
 | 发现 / 基座事实 | Rust | 已经是 | 留在 `base-rs` |
 | 准入规则（谁能进、什么角色、`unknown` 怎么处理） | JS | 可行 | 留在 `shared` / `server/crew` |
-| G+ 运行时 | 设计，未实现 | 可行 | 先 JS 落地并 dogfood；稳定后只抽纯 reducer / run-facts |
+| G+ 运行时 | JS 已落地（阶段 1、2），`run-facts` 尚未抽出 | 可行 | 继续 JS dogfood；稳定后只抽纯 reducer / run-facts |
 
 - **基座只报事实**：发现、定位、版本/参数、指纹、注册冒烟/ACP、登录探测、控制面声明、事实存储。它不知道房间、角色和“该不该列”。
 - **准入规则是产品策略**：放 `shared` / `server/crew`，不塞进 `base-rs`；否则薄基座会开始知道房间。
-- **G+ 还没冻结**：边设计边用 Rust 写是把移动靶钉死；先在 JS 跑真实房间，契约稳定后再 port。
+- **G+ 的 JS 形态已落地（阶段 1、2）**：先继续在真实房间 dogfood；契约稳定、瓶颈实测成立后再 port。
 - **性能不是理由**：房间慢在模型回合，不在 Node；Rust 不会缩短一次模型调用。
 - **真要全 Rust**：只在“单一二进制 / 团队 Rust-first / G+ 设计已冻结 / 实测 reducer、run-facts 是瓶颈”同时成立时做；分阶段先抽纯状态机，房间规则、提示词、验收和 UI 契约留在产品层。
 
@@ -262,7 +262,7 @@
 
 - **契约是我们的租约**（`TurnInputs` / `TurnSandbox`），不是任何厂商的 JSON policy。厂商策略只是后端的缓存；换后端，契约不动。
 - **探针是门禁**。38 条攻击基准定义“能力”（沙箱关的负对照 34 条、严格档 35 条）；`granted / degraded / unsupported` 挂在能力上，不挂在后端上。安装、升级或切换后端时跑一遍并把结果落盘，运行时只读这份事实；房间依赖的硬保证遇到 `unsupported` 就失败关闭，`degraded` 必须写清弱在哪一条。
-- **后端可替换**。`apply(Command)` 是唯一接缝：macOS 默认用 Seatbelt（规则见 `sandbox/seatbelt.rs`）；Windows 的默认后端是原生的专用账户 + ACL + WFP + Job Object（`sandbox/windows.rs`、边界由 `sandbox/win_plan.rs` 算），可写授权按回合收回，但同一个专用账户在并发回合间仍是共享身份——硬隔离要等每回合身份或容器；真机尚未验证，装好前 `box` 报 `off`。MXC 只在一个带 `mxc-sandbox` feature 的实验构建里作为对照候选，Linux 没有后端就是 `none`，不默认落到它；Windows 上线前必须把 MXC 的强制遥测在构建期移除，否则不发。Windows 目标在 macOS 上至少做编译校验：`cargo check --target x86_64-pc-windows-gnu`。
+- **后端可替换**。`apply(Command)` 是唯一接缝：macOS 默认用 Seatbelt（规则见 `sandbox/seatbelt.rs`）；Windows 用预建的 AppContainer 槽位 + ACL + WFP + Job Object（`sandbox/windows.rs`、边界由 `sandbox/win_plan.rs` 算）。安装时一次管理员权限建好固定数量的槽位；运行时按回合借一个槽位，并发回合各用一个身份，超过槽位数 fail closed，不会退化成共享身份。可写授权按回合收回，WFP 只放行回环代理端口。真机尚未验证，装好前 `box` 报 `off`。MXC 的 ProcessContainer 只作为这套身份模型的设计来源，不是运行依赖；沙箱只有 macOS 和 Windows 两个后端，别的平台是 `none`。Windows 目标在 macOS 上至少做编译校验：`cargo check --target x86_64-pc-windows-gnu`。
 - **复现包**随交付带上：canonical policy hash、厂商 schema 版本、探针套件版本与结果、backend、os_build、输出哈希、出网账（声明的网站清单与实际连接并排），以及 rerun 命令。
 
 ## 分层
@@ -379,8 +379,8 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 
 ### 目标态
 
-- 房间的读取是纯投影：`事实 → 状态 + 要发的消息`。`plan/`、`acceptance/` 已由门禁保证不写库、不发送、不写文件、不持有回合对象或定时器；写库、发送和文件动作都在 `runtime/` 适配层。剩余：`runtime/` 里还有规划师唤醒轮询（90s）和 `boundary-watch` 的回合中轮询；规划师 settle 与 `auto-accept` 的定时器已删，后者改为状态变更即确认。
-- 存活判断以监督面的心跳窗口为准，派工另有一条“送出后没有回合”的预期；这是目前唯一的判活路径，资源预算另算，不参与判活。剩余：聊天里等待单次回复仍有 `waitMs` 上限和 `MAX_MISSES`（是每次回复的上限，不是房间判活），尚未改成回合事件驱动。
+- 房间的读取是纯投影：`事实 → 状态 + 要发的消息`。`plan/`、`acceptance/` 已由门禁保证不写库、不发送、不写文件、不持有回合对象或定时器；写库、发送和文件动作都在 `runtime/` 适配层。工作室 `runtime/` 已没有定时器：规划师唤醒只投递不等待，缺决定的 settle 删除，`boundary-watch` 改为每条工具活动触发一次，`auto-accept` 状态变更即确认。剩下的定时器都在适配或业务层（审批超时、流式防抖、重连退避、持久工作项、聊天交互提问）。
+- 存活判断以监督面的心跳窗口为准，派工另有一条“送出后没有回合”的预期；这是目前唯一的判活路径，资源预算另算，不参与判活。聊天室排到谁发言的等待已改为回合事件驱动，不再按时间；送出也记 `chat` 派工预期，群线程任意心跳到达即销账。只有人对主持人的交互式提问保留一次 120s 上限，那是请求上限，不判活。
 - 协议只有四种核心动作：`dispatch / claim / submit / verdict`（`submit` 含 plan 与 work）；非法顺序在门禁被拒，不靠房间兜。`request_scope / ask_decision / amend_acceptance` 是边界与合同修订，不在运行序列。
 - assignment 表不再承担调度；claim 就是工作记录。
 - “什么算做到”写进合同——这是产品内容，不是架构；合同写不好，再聪明的 agent 也协调不好。
@@ -413,6 +413,8 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 - `claim_task` 的上下文带 `dispatchId`（就是这一拍 Assignment id）；`submit_work` 必须带同一个 claim id。回合归属只认 claim id，不再用开始时间窗。
 - assignment 表只剩交接事实（谁、哪一步、什么时候发/交/关）；租约、回合时间窗和重派都已删除。表本身之后单独一期再评估删除。
 - 聊天调度去时钟（2026-12-03）：删掉 `waitIdle`、`isIdle` 端口和 409 busy 轮询；下一位只在上一位回复到达后发出，宿主忙时直接回一句可读的话，基座忙不再跳过整轮。
+- 聊天回复与工作室等待事件化（2026-12-03）：聊天的回复等待改为回合事件（`signals.js`），排到谁发言不再按时间；送出记 `chat` 派工预期，由群线程心跳销账，没有回合由 `dispatch-missing` 停住。`askPlanner` 只投递不等待；`boundary-watch` 改为工具活动触发，工作室 `runtime/` 不再持有定时器。
+- 交接重放（2026-12-03）：`replayRound` 能重建交接身份（谁派的、上一拍是谁）；brief / context 仍只存在表里，删表继续延期。
 
 ### 要删 / 要留
 
@@ -425,10 +427,10 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 ### 门禁（测试，不靠自觉）
 
 1. **部分**：依赖门禁已锁 `crew` 不 import `base` / `engine` 适配器；`run-facts` 接口尚未存在，心跳目前由成员同步直接交给监督面。
-2. **部分**：心跳字段只由 `supervisor.js` 读；定时器持有者已锁成闭集（`layer-boundaries.test.js`），存活判断仍只在监督面。白名单里还留着三处已知缺口：聊天单次回复的 `waitMs` / `MAX_MISSES`、规划师唤醒轮询（90s）、`boundary-watch` 的回合中轮询；事件化后从白名单删掉。
-3. **部分**：活动阶段与义务投影已不看时间；剩余的时间比较集中在 `runtime/`，还没有测试断言“只有监督面能判活”。
+2. **已满足（机械部分）**：心跳字段只由 `supervisor.js` 读；定时器持有者是闭集白名单，工作室 `runtime/` 已无定时器；聊天唯一的定时器是交互式提问上限，不判活。
+3. **已满足（机械部分）**：判活定义为“读心跳字段，或产出 `nudge / pause / dispatch-missing`”；三条门禁分别锁住心跳读取、判活事实产出和定时器白名单。
 4. **已覆盖**：thinking-only 回合保持 claimed（`work-state.test.js`）；停止不产生新 assignment、resume 仍是同一条交接（`live-turns.test.js`）；心跳丢失 → 提醒一次 → 人卡、派工没有回合 → `dispatch-missing`（`supervisor.test.js`）。
-5. **未测**：误杀率 = 被判卡但心跳未断 / 所有判卡；续跑率 = 被停后 resume 成功并交付 / 被停；重复派工率 = 同一义务产生多条 dispatch 的比例。最近一次真实评测 3/5（2026-12-02），两间失败房的事实形态（验收员 0 次工具调用、只有 thinking）仍需作为第一批夹具。
+5. **部分**：`npm run eval:metrics` 已能从评测结果算续跑率（被停后最终交付 / 被停）和重复派工率（同一交接键的额外 assignment / 全部工作交接）；口径在 `evals/rooms/metrics.mjs`。误杀率在新监督面按构造为 0（只有心跳窗口过去才 pause），保留为监督面测试断言，不再当生产指标。2026-12-03 复跑 3/5（Lodge 进程在改造提交前启动）：`hello-proof` 未交付、`revise-tone` 判定 pass 后 182 秒无变化被评测判停；两处待查，记录在验收矩阵。
 
 验收 G 不看“感觉更自由”，看一件事：下一次 agent 思考五分钟，系统不杀它、能续跑、能交付；如果还失败，失败点必须落在模型或合同上，不再落在调度上。这就是“轻松协调”的可检验定义。
 

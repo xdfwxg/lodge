@@ -55,6 +55,9 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   const actionToken = typeof env.LODGE_ACTION_TOKEN === 'string' && env.LODGE_ACTION_TOKEN !== ''
     ? env.LODGE_ACTION_TOKEN
     : (env.LODGE_DESKTOP === '1' ? randomUUID() : null)
+  // 基座地址也走这一份 env：测试用临时实例时不能悄悄连到开发者正在跑的基座，
+  // 更不能在空数据目录启动时去清那台基座上的成员和群。
+  const baseClient = createBaseClient({ baseUrl: env.CREW_BASE_URL })
   const clients = new Set()
   let service = null
   let progressWriter = null
@@ -135,7 +138,7 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   // LODGE_CLEAR_BASE_ON_FRESH=1 启动一次，或直接 npm run gc:base -- --apply --force。
   if (shouldClearBaseOnFresh({ fresh: store.fresh, rooms: store.readRooms(), env })) {
     try {
-      const cleared = await clearLodgeBaseResources(createBaseClient())
+      const cleared = await clearLodgeBaseResources(baseClient)
       if (cleared.bots > 0 || cleared.groups > 0) {
         console.log(`base cleared after data reset: ${cleared.groups} groups, ${cleared.bots} bots`)
       }
@@ -171,6 +174,7 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
 
   // 游标落在 Lodge 自己的数据目录：只有这里知道「上次读到哪」该写去哪里。
   const engine = assertRuntimePort(createEngine({
+    client: baseClient,
     cursor: { read: readBaseCursor, remember: rememberBaseCursor },
   }))
 
@@ -183,7 +187,7 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     }
   }).catch(() => {})
   // 附件走基座自己的库；图片能被原生视觉模型看见，文件保留路径和文本正文。
-  const baseForAttachments = createBaseClient()
+  const baseForAttachments = baseClient
   // 基座可能比 Lodge 晚起来；失败不能把整次进程判死，建房时再试一次。
   const ensureSkillPacks = createSkillPackGate({
     ensure: () => ensureRoleSkillPacks({ client: baseForAttachments, root }),

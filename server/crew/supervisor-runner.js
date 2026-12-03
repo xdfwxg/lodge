@@ -20,7 +20,6 @@ export const createSupervisorRunner = ({
   const ensure = () => {
     if (worker !== null) return worker
     worker = (workerFactory ?? defaultWorker)(windowMs)
-    worker.unref?.()
     worker.on('message', message => {
       if (message?.type === 'fact') {
         onFact(message.fact)
@@ -30,6 +29,9 @@ export const createSupervisorRunner = ({
       } else if (message?.type === 'alive') onAlive(message.roomId, message)
     })
     worker.on('error', error => onError(error))
+    // 监督面是影子：worker 和它的消息端口都不能拖住主进程退出。
+    // 注册完监听再 unref，否则端口会重新把进程挂住。
+    worker.unref?.()
     return worker
   }
 
@@ -44,6 +46,7 @@ export const createSupervisorRunner = ({
   return {
     observe: (roomId, event) => post({ type: 'observe', roomId, event }),
     expect: expectation => post({ type: 'expect', expectation }),
+    settle: settle => post({ type: 'settle', settle }),
     forget: roomId => {
       if (worker === null) return
       post({ type: 'forget', roomId })

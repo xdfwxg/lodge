@@ -452,6 +452,25 @@ for (const testCase of cases) {
         const rejects = verdicts.filter(message => !verdictPassed(message))
         const lastVerdict = verdicts.at(-1) ?? null
         const delivered = roomCompleted(room)
+        // 续跑与重复派工的口径只在这里取一次，之后由 eval:metrics 汇总。
+        const stoppedTurns = new Set((room.messages ?? [])
+          .filter(message => message?.meta?.kind === 'turn_stopped')
+          .map(message => message.meta?.turnId ?? message.id ?? ''))
+        const workAssignments = (room.assignments ?? [])
+          .filter(item => ['dispatch', 'rework', 'retry'].includes(item?.reason))
+        const dispatchGroups = new Map()
+        for (const item of workAssignments) {
+          const key = [
+            item.stageIndex ?? item.stage ?? '',
+            item.fromMemberId ?? '',
+            item.toMemberId ?? '',
+            item.reason,
+            item.parentAssignmentId ?? '',
+          ].join('|')
+          dispatchGroups.set(key, (dispatchGroups.get(key) ?? 0) + 1)
+        }
+        const duplicateDispatches = [...dispatchGroups.values()]
+          .reduce((total, count) => total + Math.max(0, count - 1), 0)
         // 没有验收判定不算通过；房间完成只能说明流程走完了。
         const outcome = rowOutcome({
           delivered,
@@ -480,6 +499,10 @@ for (const testCase of cases) {
           rejectReasons: rejects.map(message => judgmentOf(message)?.reason ?? message.text ?? ''),
           verdicts: verdicts.length,
           rework: rejects.length,
+          stops: stoppedTurns.size,
+          recovered: stoppedTurns.size > 0 && delivered,
+          assignments: workAssignments.length,
+          duplicateDispatches,
           check: check.report,
           checkedAt: check.repo,
           elapsedMs: Date.now() - startedAt,

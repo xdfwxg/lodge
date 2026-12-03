@@ -684,7 +684,16 @@ export const rangeChanges = async ({ path, base }) => {
   if (!read.ok) return { diff: '', files: [], unread: true }
   const listing = await gitAsync(['diff', '--name-only', '--relative', `${base}..HEAD`, '--', ...scope], path)
   if (!listing.ok) return { diff: '', files: [], unread: true }
-  return { diff: clip(read.stdout), files: listing.stdout.split('\n').filter(Boolean) }
+  // 已提交的改动也要能认出“哪些是这一步新加的文件”：写边界的辅助脚本放行只认新文件。
+  const nameStatus = await gitAsync(['diff', '--name-status', '--relative', `${base}..HEAD`, '--', ...scope], path)
+  const added = nameStatus.ok
+    ? nameStatus.stdout.split('\n').filter(Boolean)
+      .map(line => line.split('\t'))
+      .filter(parts => parts[0] === 'A' || parts[0] === 'C')
+      .map(parts => parts.at(-1))
+      .filter(Boolean)
+    : []
+  return { diff: clip(read.stdout), files: listing.stdout.split('\n').filter(Boolean), added }
 }
 
 // 阶段起点没记下来时的兜底：执行官自己的候选提交里改了哪些文件。

@@ -19,7 +19,7 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
   // 退回后规划师的第一行是决定；转交由系统投递，模型写不写 @ 都不影响下一棒。
   const routePlannerDecision = (room, stageIndex, turn, calls = []) => {
     const messages = store.readMessages(roomId)
-    const decision = decidePlannerTurn({ room, stageIndex, turn, calls, messages })
+    const decision = decidePlannerTurn({ room, stageIndex, turn, calls, messages, nudged: plannerNudges })
     if (decision.action === 'ignore') return false
     const lead = decision.lead
     const verdictId = decision.verdictId
@@ -53,7 +53,8 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
     // 催办送出去就记一条派工预期；下一次回合采集仍没有决定就收口给人，
     // 一直没起回合则由监督面在派工没有回合时停住，房间不再自己计时。
     if (decision.action === 'nudge' || decision.action === 'missing') {
-      if (decision.action === 'missing' || plannerNudges.has(nudgeKey)) {
+      // 催没催过已经在 decidePlannerTurn 里用同一份集合判过；这里只执行催办。
+      if (decision.action === 'missing') {
         settleMissing()
         return true
       }

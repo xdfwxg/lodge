@@ -2,32 +2,47 @@ import { chatFacade } from './facade.js'
 import { createChatScheduler } from './scheduler.js'
 import { addTurnUsage } from '../../../../shared/usage.js'
 import { createChatTransport } from './transport.js'
+import { createTurnSignals } from './signals.js'
+import { isChatReply } from './replies.js'
 import { deliverToMember } from '../../surface-delivery.js'
-import { memberOf } from '../../room-members.js'
+import { memberOf, chatPartyOfRef } from '../../room-members.js'
 import { systemNotice } from '../../notices.js'
 import { isReadOnlyResearchTool } from '../../../../shared/room-access.js'
 import { ROOM_STATE } from '../../../../shared/states.js'
 
 // 聊天室上下文运行时：只有随机发言、主持总结和拍板，没有阶段、验收或交付回合。
-export const createChatRuntime = ({ store, engine, emit, refreshRoom }) => {
-  const sendMember = (roomId, room, memberId, text, options = {}) => deliverToMember({
-    engine,
-    store,
-    roomId,
-    room,
-    memberId,
-    text,
-    intent: memberId === 'host' ? 'notice' : 'chat',
-    ...options,
-  })
+export const createChatRuntime = ({ store, engine, emit, refreshRoom, onSendTurn = null }) => {
+  const sendMember = async (roomId, room, memberId, text, options = {}) => {
+    const delivered = await deliverToMember({
+      engine,
+      store,
+      roomId,
+      room,
+      memberId,
+      text,
+      intent: memberId === 'host' ? 'notice' : 'chat',
+      ...options,
+    })
+    // 送出即预期一个回合：没有回合时监督面才能把房间停下，而不是让等待器一直挂着。
+    if (typeof onSendTurn === 'function') {
+      onSendTurn({
+        roomId,
+        memberId,
+        sendId: typeof options?.sendId === 'string' ? options.sendId : '',
+      })
+    }
+    return delivered
+  }
 
   return {
     owns: typeId => typeId === 'chat',
 
     create(entry, room) {
+      entry.chatSignals = createTurnSignals()
       entry.chatRun = createChatScheduler({
         store,
         transport: createChatTransport({ engine, store, roomId: entry.roomId }),
+        signals: entry.chatSignals,
         sendToMember: (memberId, text, options = {}) => sendMember(entry.roomId, room, memberId, text, options),
         roomId: room.id,
         emit,
@@ -45,7 +60,24 @@ export const createChatRuntime = ({ store, engine, emit, refreshRoom }) => {
     acceptsDelta: true,
 
     // 聊天回合也花钱：只累计用量，不生成阶段诊断。
+    // 回合结束同时是回复等待器的信号：调度器据此立刻叫下一位，不再轮询历史。
     captureTurn: (entry, message) => {
+      const room = store.readRoom(entry.roomId)
+      const memberId = chatPartyOfRef(room, message?.authorRef)
+      if (memberId !== null) {
+        if (isChatReply(message?.turn)) {
+          entry.chatSignals?.offer({
+            memberId,
+            messageId: message?.id ?? message?.turn?.turnId ?? '',
+            text: message.turn.reply,
+            turnId: typeof message?.turn?.turnId === 'string' ? message.turn.turnId : '',
+          })
+        } else {
+          // 回合结束但没有可用回复（空/被停下）：叫醒等待器按“没回应”记一次，
+          // 否则它要一直等到监督面停房，而预期已经被这条回合销掉了。
+          entry.chatSignals?.end(memberId)
+        }
+      }
       const usage = message?.turn?.usage
       if (usage === undefined || usage === null) return
       // usage 是轮次字段：必须走 updateRound，updateRoom 会拒绝，事件回调里抛错会把 SSE 打断。

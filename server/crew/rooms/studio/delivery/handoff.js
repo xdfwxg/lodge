@@ -25,7 +25,7 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
   }) => {
     const current = store.readRoom(roomId) ?? room
     const body = String(prompt ?? '').trim()
-    const beatToken = beatOf(beat)
+    const beatToken = beatOf(beat, beat?.fresh === true ? randomUUID() : '')
     const deliveryKey = `a-${assignmentDigest({ roomId, index, from, to, reason, evidence, candidate, rework, parentAssignmentId, beat: beatToken })}`
     const existing = store.readAssignment(deliveryKey, roomId)
     const phase = existing === null ? null : assignmentPhaseOf(existing)
@@ -93,6 +93,8 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         from,
         to,
         reason,
+        fromMemberId: from,
+        parentAssignmentId: assignment.parentAssignmentId ?? null,
       })
     }
     if (typeof beforeSend === 'function') await beforeSend(assignment)

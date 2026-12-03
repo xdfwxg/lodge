@@ -144,6 +144,55 @@ test('a heartbeat from a turn that started before the dispatch does not settle i
   assert.equal(supervisor.pendingExpectations(), 1)
 })
 
+test('chat expectations clear on any chat heartbeat, or surface as dispatch-missing', () => {
+  let clock = 10_000
+  const facts = []
+  const supervisor = createSupervisor({ now: () => clock, windowMs: 1_000, onFact: fact => facts.push(fact) })
+  supervisor.expectDispatch({ roomId: 'room-1', memberId: 'host', kind: 'chat' })
+  supervisor.observe('room-1', {
+    turnId: 'turn-1',
+    chat: true,
+    heartbeat: heartbeat({ startedAt: 9_000 }),
+  })
+  assert.equal(supervisor.pendingExpectations(), 0)
+  assert.deepEqual(facts, [])
+
+  supervisor.expectDispatch({ roomId: 'room-1', memberId: 'worker', kind: 'chat' })
+  clock += 1_000
+  supervisor.sweep()
+  const missing = facts.filter(fact => fact.kind === 'dispatch-missing')
+  assert.equal(missing.length, 1)
+  assert.equal(missing[0].memberId, 'worker')
+})
+
+test('a chat heartbeat never settles a member expectation', () => {
+  const supervisor = createSupervisor({ windowMs: 1_000 })
+  supervisor.expectDispatch({ roomId: 'room-1', memberId: 'worker' })
+  supervisor.observe('room-1', { turnId: 'turn-1', chat: true, heartbeat: heartbeat() })
+  assert.equal(supervisor.pendingExpectations(), 1)
+
+  // 成员线程的心跳带身份，才按成员销账。
+  supervisor.observe('room-1', { turnId: 'turn-2', memberId: 'worker', heartbeat: heartbeat() })
+  assert.equal(supervisor.pendingExpectations(), 0)
+})
+
+test('a completed turn settles its expectation without a heartbeat', () => {
+  const supervisor = createSupervisor({ windowMs: 1_000 })
+  supervisor.expectDispatch({ roomId: 'room-1', memberId: 'worker' })
+  supervisor.settle({ roomId: 'room-1', memberId: 'worker', startedAt: Date.now() })
+  assert.equal(supervisor.pendingExpectations(), 0)
+})
+
+test('a replayed historical turn does not settle a fresh dispatch', () => {
+  // 成员同步会重放整段历史；旧回合不能替刚派出的活销账，否则“派工没有回合”永远等不到。
+  const supervisor = createSupervisor({ windowMs: 1_000 })
+  supervisor.expectDispatch({ roomId: 'room-1', memberId: 'worker', sentAt: Date.now() })
+  supervisor.settle({ roomId: 'room-1', memberId: 'worker', startedAt: Date.now() - 60_000 })
+  assert.equal(supervisor.pendingExpectations(), 1)
+  supervisor.settle({ roomId: 'room-1', memberId: 'worker', startedAt: Date.now() })
+  assert.equal(supervisor.pendingExpectations(), 0)
+})
+
 test('forgetting a room drops its expectations too', () => {
   const supervisor = createSupervisor({ windowMs: 1_000 })
   supervisor.expectDispatch({ roomId: 'room-1', memberId: 'worker' })

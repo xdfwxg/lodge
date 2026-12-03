@@ -1,10 +1,6 @@
-export const memberForRef = (room, ref) => {
-  if (typeof ref !== 'string' || ref === '') return null
-  for (const member of room?.members ?? []) {
-    if (member?.body?.ref === ref) return member.id
-  }
-  return null
-}
+// 作者引用 → 成员 id 只有一份定义；这里只是内核侧的旧名字。
+import { memberIdOfRef as memberForRef } from '../../room-members.js'
+export { memberForRef }
 
 import { memberDisplayName, toDisplayText } from '../../members/labels.js'
 import { actionForTool } from '../../../../shared/tool-action.js'

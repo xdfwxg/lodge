@@ -11,7 +11,8 @@ export const decidePlannerTurn = ({
   turn,
   calls = [],
   messages = [],
-  nudged = false,
+  // 已经催过的键集合；催没催过由调用方查同一份集合，规则只在这里判。
+  nudged = null,
 } = {}) => {
   const latestVerdict = [...messages].reverse()
     .find(message => message.kind === 'verdict' && (message.meta?.stage ?? 0) === stageIndex)
@@ -33,7 +34,7 @@ export const decidePlannerTurn = ({
   const nudgeKey = `${stageIndex}:${verdictId}`
 
   if (gateJudgment === null && anchor === null) {
-    if (nudged) return { action: 'missing', verdictId, lead, nudgeKey }
+    if (nudged?.has?.(nudgeKey) === true) return { action: 'missing', verdictId, lead, nudgeKey }
     return { action: 'nudge', verdictId, lead, nudgeKey }
   }
 
