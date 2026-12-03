@@ -46,6 +46,47 @@
 - 完成只事后否决：验收通过即完成；人拿到的是能看、能退回的交付卡。
 - 两份证明打架时找契约的主人（`runtime/review/owners.js`）：谁错是一张表。
 
+## 任务包：房间交给引擎的结构化事实
+
+（定于 2026-12-03）
+
+**任务包是房间的一次投影，不是第二份任务。** Lodge 的一等本体是房间、阶段、契约和证据；任务包只是把一次交接需要的事实收拢成一个临时对象，让 prompt、门禁和投递看到同一份。它不落库、不能编辑，也不是新的任务定义。通用 agent 框架通常把 task 当顶层对象，框架负责队列、状态和重试；Lodge 的顶层对象始终是房间，任务包只服务一次交接。
+
+一次任务包包含：
+
+- `identity`：房间、轮次、阶段、成员、assignment 和 turn 的身份；
+- `goal` 与当前 `stage`：这一步的交付物、`kind`、`behavior` 和 `clauseIds`；
+- `workPackage`：这一拍产出哪些文件、负责哪些契约要求；
+- `acceptance` / `contract`：从房间契约投影出的要求、边界、非目标和假设；
+- `inputs`：只带 `inputId / name / mime / sha256` 的输入身份，不带本地路径；
+- `environment`：工作副本身份和当前成员的工具面；
+- `history`：这一回合拿到哪段会话、会话何时重置、完整 transcript 在哪里，以及房间事实的压缩简报；
+- `evidence.proof`：证明文件的位置和形状。
+
+最早想要的是 `goal + inputs + acceptance + evidence` 四件。四件是骨架，现在的包更丰富，但四件都在：
+
+| 骨架 | 包里的位置 | 多出来的事实 | 为什么需要 |
+| --- | --- | --- | --- |
+| `goal` | `goal` + `stage` | 当前阶段的交付物、`kind`、`behavior`、`clauseIds` | 目标属于整间房；引擎还要知道这一拍具体交付什么 |
+| `inputs` | `inputs` + `environment` | 输入身份、工作副本身份、当前成员工具面 | 只给输入，不知道在哪做、能做什么 |
+| `acceptance` | `acceptance` + `contract` + `workPackage` | 契约要求、边界/非目标/假设、写范围和负责的要求 | 只给验收会丢掉边界和写范围 |
+| `evidence` | `evidence.proof` | proof 文件的位置和形状 | 派发时还没有结果证据，这里只能给“怎么证明” |
+
+`evidence` 在包里是**证明契约**，不是回合结束后的结果证据；结果证据由回合捕获写回房间。`identity` 和 `history` 也是包的一部分：前者供认领和回执对齐，后者定义会话范围、重置点和 transcript 引用，不是把整场对话复制一份。
+
+所以现在的结构化任务包是：**四件骨架 + 阶段 + 工作包 + 契约 + 环境 + 历史**；多出来的每一块都有消费者，不是把字段堆大。
+
+派发时生成一次：`studioWorkerPrompt` 渲染它，`writeGateContext` 从它取要求和 proof，`handoffTrigger` / `deliverToMember` / `deliverToBase` 用同一份 `inputs / environment` 投递；start 和 review 的交接也各自生成一次并贯穿。`assignmentId` 在交接账本落定后回填，投递和回执看到同一个身份。输入路径由 surface 解析：base 用只读根，图片只在驱动声明了 `imageFlag` 时走原生参数。
+
+四条约束：
+
+1. **房间是真相，任务包是投影。** 参数、契约、历史都从房间读；包不存档、不改写房间。
+2. **一份包贯穿 prompt、门禁和投递。** prompt 只是渲染，不是第二套事实；gate 不另读房间拼一份要求。
+3. **输入是身份，不是路径。** `inputs` 只带身份；路径由 surface 解析，换 surface 不改任务语义。
+4. **约束落在结构上。** 工作包是写边界，契约是验收判据，proof 是交付的一部分，沙箱和门禁负责执行；不靠提示词自觉。
+
+结构化任务信封本身不新。Lodge 独有的不是“给 agent 一个信封”，而是这层倒置：**房间先于任务，任务包只做一次投影，同一份包贯穿提示词、门禁和投递。** 不新增编排层，不保存第二份任务，也不把“任务只是一段 prompt”。
+
 ## 长任务
 
 长任务是常态，不是边界情况。基座 idle/tool 判停已经关掉，房间也不再按时间判活、不默认新开一拍；被停先 resume 同一会话。目标与迁移见文末「G+：房间没有运行时」；交接事实的现状见 `docs/plans/assignment-lifecycle.md`。
