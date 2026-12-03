@@ -9,6 +9,7 @@ import { judgmentOf, verdictPassed } from '../../shared/judgment.js'
 import { memoryKeyFor } from '../../server/crew/memory.js'
 import { scratchRoot } from '../../server/crew/workspace/git.js'
 import { isTempDeleteApproval } from './approvals.mjs'
+import { terminalRoom } from './lifecycle.mjs'
 import { compareRuns } from './compare.mjs'
 import { rowOutcome, stopKeyOf } from './row-outcome.mjs'
 
@@ -319,9 +320,6 @@ const waitForRoom = async roomId => {
   }
   return { room, timedOut: true }
 }
-
-// 房间还在跑时不能删它的工作树：删了以后房间既跑不完也恢复不了。
-const terminalRoom = room => room !== null && ['complete', 'stopped'].includes(String(room.state ?? ''))
 
 const cleanup = async room => {
   if (room === null || keep) return []

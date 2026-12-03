@@ -1,7 +1,7 @@
 import { isExecutor } from '../../../room-members.js'
 import { evidenceView } from '../../../evidence.js'
 // 工作室的状态守卫：状态是事实的投影，写入前对照事实和结构。
-// 现在是影子模式（只记诊断，不拦）；影子一段都干净后，再把 strict 打开。
+// 默认 strict（写坏就拒绝）；排查时 LODGE_STATE_GUARD=shadow 只记诊断、不拦。
 
 import { ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
 

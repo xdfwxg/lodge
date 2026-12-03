@@ -145,6 +145,8 @@ export const normalizeMessage = (raw, responderName) => {
         ...(digest.receipt === undefined ? {} : { receipt: digest.receipt }),
         // 保险丝事实：哪种上限、量到多少、谁占得最多（文案由产品渲染）。
         ...(limit === null ? {} : { limit }),
+        // 停因的结构化细节（哪种时钟、上限多少）：房间据此说清“为什么停下”，不只写“被停下”。
+        ...(digest.stopDetail === undefined ? {} : { stopDetail: digest.stopDetail }),
       },
     }
   }

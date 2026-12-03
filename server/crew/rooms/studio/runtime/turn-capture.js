@@ -17,6 +17,7 @@ import { dispatchOf } from '../../../assignment-projections.js'
 import { captureWorkerResult } from './worker-result.js'
 import { leadMemberOf, memberOf } from '../../../room-members.js'
 import { deliverableStageIndex, isWorkStage } from './turn-utils.js'
+import { limitCopyOf } from '../../../../../shared/limit-copy.js'
 import { memberIdOfRef } from '../../../room-members.js'
 import { vcsOf, workspaceOf } from './workspace.js'
 import { systemNotice } from '../../../notices.js'
@@ -288,7 +289,14 @@ export const createTurnCapture = ({
         return
       }
       writeTurn('stopped', { stopReason })
-      store.appendEvent(roomId, 'turn.stopped', { turnId, memberId, stage: stageIndex, stopReason })
+      store.appendEvent(roomId, 'turn.stopped', {
+        turnId,
+        memberId,
+        stage: stageIndex,
+        stopReason,
+        ...(turn.stopDetail === undefined ? {} : { detail: turn.stopDetail }),
+        ...(turn.limit === undefined ? {} : { limit: turn.limit }),
+      })
       // 没交回是一次可以马上纠正的事实：先提醒一次交点东西，不立刻判死。
       // 只提醒一次；还是不交，才按“没有交回”处理，房间亮出退回重做的卡。
       if (stop.action === 'nudge') {
@@ -329,14 +337,22 @@ export const createTurnCapture = ({
         closeAssignment(store, item.id, 'failed')
       }
       // 没交回不是“没跑完”：它跑完了，但没有任何结构性提交，平台不拿文字当结果。
+      // 停因要能读：保险丝、墙上上限说清是哪种；只有真的被外部停下才说“被停下”。
+      const stopCause = turn.limit !== undefined && turn.limit !== null
+        ? `；${limitCopyOf(turn.limit)}`
+        : turn.stopDetail?.kind === 'wall'
+          ? `；超过时间上限 ${Math.max(1, Math.round(Number(turn.stopDetail.maxMs ?? 0) / 60_000))} 分钟`
+          : ''
       store.appendMessage(roomId, {
         kind: 'system',
-        text: `${memberDisplayName(room, memberId)} 这一回合没有跑完（${stop.stopLabel}）；这一步还没有交回。`,
+        text: `${memberDisplayName(room, memberId)} 这一回合没有跑完（${stop.stopLabel}${stopCause}）；这一步还没有交回。`,
         // 重启后基座会重放这一回合；带上 turnId，seed 认得它已经处理过。
         meta: {
           kind: 'turn_stopped',
           turnId,
           ...(stop.stalled ? { stall: { stage: stageIndex } } : {}),
+          ...(turn.stopDetail === undefined ? {} : { detail: turn.stopDetail }),
+          ...(turn.limit === undefined ? {} : { limit: turn.limit }),
         },
       })
       // 验收员没跑完：这一拍复核当场作废，不让房间空等下一次超时。

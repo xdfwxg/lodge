@@ -358,10 +358,10 @@ mod tests {
         let fallback = budget_of(&json!({}));
         assert_eq!(fallback.tool_calls, DEFAULT_TOOL_CALLS);
         assert_eq!(fallback.max_ms, DEFAULT_MAX_MS);
-        let declared = budget_of(&json!({ "lease": { "budget": { "toolCalls": 12, "maxMs": 5000, "idleMs": 90_000, "toolMs": 120_000 } } }));
+        let declared = budget_of(&json!({ "lease": { "budget": { "toolCalls": 12, "maxMs": 5000 } } }));
         assert_eq!(declared.tool_calls, 12);
         assert_eq!(declared.max_ms, 5000);
-        let nonsense = budget_of(&json!({ "lease": { "budget": { "toolCalls": 0, "maxMs": 10, "idleMs": 1 } } }));
+        let nonsense = budget_of(&json!({ "lease": { "budget": { "toolCalls": 0, "maxMs": 10 } } }));
         assert_eq!(nonsense.tool_calls, DEFAULT_TOOL_CALLS);
         assert_eq!(nonsense.max_ms, DEFAULT_MAX_MS);
     }

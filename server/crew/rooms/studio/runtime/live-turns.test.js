@@ -383,10 +383,13 @@ test('a worker turn the driver stopped is reported once, without a hidden re-dis
     files: ports.files,
   })
   const workerSends = () => sent.filter(member => member === 'worker').length
-  await turns.captureTurn({ reply: '', turnId: 't-worker-1', toolCalls: 1, stopReason: 'stopped', startedAt: 1000 }, 'bot-worker')
+  await turns.captureTurn({ reply: '', turnId: 't-worker-1', toolCalls: 1, stopReason: 'stopped', startedAt: 1000, stopDetail: { kind: 'wall', maxMs: 1_800_000 } }, 'bot-worker')
   // 没跑完就如实收口：不默认新开一拍，房间交给下一步的事件或人。
   assert.equal(workerSends(), 0)
-  assert.ok(store.messages.some(message => message.meta?.kind === 'turn_stopped'))
+  const stopped = store.messages.find(message => message.meta?.kind === 'turn_stopped')
+  assert.ok(stopped)
+  assert.match(stopped.text, /超过时间上限 30 分钟/, '停因说清是哪一种时钟')
+  assert.deepEqual(stopped.meta.detail, { kind: 'wall', maxMs: 1_800_000 })
   assert.equal(store.messages.some(message => message.meta?.kind === 'turn_retried'), false)
 
   // 继续同一份活：不新开 assignment，也不偷偷重派；还是那条交接、那一条义务。

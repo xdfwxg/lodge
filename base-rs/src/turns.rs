@@ -1222,7 +1222,7 @@ mod tests {
             turn_id: "turn-1".into(),
             cancel: CancelToken::new(),
         }));
-        registry.note_stop_detail("turn-1", json!({ "kind": "idle", "idleMs": 120_000 }));
+        registry.note_stop_detail("turn-1", json!({ "kind": "wall", "maxMs": 1_800_000 }));
         settle(
             &registry,
             &store,
@@ -1231,7 +1231,7 @@ mod tests {
             "b1",
             "turn-1",
             TurnOutcome::Stopped,
-            "Agent 2 分钟没有动静；这一回合先停。",
+            "这一回合超过时间上限（30 分钟）；停在半路。",
             &TurnUsage::default(),
         );
         let messages = store.thread_messages("t1", 100).unwrap();
@@ -1240,8 +1240,8 @@ mod tests {
             .find(|message| message.get("kind").and_then(serde_json::Value::as_str) == Some("digest"))
             .and_then(|message| message.get("digest"))
             .expect("digest");
-        assert_eq!(digest["stopDetail"]["kind"], "idle");
-        assert_eq!(digest["stopDetail"]["idleMs"], 120_000_u64);
+        assert_eq!(digest["stopDetail"]["kind"], "wall");
+        assert_eq!(digest["stopDetail"]["maxMs"], 1_800_000_u64);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("db-wal"));
         let _ = std::fs::remove_file(path.with_extension("db-shm"));
