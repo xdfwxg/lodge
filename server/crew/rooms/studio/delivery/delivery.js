@@ -85,6 +85,8 @@ export const buildDelivery = (room, messages = []) => {
         grant: message.meta?.grant !== null && typeof message.meta?.grant === 'object' ? message.meta.grant : null,
         // 实际去过的远程主机：复现包和结果卡说清“只连过谁”。
         egress: Array.isArray(message.meta?.egress) ? message.meta.egress : [],
+        // 实际加载的技能/MCP 指纹：复现包用，界面不展示。
+        sources: message.meta?.sources !== null && typeof message.meta?.sources === 'object' ? message.meta.sources : null,
         // 交付内容的内容指纹：复现包用，界面不展示；跳过和超限也要原样带过去。
         outputs: Array.isArray(message.meta?.outputs) ? message.meta.outputs : [],
         outputsSkipped: Array.isArray(message.meta?.outputsSkipped) ? message.meta.outputsSkipped : [],

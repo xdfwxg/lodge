@@ -239,6 +239,8 @@ pub struct TurnRegistry {
     egress: Mutex<HashMap<String, Vec<EgressUse>>>,
     /// 保险丝断掉的事实（哪种上限、量到多少、谁占得最多）；回执原样带出，文案由产品写。
     limits: Mutex<HashMap<String, serde_json::Value>>,
+    /// 这一回合实际加载的技能与 MCP 配置指纹：复现包据此说清“用的是哪一版”。
+    sources: Mutex<HashMap<String, serde_json::Value>>,
     /// 出口代理的拒绝要进时间线；总线在 App 装配时接上。
     events: std::sync::OnceLock<Arc<EventBus>>,
 }
@@ -327,6 +329,17 @@ impl TurnRegistry {
 
     fn take_grant(&self, turn_id: &str) -> Option<serde_json::Value> {
         self.grants.lock().ok()?.remove(turn_id)
+    }
+
+    /// 记下这一回合实际加载的技能/MCP 来源指纹；没有就不写，不猜。
+    pub fn record_sources(&self, turn_id: &str, sources: serde_json::Value) {
+        if let Ok(mut map) = self.sources.lock() {
+            map.insert(turn_id.to_string(), sources);
+        }
+    }
+
+    fn take_sources(&self, turn_id: &str) -> Option<serde_json::Value> {
+        self.sources.lock().ok()?.remove(turn_id)
     }
     /// 回合开跑时记下实际生效的租约；回执里原样带回，业务不用再猜。
     pub fn record_lease(&self, turn_id: &str, lease: serde_json::Value) {
@@ -661,6 +674,7 @@ pub fn settle(
     let mut receipt = registry.take_receipt(turn_id);
     let limit = registry.take_limit(turn_id);
     let stop_detail = registry.take_stop_detail(turn_id);
+    let sources = registry.take_sources(turn_id);
     // 闭环：租约要求交回、回执里却没有任何提交，就不能算完成。
     // 基座只判断“有没有闭环”，交回的东西好不好仍然由房间的验收规则回答。
     let mut outcome = outcome;
@@ -673,7 +687,7 @@ pub fn settle(
             }
         }
     }
-    finish(store, events, thread_id, bot_id, turn_id, outcome, &text, usage, grant, receipt, output, egress, limit, stop_detail);
+    finish(store, events, thread_id, bot_id, turn_id, outcome, &text, usage, grant, receipt, output, egress, limit, stop_detail, sources);
     registry.clear_heartbeat(turn_id);
     // 跑通的一回合是这台引擎能用的最硬证据；失败不归到引擎头上。
     crate::discovery::note_turn(store, bot_id, outcome);
@@ -699,12 +713,13 @@ pub fn settle_forced(
     let mut receipt = registry.take_receipt(turn_id);
     let limit = registry.take_limit(turn_id);
     let stop_detail = registry.take_stop_detail(turn_id);
+    let sources = registry.take_sources(turn_id);
     // 被停下的回合也要带闭环事实：租约要求交回、这一回合有没有交，是同一份回执的两个字段。
     // 缺了它，产品只能记一条“回执和租约对不上”，人看到的是平台自己没写全。
     if let Some(entry) = receipt.as_mut() {
         annotate_closure(entry);
     }
-    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, grant, receipt, output, egress, limit, stop_detail);
+    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, grant, receipt, output, egress, limit, stop_detail, sources);
     registry.clear_heartbeat(turn_id);
 }
 
@@ -723,6 +738,7 @@ fn finish(
     egress: Option<serde_json::Value>,
     limit: Option<serde_json::Value>,
     stop_detail: Option<serde_json::Value>,
+    sources: Option<serde_json::Value>,
 ) {
     // 先收干净：带了这一回合标记的进程可能已经脱离进程树，终态一到就一个也不留。
     crate::sandbox::kill_tagged(turn_id);
@@ -816,6 +832,10 @@ fn finish(
     // 停因的结构化细节：idle / tool / wall 和对应的量，不和产品句子混在一起。
     if let Some(stop_detail) = stop_detail {
         digest["stopDetail"] = stop_detail;
+    }
+    // 实际加载的技能与 MCP 配置指纹：和边界事实一起进证据，复现包原样带走。
+    if let Some(sources) = sources {
+        digest["sources"] = sources;
     }
     // 回合回执：实际生效的租约、每个工具调用、判定提交都在这里。
     // 业务读这一份，不再从活动文本里拼；没有发生就是没有，不猜。
@@ -1248,6 +1268,47 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_carries_the_loaded_sources_into_the_digest() {
+        let path = std::env::temp_dir().join(format!("lodge-sources-{}.db", uuid::Uuid::new_v4()));
+        let store = std::sync::Arc::new(crate::store::Store::open(&path).unwrap());
+        store.start_turn("t1", "b1", "turn-1").unwrap();
+        let events = crate::events::EventBus::new(store.clone()).expect("bus");
+        let registry = TurnRegistry::default();
+        assert!(registry.try_register("t1", TurnHandle {
+            thread_id: "t1".into(),
+            bot_id: "b1".into(),
+            turn_id: "turn-1".into(),
+            cancel: CancelToken::new(),
+        }));
+        registry.record_sources("turn-1", json!({
+            "skills": [{ "name": "executor", "sha256": "d".repeat(64) }],
+            "mcp": { "sha256": "e".repeat(64) },
+        }));
+        settle(
+            &registry,
+            &store,
+            &events,
+            "t1",
+            "b1",
+            "turn-1",
+            TurnOutcome::Completed,
+            "做完了",
+            &TurnUsage::default(),
+        );
+        let messages = store.thread_messages("t1", 100).unwrap();
+        let digest = messages
+            .iter()
+            .find(|message| message.get("kind").and_then(serde_json::Value::as_str) == Some("digest"))
+            .and_then(|message| message.get("digest"))
+            .expect("digest");
+        assert_eq!(digest["sources"]["skills"][0]["name"], "executor");
+        assert_eq!(digest["sources"]["mcp"]["sha256"], "e".repeat(64));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
+    }
+
+    #[test]
     fn the_digest_carries_the_egress_ledger() {
         let path = std::env::temp_dir().join(format!("lodge-egress-ledger-{}.db", uuid::Uuid::new_v4()));
         let store = std::sync::Arc::new(crate::store::Store::open(&path).unwrap());
@@ -1493,6 +1554,7 @@ pub fn recover(
                 None,
                 None,
                 None,
+                None,
             ),
             Err(error) => {
                 eprintln!("lodge-base-slice: 读回合账本失败: {error}");
@@ -1505,6 +1567,7 @@ pub fn recover(
                     TurnOutcome::Failed,
                     "基座重启：这一回合没有完成。",
                     &TurnUsage::default(),
+                    None,
                     None,
                     None,
                     None,

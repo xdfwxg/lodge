@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TOOLBOX_SKILLS } from '../shared/role-toolbox.js'
+import { assertPinnedSource } from '../shared/source-pin.js'
 
 const isMissing = error => /base 404/.test(String(error?.message ?? error))
 const sameText = (a, b) => String(a ?? '').trim() === String(b ?? '').trim()
@@ -49,6 +50,9 @@ export const ensureRoleSkillPacks = async ({ client, root, log = console.log }) 
   let approved = 0
   const replaced = []
   for (const name of TOOLBOX_SKILLS) {
+    // 从远程来源装进来的技能包要带 source.json；没有 pin 就拒绝加载，本地包不需要这个文件。
+    const sourceFile = join(packs, name, 'source.json')
+    if (existsSync(sourceFile)) assertPinnedSource(JSON.parse(readFileSync(sourceFile, 'utf8')))
     const text = readFileSync(join(packs, name, 'SKILL.md'), 'utf8')
     const existing = byName.get(name)
     if (existing === undefined) {

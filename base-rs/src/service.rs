@@ -499,6 +499,19 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     }
     // 回执里原样带回这一回合生效的租约：业务对照它就知道实际拿到了什么。
     app.turns.record_lease(&turn_id, settings.get("lease").cloned().unwrap_or(Value::Null));
+    // 扩展来源指纹：技能正文与 MCP 配置各自的 sha256，复现包据此说清用的是哪一版。
+    let mut skill_sources: Vec<Value> = skills
+        .iter()
+        .map(|(name, text)| json!({ "name": name, "sha256": sha256_hex(text) }))
+        .collect();
+    skill_sources.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    let mcp_source = mcp_json
+        .as_deref()
+        .map(|text| json!({ "sha256": sha256_hex(text) }));
+    app.turns.record_sources(
+        &turn_id,
+        json!({ "skills": skill_sources, "mcp": mcp_source }),
+    );
     drivers::spawn(
         app.clone(),
         kind,
@@ -608,4 +621,12 @@ mod tests {
         // 沙箱明确关掉时才允许 Open，这是开发退路。
         assert!(matches!(network_for("", None, Some(2), false), Ok(Network::Open)));
     }
+}
+
+fn sha256_hex(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(text.as_bytes());
+    let digest = hasher.finalize();
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }

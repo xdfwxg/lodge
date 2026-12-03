@@ -70,6 +70,7 @@ test('the bundle copies the boundary and machine facts the platform already repo
     { stage: 1, host: 'github.com', port: 443, verdict: 'allowed', count: 2 },
     { stage: 1, host: 'example.com', port: 80, verdict: 'denied', count: 1 },
   ])
+  assert.deepEqual(bundle.sources, [])
   assert.deepEqual(bundle.outputs, [{ stage: 1, path: 'src/a.js', bytes: 12, sha256: 'c'.repeat(64) }])
   assert.deepEqual(bundle.outputsSkipped, [])
   assert.equal(bundle.outputsOmitted, 0)
@@ -121,4 +122,19 @@ test('a delivery without grants still yields a bundle without invented facts', (
   assert.deepEqual(bundle.outputs, [])
   assert.deepEqual(bundle.rerun, { where: '/tmp/work', commands: [] })
   assert.equal(reproBundleOf({ delivery: null }), null)
+})
+
+test('the bundle carries the skill and MCP fingerprints the turn loaded', () => {
+  const base = delivery()
+  base.stages[0].results[0].sources = {
+    skills: [{ name: 'executor', sha256: 'd'.repeat(64) }],
+    mcp: { sha256: 'e'.repeat(64) },
+  }
+  const bundle = reproBundleOf({ delivery: base })
+  assert.deepEqual(bundle.sources, [{
+    stage: 1,
+    turnId: 'turn-1',
+    skills: [{ name: 'executor', sha256: 'd'.repeat(64) }],
+    mcp: { sha256: 'e'.repeat(64) },
+  }])
 })

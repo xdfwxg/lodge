@@ -39,6 +39,7 @@ export const reproBundleOf = ({ room = null, delivery = null } = {}) => {
   const outputs = []
   const outputsSkipped = []
   const egress = []
+  const sources = []
   let outputsOmitted = 0
   const commands = []
   for (const stage of stages) {
@@ -68,6 +69,9 @@ export const reproBundleOf = ({ room = null, delivery = null } = {}) => {
       }
       for (const skipped of Array.isArray(result.outputsSkipped) ? result.outputsSkipped : []) {
         outputsSkipped.push({ stage: stage.index ?? null, path: text(skipped.path), reason: text(skipped.reason) })
+      }
+      if (result.sources !== null && typeof result.sources === 'object') {
+        sources.push({ stage: stage.index ?? null, turnId: text(result.turnId) || null, ...result.sources })
       }
       for (const entry of Array.isArray(result.egress) ? result.egress : []) {
         egress.push({
@@ -103,6 +107,8 @@ export const reproBundleOf = ({ room = null, delivery = null } = {}) => {
     },
     machine: machineOf(latestGrantOf(stages)),
     policies,
+    // 实际加载的技能/MCP 指纹：复现包能回答“这一拍用的是哪一版技能和 MCP 配置”。
+    sources,
     // 实际去过的远程主机：和每一拍的 sites 并排，复现包能回答“它到底连过谁”。
     egress,
     outputs,

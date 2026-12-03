@@ -147,6 +147,8 @@ export const normalizeMessage = (raw, responderName) => {
         ...(limit === null ? {} : { limit }),
         // 停因的结构化细节（哪种时钟、上限多少）：房间据此说清“为什么停下”，不只写“被停下”。
         ...(digest.stopDetail === undefined ? {} : { stopDetail: digest.stopDetail }),
+        // 实际加载的技能与 MCP 配置指纹：复现包说清这一回合用的是哪一版。
+        ...(digest.sources === undefined ? {} : { sources: digest.sources }),
       },
     }
   }

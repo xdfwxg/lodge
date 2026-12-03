@@ -218,6 +218,7 @@ export const captureWorkerResult = async (deps) => {
         void markResultReady(room, stage, turnId, worked, turn?.reply ?? '', memberId ?? '', turn?.grant ?? null, {
           scope: assignment?.context?.repairScope ?? [],
           egress: turn?.egress ?? null,
+          sources: turn?.sources ?? null,
         }).catch(error => {
           systemNotice({ store, roomId, text: '这一步的结果没能固定下来；待处理。', error })
         })
