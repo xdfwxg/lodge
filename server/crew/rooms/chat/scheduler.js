@@ -8,6 +8,7 @@ import { exchangesSinceRoom, hostIntentPrompt, parseHostIntent } from './host-in
 import { castPrompt, fallbackCast, openingOf, parseCast } from './cast.js'
 import { chatBriefOf } from './brief.js'
 import { linkedRoomBriefs } from './linked.js'
+import { chiefBriefsFor } from './chief.js'
 import { conclusionReviewPrompt, digestText, hostPrompt, speakerPrompt, stripRoundLead, wantsStructuredSummary } from './prompts.js'
 import { systemNotice } from '../../notices.js'
 import { humanLabelOf } from '../../human-name.js'
@@ -580,12 +581,16 @@ export const createChatScheduler = ({
       return reply === null ? null : String(reply.text ?? reply.turn?.reply ?? '')
     }
     const allowOpen = room.lodge === true && speakers.length === 0
+    // 幕僚长只在主房间出现：看的是全部房间，不是“从这里开出去的子房”。
+    const chiefRooms = allowOpen ? chiefBriefsFor({ store, room }) : []
+    const focusRoomIds = chiefRooms.map(item => item.id)
     const prompt = hostIntentPrompt({
       room,
       text,
       turnLimit: chatTurnLimitFor((room.chat?.castIds?.length ?? 0) || (room.members ?? []).length),
       phase: room.chat?.phase ?? '',
-      linkedRooms: linkedRoomBriefs({ store, room }),
+      linkedRooms: allowOpen ? [] : linkedRoomBriefs({ store, room }),
+      chiefRooms,
       exchanges: exchangesSinceRoom(store.readMessages(roomId)),
     })
     const first = await ask(prompt)
@@ -593,18 +598,18 @@ export const createChatScheduler = ({
       return { action: 'reply', reply: '我这边还有一轮没说完，等我说完再问一次。', speakers: [] }
     }
     if (first === null) return { action: 'reply', reply: '我刚才没接住，再说一次？', speakers: [] }
-    const parsed = parseHostIntent(first, { speakers, allowOpen })
+    const parsed = parseHostIntent(first, { speakers, allowOpen, allowFocus: allowOpen, focusRoomIds })
     if (parsed.structured === true) return parsed
     // 第一次没给 JSON 就再要一次，只补格式，不重新理解。
     const repaired = await ask([
       '上一次回复不是 JSON，没法执行。',
       '只回一个 JSON，不要解释：',
       allowOpen
-        ? '{"action":"reply","reply":"..."} 或 {"action":"open","room":"studio" 或 "chat","reply":"..."}'
+        ? '{"action":"reply","reply":"..."} 或 {"action":"open","room":"studio" 或 "chat","reply":"..."} 或 {"action":"focus","roomId":"...","reply":"..."}'
         : '{"action":"reply","reply":"..."} 或 {"action":"round","speakers":["成员id"],"reply":"..."}',
     ].join('\n'))
     if (repaired === null || typeof repaired === 'object') return parsed
-    const second = parseHostIntent(repaired, { speakers, allowOpen })
+    const second = parseHostIntent(repaired, { speakers, allowOpen, allowFocus: allowOpen, focusRoomIds })
     if (second.structured !== true) return parsed
     return second
   }

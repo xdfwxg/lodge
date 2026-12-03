@@ -94,6 +94,19 @@ test('opening messages and child source ids name the same recent rooms once', ()
   assert.deepEqual(briefs.map(item => item.id), ['d3', 'd4', 'message-child'])
 })
 
+test('a focus pointer is not a child room', () => {
+  const parent = { id: 'lodge', name: 'Lodge', lodge: true, roomType: 'chat', state: 'active' }
+  const rooms = [parent, child('target')]
+  const messages = {
+    lodge: [{
+      id: 'm1',
+      kind: 'chat',
+      meta: { openRoomId: 'target', chiefAction: 'focus' },
+    }],
+  }
+  assert.deepEqual(linkedRoomBriefs({ store: linkedStore(rooms, messages), room: parent }), [])
+})
+
 test('the brief keeps the newest three children across both records', () => {
   const parent = { id: 'lodge', name: 'Lodge', lodge: true, roomType: 'chat', state: 'active' }
   const rooms = [

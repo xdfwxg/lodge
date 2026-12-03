@@ -159,6 +159,26 @@ export const createServiceChat = ({ store, live, emit }) => {
     }
     // Lodge 判断要开房：把判断交回给房间动作，由它建工作室或聊天室并留记录。
     if (intent.action === 'open') return ok({ room, intent })
+    // 幕僚长指路：只写一条带 openRoomId 的消息，目标房间一点也不改。
+    if (intent.action === 'focus') {
+      const target = store.readRoom?.(intent.roomId) ?? null
+      // 取消归档的房间把 archivedAt 写回 null，只有真正归档过的才拦。
+      if (target === null || (target.archivedAt ?? null) !== null) {
+        const message = appendMessage(room.id, {
+          kind: 'chat',
+          authorId: 'lodge',
+          text: intent.reply || '那间房已经不在了。',
+        })
+        return ok({ room, message })
+      }
+      const message = appendMessage(room.id, {
+        kind: 'chat',
+        authorId: 'lodge',
+        text: intent.reply || `去看看：${target.name ?? '这间房'}`,
+        meta: { openRoomId: target.id, openRoomName: target.name, chiefAction: 'focus' },
+      })
+      return ok({ room, message })
+    }
     if (intent.action === 'round' && explicitRoundRequest(text)) {
       const result = continueChat(room, { note: text, speakerIds: intent.speakers }, { recordNote: false })
       if (result.ok !== true) return result

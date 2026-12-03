@@ -10,13 +10,13 @@ const clip = text => {
   return value.length > MAX_TEXT ? `${value.slice(0, MAX_TEXT)}…` : value
 }
 
-const conclusionOf = messages => {
+export const conclusionOf = messages => {
   const last = [...(Array.isArray(messages) ? messages : [])].reverse()
     .find(message => message.kind === 'chat_conclusion' || message.kind === 'conclusion')
   return clip(last?.text)
 }
 
-const statusOf = room => {
+export const statusOf = room => {
   if (room.roomType === 'chat') {
     const status = chatStatusOf(room)
     if (status === CHAT_STATUS.concluded) return '已有结论'
@@ -50,6 +50,8 @@ export const linkedRoomBriefs = ({ store, room, limit = MAX_ROOMS }) => {
     if (item.sourceRoomId === room.id) add(item.id)
   }
   for (const message of store.readMessages?.(room.id) ?? []) {
+    // 幕僚长指路的消息也带 openRoomId，但它不是“从这里开出去”的子房。
+    if (message.meta?.chiefAction === 'focus') continue
     add(message.meta?.openRoomId)
   }
   const size = Math.max(1, limit)

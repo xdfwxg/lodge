@@ -22,6 +22,7 @@ const setup = () => {
     },
   }
   const messages = []
+  const others = new Map()
   const calls = []
   const sent = []
   const reviews = []
@@ -30,6 +31,7 @@ const setup = () => {
   let readIntent = async () => intent
   const store = {
     readMessages: () => messages,
+    readRoom: id => (id === current.id ? current : (others.get(id) ?? null)),
     updateRoom: (id, mutate) => {
       const next = structuredClone(current)
       if (mutate(next) === null) return null
@@ -72,6 +74,7 @@ const setup = () => {
     calls,
     sent,
     reviews,
+    addRoom: room => { others.set(room.id, room) },
     setIntent: next => { intent = next },
     setHostIntent: next => { readIntent = next },
     setReviewReply: next => { reviewReply = next },
@@ -116,6 +119,49 @@ test('a host reply answers without reopening the room', async () => {
   assert.equal(ctx.messages.at(-1).authorId, 'lodge')
   assert.equal(ctx.messages.at(-1).text, '我在，先说你的判断。')
   assert.deepEqual(ctx.calls, [])
+})
+
+test('a focus pointer opens nothing and leaves the target untouched', async () => {
+  const ctx = setup()
+  const target = { id: 'room-target', name: '改结尾', roomType: 'studio', state: 'active' }
+  ctx.addRoom(target)
+  ctx.setIntent({ action: 'focus', roomId: 'room-target', reply: '去看看改结尾。', speakers: [] })
+  const result = await ctx.chat.input(ctx.room(), { note: '带我去改结尾' })
+  assert.equal(result.ok, true)
+  const message = ctx.messages.at(-1)
+  assert.equal(message.kind, 'chat')
+  assert.equal(message.authorId, 'lodge')
+  assert.equal(message.text, '去看看改结尾。')
+  assert.deepEqual(message.meta, {
+    openRoomId: 'room-target',
+    openRoomName: '改结尾',
+    chiefAction: 'focus',
+  })
+  // 指路只写给主房间看，目标房间和讨论都没有被推动。
+  assert.deepEqual(target, { id: 'room-target', name: '改结尾', roomType: 'studio', state: 'active' })
+  assert.deepEqual(ctx.calls, [])
+})
+
+test('a focus pointer to a room that is gone leaves a plain reply', async () => {
+  const ctx = setup()
+  ctx.setIntent({ action: 'focus', roomId: 'room-gone', reply: '去看看。', speakers: [] })
+  const result = await ctx.chat.input(ctx.room(), { note: '带我去那个房间' })
+  assert.equal(result.ok, true)
+  const message = ctx.messages.at(-1)
+  assert.equal(message.text, '去看看。')
+  assert.equal(message.meta, undefined)
+})
+
+test('a restored room is focusable, an archived one is not', async () => {
+  const ctx = setup()
+  ctx.addRoom({ id: 'room-restored', name: '恢复的房', roomType: 'chat', state: 'active', archivedAt: null })
+  ctx.addRoom({ id: 'room-archived', name: '归档的房', roomType: 'chat', state: 'idle', archivedAt: 1 })
+  ctx.setIntent({ action: 'focus', roomId: 'room-restored', speakers: [] })
+  await ctx.chat.input(ctx.room(), { note: '去恢复的房' })
+  assert.equal(ctx.messages.at(-1).meta?.openRoomId, 'room-restored')
+  ctx.setIntent({ action: 'focus', roomId: 'room-archived', speakers: [] })
+  await ctx.chat.input(ctx.room(), { note: '去归档的房' })
+  assert.equal(ctx.messages.at(-1).meta, undefined)
 })
 
 test('a host round reopens with the speakers it named', async () => {

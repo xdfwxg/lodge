@@ -127,6 +127,49 @@ test('a grill request stays with the host, one question at a time', () => {
   assert.match(prompt, /\"action\":\"reply\"/)
 })
 
+test('a focus pointer opened nothing, so it does not reset the count', () => {
+  const you = text => ({ kind: 'chat', authorId: 'you', text })
+  const focus = {
+    kind: 'chat',
+    authorId: 'lodge',
+    text: '去看看',
+    meta: { openRoomId: 'room-1', chiefAction: 'focus' },
+  }
+  assert.equal(exchangesSinceRoom([you('甲'), focus, you('乙')]), 2)
+})
+
+test('the Lodge prompt lists other rooms as platform facts', () => {
+  const prompt = hostIntentPrompt({
+    room: { lodge: true, members: [] },
+    text: '哪个房间在等我？',
+    turnLimit: 6,
+    chiefRooms: [{
+      id: 'room-1',
+      name: '改结尾',
+      roomType: 'studio',
+      status: '还在做',
+      need: '等你决定',
+      conclusion: '改到一半',
+    }],
+  })
+  assert.match(prompt, /全部房间（平台事实/)
+  assert.match(prompt, /- room-1｜改结尾｜工作室｜还在做｜等你决定｜最后结论：改到一半/)
+  assert.match(prompt, /"action":"focus"/)
+  assert.match(prompt, /roomId 只能从清单里选/)
+})
+
+test('focus is accepted only for a room that was listed', () => {
+  const listed = { speakers: [], allowOpen: true, allowFocus: true, focusRoomIds: ['room-1'] }
+  assert.deepEqual(
+    parseHostIntent('{"action":"focus","roomId":"room-1","reply":"去看看。"}', listed),
+    { action: 'focus', roomId: 'room-1', reply: '去看看。', speakers: [], structured: true },
+  )
+  assert.equal(parseHostIntent('{"action":"focus","roomId":"room-9","reply":"去看看。"}', listed).action, 'reply')
+  assert.equal(parseHostIntent('{"action":"focus","roomId":"room-1"}', { speakers: [], allowOpen: true }).action, 'reply')
+  assert.equal(parseHostIntent('{"action":"focus","roomId":"room-1"}', { ...listed, allowFocus: false }).action, 'reply')
+  assert.equal(parseHostIntent('{"action":"open","room":"chat","goal":"做事"}', listed).action, 'open')
+})
+
 test('the host prompt tells the model the user name instead of only using it as a label', () => {
   setCurrentHumanName('千寻')
   const prompt = hostIntentPrompt({
