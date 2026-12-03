@@ -182,7 +182,7 @@ export const verifierPromptOf = ({
       ? '复核：以本轮结果、改动、完成条件和房间目标为准；执行对话不提供。'
       : '复核：以本轮结果、改动和房间目标为准；执行对话只作背景，不作为判定依据。',
     // 整轮目标只作方向；这一步判的是这一步的要求清单与交付物——
-    // 后面步骤才交的东西（比如证明清单）不拿来退回这一步。
+    // 后面步骤才交的东西（比如证明）不拿来退回这一步。
     `房间目标（整轮方向）：${room.goal}`,
     ...(decidedText === '' ? [] : [`用户已经拍板：${sanitizeUntrusted(decidedText, 300)}`]),
     ...(mergeNote === '' ? [] : [mergeNote]),
@@ -269,7 +269,9 @@ export const verifierPromptOf = ({
         '证明是执行官在 submit_work 里交回的命令，平台在复核副本里重跑；不能再找 lodge-proof.json。要求有没有被覆盖由你的覆盖表负责：证明只说明交付能重跑，不说明每条要求都做到了。',
         ...(meta.proof.status === 'unsupported'
           ? ['这份证明的类型平台不执行，交给你或人判断；把它的 kind 和说明当作证据，不要当成已通过的命令。']
-          : []),
+          : Array.isArray(meta.proof.unsupported) && meta.proof.unsupported.length > 0
+            ? [`还有 ${meta.proof.unsupported.length} 份证明平台不执行，交给验收员或人判断；不要把它们的 kind 当成已通过的命令。`]
+            : []),
         ...(meta.proof.weak === true
           ? ['平台在改动前的版本上也跑了这些证明：也通过。它们不能单独证明这一步的改动；如果这一步就是要改变行为，应该判不通过，或要求补一条会先在旧版本失败的检查。']
           : []),

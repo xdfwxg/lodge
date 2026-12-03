@@ -364,3 +364,54 @@ test('a merge conflict goes back to the owning executor before it reaches the hu
   assert.match(store.messages.at(-1).text, /自动解决没有成功/)
   assert.match(store.messages.at(-1).text, /再试一次/)
 })
+
+test('parallel workers carry their submitted proof into the merged result', async () => {
+  registerWorkspaceProvider('test-proof-submissions', {
+    capabilities: () => ({ merge: true, candidate: false, vcs: 'git' }),
+    integrate: () => ({ ok: true }),
+    head: () => 'integration-head',
+    rangeChanges: async () => ({ files: [], diff: '' }),
+    isolatedCopy: () => ({ path: '/tmp' }),
+    removeIsolatedCopy: () => {},
+  })
+  const room = makeRoom({
+    orchestration: 'parallel',
+    verifiers: ['verifier'],
+    workspace: { provider: 'test-proof-submissions' },
+    repoPath: '/integration',
+    stages: [{
+      title: 'impl',
+      kind: 'deliverable',
+      state: 'active',
+      deliverable: 'ship it',
+      packages: [{ files: ['a.txt'], clauseIds: ['c1'] }, { files: ['b.txt'], clauseIds: ['c2'] }],
+    }],
+    workers: ['executor', 'executor-2'],
+    branches: { executor: 'crew/abc/executor', 'executor-2': 'crew/abc/executor-2' },
+    worktrees: { executor: '/worker-a', 'executor-2': '/worker-b' },
+  })
+  const store = fakeStore(room)
+  for (const worker of ['executor', 'executor-2']) {
+    store.appendMessage('room-1', {
+      kind: 'evidence',
+      authorId: worker,
+      meta: {
+        stage: 0,
+        kind: 'result',
+        proofSubmission: { kind: 'command', entry: 'true', steps: [] },
+      },
+    })
+  }
+  const integrator = createStageIntegrator({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    markProgress: () => {},
+    requestReview: async () => {},
+  })
+  await integrator.integrate({ stageIndex: 0, workers: ['executor', 'executor-2'], base: 'base', turnId: 't-proof' })
+  const result = store.messages.filter(message => message.kind === 'evidence' && message.meta?.kind === 'result').at(-1)
+  assert.ok(result)
+  assert.equal(result.meta.proof.status, 'verified')
+  assert.equal(result.meta.proofSubmissions.length, 2)
+})

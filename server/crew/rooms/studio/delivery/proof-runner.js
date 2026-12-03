@@ -46,10 +46,10 @@ const unsupportedOf = ({ proof, at, error = '' }) => ({
 export const runProof = async ({ room, ref = null, baseRef = null, behavior = 'change', provider = null, proof = null }) => {
   const at = new Date().toISOString()
   if (proof === null || proof === undefined) return { status: 'missing', at, entry: '' }
-  // 平台只执行 command；其他类型保留原样，交给验收员或人。
-  if (!proofSupported(proof)) return unsupportedOf({ proof, at })
   const normalized = normalizeProof(proof)
   if (normalized === null) return { status: 'invalid', at, entry: '', error: '证明格式不对' }
+  // 平台只执行 command；其他类型保留原样，交给验收员或人。
+  if (!proofSupported(normalized)) return unsupportedOf({ proof: normalized, at })
   const manifestProblem = proofManifestProblem(normalized)
   if (manifestProblem !== '') return { status: 'invalid', at, entry: '', error: manifestProblem }
   if (proofUsesPrivateSupport(normalized)) {

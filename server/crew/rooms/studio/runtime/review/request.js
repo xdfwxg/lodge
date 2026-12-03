@@ -6,7 +6,7 @@ import { reject } from '../../../../result.js'
 import { JUDGMENT_VERSION, LIMITS, validateJudgment } from '../../../../../../shared/judgment.js'
 import { beginWriteGuard } from '../../../../workspace/guard.js'
 import { applyProbePatch } from '../../delivery/probe-patch.js'
-import { runProof } from '../../delivery/proof-runner.js'
+import { runProofs } from '../../delivery/proof-runner.js'
 import { evidenceChecksOf, runAcceptance, uncheckedOutcomesOf } from '../acceptance-checks.js'
 import { runCheck } from '../../checks/runner.js'
 import { acceptanceCheck } from './checks/acceptance.js'
@@ -477,13 +477,16 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     const requireProof = requiresProofOf({ stage })
     // 证明由平台在**验收员自己的复核副本**里重跑一次：重跑是副作用，不该交给模型复述命令。
     // 跑出来的事实替换交付方自述的那份，后面的判定只看这一次。
+    const submittedProofs = Array.isArray(meta?.proofSubmissions) && meta.proofSubmissions.length > 0
+      ? meta.proofSubmissions
+      : (meta?.proofSubmission === undefined ? [] : [meta.proofSubmission])
     const reviewProof = requireProof
-      ? await runProof({
+      ? await runProofs({
         room: { ...room, repoPath: room.worktrees?.[verifier] ?? room.repoPath },
         ref: null,
         behavior: 'preserve',
         provider: workspaceOf(room),
-        proof: meta?.proofSubmission ?? null,
+        proofs: submittedProofs,
       }).catch(error => ({ status: 'unsupported', error: String(error?.message ?? error) }))
       : null
     const proofFacts = reviewProof === null

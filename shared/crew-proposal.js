@@ -147,7 +147,7 @@ export const normalizeCrewProposal = input => {
       .filter(Boolean))
     for (const clause of contract.outcomes) {
       if (!stage.clauseIds.includes(clause.id)) continue
-      // 证明清单不属于任何一步的工作包；要求里提到它，不构成“这一步要写它”。
+      // 证明不属于任何一步的工作包；要求里提到它，不构成“这一步要写它”。
       for (const path of pathsOf(`${clause.statement}；${clause.observable}`).filter(item => !isProofPath(item))) {
         if (writesPath(writesAt(index), path)) continue
         const laterIndex = rawStages.findIndex((_other, at) => at > index && writesPath(writesAt(at), path))

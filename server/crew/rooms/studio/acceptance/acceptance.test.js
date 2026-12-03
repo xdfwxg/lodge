@@ -155,3 +155,36 @@ test('an unsupported proof is not missing; it goes to the verifier or human', ()
   assert.equal(facts.proof.status, 'unsupported')
   assert.deepEqual(deliveryBlockersOf({ facts, requireProof: true }), [])
 })
+
+test('an unsupported proof in a room without a verifier needs a human', () => {
+  const room = {
+    goal: 'ship it',
+    stages: [{ title: 'impl', state: 'active', clauseIds: ['c1'], deliverable: '把事做完' }],
+    members: [],
+    verifiers: [],
+  }
+  const proof = evidence({ proof: { status: 'unsupported', kind: 'visual' }, changedFiles: ['hello.txt'] })
+  const blocked = acceptanceOf({ room, stageIndex: 0, messages: [proof], evidence: proof })
+  assert.deepEqual(codes(blocked.blockers), ['proof-unsupported'])
+  const released = acceptanceOf({ room, stageIndex: 0, messages: [proof], evidence: proof, allowHumanRelease: true })
+  assert.equal(released.blockers.some(item => item.code === 'proof-unsupported'), false)
+})
+
+test('mixed supported and unsupported proofs still need a human when there is no verifier', () => {
+  const room = {
+    goal: 'ship it',
+    stages: [{ title: 'impl', state: 'active', clauseIds: ['c1'], deliverable: '把事做完' }],
+    members: [],
+    verifiers: [],
+  }
+  const proof = evidence({
+    proof: {
+      status: 'verified',
+      entries: [{ entry: 'node --test', status: 'verified' }],
+      unsupported: [{ kind: 'visual', summary: '截图' }],
+    },
+    changedFiles: ['hello.txt'],
+  })
+  const blocked = acceptanceOf({ room, stageIndex: 0, messages: [proof], evidence: proof })
+  assert.deepEqual(codes(blocked.blockers), ['proof-unsupported'])
+})

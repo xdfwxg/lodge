@@ -60,15 +60,27 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
   // 由调用方明说，不拿“剩一位执行官”当代理——并行阶段有一位失败时也只剩一位，
   // 而回合采集在并行路径上从不送审，代理会把复核吞掉（2026-11-28 真房停在这一步）。
   // 并行执行官各自在 submit_work 里交了证明；合并后在交付副本上逐条跑。
-  const proofSubmissionsOf = ({ stageIndex, workers }) => {
-    const messages = store.readMessages(roomId)
+  const proofSubmissionsOf = ({ stageIndex, workers, room }) => {
+    const startedAt = Number(room?.workRound?.startedAt)
+    const messages = store.readMessages(roomId).filter(message => (
+      !Number.isFinite(startedAt) || message.ts === undefined || message.ts >= startedAt
+    ))
+    const assignments = typeof store.readAssignments === 'function'
+      ? store.readAssignments(roomId, { stage: stageIndex })
+      : []
+    const assignmentOf = new Map()
+    for (const assignment of assignments) assignmentOf.set(assignment.toMemberId, assignment.id)
     return (Array.isArray(workers) ? workers : [])
-      .map(worker => [...messages].reverse().find(message => (
-        message.kind === 'evidence' &&
-        message.authorId === worker &&
-        (message.meta?.stage ?? 0) === stageIndex &&
-        message.meta?.proofSubmission !== undefined
-      ))?.meta.proofSubmission)
+      .map(worker => {
+        // 同一轮里重做时，分配 id 变了；只认当前这一拍交回的证据。
+        const assignmentId = assignmentOf.get(worker)
+        return [...messages].reverse().find(message => (
+          message.kind === 'evidence' &&
+          message.authorId === worker &&
+          message.meta?.stage === stageIndex &&
+          (assignmentId === undefined || message.meta?.workItemId === assignmentId)
+        ))?.meta.proofSubmission
+      })
       .filter(proof => proof !== undefined)
   }
 
@@ -106,7 +118,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
     } catch {}
     const names = workers.map(worker => memberDisplayName(room, worker)).join('、')
     // 证明只回答“能不能重跑”：每条提交的 proof 在合并后的交付副本上跑一遍。
-    const proofs = proofSubmissionsOf({ stageIndex, workers })
+    const proofs = proofSubmissionsOf({ stageIndex, workers, room })
     const proof = proofs.length === 0
       ? { status: 'missing', at: new Date().toISOString(), entry: '' }
       : await runProofs({ room, ref: head, proofs })
@@ -129,6 +141,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
         merges: merged,
         head,
         proof,
+        ...(proofs.length === 0 ? {} : { proofSubmissions: proofs }),
         simulated: false,
         capturedAt: new Date().toISOString(),
       },

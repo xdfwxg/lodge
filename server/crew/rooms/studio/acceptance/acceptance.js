@@ -21,6 +21,7 @@ const proofOf = proof => {
     explicit: proof !== null && proof !== undefined,
     kind: typeof proof?.kind === 'string' ? proof.kind : '',
     summary: typeof proof?.summary === 'string' ? proof.summary : '',
+    unsupported: listOf(proof?.unsupported),
     weak: proof?.weak === true,
     error: typeof proof?.error === 'string' ? proof.error : '',
     // 验收员要亲手重跑的入口：只有 verified 的证明才有。
@@ -49,7 +50,7 @@ export const deliveryFactsOf = ({ evidence }) => {
 }
 
 // 这一步要不要可重跑的证明：声明了契约要求（clauseIds / 工作包）就要。
-// 每一步的交付都带自己的证明——证明清单不属于工作包，所以没有“以后某一步再交”的例外。
+// 每一步的交付都带自己的证明——证明不属于工作包，所以没有“以后某一步再交”的例外。
 // 没有声明的房间（示例房、非交付型证据）不拿证明来拦。
 export const requiresProofOf = ({ stage }) => (
   (Array.isArray(stage?.clauseIds) && stage.clauseIds.length > 0) ||
@@ -160,12 +161,17 @@ export const acceptanceOf = ({ room, stageIndex, messages, evidence, floor = 0, 
     // 证明红没红只有一份定义（proofs.js）：检查跑绿、绑住了这次改动、契约例子也没被推翻。
     message.meta.acceptanceChecks.some(proofBoundOf)
   ))
+  const requireProof = requiresProofOf({ stage })
+  // 平台不执行的证据只能交给验收员或人；没有验收员时不能自动签收。
+  const proofNeedsHuman = (facts.proof.status === 'unsupported' || facts.proof.unsupported.length > 0) &&
+    requireProof &&
+    verifierIds(room).length === 0 &&
+    allowHumanRelease !== true
   const blockers = [
-    ...deliveryBlockersOf({
-      facts,
-      requireProof: requiresProofOf({ stage }),
-      acceptanceBound,
-    }),
+    ...deliveryBlockersOf({ facts, requireProof, acceptanceBound }),
+    ...(proofNeedsHuman
+      ? [{ code: 'proof-unsupported', reason: 'conflict', text: '这份检查的类型平台不执行，需要人确认。' }]
+      : []),
     ...(allowHumanRelease === true ? verdictBlockersOf({ ...verdictArgs, allowHumanRelease }) : strict),
   ]
   // 放行过的和正常通过的要在结果里分开：房间要能记下“这是人拍的板”。

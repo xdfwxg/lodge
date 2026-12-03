@@ -1,4 +1,4 @@
-// 证明清单是交付里唯一可执行的东西：entry 与 steps 都随交付提交、在交付副本里跑。
+// 证明是交回里唯一可执行的东西：entry 与 steps 随 submit_work 提交、在交付副本里跑。
 // 平台只认它，角色不再提交自由命令；读 VCS 状态的命令在这里就拒绝——改动绑定是平台自己的证明。
 // 带前置参数也算：`git -C repo status`、`git --no-pager diff`。
 const VCS_STATE = /(^|[\s;&|(])git\s+(?:-C\s+\S+\s+)?(?:--?[A-Za-z0-9][A-Za-z0-9-]*\s+)*(status|diff|log|ls-files|show-ref|rev-parse)\b/
