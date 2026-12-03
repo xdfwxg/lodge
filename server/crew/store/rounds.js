@@ -282,6 +282,8 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
         return { round: readWorkRound(roundId, roomId), room: readRoom(roomId) }
       }
       round.status = ROUND_STATUS.active
+      // 重开是新的会话边界：工作副本可能已经变过，不能让成员接着旧记忆做。
+      round.sessionEpoch = Number(round.sessionEpoch ?? 0) + 1
       delete round.stopReason
       // 交付过的一轮退回后不再算完成：完成时间和完成快照一起撤掉，交付记录照常留着。
       if (fromCompleted) {

@@ -155,6 +155,7 @@ pub async fn message(
             text: body.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
             send_id: body.get("sendId").and_then(Value::as_str).unwrap_or("").to_string(),
             mentions,
+            session_scope: body.get("sessionScope").and_then(Value::as_str).unwrap_or("").to_string(),
         },
     )
     .map_err(start_error)?;

@@ -4,7 +4,7 @@ import { matchEcho, memberForRef } from './projection.js'
 import { leadMemberOf, memberOf } from '../../room-members.js'
 import { pauseForMemberFailure } from './sync.js'
 import { ROOM_CHAT_BULLETIN, roomChatName } from '../../room-chat.js'
-import { roomModeOfRoom, roomPresentationOfRoom } from '../../rooms/kinds.js'
+import { roomModeOfRoom, roomPresentationOfRoom, sessionScopeOf } from '../../rooms/kinds.js'
 import { supportsRuntime } from '../../runtime-port.js'
 import { toBaseMentions, toDisplayMentions, toDisplayText, toIdMentions, unknownMentionsOf } from '../../members/labels.js'
 import { systemNotice } from '../../notices.js'
@@ -519,9 +519,16 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
       })
     }
     const sendId = randomUUID()
+    // 同一轮讨论里续上成员自己的会话；换一轮就重新开始。
+    const sessionScope = sessionScopeOf(room)
     let sent
     try {
-      sent = await engine.sendTurn({ roomId: chat.id, text: outgoing, sendId })
+      sent = await engine.sendTurn({
+        roomId: chat.id,
+        text: outgoing,
+        sendId,
+        ...(sessionScope === '' ? {} : { sessionScope }),
+      })
     } catch (error) {
       // 成员正忙（基座 409）：这句话不丢，先落成“待发”，交给持久队列等它空出来重投。
       if (error?.status !== 409) throw error

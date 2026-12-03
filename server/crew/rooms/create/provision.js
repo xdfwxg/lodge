@@ -25,6 +25,12 @@ export const pickVerifierEngine = (instances, workerKinds, policy = null) => {
   return chosen?.id ?? null
 }
 
+// 对齐只属于工作室：聊天室一轮里成员要能互相点名，主持也要在群里选人。
+// 把“对齐”套到聊天室会让基座群只剩规划师，主持的话被默认应答者接走，选班底会卡住。
+export const chatMemberRefs = ({ align, modeId, leadRef, memberRefs, extraRefs = [] }) => (
+  align === true && modeId === 'studio' ? [leadRef] : [...memberRefs, ...extraRefs]
+)
+
 export const createProvisioner = ({ engine }) => {
   const bodies = createBodyFactory({ engine })
   const created = []
@@ -117,9 +123,13 @@ export const createProvisioner = ({ engine }) => {
     cleanupExtra = extra?.cleanup ?? null
     const extraMembers = extra?.members ?? []
     // 先对齐的工作室只让规划师进基座群聊：对齐回合不会被 @ 叫起别人；派活前再放回全员。
-    const chatMembers = align === true
-      ? [leadMember.memberRef.id]
-      : [...created.map(({ memberRef }) => memberRef.id), ...extraMembers]
+    const chatMembers = chatMemberRefs({
+      align,
+      modeId: mode.id,
+      leadRef: leadMember.memberRef.id,
+      memberRefs: created.map(({ memberRef }) => memberRef.id),
+      extraRefs: extraMembers,
+    })
     const chatRoom = await engine.createRoom({
       name: roomChatName(title),
       goal,

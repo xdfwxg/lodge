@@ -7,7 +7,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, BufReader};
 #[cfg(unix)]
 use tokio::process::Command;
@@ -83,18 +83,29 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     let system = system_text(ctx, profile);
     // 接着上一回合说：同一线程、同一驱动留下的会话还在，就只补它没见过的消息。
     // 会话丢了（临时目录被清、CLI 换了版本）就不续，下一回合从完整上下文重来。
-    let session = resume_of(app, ctx, profile, sandbox);
-    let stored_watermark = app
-        .store
-        .session_of(&ctx.thread_id, &ctx.bot_id, profile.id)
-        .ok()
-        .flatten()
-        .map(|(_, watermark)| watermark)
-        .unwrap_or_default();
-    let after = session.as_ref().map(|_| stored_watermark.as_str()).filter(|value| !value.is_empty());
-    let (context, watermark) = thread_context_since(app, &ctx.thread_id, after, session.as_ref().map(|_| ctx.bot_id.as_str()), 12);
+    let (resumed, session_reason) = resume_of(app, ctx, profile, sandbox);
+    app.turns.record_session(
+        &ctx.turn_id,
+        json!({ "resumed": resumed.is_some(), "reason": session_reason }),
+    );
+    let resumed_id = resumed.as_ref().map(|row| row.session_id.clone());
+    // 水位为空说明上一回合没有成功结算（失败、崩溃或还没跑完）：这一回合发完整上下文，
+    // 重复几条比悄悄丢几条安全。
+    let stored_watermark = resumed.as_ref().map(|row| row.watermark.clone()).unwrap_or_default();
+    let after = if resumed_id.is_some() && !stored_watermark.is_empty() {
+        Some(stored_watermark.as_str())
+    } else {
+        None
+    };
+    let (context, watermark) = thread_context_since(
+        app,
+        &ctx.thread_id,
+        after,
+        resumed_id.as_ref().map(|_| ctx.bot_id.as_str()),
+        12,
+    );
     let prompt = prompt_text(profile, &system, &context, &ctx.prompt);
-    let resume_args: Vec<String> = match &session {
+    let resume_args: Vec<String> = match &resumed_id {
         Some(session_id) if !profile.resume_flag.is_empty() => {
             vec![profile.resume_flag.to_string(), session_id.clone()]
         }
@@ -204,6 +215,10 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
+            // 续跑的会话连进程都没起来：丢掉句柄，下一回合从完整上下文重来，不反复撞同一堵墙。
+            if resumed_id.is_some() {
+                drop_session(app, ctx, profile, resumed_id.as_deref());
+            }
             settle_turn(
                 app,
                 ctx,
@@ -262,6 +277,9 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     }
 
     let Some(stdout) = child.stdout.take() else {
+        if resumed_id.is_some() {
+            drop_session(app, ctx, profile, resumed_id.as_deref());
+        }
         settle_turn(
             app,
             ctx,
@@ -277,7 +295,20 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
             read_codex_stream(app, ctx, profile, stdout, stderr_tail, watch.processes.clone(), watch.memory.clone(), watch.disk.clone(), watch.limit.clone()).await;
         }
         Dialect::ClaudeStreamJson => {
-            read_claude_stream(app, ctx, profile, stdout, stderr_tail, watermark, session.is_some(), watch.processes.clone(), watch.memory.clone(), watch.disk.clone(), watch.limit.clone()).await;
+            read_claude_stream(
+                app,
+                ctx,
+                profile,
+                stdout,
+                stderr_tail,
+                watermark,
+                resumed_id,
+                resumed.is_some(),
+                watch.processes.clone(),
+                watch.memory.clone(),
+                watch.disk.clone(),
+                watch.limit.clone(),
+            ).await;
         }
         Dialect::PlainText => {
             read_plain_text(app, ctx, profile, stdout).await;
@@ -286,23 +317,89 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
 }
 
 /// 提示词：角色 + 技能清单 + 房间上下文 + 这一轮。前缀式和系统提示参数共用同一份正文。
-/// 这个线程上这个驱动留下的会话句柄；会话文件不在了就不续（顺手把句柄清掉）。
+/// 这个线程上这个驱动留下的会话句柄；范围、指纹、工作目录或文件任何一项对不上就不续。
+/// 不续的时候把旧句柄和文件一起清掉，别让下一回合再撞一次。
 fn resume_of(
     app: &App,
     ctx: &DriverContext,
     profile: &Profile,
     sandbox: &crate::sandbox::TurnSandbox,
-) -> Option<String> {
+) -> (Option<crate::store::SessionRow>, &'static str) {
     if profile.resume_flag.is_empty() {
-        return None;
+        return (None, "unsupported");
     }
-    let dir = sandbox.session_home()?;
-    let (session_id, _) = app.store.session_of(&ctx.thread_id, &ctx.bot_id, profile.id).ok().flatten()?;
-    if !session_file_exists(dir, &session_id) {
-        let _ = app.store.clear_session(&ctx.thread_id, &ctx.bot_id, profile.id);
-        return None;
+    let Some(dir) = sandbox.session_home() else {
+        return (None, "unsupported");
+    };
+    let row = app
+        .store
+        .session_of(&ctx.thread_id, &ctx.bot_id, profile.id)
+        .ok()
+        .flatten();
+    let file_exists = row
+        .as_ref()
+        .map(|row| session_file_exists(dir, &row.session_id))
+        .unwrap_or(false);
+    match crate::session::choose(row.as_ref(), &ctx.session, file_exists) {
+        crate::session::SessionChoice::Resume(row) => (Some(row.clone()), "resumed"),
+        crate::session::SessionChoice::Fresh(miss) => {
+            if let Some(row) = row.as_ref() {
+                let _ = app.store.clear_session(&ctx.thread_id, &ctx.bot_id, profile.id);
+                delete_session_file(dir, &row.session_id);
+            }
+            (None, miss.reason())
+        }
     }
-    Some(session_id)
+}
+
+fn session_row(ctx: &DriverContext, profile: &Profile, session_id: &str, watermark: &str) -> crate::store::SessionRow {
+    crate::store::SessionRow {
+        thread_id: ctx.thread_id.clone(),
+        bot_id: ctx.bot_id.clone(),
+        driver: profile.id.to_string(),
+        session_id: session_id.to_string(),
+        watermark: watermark.to_string(),
+        scope: ctx.session.scope.clone(),
+        fingerprint: ctx.session.fingerprint.clone(),
+        work_dir: ctx.session.work_dir.clone(),
+    }
+}
+
+/// 句柄先落盘，水位留空：回合没跑完就崩了，下一回合也会发完整上下文，不会跳过失败那一段。
+fn mark_session_pending(app: &App, ctx: &DriverContext, profile: &Profile, session_id: Option<&str>) {
+    let Some(session_id) = session_id.filter(|value| !value.is_empty()) else { return };
+    let _ = app.store.put_session(&session_row(ctx, profile, session_id, ""));
+}
+
+/// 只有成功结算才推进水位；重复几条比丢几条安全。
+fn commit_session(
+    app: &App,
+    ctx: &DriverContext,
+    profile: &Profile,
+    session_id: Option<&str>,
+    watermark: Option<&str>,
+) {
+    let Some(session_id) = session_id.filter(|value| !value.is_empty()) else { return };
+    let _ = app.store.put_session(&session_row(ctx, profile, session_id, watermark.unwrap_or("")));
+}
+
+/// 续跑的会话坏了：句柄和文件一起丢，下一回合从零开始。
+fn drop_session(app: &App, ctx: &DriverContext, profile: &Profile, session_id: Option<&str>) {
+    let _ = app.store.clear_session(&ctx.thread_id, &ctx.bot_id, profile.id);
+    let Some(dir) = ctx.sandbox.as_ref().and_then(|sandbox| sandbox.session_home()) else { return };
+    if let Some(session_id) = session_id.filter(|value| !value.is_empty()) {
+        delete_session_file(dir, session_id);
+    }
+}
+
+fn delete_session_file(dir: &std::path::Path, session_id: &str) {
+    let Ok(entries) = std::fs::read_dir(dir.join("projects")) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path().join(format!("{session_id}.jsonl"));
+        if path.is_file() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// 引擎把会话写在 `<配置目录>/projects/<工作目录的编码>/<会话>.jsonl`；
@@ -818,6 +915,7 @@ async fn read_claude_stream(
     stdout: tokio::process::ChildStdout,
     stderr_tail: Arc<std::sync::Mutex<String>>,
     watermark: Option<String>,
+    session_id: Option<String>,
     resumed: bool,
     over: Arc<std::sync::atomic::AtomicBool>,
     over_mem: Arc<std::sync::atomic::AtomicBool>,
@@ -832,6 +930,11 @@ async fn read_claude_stream(
     let mut tool_inputs: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut usage = TurnUsage::default();
     let mut clock = TurnClock::start(&ctx.budget);
+    // 这一回合实际在用的会话：续跑时是旧句柄；引擎中途换了会话就跟着换。
+    let mut active_session = session_id;
+    // 引擎没按旧句柄走、自己开了新会话：这一回合的上下文只补了增量，新会话缺前面的历史。
+    // 不回传水位，下一回合发完整上下文，把缺口补上。
+    let mut swapped = false;
 
     loop {
         if ctx.cancel.is_cancelled() {
@@ -846,6 +949,9 @@ async fn read_claude_stream(
             Ok(Ok(None)) => break,
             Ok(Err(error)) => {
                 let reason = format!("{} 输出中断：{error}", profile.id);
+                if resumed {
+                    drop_session(app, ctx, profile, active_session.as_deref());
+                }
                 settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &TurnUsage::default());
                 return;
             }
@@ -853,6 +959,8 @@ async fn read_claude_stream(
                 let expiry = clock.expired(&ctx.budget);
                 app.turns.note_stop_detail(&ctx.turn_id, expiry.detail(&ctx.budget));
                 let ClockExpiry::Wall(reason) = expiry;
+                // 停下不是失败：句柄留着，但水位清空，下一回合把上下文重发一遍再接着做。
+                mark_session_pending(app, ctx, profile, active_session.as_deref());
                 settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, &TurnUsage::default());
                 return;
             }
@@ -871,27 +979,24 @@ async fn read_claude_stream(
                     // 只在会话真的换了的时候说一句：续跑同一个会话的每一回合都打一行，
                     // 日志会被自己的话淹没，真出错时反而看不见（真房排障时就是这样）。
                     if !session.is_empty() {
-                        let prior = app
-                            .store
-                            .session_of(&ctx.thread_id, &ctx.bot_id, profile.id)
-                            .ok()
-                            .flatten()
-                            .map(|(id, _)| id);
-                        if should_log_session(prior.as_deref(), session) {
+                        if should_log_session(active_session.as_deref(), session) {
                             eprintln!("lodge-base-slice: {} session {session}", profile.id);
                         }
+                        // 引擎没按旧句柄走，自己开了新会话：旧文件不再被引用，顺手删掉。
+                        if let Some(previous) = active_session.as_deref().filter(|id| *id != session) {
+                            if let Some(dir) = ctx.sandbox.as_ref().and_then(|sandbox| sandbox.session_home()) {
+                                delete_session_file(dir, previous);
+                            }
+                            swapped = true;
+                            ctx.turns.record_session(
+                                &ctx.turn_id,
+                                json!({ "resumed": true, "reason": "session-swapped" }),
+                            );
+                        }
+                        active_session = Some(session.to_string());
                     }
-                    // 记下会话句柄：同一线程下一回合从它接着走，只补它没见过的消息。
-                    // 水位是这一回合提示词里最后带上的那条消息；回合没跑完的由下面的失败分支清掉。
-                    if !session.is_empty() {
-                        let _ = app.store.put_session(
-                            &ctx.thread_id,
-                            &ctx.bot_id,
-                            profile.id,
-                            session,
-                            watermark.as_deref().unwrap_or(""),
-                        );
-                    }
+                    // 句柄先落盘、水位留空：回合中途失败或崩溃时，下一回合会把上下文重发一遍。
+                    mark_session_pending(app, ctx, profile, active_session.as_deref());
                 }
             }
             "assistant" => {
@@ -942,9 +1047,9 @@ async fn read_claude_stream(
                 usage.tool_calls = tool_calls;
                 match claude_failure_of(&frame) {
                     Some(detail) => {
-                        // 续跑的会话没能接上（CLI 说找不到会话）：丢掉句柄，下一回合从完整上下文重来。
+                        // 续跑的会话没能接上（CLI 说找不到会话）：丢掉句柄和文件，下一回合从完整上下文重来。
                         if resumed {
-                            let _ = app.store.clear_session(&ctx.thread_id, &ctx.bot_id, profile.id);
+                            drop_session(app, ctx, profile, active_session.as_deref());
                         }
                         settle_turn(app, ctx, profile, TurnOutcome::Failed, &failure_reason(profile, &detail), &usage);
                     }
@@ -954,6 +1059,12 @@ async fn read_claude_stream(
                         } else {
                             text.clone()
                         };
+                        // 结束在中途换了会话：不回传水位，下一回合发完整上下文把缺口补上。
+                        if swapped {
+                            mark_session_pending(app, ctx, profile, active_session.as_deref());
+                        } else {
+                            commit_session(app, ctx, profile, active_session.as_deref(), watermark.as_deref());
+                        }
                         settle_turn(app, ctx, profile, TurnOutcome::Completed, &reply, &usage);
                     }
                 }
@@ -968,12 +1079,13 @@ async fn read_claude_stream(
     }
     if limit_reached(&over, &over_mem, &over_disk) {
         note_limit(app, ctx, &limit);
+        mark_session_pending(app, ctx, profile, active_session.as_deref());
         settle_turn(app, ctx, profile, TurnOutcome::Stopped, "", &TurnUsage::default());
         return;
     }
     let reason = stderr_reason(&stderr_tail, &format!("{} 没有给出终态就退出了", profile.id));
     if resumed {
-        let _ = app.store.clear_session(&ctx.thread_id, &ctx.bot_id, profile.id);
+        drop_session(app, ctx, profile, active_session.as_deref());
     }
     settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &TurnUsage::default());
 }

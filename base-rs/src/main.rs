@@ -19,6 +19,7 @@ mod render;
 mod sandbox;
 mod selfcheck;
 mod service;
+mod session;
 mod state;
 mod store;
 mod text;

@@ -321,10 +321,27 @@ const waitForRoom = async roomId => {
   return { room, timedOut: true }
 }
 
+// 评测换题后旧房还在跑，会继续烧模型；留现场不等于让它继续跑。
+const pauseRoom = async room => {
+  if (room?.state !== 'active') return
+  try {
+    await json(`${lodge}/api/rooms/${room.id}/interrupt`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+  } catch {}
+}
+
 const cleanup = async room => {
-  if (room === null || keep) return []
+  if (room === null) return []
+  if (keep) {
+    await pauseRoom(room)
+    return []
+  }
   if (!terminalRoom(room)) {
-    console.log(`room ${room.id} is still ${room.state}; keeping its worktree`)
+    await pauseRoom(room)
+    console.log(`room ${room.id} is still ${room.state}; paused and kept its worktree`)
     return []
   }
   const errors = []

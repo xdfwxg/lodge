@@ -57,6 +57,17 @@ pub enum Network {
     None,
 }
 
+impl Network {
+    /// 会话指纹只认边界种类，不认代理端口：端口每次启动都可能变，不能因此丢会话。
+    pub fn label(&self) -> &'static str {
+        match self {
+            Network::Open => "open",
+            Network::Proxy { .. } => "proxy",
+            Network::None => "none",
+        }
+    }
+}
+
 /// 建立一份边界需要的事实。
 pub struct TurnInputs {
     pub turn_id: String,

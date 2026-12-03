@@ -149,6 +149,8 @@ export const normalizeMessage = (raw, responderName) => {
         ...(digest.stopDetail === undefined ? {} : { stopDetail: digest.stopDetail }),
         // 实际加载的技能与 MCP 配置指纹：复现包说清这一回合用的是哪一版。
         ...(digest.sources === undefined ? {} : { sources: digest.sources }),
+        // 这一回合是续跑还是从零开始、为什么：排障先看这一条。
+        ...(digest.session === undefined ? {} : { session: digest.session }),
       },
     }
   }
@@ -196,8 +198,12 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     return { messages }
   }
 
-  const sendTurn = async ({ roomId, text, sendId, mentions = [] }) => {
-    const body = await client.sendGroupMessage(roomId, text, { sendId, mentions })
+  const sendTurn = async ({ roomId, text, sendId, mentions = [], sessionScope = '' }) => {
+    const body = await client.sendGroupMessage(roomId, text, {
+      sendId,
+      mentions,
+      ...(sessionScope === '' ? {} : { sessionScope }),
+    })
     return {
       accepted: true,
       messageId: body?.message?.id ?? null,

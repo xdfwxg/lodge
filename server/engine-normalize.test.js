@@ -22,3 +22,14 @@ test('a fuse digest carries facts, and the reply is rendered by the product', ()
   assert.match(event.turn.reply, /内存上限（2048 MB）/)
   assert.match(event.turn.reply, /node ×30/)
 })
+
+test('a digest carries whether the turn resumed and why', () => {
+  const event = normalizeMessage({
+    kind: 'digest',
+    digest: {
+      turnId: 't2',
+      session: { resumed: false, reason: 'scope-changed' },
+    },
+  }, 'Lodge')
+  assert.deepEqual(event.turn.session, { resumed: false, reason: 'scope-changed' })
+})

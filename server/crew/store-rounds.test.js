@@ -456,6 +456,8 @@ test('a delivered round can be reopened for a person-requested rewind, and then 
     assert.equal(reopened.round.status, 'active')
     assert.equal(reopened.round.completedAt, undefined)
     assert.equal(reopened.round.completedCommit, undefined)
+    // 重开是新的会话边界：同一条回合 id 上，epoch 必须往前走。
+    assert.equal(reopened.round.sessionEpoch, 1)
     assert.equal(reopened.room.state, 'active')
     assert.equal(reopened.room.activeRoundId, 'round-1')
     const updated = store.updateRound('room-1', current => {

@@ -14,6 +14,7 @@ use crate::model::{
     lease_network, native_tools_of, work_copy_writable, Lease, TurnOutcome, TurnUsage,
 };
 use crate::sandbox::{Network, TurnInputs, TurnSandbox};
+use crate::session::{SessionContext, SessionInputs};
 use crate::state::{driver_kind_of, App};
 use crate::turns::{settle, CancelToken, TurnHandle};
 
@@ -22,6 +23,8 @@ pub struct StartTurn {
     pub text: String,
     pub send_id: String,
     pub mentions: Vec<String>,
+    /// 产品给的不透明会话范围（一次活、一轮讨论）；基座只比较，不解释。
+    pub session_scope: String,
 }
 
 pub struct Started {
@@ -328,6 +331,20 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     // 引擎自己有审批通道的（pi 的扩展、ACP 的权限请求），MCP 工具已经会先问；
     // 没有通道的，由基座网关在转发前问同一个端点——一视同仁，但不重复问两遍。
     let kind = driver_kind_of(&bot);
+    // 会话指纹用实际会跑的模型：没选模型时是画像的默认值，不是空串。
+    let effective_model = if model.trim().is_empty() {
+        let profile_id = match kind {
+            DriverKind::Pi => Some("pi"),
+            DriverKind::ExecJson(id) | DriverKind::Acp(id) => Some(id),
+            _ => None,
+        };
+        profile_id
+            .and_then(crate::drivers::profiles::find)
+            .map(|profile| profile.default_model.to_string())
+            .unwrap_or_default()
+    } else {
+        model.clone()
+    };
     let native_approval = match kind {
         DriverKind::Pi => true,
         DriverKind::ExecJson(id) | DriverKind::Acp(id) => crate::drivers::profiles::find(id)
@@ -367,12 +384,15 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             .and_then(crate::drivers::profile_binary),
         _ => crate::discovery::pi_binary(),
     };
+    let sites = crate::model::lease_sites(&settings);
+    let allow_work_write = work_copy_writable(&settings);
+    let network_label = network.label().to_string();
     // 落在进程里的驱动先立边界：立不起来就让这一回合诚实失败，不裸跑。
     let sandbox = if matches!(kind, DriverKind::Pi | DriverKind::ExecJson(_) | DriverKind::Acp(_)) {
         match TurnSandbox::plan(TurnInputs {
             turn_id: turn_id.clone(),
-            work: cwd,
-            other_worktrees,
+            work: cwd.clone(),
+            other_worktrees: other_worktrees.clone(),
             base_dir: app.store.dir().display().to_string(),
             home: crate::platform::home_dir(),
             network,
@@ -380,7 +400,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             processes,
             strict,
             // 副本能不能写由调用方声明（`workCopy`）；基座不从工具名单里猜。
-            allow_work_write: work_copy_writable(&settings),
+            allow_work_write,
             engine_binary: engine_binary.clone(),
             mcp_reads: mcp_reads.clone(),
             local_ports,
@@ -491,10 +511,49 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             .collect::<serde_json::Map<String, Value>>();
         Some(json!({ "mcpServers": wrapped }).to_string())
     };
+    // 这一次活的会话键：范围由产品给，指纹只收稳定事实；工作目录不同也不能续。
+    let driver_id = match kind {
+        DriverKind::Pi => "pi",
+        DriverKind::ExecJson(id) | DriverKind::Acp(id) => id,
+        DriverKind::Fake => "fake",
+        DriverKind::Unsupported => "unsupported",
+    };
+    let work_dir = sandbox
+        .as_ref()
+        .map(|sandbox| sandbox.work().display().to_string())
+        .unwrap_or_else(|| cwd.clone());
+    let fingerprint = crate::session::fingerprint(&SessionInputs {
+        driver: driver_id,
+        model: &effective_model,
+        system: &system,
+        skills: &skills,
+        native_tools: &native_tools,
+        mcp_tools: &mcp_tools,
+        contract_tools: &contract_tools,
+        exclude_tools: &exclude_tools,
+        auto_mcp_servers: &auto_mcp_servers,
+        approval_mode: &approval_mode,
+        sandbox_on: sandbox.is_some(),
+        strict,
+        work_dir: &work_dir,
+        allow_work_write,
+        sites: &sites,
+        network: &network_label,
+    });
+    let session = SessionContext {
+        scope: request.session_scope.trim().to_string(),
+        fingerprint,
+        work_dir,
+    };
+    // 没有会话事实的驱动也要在 digest 里说清“这一回合没有续跑”，不留下空白让人猜。
+    app.turns.record_session(
+        &turn_id,
+        json!({ "resumed": false, "reason": "unsupported" }),
+    );
     // 边界是这一回合的事实，先记进回合账本；落终态时随 digest 进证据。
     if let Some(mut grant) = sandbox.as_ref().map(|sandbox| sandbox.grant()) {
         // 这一回合声明的网站清单也是边界事实：复现包拿它对账“声明 vs 实际”。
-        grant["sites"] = json!(crate::model::lease_sites(&settings));
+        grant["sites"] = json!(sites.clone());
         app.turns.record_grant(&turn_id, grant);
     }
     // 回执里原样带回这一回合生效的租约：业务对照它就知道实际拿到了什么。
@@ -502,12 +561,12 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     // 扩展来源指纹：技能正文与 MCP 配置各自的 sha256，复现包据此说清用的是哪一版。
     let mut skill_sources: Vec<Value> = skills
         .iter()
-        .map(|(name, text)| json!({ "name": name, "sha256": sha256_hex(text) }))
+        .map(|(name, text)| json!({ "name": name, "sha256": crate::session::sha256_hex(text) }))
         .collect();
     skill_sources.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     let mcp_source = mcp_json
         .as_deref()
-        .map(|text| json!({ "sha256": sha256_hex(text) }));
+        .map(|text| json!({ "sha256": crate::session::sha256_hex(text) }));
     app.turns.record_sources(
         &turn_id,
         json!({ "skills": skill_sources, "mcp": mcp_source }),
@@ -533,6 +592,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             budget,
             started_at: std::time::Instant::now(),
             approval_mode,
+            session,
             lease,
             cancel,
             turns: Arc::clone(&app.turns),
@@ -621,12 +681,4 @@ mod tests {
         // 沙箱明确关掉时才允许 Open，这是开发退路。
         assert!(matches!(network_for("", None, Some(2), false), Ok(Network::Open)));
     }
-}
-
-fn sha256_hex(text: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(text.as_bytes());
-    let digest = hasher.finalize();
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }

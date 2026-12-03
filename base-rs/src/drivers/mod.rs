@@ -219,6 +219,8 @@ pub struct DriverContext {
     pub started_at: std::time::Instant,
     /// 审批级别：ask 时写/执行和外部工具先问人；auto 直接放行。
     pub approval_mode: String,
+    /// 这一次活的会话范围与稳定指纹；驱动据此决定续不续、什么时候失效。
+    pub session: crate::session::SessionContext,
     pub lease: Lease,
     pub cancel: Arc<crate::turns::CancelToken>,
     pub turns: Arc<crate::turns::TurnRegistry>,

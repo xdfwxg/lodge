@@ -30,6 +30,19 @@ pub struct RunningTurn {
     pub turn_id: String,
 }
 
+/// 一个线程上一个成员留下的引擎会话：句柄、上下文水位，以及它属于哪一次活。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionRow {
+    pub thread_id: String,
+    pub bot_id: String,
+    pub driver: String,
+    pub session_id: String,
+    pub watermark: String,
+    pub scope: String,
+    pub fingerprint: String,
+    pub work_dir: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct CardRow {
     pub request_id: String,
@@ -136,17 +149,30 @@ impl Store {
             -- 线程 × 成员 × 驱动的会话句柄：下一个回合接着上一回合说，而不是从零重来。
             -- 线程在基座里可能是群里共用的，所以必须带上成员：两个人在同一个线程里
             -- 不能接着对方的话说。watermark 是提示词里最后带上的那条消息 id。
+            -- scope 是产品给的不透明范围（工作室一轮、聊天室一轮讨论）；指纹只收
+            -- 稳定事实，工作目录不同也不能续。
             CREATE TABLE IF NOT EXISTS sessions (
                 thread_id TEXT NOT NULL,
                 bot_id TEXT NOT NULL,
                 driver TEXT NOT NULL,
                 session_id TEXT NOT NULL,
                 watermark TEXT NOT NULL DEFAULT '',
+                scope TEXT NOT NULL DEFAULT '',
+                fingerprint TEXT NOT NULL DEFAULT '',
+                work_dir TEXT NOT NULL DEFAULT '',
                 at INTEGER NOT NULL,
                 PRIMARY KEY (thread_id, bot_id, driver)
             );
             "#,
         )?;
+        // 旧库补列：只加列，不改已有行；第一次续跑时按新事实自然失效。
+        for column in [
+            "ALTER TABLE sessions ADD COLUMN scope TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE sessions ADD COLUMN fingerprint TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE sessions ADD COLUMN work_dir TEXT NOT NULL DEFAULT ''",
+        ] {
+            let _ = conn.execute(column, []);
+        }
         // 启动时清一次孤儿线程：这一版之前删 bot/群不级联，旧库会留下整条线程的历史。
         // 之后每次删除都当场级联；真的删掉了才 VACUUM，把空页还给磁盘。
         let swept: i64 = ["events", "turns", "cards", "sessions"]
@@ -445,33 +471,40 @@ impl Store {
 
     // ---- sessions ----
     /// 线程上这个驱动留下的会话：下一回合可以接着聊。
-    pub fn session_of(&self, thread_id: &str, bot_id: &str, driver: &str) -> StoreResult<Option<(String, String)>> {
+    pub fn session_of(&self, thread_id: &str, bot_id: &str, driver: &str) -> StoreResult<Option<SessionRow>> {
         let conn = self.conn();
         let mut stmt = db(conn.prepare(
-            "SELECT session_id, watermark FROM sessions WHERE thread_id = ?1 AND bot_id = ?2 AND driver = ?3",
+            "SELECT session_id, watermark, scope, fingerprint, work_dir
+             FROM sessions WHERE thread_id = ?1 AND bot_id = ?2 AND driver = ?3",
         ))?;
         let mut rows = db(stmt.query(params![thread_id, bot_id, driver]))?;
-        match db(rows.next())? {
-            Some(row) => Ok(Some((db(row.get(0))?, db(row.get(1))?))),
-            None => Ok(None),
-        }
+        let Some(row) = db(rows.next())? else { return Ok(None) };
+        Ok(Some(SessionRow {
+            thread_id: thread_id.to_string(),
+            bot_id: bot_id.to_string(),
+            driver: driver.to_string(),
+            session_id: db(row.get(0))?,
+            watermark: db(row.get(1))?,
+            scope: db(row.get(2))?,
+            fingerprint: db(row.get(3))?,
+            work_dir: db(row.get(4))?,
+        }))
     }
 
-    pub fn put_session(
-        &self,
-        thread_id: &str,
-        bot_id: &str,
-        driver: &str,
-        session_id: &str,
-        watermark: &str,
-    ) -> StoreResult<()> {
+    pub fn put_session(&self, row: &SessionRow) -> StoreResult<()> {
         let conn = self.conn();
         db(conn.execute(
-            "INSERT INTO sessions (thread_id, bot_id, driver, session_id, watermark, at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO sessions
+                (thread_id, bot_id, driver, session_id, watermark, scope, fingerprint, work_dir, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(thread_id, bot_id, driver) DO UPDATE SET
-                session_id = excluded.session_id, watermark = excluded.watermark, at = excluded.at",
-            params![thread_id, bot_id, driver, session_id, watermark, now()],
+                session_id = excluded.session_id, watermark = excluded.watermark,
+                scope = excluded.scope, fingerprint = excluded.fingerprint,
+                work_dir = excluded.work_dir, at = excluded.at",
+            params![
+                row.thread_id, row.bot_id, row.driver, row.session_id, row.watermark,
+                row.scope, row.fingerprint, row.work_dir, now()
+            ],
         ))?;
         Ok(())
     }
@@ -892,6 +925,29 @@ mod tests {
     }
 
     #[test]
+    fn a_session_keeps_its_scope_fingerprint_and_work_dir() {
+        let path = temp_db();
+        let store = Store::open(&path).unwrap();
+        let row = SessionRow {
+            thread_id: "t1".into(),
+            bot_id: "b1".into(),
+            driver: "claude".into(),
+            session_id: "s1".into(),
+            watermark: "m1".into(),
+            scope: "studio:r1:0".into(),
+            fingerprint: "fp1".into(),
+            work_dir: "/work/b1".into(),
+        };
+        store.put_session(&row).unwrap();
+        assert_eq!(store.session_of("t1", "b1", "claude").unwrap(), Some(row.clone()));
+        // 同一线程同一成员同一驱动只有一行：下一次覆盖句柄，不叠第二条。
+        let next = SessionRow { session_id: "s2".into(), watermark: String::new(), ..row };
+        store.put_session(&next).unwrap();
+        assert_eq!(store.session_of("t1", "b1", "claude").unwrap(), Some(next));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn deleting_the_last_owner_removes_the_thread_and_its_rows() {
         let path = temp_db();
         let store = Store::open(&path).unwrap();
@@ -903,7 +959,16 @@ mod tests {
             let turn_id = format!("turn-{thread}");
             store.append_event(&format!("m-{thread}"), thread, seq, 1, "message", &serde_json::json!({})).unwrap();
             store.start_turn(thread, bot_id, &turn_id).unwrap();
-            store.put_session(thread, bot_id, "pi", "s", "").unwrap();
+            store.put_session(&SessionRow {
+                thread_id: thread.into(),
+                bot_id: bot_id.into(),
+                driver: "pi".into(),
+                session_id: "s".into(),
+                watermark: String::new(),
+                scope: String::new(),
+                fingerprint: "fp".into(),
+                work_dir: format!("/work/{thread}"),
+            }).unwrap();
             store.save_card(&CardRow {
                 request_id: format!("r-{thread}"),
                 thread_id: thread.into(),

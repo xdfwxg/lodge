@@ -4,6 +4,24 @@ import { studioKind } from './studio/runtime/kind.js'
 
 export const roomKinds = [studioKind, chatKind]
 
+// 会话范围是产品给基座的不透明串：一次活一个会话，换活就换串。
+// 工作室按工作回合（重开、退回会递增 epoch）；聊天室按讨论轮。
+// 串变了，基座就不会再续旧会话；串没变，回合内的返工还接着上一回合的上下文。
+export const sessionScopeOf = room => {
+  if (room === null || typeof room !== 'object') return ''
+  if (room.roomType === 'studio') {
+    const id = typeof room.workRound?.id === 'string' ? room.workRound.id : ''
+    if (id === '') return ''
+    const epoch = Math.max(0, Math.trunc(Number(room.workRound?.sessionEpoch) || 0))
+    return `studio:${id}:${epoch}`
+  }
+  if (room.roomType === 'chat') {
+    const round = Math.max(0, Math.trunc(Number(room.chat?.round) || 0))
+    return `chat:${round}`
+  }
+  return ''
+}
+
 // 基座房间公告：建房和换身体都要生成同一份，不各写一遍。
 export const roomBulletin = (goal, handoffBrief = null) => {
   const text = handoffBriefGoalText(handoffBrief)

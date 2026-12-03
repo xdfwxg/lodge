@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { hostAddress, memberAddress, memberDisplayName, toBaseMentions } from './labels.js'
 import { memberOf } from '../room-members.js'
 import { humanNameOf } from '../human-name.js'
+import { sessionScopeOf } from '../rooms/kinds.js'
 
 const INTENTS = Object.freeze({
   handoff: { label: '阶段交接', authority: '按你的角色执行' },
@@ -42,6 +43,8 @@ export const deliverToBase = ({
   privateRoom = false,
 }) => {
   const current = store.readRoom(roomId) ?? room
+  // 会话范围跟着这一次活走：同轮返工接着上一回合，换轮/重开就重新开始。
+  const sessionScope = sessionScopeOf(current)
   const address = memberId === 'host'
     ? hostAddress(current)
     : memberAddress(current, memberId)
@@ -70,7 +73,12 @@ export const deliverToBase = ({
       envelope ?? envelopeFor(current, from, intent),
       withoutMention,
     ].filter(line => line !== '').join('\n')
-    return engine.sendTurn({ roomId: privateId, text: body, sendId })
+    return engine.sendTurn({
+      roomId: privateId,
+      text: body,
+      sendId,
+      ...(sessionScope === '' ? {} : { sessionScope }),
+    })
       .then(sent => ({ ...sent, sendId }))
   }
   const chatId = current?.chatRoom?.id ?? room?.chatRoom?.id
@@ -82,6 +90,12 @@ export const deliverToBase = ({
     envelope ?? envelopeFor(current, from, intent),
     withoutMention,
   ].filter(line => line !== '').join('\n')
-  return engine.sendTurn({ roomId: chatId, text: body, sendId, mentions: [address.memberRef] })
+  return engine.sendTurn({
+    roomId: chatId,
+    text: body,
+    sendId,
+    mentions: [address.memberRef],
+    ...(sessionScope === '' ? {} : { sessionScope }),
+  })
     .then(sent => ({ ...sent, sendId }))
 }

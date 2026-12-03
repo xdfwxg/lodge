@@ -209,3 +209,18 @@ test('the event stream parses frames and reconnects with the last id', async () 
     await new Promise(resolve => server.close(resolve))
   }
 })
+
+test('a turn can carry an opaque session scope without changing plain sends', async () => {
+  await withServer((entry, response) => {
+    json(response, { message: { id: 'm-1', sendId: 's-1' }, threadId: 't-1' })
+  }, async ({ client, requests }) => {
+    await client.sendGroupMessage('g1', 'hello', { sendId: 's-1', sessionScope: 'studio:r1:0' })
+    assert.deepEqual(JSON.parse(requests[0].text), {
+      text: 'hello',
+      sendId: 's-1',
+      sessionScope: 'studio:r1:0',
+    })
+    await client.sendGroupMessage('g1', 'plain')
+    assert.deepEqual(JSON.parse(requests[1].text), { text: 'plain' })
+  })
+})

@@ -120,6 +120,8 @@ test('rewinding to an earlier step reopens it and resets everything after it', a
   const result = await ctx.stages.rewind(ctx.room(), { stage: 0, note: '目标理解错了，回到第一步' })
   assert.equal(result.ok, true)
   assert.deepEqual(ctx.room().stages.map(stage => stage.state), ['active', 'pending', 'pending'])
+  // 退回也会换新的会话边界，成员不能沿用旧记忆重做（假 store 里 room 本身就是轮）。
+  assert.equal(ctx.room().sessionEpoch, 1)
   assert.deepEqual(ctx.room().stageBases, { 0: 'base-0' })
   assert.equal(ctx.store.readAssignment('as-old').closeReason, 'failed')
   assert.equal(ctx.store.readAssignment('as-next').closeReason, 'cancelled')

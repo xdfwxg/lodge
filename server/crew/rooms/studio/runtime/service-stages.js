@@ -242,6 +242,8 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       current.blocked = null
       current.lastPlannerDecision = null
       current.openQuestion = null
+      // 退回是新的会话边界：后面几步要重来，成员不能沿用旧一轮的记忆。
+      current.sessionEpoch = Number(current.sessionEpoch ?? 0) + 1
       return {
         events: [
           { type: 'stage.rewind', payload: { stage: index, note } },

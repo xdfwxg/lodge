@@ -126,13 +126,15 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
 
     threadMessages: (threadId, limit = 1000) => json(`/api/threads/${threadId}/messages?limit=${limit}`),
 
-    sendGroupMessage: (groupId, text, { sendId, mentions = [] } = {}) => json(`/api/groups/${groupId}/messages`, {
+    sendGroupMessage: (groupId, text, { sendId, mentions = [], sessionScope = '' } = {}) => json(`/api/groups/${groupId}/messages`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         text,
         ...(sendId === undefined ? {} : { sendId }),
         ...(mentions.length === 0 ? {} : { mentions }),
+        // 产品给的会话范围：基座只比较，不解释；空串保持旧行为（按线程续跑）。
+        ...(sessionScope === '' ? {} : { sessionScope }),
       }),
       timeout: 15_000,
     }),

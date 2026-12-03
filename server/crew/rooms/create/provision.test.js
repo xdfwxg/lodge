@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { pickVerifierEngine } from './provision.js'
+import { chatMemberRefs, pickVerifierEngine } from './provision.js'
 
 const instance = (id, engine, available = true, images = false) => ({
   id,
@@ -58,4 +58,26 @@ test('a verifier never gets an engine with its own or undeclared control plane',
     instance('pi', 'pi', true, false),
   ], new Set(['claude']))
   assert.equal(chosen, 'pi')
+})
+
+test('a chat room keeps every member and its host in the base group, even while aligning', () => {
+  const refs = chatMemberRefs({
+    align: true,
+    modeId: 'chat',
+    leadRef: 'lead',
+    memberRefs: ['lead', 'worker', 'verifier'],
+    extraRefs: ['host'],
+  })
+  assert.deepEqual(refs, ['lead', 'worker', 'verifier', 'host'])
+})
+
+test('only a studio alignment narrows the base group to the planner', () => {
+  const refs = chatMemberRefs({
+    align: true,
+    modeId: 'studio',
+    leadRef: 'lead',
+    memberRefs: ['lead', 'worker', 'verifier'],
+    extraRefs: ['host'],
+  })
+  assert.deepEqual(refs, ['lead'])
 })
