@@ -1,7 +1,6 @@
 //! 受限执行：agent 写的命令（证明、反例）在同一个沙箱里跑。
 //! 入口是窄的：work 必须在声明过的根下、整轮不出网、超时杀进程组、输出原样带回。
 
-use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -15,6 +14,8 @@ use serde_json::{json, Value};
 use tokio::io::AsyncReadExt;
 
 use super::{fail, ApiError};
+use crate::sandbox::git::check_git_args;
+use crate::sandbox::roots::roots_with_declared;
 use crate::sandbox::{self, Network, TurnInputs, TurnSandbox};
 use crate::state::App;
 
@@ -29,35 +30,6 @@ pub struct RunRequest {
     /// 这次调用要碰的目录：调用方自己的副本由它声明，和 git/截图同一条规则。
     #[serde(default)]
     pub roots: Vec<String>,
-}
-
-/// 可执行的工作根由启动方声明；没声明就不执行，不猜。
-fn declared_roots() -> Vec<PathBuf> {
-    crate::platform::work_roots()
-}
-
-/// 启动时的根，加上这次调用自己声明的根（最多 8 个；每个都要是已存在的绝对目录）。
-/// 三个沙箱动作（跑命令、git、截图）共用这一份规则，少一个入口就少一种漏法。
-fn roots_with_declared(extra: &[String]) -> Result<Vec<PathBuf>, String> {
-    if extra.len() > 8 {
-        return Err("一次最多声明 8 个根".into());
-    }
-    let mut roots = declared_roots();
-    for raw in extra {
-        if !std::path::Path::new(raw).is_absolute() {
-            return Err("声明的根要给绝对路径".into());
-        }
-        let path = std::fs::canonicalize(raw)
-            .map_err(|_| format!("声明的根不存在：{raw}"))?;
-        if !path.is_dir() {
-            return Err(format!("声明的根不是目录：{raw}"));
-        }
-        roots.push(PathBuf::from(raw));
-        roots.push(path);
-    }
-    roots.sort();
-    roots.dedup();
-    Ok(roots)
 }
 
 pub async fn run(
@@ -437,11 +409,6 @@ pub struct GitRequest {
     pub roots: Vec<String>,
 }
 
-/// `-c` 只放行产品用来定身份和输出格式的键；别的配置键能指到任意程序。
-const GIT_CONFIG_KEYS: &[&str] = &["user.name", "user.email", "core.quotepath", "core.excludesFile"];
-/// 能把 git 带到另一个目录的选项：值必须在声明根下。
-const GIT_DIR_OPTIONS: &[&str] = &["-C", "--git-dir", "--git-common-dir", "--work-tree"];
-
 pub async fn git(
     State(app): State<Arc<App>>,
     Json(body): Json<GitRequest>,
@@ -512,196 +479,4 @@ pub async fn git(
     // 没有终端可以问账号密码；外网本来就不通，这两条只是让失败更快更清楚。
     command.env("GIT_TERMINAL_PROMPT", "0").env("GIT_CONFIG_NOSYSTEM", "1");
     execute(boundary, command, timeout).await
-}
-
-/// argv 校验：只接受 git 的普通参数；目录重定向必须在声明根内，绝对路径必须在声明根内。
-fn check_git_args(args: &[String], work: &std::path::Path, roots: &[PathBuf]) -> Result<(), String> {
-    let mut index = 0usize;
-    while index < args.len() {
-        let arg = &args[index];
-        // `-c key=value`：只放行身份和输出格式，其他键能指向任意程序。
-        if arg == "-c" {
-            let value = args
-                .get(index + 1)
-                .ok_or_else(|| "`-c` 后面缺少配置".to_string())?;
-            check_git_config(value, work, roots)?;
-            index += 2;
-            continue;
-        }
-        if let Some(value) = arg.strip_prefix("-c") {
-            check_git_config(value, work, roots)?;
-            index += 1;
-            continue;
-        }
-        if arg == "--config-env" || arg.starts_with("--config-env=") {
-            return Err("不接受 --config-env：配置不能从进程环境读".into());
-        }
-        if arg == "--exec-path" || arg.starts_with("--exec-path=") {
-            return Err("不接受 --exec-path：git 只能用自己的程序".into());
-        }
-        if arg == "--upload-pack"
-            || arg.starts_with("--upload-pack=")
-            || arg == "--receive-pack"
-            || arg.starts_with("--receive-pack=")
-        {
-            return Err("不接受 --upload-pack/--receive-pack：它们会启动任意程序".into());
-        }
-        let mut handled = false;
-        for option in GIT_DIR_OPTIONS {
-            if arg == option {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| format!("{option} 后面缺少目录"))?;
-                check_git_path(value, work, roots, option)?;
-                index += 2;
-                handled = true;
-                break;
-            }
-            if let Some(value) = arg.strip_prefix(&format!("{option}=")) {
-                check_git_path(value, work, roots, option)?;
-                index += 1;
-                handled = true;
-                break;
-            }
-        }
-        if handled {
-            continue;
-        }
-        if arg.starts_with("-C") && arg.len() > 2 {
-            check_git_path(&arg[2..], work, roots, "-C")?;
-            index += 1;
-            continue;
-        }
-        if looks_absolute(arg) {
-            check_git_path(arg, work, roots, "路径")?;
-        }
-        index += 1;
-    }
-    Ok(())
-}
-
-fn check_git_config(value: &str, work: &std::path::Path, roots: &[PathBuf]) -> Result<(), String> {
-    let (key, setting) = value
-        .split_once('=')
-        .ok_or_else(|| format!("`-c {value}` 不是 key=value"))?;
-    let key = key.trim().to_lowercase();
-    if !GIT_CONFIG_KEYS.iter().any(|allowed| *allowed == key) {
-        return Err(format!("不接受配置 {key}：只放行身份和输出格式"));
-    }
-    // `core.excludesFile` 的值是一个路径；指到声明根外就不算。
-    if key == "core.excludesfile" {
-        check_git_path(setting, work, roots, key.as_str())?;
-    }
-    Ok(())
-}
-
-fn looks_absolute(value: &str) -> bool {
-    std::path::Path::new(value).is_absolute()
-        || value.starts_with("file:")
-        || (cfg!(windows) && (value.starts_with('\\') || value.as_bytes().get(1) == Some(&b':')))
-}
-
-/// 路径必须在声明根下；尚不存在的目录（clone 的目的地）按最近的已存在祖先判断。
-fn check_git_path(
-    value: &str,
-    work: &std::path::Path,
-    roots: &[PathBuf],
-    label: &str,
-) -> Result<(), String> {
-    // git 允许用具名设备当路径（`diff --no-index /dev/null x`）；其他绝对路径都要在根内。
-    if value == "/dev/null" || (!cfg!(windows) && value == "/dev/null") || (cfg!(windows) && value.eq_ignore_ascii_case("nul")) {
-        return Ok(());
-    }
-    let value = value.strip_prefix("file://").unwrap_or(value);
-    let path = std::path::Path::new(value);
-    let joined = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        work.join(path)
-    };
-    let resolved = resolve_existing(&joined).ok_or_else(|| format!("{label} 指到了不存在的目录：{value}"))?;
-    if roots.iter().any(|root| crate::platform::path_under(&resolved, root)) {
-        Ok(())
-    } else {
-        let allowed = roots
-            .iter()
-            .map(|root| root.display().to_string())
-            .collect::<Vec<_>>()
-            .join("、");
-        Err(format!(
-            "{label} 指到了声明根外：{value}；允许的根：{allowed}"
-        ))
-    }
-}
-
-/// 把路径解析成真实路径；不存在的部分拼在最近的已存在祖先后面。
-fn resolve_existing(path: &std::path::Path) -> Option<PathBuf> {
-    let mut existing = path.to_path_buf();
-    let mut rest = PathBuf::new();
-    loop {
-        if let Ok(real) = std::fs::canonicalize(&existing) {
-            return Some(real.join(&rest));
-        }
-        let parent = existing.parent()?.to_path_buf();
-        let name = existing.file_name()?.to_os_string();
-        rest = std::path::Path::new(&name).join(&rest);
-        existing = parent;
-    }
-}
-
-#[cfg(test)]
-mod git_args_tests {
-    use super::check_git_args;
-    use std::path::PathBuf;
-
-    fn setup() -> (PathBuf, PathBuf, Vec<PathBuf>) {
-        let root = std::env::temp_dir().join(format!("lodge-git-args-{}", uuid::Uuid::new_v4()));
-        let work = root.join("tree");
-        std::fs::create_dir_all(work.join("sub")).expect("dirs");
-        let root = std::fs::canonicalize(&root).expect("root");
-        let work = std::fs::canonicalize(&work).expect("work");
-        (root.clone(), work, vec![root])
-    }
-
-    fn args(items: &[&str]) -> Vec<String> {
-        items.iter().map(|item| item.to_string()).collect()
-    }
-
-    #[test]
-    fn product_like_arguments_pass() {
-        let (root, work, roots) = setup();
-        for argv in [
-            vec!["-c", "core.quotepath=false", "status", "--porcelain"],
-            vec!["-c", "user.name=Lodge", "-c", "user.email=lodge@localhost", "commit", "-q", "-m", "x"],
-            vec!["-C", "sub", "status"],
-            vec!["worktree", "add", "-b", "b", "sub/next", "HEAD"],
-            vec!["diff", "--no-index", "--no-color", "/dev/null", "file"],
-            vec!["diff", "--no-color", "/dev/null", "file"],
-        ] {
-            check_git_args(&args(&argv), &work, &roots).expect(&format!("{argv:?}"));
-        }
-        // 声明根内的绝对路径可以指。
-        check_git_args(&args(&[root.join("tree").to_str().unwrap(), "status"]), &work, &roots)
-            .expect("absolute path inside the root");
-    }
-
-    #[test]
-    fn escapes_are_rejected() {
-        let (root, work, roots) = setup();
-        let outside = std::fs::canonicalize(std::env::temp_dir()).expect("temp");
-        let outside = outside.join("elsewhere").to_str().unwrap().to_string();
-        for argv in [
-            vec!["status".to_string(), "/etc/passwd".to_string()],
-            vec!["-C".to_string(), outside.clone(), "status".to_string()],
-            vec![format!("--git-dir={outside}"), "status".to_string()],
-            vec!["--exec-path=/tmp".to_string(), "status".to_string()],
-            vec!["-c".to_string(), "core.hooksPath=/tmp".to_string(), "commit".to_string()],
-            vec!["--upload-pack=sh".to_string(), "fetch".to_string()],
-        ] {
-            assert!(check_git_args(&argv, &work, &roots).is_err(), "{argv:?} should be rejected");
-        }
-        // 相对路径爬到根外也不行：-C ../.. 落在根的上层。
-        assert!(check_git_args(&args(&["-C", "../..", "status"]), &work, &roots).is_err());
-        let _ = root;
-    }
 }

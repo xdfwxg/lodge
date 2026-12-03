@@ -88,7 +88,7 @@ try {
   assert.equal(instance.driverKind, 'claude')
   assert.equal(instance.models, undefined)
   assert.equal(instance.capabilities?.approvalReview, false, 'v1 has no approval cards')
-  assert.equal(instance.capabilities?.streaming, false, 'v1 has no content deltas')
+  assert.equal(instance.capabilities?.images, false, 'v1 has no image input')
   assert.equal(instance.capabilities?.tools, true, '工具面按租约给，引擎本身不是不能动手')
   assert.equal(instance.capabilities?.contracts, true, '能把房间的 gate 挂进回合并交回结果')
 

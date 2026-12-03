@@ -98,7 +98,7 @@ impl Discovered {
                 Some(capabilities) if self.state == STATE_AVAILABLE => json!({
                     "approvalReview": capabilities.approval_review,
                     "mcpApproval": capabilities.mcp_approval,
-                    "streaming": capabilities.streaming,
+                    "images": capabilities.images,
                     "tools": capabilities.tools,
                     "contracts": capabilities.contracts,
                     "scope": capabilities.scope,
@@ -241,7 +241,10 @@ fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
                 .get("mcpApproval")
                 .and_then(Value::as_bool)
                 .unwrap_or(spec.capabilities.mcp_approval),
-            streaming: value.get("streaming").and_then(Value::as_bool)?,
+            images: value
+                .get("images")
+                .and_then(Value::as_bool)
+                .unwrap_or(spec.capabilities.images),
             tools: value.get("tools").and_then(Value::as_bool)?,
             contracts: value.get("contracts").and_then(Value::as_bool)?,
             scope: match value.get("scope").and_then(Value::as_str)? {
@@ -346,7 +349,7 @@ async fn probe_one(spec: &DriverSpec, binary: &Path, fingerprint: &str, store: &
     fact["capabilities"] = json!({
         "approvalReview": spec.capabilities.approval_review,
         "mcpApproval": spec.capabilities.mcp_approval,
-        "streaming": spec.capabilities.streaming,
+        "images": spec.capabilities.images,
         "tools": spec.capabilities.tools,
         "contracts": spec.capabilities.contracts,
         "scope": spec.capabilities.scope,
@@ -402,7 +405,7 @@ pub fn note_turn(store: &Store, bot_id: &str, outcome: TurnOutcome) {
         fact["capabilities"] = json!({
             "approvalReview": spec.capabilities.approval_review,
             "mcpApproval": spec.capabilities.mcp_approval,
-            "streaming": spec.capabilities.streaming,
+            "images": spec.capabilities.images,
             "tools": spec.capabilities.tools,
             "contracts": spec.capabilities.contracts,
             "scope": spec.capabilities.scope,

@@ -152,7 +152,8 @@ pub struct Capabilities {
     /// （`mcp_gate`）；有原生通道的（pi / ACP）走原生这条，不重复问。
     /// 它说的是“这类调用会交给人决定”，不是“引擎原生支持审批”。
     pub mcp_approval: bool,
-    pub streaming: bool,
+    /// 引擎能不能接收图片输入（视觉）。
+    pub images: bool,
     pub tools: bool,
     /// 能不能把房间声明的契约工具（gate）挂进这一回合。
     /// 挂不上，工作室里就交不回方案或判定——这不是“不会先问人”，是交不出活。

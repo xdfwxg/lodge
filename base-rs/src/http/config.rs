@@ -95,7 +95,7 @@ fn fake_instance() -> Value {
         "driverKind": "fake",
         "displayName": "Fake",
         "snapshot": { "state": "available" },
-        "capabilities": { "approvalReview": true, "streaming": true }
+        "capabilities": { "approvalReview": true, "images": false }
     })
 }
 

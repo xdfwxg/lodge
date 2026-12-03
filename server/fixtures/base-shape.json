@@ -14,7 +14,7 @@
                 "type": "object",
                 "keys": {
                   "approvalReview": "boolean",
-                  "streaming": "boolean",
+                  "images": "boolean",
                   "tools": "boolean"
                 }
               },

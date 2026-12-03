@@ -25,7 +25,7 @@ writeFileSync(join(homeDir, '.lodge', 'agents', 'fake-acp.json'), JSON.stringify
   helpArgs: ['--help'],
   requiredFlags: [],
   models: { source: 'cli' },
-  capabilities: { approvalReview: true, streaming: true, tools: true, contracts: true, scope: 'coarse' },
+  capabilities: { approvalReview: true, images: false, tools: true, contracts: true, scope: 'coarse' },
   args: [],
 }))
 
