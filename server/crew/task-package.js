@@ -20,6 +20,20 @@ const normalizeWorkPackage = value => {
   return Array.isArray(value) ? value.map(normalizePackage) : normalizePackage(value)
 }
 
+// 契约的限制项只在真有内容时出现；prompt 和 gate-context 用同一个判断，避免一边说有、一边没写。
+export const contractLimitsOf = contract => {
+  if (contract === null || typeof contract !== 'object') return null
+  const boundaries = Array.isArray(contract.boundaries) ? contract.boundaries : []
+  const nonGoals = Array.isArray(contract.nonGoals) ? contract.nonGoals : []
+  const assumptions = Array.isArray(contract.assumptions) ? contract.assumptions : []
+  if (boundaries.length === 0 && nonGoals.length === 0 && assumptions.length === 0) return null
+  return {
+    ...(boundaries.length === 0 ? {} : { boundaries }),
+    ...(nonGoals.length === 0 ? {} : { nonGoals }),
+    ...(assumptions.length === 0 ? {} : { assumptions }),
+  }
+}
+
 export const taskPackageOf = ({
   room,
   memberId = '',

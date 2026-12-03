@@ -130,7 +130,14 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     : chatFolder
   const probeShort = randomUUID().slice(0, 8)
   const probeRepo = requestedRepo === '' ? join(ports.workspace.root(), `room-${probeShort}`) : resolve(requestedRepo)
-  const providerResult = resolveWorkspaceProvider({ body, workspace, requestedRepo, sourceRepo: probeRepo, workspacePort: ports.workspace })
+  const providerResult = resolveWorkspaceProvider({
+    body,
+    workspace,
+    requestedRepo,
+    sourceRepo: probeRepo,
+    workspacePort: ports.workspace,
+    preferPlainForEmpty: roomType.id === 'studio',
+  })
   if (providerResult.error !== undefined) return fail('invalid', providerResult.error)
   const provider = providerResult.provider
   // 短 id 同时是工作区目录和分支名；撞上残留目录时换一个，而不是复用别人的工作区。
@@ -309,6 +316,8 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
         humanReviewed: handoffBriefReviewed,
       }),
     })
+    // 没选文件夹时源目录是平台生成的；删房时只有这种源目录能一起删。
+    if (requestedRepo === '') room = { ...room, workspace: { ...room.workspace, sourceGenerated: true } }
     // 来源是聊天/回执/子房交接的事实；项目关系走 project 表，不再挂在房间上。
     if (typeof sourceRoomId === 'string' && sourceRoomId !== '') room = { ...room, sourceRoomId }
     if (typeof sourceName === 'string' && sourceName !== '') room = { ...room, sourceName }

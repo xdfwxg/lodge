@@ -1,6 +1,6 @@
 import { desktopMcpAvailable } from '../../../desktop-mcp.js'
 
-export const resolveWorkspaceProvider = ({ body, workspace, requestedRepo, sourceRepo, workspacePort }) => {
+export const resolveWorkspaceProvider = ({ body, workspace, requestedRepo, sourceRepo, workspacePort, preferPlainForEmpty = false }) => {
   const explicitWorkspace = typeof body.workspaceProvider === 'string' ? body.workspaceProvider.trim() : ''
   let provider = workspace
   if (provider === null) {
@@ -12,7 +12,8 @@ export const resolveWorkspaceProvider = ({ body, workspace, requestedRepo, sourc
         if (!probe.ok) return { error: probe.error }
       }
     } else if (requestedRepo === '') {
-      provider = workspacePort.default
+      // 工作室可以没选文件夹：用空目录 + 复制隔离，不为日常任务先造一个 git 仓库。
+      provider = preferPlainForEmpty ? (workspacePort.byId('plain') ?? workspacePort.default) : workspacePort.default
     } else {
       const gitProbe = workspacePort.default.probeSource({ source: sourceRepo })
       const directProbe = workspacePort.byId('direct').probeSource({ source: sourceRepo })
@@ -39,14 +40,20 @@ export const prepareWorkspace = ({ provider, sourceRepo, short, roster, workspac
     throw new Error(`工作文件夹不可用：${error?.message ?? error}`)
   }
   const roomId = `room-${short}`
-  for (const member of roster) {
-    const memberPath = workspaces.members[member.id]?.path
-    if (typeof memberPath === 'string') {
+  try {
+    for (const member of roster) {
+      const memberPath = workspaces.members[member.id]?.path
+      if (typeof memberPath !== 'string' || memberPath === '') {
+        throw new Error(`工作文件夹没有为「${member.name ?? member.id}」准备好`)
+      }
       workspacePort.writeMemberEnv({ room: { id: roomId }, memberId: member.id, path: memberPath, port: workspaces.ports?.[member.id] })
     }
-  }
-  if (workspaces.integration?.path !== undefined) {
-    workspacePort.writeMemberEnv({ room: { id: roomId }, memberId: 'integration', path: workspaces.integration.path, port: workspaces.ports?.integration })
+    if (workspaces.integration?.path !== undefined) {
+      workspacePort.writeMemberEnv({ room: { id: roomId }, memberId: 'integration', path: workspaces.integration.path, port: workspaces.ports?.integration })
+    }
+  } catch (error) {
+    try { provider.cleanupRoom?.({ source: sourceRepo, workspaces }) } catch {}
+    throw error
   }
   return workspaces
 }

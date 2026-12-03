@@ -21,6 +21,9 @@ const room = {
           acceptance: { kind: 'judgment', why: '看截图' },
         },
       ],
+      boundaries: ['不改接口'],
+      nonGoals: ['不加批量导出'],
+      assumptions: ['浏览器支持下载'],
     },
   },
 }
@@ -32,6 +35,33 @@ test('executors get the contract examples they must match when they hand back', 
   // 只能人判的要求没有例子；执行官不需要“要不要验收员亲手看”的标记。
   assert.equal(context.requirements.find(item => item.id === 'c2').examples, undefined)
   assert.equal('needsYou' in context.requirements[0], false)
+  // 边界和假设跟着契约留在同一个先读文件里，prompt 不再抄一遍。
+  assert.deepEqual(context.contract, {
+    boundaries: ['不改接口'],
+    nonGoals: ['不加批量导出'],
+    assumptions: ['浏览器支持下载'],
+  })
+})
+
+test('gate context strips invisible text from the contract given to the engine', () => {
+  const dirty = {
+    ...room,
+    plan: {
+      contract: {
+        ...room.plan.contract,
+        outcomes: [
+          { ...room.plan.contract.outcomes[0], statement: '打印​ok' },
+          room.plan.contract.outcomes[1],
+        ],
+        boundaries: ['只改​接口'],
+      },
+    },
+  }
+  const context = gateContextOf({ room: dirty, stageIndex: 0 })
+  assert.equal(context.requirements[0].statement, '打印ok')
+  assert.deepEqual(context.contract.boundaries, ['只改接口'])
+  // 房间里的契约原文不动，只清洗写给引擎的副本。
+  assert.equal(dirty.plan.contract.boundaries[0], '只改​接口')
 })
 
 test('executors get the proof file and shape in the file they are told to read first', () => {
@@ -62,6 +92,11 @@ test('the written gate context carries the proof contract into the work copy', (
     const written = JSON.parse(readFileSync(join(dir, '.crew', 'gate-context.json'), 'utf8'))
     assert.equal(written.proof.file, 'lodge-proof.json')
     assert.equal(written.proof.entry, '一条能重跑的命令')
+    assert.deepEqual(written.contract, {
+      boundaries: ['不改接口'],
+      nonGoals: ['不加批量导出'],
+      assumptions: ['浏览器支持下载'],
+    })
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -90,8 +125,10 @@ test('a provided task package is the source of requirements and proof', () => {
 
 test('the verifier context also says which requirements only the platform can judge', () => {
   const acceptance = [{ id: 'c1', status: 'passed', vacuous: false, mutation: 'killed' }]
-  const context = gateContextOf({ room, stageIndex: 0, acceptance })
+  const context = gateContextOf({ room, stageIndex: 0, acceptance, review: true })
   assert.equal(context.requirements.find(item => item.id === 'c1').needsYou, false)
   // 没有结果的条目不能当成“平台判得了”：缺结果就是没人证明。
   assert.equal(context.requirements.find(item => item.id === 'c2').needsYou, true)
+  // 契约边界已经在验收员 prompt 里，复核上下文不再重复一份。
+  assert.equal('contract' in context, false)
 })

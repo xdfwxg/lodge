@@ -121,9 +121,14 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   if (targets.length === 0) reject('conflict', '所有验收员都已回报')
 
   const meta = evidence.meta
+  const reviewWorkspace = workspaceOf(room)
   const reviewBranch = typeof room.branch === 'string' && room.branch !== '' ? room.branch : room.primaryBranch
   // 复核副本指向的是候选提交；契约检查也跑在这一份上，验收员看到的和平台判的是同一份。
   const reviewRef = typeof meta.candidate === 'string' && meta.candidate !== '' ? meta.candidate : reviewBranch
+  // 普通目录没有分支，但仍要从执行官的工作副本刷新复核副本；git 没分支时才不碰。
+  const canRefreshCopy = typeof reviewWorkspace.refreshReviewCopy === 'function' &&
+    ((typeof reviewBranch === 'string' && reviewBranch !== '') ||
+      reviewWorkspace.capabilities?.().vcs !== 'git')
   // 契约里能机器判定的部分在平台跑，结果随复核请求一起给验收员；
   // 跑绿之前，任何“通过”都会被改判退回。
   const acceptance = await runAcceptance({
@@ -383,11 +388,11 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       stage,
       stageIndex,
     })
-    if (room.worktrees?.[verifier] !== undefined && typeof reviewBranch === 'string' && reviewBranch !== '') {
+    if (room.worktrees?.[verifier] !== undefined && canRefreshCopy) {
       try {
         // 复核副本必须和刚才验收的那份一致：优先用证据里的候选提交，分支可能还没跟上。
         // 刷新、探活、重建都由副本生命周期决定；返回的是刷新之后世界上的状态。
-        const copy = ensureCopyAt({ workspace: workspaceOf(room), room, path: room.worktrees[verifier], ref: reviewRef })
+        const copy = ensureCopyAt({ workspace: reviewWorkspace, room, path: room.worktrees[verifier], ref: reviewRef })
         // 副本的元数据丢了、平台把它重建回来了：留一条事实，别让下一次只看到“复核没开始”。
         if (copy.repaired || copy.recreated) {
           store.appendEvent(roomId, 'review.copy_repaired', { stage: stageIndex, verifier, recreated: copy.recreated })

@@ -387,7 +387,7 @@ Google Antigravity 2.0（2026-05）是同一类机制的另一份实现：桌面
 - 同一房间最多一个 open round（数据库部分唯一索引）；`room.activeRoundId` 为空或指向 open round。
 - 开始、完成、停止、退回、失败、作废都走同一条事务：更新轮次、清 `activeRoundId`、设 `lastRoundId`、房间回 `idle`，再写事件。
 - 完成要求所有阶段 passed 且没有未终态交接；失败只结束这一轮，不把房间变成终态。
-- 房间暂停不改变轮次状态；恢复继续同一轮。归档先停止 open round，再设 `archivedAt`；恢复回到 idle，不重新打开终态轮。
+- 房间暂停不改变轮次状态；恢复继续同一轮。顺序是停止 → 归档 → 删除：运行中的房间不能归档；暂停的房间可以直接归档，归档时走 `stopRound` 把这一轮正式停掉；未归档的房间不能删除。归档设 `archivedAt`，恢复回到 idle，不重新打开终态轮。
 - 运行时按 room+round 生命周期创建和释放；停止、完成、归档、删除都会清掉 stage timeout、自动重做和待确认卡。`rooms/studio/runtime/turns.js` 只做装配，结果收集、规划师决定、回合采集和重启续跑分别在 `rooms/studio/runtime/` 的四个模块里。
 - 回合和帧的采集有账本：`frame_claim(room_id, key)` 记“这一份已经落过”，基座重放、重连、重启后再送来一次也只会落一次；账本随房间一起删。SSE 游标存在 `.data/base-cursor`（`streamId:seq`），只用来让重启后的第一条连接尽量接着上次，不作为业务真相。
 - 状态读模型：`roomStatusOf` 只返回 `idle/active/paused/stopped/archived`；`roundStatusOf` 管轮次；`idleDelivered` 表示当前是否已交付；`stagesCompletedOf` 表示所有阶段是否已经走过；`stageStatusOf` 把阶段状态和阻塞、待回答、待拍板收成一个词；`chatStatusOf` / `chatStartedOf` 把聊天阶段、运行标志和首条发言收成一个词。界面和记忆写入都只读这些函数，不自己拼状态。

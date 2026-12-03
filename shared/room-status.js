@@ -37,14 +37,15 @@ export const roundStatusOf = value => value?.workRound?.status ?? value?.status 
 
 export const roundOpen = value => OPEN_ROUND_STATUSES.has(roundStatusOf(value))
 
-// 只有正在跑的房不能直接删：聊天室看讨论是否在跑，工作室看这一轮是否还开着。
-// 聊完了、交付了、停住了都能直接删；归档只是收起来，不是删除的前提。
-export const roomDeletableNow = room => {
+// 归档的前置：正在跑的房不能归档。聊天室看讨论是否在跑，工作室看 active 且这一轮是否还开着。
+// 暂停、停止、空闲的房间可以归档；归档动作会把还挂着的一轮正式停掉，不留下 active 的 workRound。
+export const roomArchivableNow = room => {
   if (room?.archivedAt) return true
   if (room?.roomType === 'chat' || room?.chat !== undefined) {
-    return room?.chat?.running !== true && room?.chat?.hostThinking !== true
+    // 聊天室和停止键读同一份“是否在动”：选人、思考、讨论、总结、排队都算运行。
+    return !roomBusy(room)
   }
-  return !roundOpen(room)
+  return room?.state !== ROOM_STATE.active || !roundOpen(room)
 }
 
 // “现在就是已交付”：房间已经空下来，且最近一轮完成。

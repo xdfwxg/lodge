@@ -1,5 +1,16 @@
+import { mkdirSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { normalizeJudgment } from '../../../../../shared/judgment.js'
 import { withAssignments } from '../../../testing/room.js'
+
+// 舞台派发现在要求成员工作文件夹；测试房用真实临时目录，不再靠“没有 worktree”走捷径。
+const workspaceRoot = mkdtempSync(join(tmpdir(), 'lodge-stage-workspaces-'))
+const workspacePath = id => {
+  const path = join(workspaceRoot, id)
+  mkdirSync(path, { recursive: true })
+  return path
+}
 
 // 判定文本的契约在 shared/judgment.js；这里只验证首行锚点的语义。
 
@@ -76,6 +87,12 @@ export const makeRoom = overrides => ({
   verifiers: [],
 
   usage: {},
+
+  worktrees: {
+    executor: workspacePath('executor'),
+    verifier: workspacePath('verifier'),
+    'executor-2': workspacePath('executor-2'),
+  },
 
   ...overrides,
 

@@ -248,6 +248,37 @@ test('parallel dispatch wakes every assignee and tracks pending seats', async ()
   assert.equal(room.stageDispatch, undefined)
 })
 
+test('a stage refuses to dispatch without a member workspace', async () => {
+  registerWorkspaceProvider('test-no-workspace', {
+    capabilities: () => ({ candidate: false, merge: true, isolation: 'worktree' }),
+    head: () => 'base',
+  })
+  const room = makeRoom({
+    workspace: { provider: 'test-no-workspace' },
+    worktrees: {},
+  })
+  const store = fakeStore(room)
+  let prompts = 0
+  const sendToMember = async () => {
+    prompts += 1
+    return { messageId: 'm' }
+  }
+  const starter = createStageStarter({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    handoff: createHandoff({ store, roomId: 'room-1', sendToMember, emit: () => {} }),
+    sendToMember,
+    integrate: async () => {},
+    enqueue: task => task(),
+  })
+  await assert.rejects(() => starter.startStage(room, 0), /no workspace/)
+  assert.equal(prompts, 0)
+  assert.ok(store.events.some(event => (
+    event.type === 'dispatch.context_unwritten' && event.payload.reason === 'no_workspace'
+  )))
+})
+
 test('retrying one branch revives the cancelled sibling on the same stage', async () => {
   registerWorkspaceProvider('test-live-parallel-revive', {
     capabilities: () => ({ candidate: false, merge: true, isolation: 'worktree' }),

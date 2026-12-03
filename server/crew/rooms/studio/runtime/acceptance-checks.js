@@ -99,8 +99,11 @@ const runAll = async (checks, cwd, origin, runCommand = runCheck) => {
 // 两边都绿、或实现坏了还绿，都说明它测不到这次交付，只当事实交给验收员。
 export const runAcceptance = async ({ checks = [], room, ref = null, baseRef = null, behavior = 'change', changedFiles = [], runCommand = runCheck }) => {
   if (checks.length === 0) return []
-  const source = typeof room?.sourceRepo === 'string' && room.sourceRepo !== '' ? room.sourceRepo : room?.repoPath
   const workspace = workspaceOf(room)
+  // git 用源仓库 + ref 取候选；普通目录没有 ref，直接看交给验收员的这一份工作副本。
+  const source = workspace.capabilities?.().vcs === 'git'
+    ? (typeof room?.sourceRepo === 'string' && room.sourceRepo !== '' ? room.sourceRepo : room?.repoPath)
+    : (typeof room?.repoPath === 'string' && room.repoPath !== '' ? room.repoPath : room?.sourceRepo)
   if (typeof source !== 'string' || source === '' || typeof workspace.isolatedCopy !== 'function') {
     return checks.map(check => resultOf(check, { status: 'unsupported', exit: null, output: '', baseline: 'unknown', mutation: 'unknown' }))
   }

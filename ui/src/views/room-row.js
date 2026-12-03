@@ -9,7 +9,7 @@ import { SandboxCheckDialog } from '../room/sandbox-check-dialog.js'
 import { EventLinkDialog } from '../room/event-link-dialog.js'
 import { deliveredOf, metaOf, roomLabelOf, toneOf } from './room-list.js'
 import { hasNeedsAction, needsAction } from '../needs.js'
-import { roomDeletableNow } from '../../../shared/room-status.js'
+import { roomArchivableNow } from '../../../shared/room-status.js'
 import { policyIsDefault, roomPolicyOf } from '../../../shared/room-policy.js'
 
 function RoomConfirm({ kind, room, busy, onCancel, onConfirm }) {
@@ -141,8 +141,9 @@ function RoomRow({ room, stamp = '', active, onSelect, onRename, onArchive, onDe
   const TypeIcon = kind.icon
   const manage = !lodge && (onRename !== undefined || onArchive !== undefined || onDelete !== undefined)
   const hasMemberPanel = !archived && kind.membersInSidebar === false
-  // 只有正在跑的房要等停下再删；聊完了、交付了都能直接删。
-  const canDelete = roomDeletableNow(room)
+  // 停止 → 归档 → 删除：未归档不能删；运行中不能归档。
+  const canArchive = archived || roomArchivableNow(room)
+  const canDelete = archived
   const closeMenu = () => setMenuOpen(false)
   const toggleMenu = () => {
     if (menuOpen) {
@@ -363,7 +364,8 @@ function RoomRow({ room, stamp = '', active, onSelect, onRename, onArchive, onDe
           type: 'button',
           role: 'menuitem',
           className: 'crew-side-menu-item',
-          disabled: busy,
+          disabled: busy || (!archived && !canArchive),
+          title: canArchive ? undefined : '房间正在跑；停下后再归档',
           onClick: archived ? () => void restore() : requestArchive,
         }, archived ? '取消归档' : '归档'),
         onDelete === undefined ? null : h('button', {
@@ -371,7 +373,7 @@ function RoomRow({ room, stamp = '', active, onSelect, onRename, onArchive, onDe
           role: 'menuitem',
           className: 'crew-side-menu-item crew-side-menu-danger',
           disabled: busy || !canDelete,
-          title: canDelete ? undefined : '房间正在跑；停下后再删',
+          title: canDelete ? undefined : '先归档再删除',
           onClick: requestDelete,
         }, '删除…')), document.body)
       : null,

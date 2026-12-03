@@ -124,7 +124,7 @@ const VISUAL_SCHEMA = {
 export const GATE_TOOLS = Object.freeze([
   {
     name: 'submit_verdict',
-    description: '提交这一步的验收判定：通过 或 不通过。你的职责只有两件事：检查有没有覆盖目标；契约里只能人判断的要求成不成立。平台的验收检查会先跑一遍；任何一条没跑绿，判通过会被改判退回。通过必须带 coverage（逐条写要求和你核对的证据），并在 judgments 里逐条判断契约里只能人判断的要求和有例子的要求（pass/fail + 证据；例子写你亲手跑出来的结果）；检查覆盖不到的要求写进 coverageGaps，有覆盖缺口不能判通过。不通过必须落在契约检查/例子在交付上没通过、judgments 的 fail，或 coverageGaps（契约漏了行为）上；只凭“我看代码不对”的退回无效。调用后不用再把 JSON 写进回复。',
+    description: '提交这一步的验收判定：通过 或 不通过。你的职责只有两件事：检查有没有覆盖目标；契约里只能人判断的要求成不成立。平台的验收检查会先跑一遍；任何一条没跑绿，判通过会被改判退回。通过必须带 coverage（逐条写要求和你核对的证据），并在 judgments 里逐条判断契约里只能人判断的要求和有例子的要求（pass/fail + 证据；例子写你亲手跑出来的结果）；通过还必须写 outsideDiff（diff 之外的风险；没有就写「无」）；检查覆盖不到的要求写进 coverageGaps，有覆盖缺口不能判通过。不通过必须落在契约检查/例子在交付上没通过、judgments 的 fail，或 coverageGaps（契约漏了行为）上；只凭“我看代码不对”的退回无效。调用后不用再把 JSON 写进回复。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -162,7 +162,6 @@ export const GATE_TOOLS = Object.freeze([
           items: { type: 'string', maxLength: 200 },
           description: '这次改动里包含的受保护文件（锁文件、包清单、CI/配置、.env）；通过时必须逐条列出并确认，否则判定无效。',
         },
-        actionRequired: { type: 'string', maxLength: 1000 },
         visual: VISUAL_SCHEMA,
       },
       required: ['decision', 'reason'],

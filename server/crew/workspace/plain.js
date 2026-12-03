@@ -72,6 +72,8 @@ const portOffset = short => {
 export const prepareRoom = ({ source, short, members }) => {
   const base = join(scratchRoot(), short)
   try {
+    // 没有选文件夹的工作室用空目录开工；git 不是日常任务的前提。
+    if (!existsSync(source)) mkdirSync(source, { recursive: true })
     ensureDiskSpace(scratchRoot())
     mkdirSync(base, { recursive: true })
     const byMember = {}

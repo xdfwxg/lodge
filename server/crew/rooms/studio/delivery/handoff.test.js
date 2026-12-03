@@ -119,6 +119,33 @@ test('a transport failure marks the handoff failed without changing the stage', 
   assert.deepEqual(ctx.events.map(event => event.type), ['assignment.created', 'assignment.delivery_failed'])
 })
 
+test('a gate-context failure is a delivery failure, not a closed work assignment', async () => {
+  const ctx = setup()
+  const params = {
+    room: ctx.room(),
+    stage: ctx.room().stages[0],
+    index: 0,
+    from: 'lead',
+    to: 'worker',
+    reason: 'dispatch',
+    prompt: '阶段 1「实现」已确认。',
+  }
+  await assert.rejects(
+    () => ctx.handoff.trigger({
+      ...params,
+      beforeSend: () => { throw new Error('gate context 写不进去：没有工作文件夹') },
+    }),
+    /没有工作文件夹/,
+  )
+  const failed = ctx.store.readAssignments('room-1')[0]
+  assert.equal(typeof failed.deliveryFailedAt, 'number')
+  assert.equal(failed.closedAt, null)
+  assert.equal(ctx.sent.length, 0)
+  const sent = await ctx.handoff.trigger({ ...params, beforeSend: async () => {} })
+  assert.equal(sent.id, failed.id)
+  assert.equal(ctx.sent.length, 1)
+})
+
 test('a retry after a transport failure reopens the same assignment', async () => {
   let attempts = 0
   const ctx = setup(room(), async () => {

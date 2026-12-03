@@ -9,7 +9,12 @@ const room = {
   plan: {
     contract: {
       outcomes: [
-        { id: 'export', statement: '导出按钮能用', observable: '点导出会下载 CSV' },
+        {
+          id: 'export',
+          statement: '导出按钮能用',
+          observable: '点导出会下载 CSV',
+          acceptance: { kind: 'evidence', examples: [{ input: '点导出', expect: '下载 CSV' }] },
+        },
         { id: 'docs', statement: '有一页说明', observable: 'README 能照着做' },
       ],
       boundaries: ['只改导出'],
@@ -27,7 +32,7 @@ const room = {
   worktrees: { executor: '/tmp/worktree' },
 }
 
-test('a worker is told which clauses its package owns, but the proof is just a command', () => {
+test('a worker is told which clauses its package owns and where the proof shape lives', () => {
   const prompt = studioWorkerPrompt({
     room,
     messages: [],
@@ -39,8 +44,11 @@ test('a worker is told which clauses its package owns, but the proof is just a c
     workspace: {},
   })
   assert.match(prompt, /你这个包负责的契约要求：\[export\]/)
-  assert.match(prompt, /"entry":"一条能重跑的命令"/)
-  assert.match(prompt, /证明只说明交付能重跑/)
+  assert.match(prompt, /交付时写 `lodge-proof\.json`/)
+  assert.match(prompt, /\.crew\/gate-context\.json/)
+  assert.match(prompt, /哪条假设不成立就停下来说明/)
+  assert.doesNotMatch(prompt, /"entry"/)
+  assert.doesNotMatch(prompt, /契约给的例子/)
   assert.doesNotMatch(prompt, /clause.*step/)
   assert.match(prompt, /clauseIds：export/)
   // 包外还要动的文件有唯一一条路：先申请，不是偷偷改。
@@ -145,7 +153,25 @@ test('a provided task package is rendered instead of re-projecting the room', ()
   assert.doesNotMatch(prompt, /导出按钮能用/)
 })
 
-test('a stage without package clauses keeps the entry-only prompt', () => {
+test('an empty contract does not claim gate-context has limits', () => {
+  const bare = {
+    ...room,
+    plan: { contract: { ...room.plan.contract, boundaries: [], nonGoals: [], assumptions: [] } },
+  }
+  const prompt = studioWorkerPrompt({
+    room: bare,
+    messages: [],
+    memberId: 'executor',
+    stage: bare.stages[0],
+    workPackage: bare.stages[0].packages[0],
+    proofFile: 'lodge-proof.json',
+    index: 0,
+    workspace: {},
+  })
+  assert.doesNotMatch(prompt, /边界、非目标和假设在 gate-context/)
+})
+
+test('a stage without package clauses still points at the gate context', () => {
   const prompt = studioWorkerPrompt({
     room,
     messages: [],
@@ -157,5 +183,6 @@ test('a stage without package clauses keeps the entry-only prompt', () => {
     workspace: {},
   })
   assert.doesNotMatch(prompt, /你这个包负责的契约要求/)
-  assert.match(prompt, /"entry":"一条能重跑的命令"/)
+  assert.match(prompt, /\.crew\/gate-context\.json/)
+  assert.doesNotMatch(prompt, /"entry"/)
 })

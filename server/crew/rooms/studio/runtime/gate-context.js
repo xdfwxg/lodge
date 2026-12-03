@@ -5,21 +5,34 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { needsVerifierOf } from '../acceptance/proofs.js'
-import { taskPackageOf } from '../../../task-package.js'
+import { contractLimitsOf, taskPackageOf } from '../../../task-package.js'
+import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 
 const examplesOf = outcome => (
   outcome?.acceptance?.kind === 'evidence' && Array.isArray(outcome.acceptance.examples)
     ? outcome.acceptance.examples
       .filter(item => typeof item?.input === 'string' && typeof item?.expect === 'string')
-      .map(item => ({ input: item.input, expect: item.expect }))
+      .map(item => ({ input: sanitizeUntrusted(item.input, 500), expect: sanitizeUntrusted(item.expect, 500) }))
     : []
 )
+
+const contractForGate = contract => {
+  const limits = contractLimitsOf(contract)
+  if (limits === null) return null
+  return Object.fromEntries(
+    Object.entries(limits).map(([key, list]) => [
+      key,
+      list.map(item => sanitizeUntrusted(String(item ?? ''), 300)).filter(item => item !== ''),
+    ]),
+  )
+}
 
 // acceptance 传进来时（复核那一刻的检查结果），才带“平台判不了、要验收员亲手看”的标记。
 export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null, proofFile = null, task = null, review = false }) => {
   const results = Array.isArray(acceptance) ? acceptance : []
   const byId = new Map(results.map(item => [item.id, item]))
   const pkg = task ?? taskPackageOf({ room, stageIndex, proofFile: proofFile ?? undefined })
+  const contract = contractForGate(pkg.contract)
   return {
     stage: stageIndex,
     ...(review === true ? { review: true } : {}),
@@ -31,11 +44,12 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
       },
     }),
     ...(typeof proofFile === 'string' && proofFile !== '' ? { proof: pkg.evidence.proof } : {}),
+    ...(review === true || contract === null ? {} : { contract }),
     requirements: pkg.acceptance.map(outcome => {
       const examples = examplesOf(outcome)
       return {
         id: outcome.id,
-        statement: outcome.statement,
+        statement: sanitizeUntrusted(outcome.statement ?? '', 300),
         ...(results.length === 0 ? {} : { needsYou: needsVerifierOf(byId.get(outcome.id)) }),
         ...(examples.length === 0 ? {} : { examples }),
       }

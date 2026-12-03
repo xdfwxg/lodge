@@ -104,8 +104,8 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
     if (task !== null && task.identity !== null && typeof task.identity === 'object') {
       task.identity.assignmentId = assignment.id
     }
-    if (typeof beforeSend === 'function') await beforeSend(assignment)
     try {
+      if (typeof beforeSend === 'function') await beforeSend(assignment)
       await sendToMember(to, body, {
         intent: reason === 'review' ? 'review' : 'handoff',
         from,

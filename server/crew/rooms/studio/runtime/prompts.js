@@ -1,6 +1,6 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { stageGuidance } from '../../../prompt-modes.js'
-import { taskPackageOf } from '../../../task-package.js'
+import { contractLimitsOf, taskPackageOf } from '../../../task-package.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { humanLabelOf } from '../../../human-name.js'
 
@@ -57,7 +57,6 @@ export const studioWorkerPrompt = ({
     stageIndex: index,
     proofFile,
   })
-  const contract = pkg.contract
   const preserve = pkg.stage?.behavior === 'preserve'
   const clauseIds = pkg.stage?.clauseIds ?? []
   const clauses = pkg.acceptance
@@ -69,6 +68,8 @@ export const studioWorkerPrompt = ({
   )).filter(Boolean))]
   const measurements = measurementsOf(messages, index)
   const proof = pkg.evidence.proof
+  const contract = pkg.contract
+  const hasContract = contractLimitsOf(contract) !== null
   return [
     `阶段 ${index + 1}「${sanitizeUntrusted(pkg.stage?.title ?? '', 120)}」。这一步要交付：${sanitizeUntrusted(pkg.stage?.deliverable ?? pkg.goal ?? '', 500)}`,
     ...(clauses.length === 0
@@ -78,35 +79,25 @@ export const studioWorkerPrompt = ({
         ...clauses.map(outcome => [
           `- [${sanitizeUntrusted(outcome.id, 40)}] ${sanitizeUntrusted(outcome.statement, 300)}（看到什么算做到：${sanitizeUntrusted(outcome.observable, 300)}）`,
           ...(outcome.acceptance?.kind === 'evidence'
-            ? [
-              '  交回时给这条要求一条检查命令（checks）：在改动前会失败、在交付上通过；平台两边各跑一次，起点也绿的不算。',
-              ...(outcome.acceptance.examples === undefined
-                ? []
-                : [`  契约给的例子（${outcome.acceptance.examples.length} 条），检查要覆盖它们：${outcome.acceptance.examples.map(example => `${sanitizeUntrusted(example.input, 200)} → ${sanitizeUntrusted(example.expect, 200)}`).join('；')}`]),
-            ]
+            ? ['  交回时给这条要求一条检查命令（checks）：在改动前会失败、在交付上通过；平台两边各跑一次，起点也绿的不算。']
             : []),
           ...(outcome.acceptance?.kind === 'judgment'
             ? [`  人怎么判：${sanitizeUntrusted(outcome.acceptance.why, 300)}`]
             : []),
           ...measuredLines(measurements, outcome.id),
         ].join('\n')),
-        ...((contract.boundaries ?? []).length === 0 ? [] : [`边界：${contract.boundaries.map(item => sanitizeUntrusted(item, 200)).join('；')}`]),
-        ...((contract.nonGoals ?? []).length === 0 ? [] : [`不做：${contract.nonGoals.map(item => sanitizeUntrusted(item, 200)).join('；')}`]),
-        ...((contract.assumptions ?? []).length === 0 ? [] : [`前提假设：${contract.assumptions.map(item => sanitizeUntrusted(item, 200)).join('；')}；哪条不成立就停下来说明`]),
       ]),
     ...(packageClauses.length === 0
       ? []
       : [`你这个包负责的契约要求：${packageClauses.map(id => `[${sanitizeUntrusted(id, 40)}]`).join('、')}。这些要求由验收员逐条核，你只需要把东西做出来、并给出能重跑的检查。`]),
-    '开工前先读工作区里的 .crew/gate-context.json：claim.dispatchId 就是这一拍的 claimId。调用 lodge_gate_claim_task 时带上 claimId，next 写你打算做的下一步，files 写打算改的文件（只能在派的包里）；交回时 lodge_gate_submit_work 也带上同一个 claimId。没有认领或 claimId 对不上，submit_work 会被拒。',
-    `交付时写 \`${proof.file}\`：\`{"entry":"${proof.entry}"}\`，需要的话再给 \`"steps":["另外几条命令"]\`。格式也写在 .crew/gate-context.json 的 proof 里。平台会在干净副本里原样执行；跑绿就算可重跑，跑红就不算。证明只说明交付能重跑，不负责对账契约要求。辅助脚本必须放进交付的仓库（例如 tools/），不要用 .lodge/、临时目录或工作区外的文件——干净副本里没有它们。`,
+    // 验收例子、边界和 proof 形状只写进先读文件，prompt 不再抄第二份。
+    '开工前先读工作区里的 .crew/gate-context.json：验收例子、边界、proof 格式和 claim 都在这里，claim.dispatchId 就是这一拍的 claimId。调用 lodge_gate_claim_task 时带上 claimId，next 写你打算做的下一步，files 写打算改的文件（只能在派的包里）；交回时 lodge_gate_submit_work 也带上同一个 claimId。没有认领或 claimId 对不上，submit_work 会被拒。',
+    ...(hasContract ? ['边界、非目标和假设在 gate-context 的 contract 里；哪条假设不成立就停下来说明。'] : []),
+    `交付时写 \`${proof.file}\`；proof 的格式和一条能重跑的命令在 .crew/gate-context.json 里。平台会在干净副本里原样执行；跑绿算可重跑，跑红不算。辅助脚本必须随交付走（例如 tools/），不要用 .lodge/、临时目录或工作区外的文件——干净副本里没有它们。`,
     preserve
       ? '这一步要保持原有行为：证明在改动前后都应该通过，不能为了让它变红而改坏旧行为。'
       : '这一步要改变行为：证明必须在改动前的版本上失败、在交付上通过；在旧版本上也绿的检查证明不了这次改动。',
     '写不出可执行证明就如实说明，不要伪造。',
-    // 检查由执行官写，但不由执行官说了算：平台在起点和交付上各跑一次，绑不住的检查不算数。
-    ...(clauses.some(outcome => outcome.acceptance?.kind === 'evidence')
-      ? ['每条 evidence 要求交一条能被平台重跑的命令：在改动前的版本上会失败、在交付上通过；把实现退回后仍然绿的也不算。写不出这样的检查就如实说明卡在哪。']
-      : []),
     // 实现和测试一起犯错时测试会跟着绿：期望值只能来自目标原话，不能从自己的实现倒推。
     '先把目标或契约的每句话翻成具体的「输入 → 期望输出」，再把它们写成测试；测试写目标，不写实现。目标说“去掉/删除 X”，就是结果里不出现 X，也不要拿别的字符顶替；验收会按这句话亲手跑。',
     // note 不只是“上轮做错了”：平台重派时的补充（比如上一回合被写边界停下、改了哪些文件）

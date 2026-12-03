@@ -1,7 +1,8 @@
+import { join } from 'node:path'
 import * as log from '../../log.js'
 import { fail, ok } from '../../result.js'
 import { OPEN_ROUND_STATUSES, ROOM_STATE } from '../../../../shared/states.js'
-import { roomDeletableNow } from '../../../../shared/room-status.js'
+import { roomArchivableNow } from '../../../../shared/room-status.js'
 import { PROMISE_STATUS } from '../../../../shared/promise.js'
 import { disarmPromise } from '../../promise/queue.js'
 import {
@@ -21,8 +22,58 @@ export const createAdminActions = deps => {
   const {
     live, emit, roomFiles, files, memberAdd, memberRemove, stopRound, engine,
     readRoom, updateRoom, deleteRoom, store, readMessages, readWorkRounds, attachments,
-    projectsOfRoom, forgetAcceptanceSuite, forgetRoomMemory,
+    workspace, projectsOfRoom, forgetAcceptanceSuite, forgetRoomMemory,
   } = deps
+
+  // 删房和建房共用同一个 provider 的生命周期：成员副本、集成目录、分支和生成的源目录一起收。
+  const cleanupWorkspace = room => {
+    if (workspace === null || workspace === undefined || typeof workspace.provider !== 'function') return
+    let provider
+    try {
+      provider = workspace.provider(room)
+    } catch (error) {
+      log.warn(`room workspace cleanup skipped: ${room.id} ${error?.message ?? error}`)
+      return
+    }
+    if (provider === null || provider === undefined || typeof provider !== 'object') return
+    const short = String(room.id).replace(/^room-/, '')
+    const rootName = provider.id === 'direct' ? `direct-${short}` : short
+    const kind = provider.id === 'git' ? 'worktree' : 'copy'
+    const members = Object.fromEntries(
+      Object.entries(room.worktrees ?? {}).map(([memberId, path]) => [memberId, { path, kind }]),
+    )
+    // 多执行官的交付目录是集成 worktree；它的分支不在 room.branches 里，单独交给 provider。
+    const integration = provider.id === 'git' &&
+      typeof room.branch === 'string' && room.branch.endsWith('/integration') &&
+      typeof room.repoPath === 'string' && room.repoPath !== ''
+      ? { path: room.repoPath, branch: room.branch, kind: 'worktree' }
+      : null
+    try {
+      if (typeof provider.cleanupRoom === 'function') {
+        provider.cleanupRoom({
+          source: room.sourceRepo,
+          workspaces: {
+            sourceRepo: room.sourceRepo,
+            root: typeof provider.scratchRoot === 'function' ? join(provider.scratchRoot(), rootName) : '',
+            members,
+            branches: room.branches ?? {},
+            integration,
+          },
+        })
+      } else {
+        for (const member of room.members ?? []) {
+          provider.removeMember?.({ room, member })
+        }
+      }
+    } catch (error) {
+      log.warn(`room workspace cleanup failed: ${room.id} ${error?.message ?? error}`)
+    }
+    if (room.workspace?.sourceGenerated === true && typeof workspace.remove === 'function') {
+      try { workspace.remove(room.sourceRepo) } catch (error) {
+        log.warn(`room generated source cleanup failed: ${room.id} ${error?.message ?? error}`)
+      }
+    }
+  }
 
   const patchPolicy = async (room, policy, members = room.members ?? []) => {
     const failures = []
@@ -112,10 +163,7 @@ export const createAdminActions = deps => {
         current.name = name
         return { events: [{ type: 'room.renamed', payload: { name } }] }
       })
-      if (updated === null) {
-        if (patched.length > 0) await patchPolicy(room, previous, patched)
-        return fail('not_found', '没有这个房间')
-      }
+      if (updated === null) return fail('not_found', '没有这个房间')
       emit('room', updated)
       return ok({ room: updated })
     },
@@ -173,14 +221,20 @@ export const createAdminActions = deps => {
         emit('room', restored)
         return ok({ room: readRoom(room.id) ?? restored })
       }
-      const wasLive = room.live === true && live.isAttached?.(room.id) === true
-      const openRound = OPEN_ROUND_STATUSES.has(room.workRound?.status)
-      const hadRound = typeof room.activeRoundId === 'string' && room.activeRoundId !== ''
-      if (openRound) {
+      // 归档不是停止的快捷方式：房间还在跑就先停下，再归档。
+      if (!roomArchivableNow(room)) return fail('conflict', '房间正在跑；先停下再归档')
+      // 非 active 的房间里如果还挂着一轮，归档前要把它正式停掉，不能留下 active 的 workRound。
+      let stoppedRound = false
+      if (OPEN_ROUND_STATUSES.has(room.workRound?.status)) {
+        if (typeof stopRound !== 'function') return fail('conflict', '房间现在停不下来；稍后再归档')
         const stopped = await stopRound({ store: deps.store, live, emit, room, reason: '房间已归档' })
         if (stopped.ok !== true) return stopped
+        stoppedRound = true
         room = readRoom(room.id) ?? room
-      } else if (wasLive) {
+      }
+      const wasLive = room.live === true && live.isAttached?.(room.id) === true
+      const hadRound = typeof room.activeRoundId === 'string' && room.activeRoundId !== ''
+      if (wasLive) {
         await live.cancel?.({ roomId: room.id })
         live.detach?.(room.id)
       }
@@ -201,24 +255,21 @@ export const createAdminActions = deps => {
             updatedAt: archivedAt,
           }
         }
-        if (openRound || hadRound || current.state === ROOM_STATE.active) {
+        if (hadRound || current.state === ROOM_STATE.active) {
           current.state = ROOM_STATE.stopped
           current.idle = false
         }
-        return { events: [{ type: 'room.archived', payload: { stopped: openRound || hadRound } }] }
+        return { events: [{ type: 'room.archived', payload: { stopped: stoppedRound || hadRound } }] }
       })
-      if (updated === null) {
-        if (patched.length > 0) await patchPolicy(room, previous, patched)
-        return fail('not_found', '没有这个房间')
-      }
+      if (updated === null) return fail('not_found', '没有这个房间')
       disarmPromise({ store: deps.store ?? {}, roomId: room.id, promise: promiseBefore })
       emit('room', updated)
       return ok({ room: updated })
     },
 
     delete: async ({ room }) => {
-      // 只有正在跑的房要先停下再删；聊完了、交付了、停住了都能直接删，归档不是删除的前提。
-      if (!roomDeletableNow(room)) return fail('conflict', '房间正在跑；先停下再删除')
+      // 删除只接已归档的房间；归档之前先停下，顺序不能倒。
+      if (!room.archivedAt) return fail('conflict', '房间还没有归档；先归档再删除')
       disarmPromise({ store: deps.store ?? {}, roomId: room.id, promise: room.promise })
       if (room.live === true && live.isAttached?.(room.id) === true) live.detach?.(room.id)
       // 删房时把成员身体和隐藏 Bot 一起退役；工作区和用户文件留着。
@@ -255,6 +306,7 @@ export const createAdminActions = deps => {
       const projectIds = typeof projectsOfRoom === 'function' ? projectsOfRoom(room.id) : []
       const removed = typeof deleteRoom === 'function' ? deleteRoom(room.id) : false
       if (removed !== true) return fail('not_found', '没有这个房间')
+      cleanupWorkspace(room)
       for (const projectId of projectIds) {
         try { forgetAcceptanceSuite?.(projectId) } catch (error) {
           log.warn(`room acceptance suite remove failed: ${room.id} ${projectId} ${error?.message ?? error}`)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { taskPackageOf } from './task-package.js'
+import { contractLimitsOf, taskPackageOf } from './task-package.js'
 
 const room = {
   id: 'room-1',
@@ -98,6 +98,19 @@ test('the base task package carries goal, inputs, acceptance and evidence from t
   assert.equal(pkg.evidence.proof.file, 'lodge-proof/2.json')
   assert.match(pkg.evidence.proof.note, /只能读交付仓库里的文件/)
   assert.equal(JSON.stringify(room), before, 'task package 不能改房间')
+})
+
+test('contract limits are one predicate for prompt and gate-context', () => {
+  assert.deepEqual(contractLimitsOf({
+    boundaries: ['只改导出'],
+    nonGoals: [],
+    assumptions: ['浏览器支持下载'],
+  }), {
+    boundaries: ['只改导出'],
+    assumptions: ['浏览器支持下载'],
+  })
+  assert.equal(contractLimitsOf(null), null)
+  assert.equal(contractLimitsOf({ boundaries: [], nonGoals: [], assumptions: [] }), null)
 })
 
 test('a package without a contract still carries stage, inputs and proof', () => {

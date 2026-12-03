@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chatModeOf, chatStartedOf, chatStatusOf, idleDelivered, roomBusy, roomDeletableNow, roomStatusOf, roundOpen, roundStatusOf, stageStatusOf, stagesCompletedOf } from './room-status.js'
+import { chatModeOf, chatStartedOf, chatStatusOf, idleDelivered, roomArchivableNow, roomBusy, roomStatusOf, roundOpen, roundStatusOf, stageStatusOf, stagesCompletedOf } from './room-status.js'
 
 test('room lifecycle never reports a delivered round as a room state', () => {
   assert.equal(roomStatusOf({ state: 'idle' }), 'idle')
@@ -123,14 +123,12 @@ test('all stages passed is one fact shared by the room shell, studio transcript 
   assert.equal(stagesCompletedOf({}), false)
 })
 
-test('only a room that is actually running refuses direct deletion', () => {
-  // 聊天室：聊完了就能删，轮次还开着不算在跑。
-  assert.equal(roomDeletableNow({ roomType: 'chat', state: 'active', activeRoundId: 'r1', chat: { phase: 'concluded', running: false } }), true)
-  assert.equal(roomDeletableNow({ roomType: 'chat', state: 'active', chat: { phase: 'discussing', running: true } }), false)
-  // 工作室：这一轮开着就不能删；交付完或停住就能删。
-  assert.equal(roomDeletableNow({ roomType: 'studio', state: 'active', workRound: { status: 'active' } }), false)
-  assert.equal(roomDeletableNow({ roomType: 'studio', state: 'complete', workRound: { status: 'completed' } }), true)
-  assert.equal(roomDeletableNow({ roomType: 'studio', state: 'stopped', workRound: { status: 'stopped' } }), true)
-  // 归档过的房随时能删。
-  assert.equal(roomDeletableNow({ archivedAt: 1, roomType: 'studio', workRound: { status: 'active' } }), true)
+test('a paused room can be archived; a running one cannot', () => {
+  assert.equal(roomArchivableNow({ roomType: 'studio', state: 'active', workRound: { status: 'active' } }), false)
+  assert.equal(roomArchivableNow({ roomType: 'studio', state: 'paused', workRound: { status: 'active' } }), true)
+  assert.equal(roomArchivableNow({ roomType: 'studio', state: 'stopped', workRound: { status: 'active' } }), true)
+  assert.equal(roomArchivableNow({ roomType: 'chat', state: 'active', chat: { running: true } }), false)
+  assert.equal(roomArchivableNow({ roomType: 'chat', state: 'active', chat: { selecting: true } }), false)
+  assert.equal(roomArchivableNow({ roomType: 'chat', state: 'active', chat: { phase: 'summarizing' } }), false)
+  assert.equal(roomArchivableNow({ roomType: 'chat', state: 'paused', chat: { running: false } }), true)
 })

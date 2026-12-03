@@ -167,6 +167,11 @@ export const cleanupRoom = ({ workspaces }) => {
     if (item?.path === workspaces.sourceRepo || !isWithin(copyRoot(), item?.path ?? '')) continue
     rmSync(item.path, { recursive: true, force: true })
   }
+  // 删房时 root 指向平台建的 direct-<short>；建房失败时 root 是用户源目录，不能删。
+  if (typeof workspaces.root === 'string' && workspaces.root !== '' &&
+    workspaces.root !== workspaces.sourceRepo && isWithin(copyRoot(), workspaces.root)) {
+    rmSync(workspaces.root, { recursive: true, force: true })
+  }
 }
 
 export const persistRoom = () => true

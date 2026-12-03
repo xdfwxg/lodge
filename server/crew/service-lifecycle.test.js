@@ -268,7 +268,7 @@ test('a studio with an open round cannot be deleted', async () => {
 })
 
 test('deleting a finished room removes it and emits room.deleted', async () => {
-  const ctx = setup(roomRecord({ state: 'idle' }))
+  const ctx = setup(roomRecord({ state: 'idle', archivedAt: 1 }))
   const result = await ctx.service.roomRequest('r1', 'delete', post({}))
   assert.equal(result.ok, true)
   assert.equal(result.body.id, 'r1')

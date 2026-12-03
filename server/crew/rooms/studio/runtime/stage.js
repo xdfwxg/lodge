@@ -189,7 +189,15 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     // 上下文必须在交接写完之后、真正送出之前落盘：claim id 就是这一拍交接的 id。
     const writeContext = (worker, assignment) => {
       const memberPath = room.worktrees?.[worker]
-      if (typeof memberPath !== 'string' || memberPath === '') return
+      if (typeof memberPath !== 'string' || memberPath === '') {
+        store.appendEvent(roomId, 'dispatch.context_unwritten', {
+          stage: index,
+          memberId: worker,
+          assignmentId: assignment.id,
+          reason: 'no_workspace',
+        })
+        throw new Error(`gate context could not be written for ${worker}: no workspace`)
+      }
       const claim = {
         files: allowedFilesFor({ room, stage, memberId: worker, root: memberPath }) ?? [],
         dispatchId: assignment.id,

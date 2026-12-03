@@ -53,14 +53,18 @@ test('the executor sees the same contract the verifier judges against', () => {
       constraints: [],
       members: [],
       repoPath: '/tmp/room',
+      worktrees: { worker: '/tmp/worktree' },
     },
     messages: [],
+    memberId: 'worker',
     stage: { title: '实现', clauseIds: ['export'] },
     index: 0,
     workspace: {},
   })
   assert.match(prompt, /\[export\] 导出按钮能用/)
-  assert.match(prompt, /边界：不改接口/)
-  assert.match(prompt, /不做：不加批量导出/)
-  assert.match(prompt, /前提假设：浏览器支持下载/)
+  assert.match(prompt, /\.crew\/gate-context\.json/)
+  // 完整契约留在先读文件里，prompt 只保留要求摘要和指针。
+  assert.doesNotMatch(prompt, /边界：不改接口/)
+  assert.doesNotMatch(prompt, /不做：不加批量导出/)
+  assert.doesNotMatch(prompt, /前提假设：浏览器支持下载/)
 })

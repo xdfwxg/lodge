@@ -398,6 +398,20 @@ test('a non-git directory is edited in place without a worker copy', async () =>
   }
 })
 
+test('a studio without a chosen folder starts on a plain copy', async () => {
+  const { store } = completedRoom(temp('lodge-plain-default-data-'))
+  const result = await run(store, {
+    goal: '整理图片',
+    roomType: 'studio',
+    verify: 'manual',
+  })
+  assert.equal(result.ok, true, result.error)
+  const room = result.body.room
+  assert.equal(room.workspace.provider, 'plain')
+  assert.equal(room.workspace.sourceGenerated, true)
+  assert.ok(Object.values(room.worktrees).every(path => typeof path === 'string' && path !== ''))
+})
+
 test('an unknown workspace provider fails before creating anything', async () => {
   const { store } = completedRoom(temp('lodge-resume-data-'))
   const result = await run(store, {
