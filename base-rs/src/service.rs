@@ -134,8 +134,6 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     if !started {
         return Err(StartError::Conflict("这一轮还在跑；先等它结束".to_string()));
     }
-    // 这一回合能去哪些网站：租约写好了就记下；没有就是空清单，模型主机之外一个也不放行。
-    app.turns.record_sites(&turn_id, crate::model::lease_sites(&settings));
     // 墙上截止时刻：审批端点的等待不能超过它，回合结束时未答复的卡按拒绝收口。
     let started_at_ms = crate::store::now().max(0) as u64;
     let budget = crate::model::budget_of(&settings);
@@ -331,6 +329,36 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     // 引擎自己有审批通道的（pi 的扩展、ACP 的权限请求），MCP 工具已经会先问；
     // 没有通道的，由基座网关在转发前问同一个端点——一视同仁，但不重复问两遍。
     let kind = driver_kind_of(&bot);
+    // 引擎控制面是启动条件，不是用户网站：不允许出网、或只允许模型出口时，
+    // 不能悄悄起一个只会撞墙的进程。换引擎或放开网络，由产品决定。
+    let model_only = matches!(&network, Network::Proxy { port } if app.egress_model.as_ref().is_some_and(|proxy| proxy.port == *port));
+    if (matches!(&network, Network::None) || model_only) && !control_hosts_of(kind).is_empty() {
+        let hosts = control_hosts_of(kind);
+        let why = if matches!(&network, Network::None) {
+            "这一轮不允许出网"
+        } else {
+            "这一轮只允许连模型"
+        };
+        settle(
+            &app.turns,
+            &app.store,
+            &app.events,
+            &thread_id,
+            &bot_id,
+            &turn_id,
+            TurnOutcome::Failed,
+            &format!(
+                "这个引擎要连控制面（{}）；{why}。换一台引擎，或放开这一轮的网络。",
+                hosts.join("、")
+            ),
+            &TurnUsage::default(),
+        );
+        return Ok(Started {
+            thread_id,
+            message_id: Uuid::new_v4().to_string(),
+            send_id: request.send_id,
+        });
+    }
     // 会话指纹用实际会跑的模型：没选模型时是画像的默认值，不是空串。
     let effective_model = if model.trim().is_empty() {
         let profile_id = match kind {
@@ -384,9 +412,18 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             .and_then(crate::drivers::profile_binary),
         _ => crate::discovery::pi_binary(),
     };
-    let sites = crate::model::lease_sites(&settings);
+    // 引擎自己的控制面（Codex 的 chatgpt.com / ab.chatgpt.com）是它能启动的条件，
+    // 不是用户声明的网站；只在有出口代理时并入，network=none 时仍然整轮不出网。
+    // 实际落下去的清单记进回合边界，复现包据此对账“声明 vs 实际”。
+    let sites = with_control_hosts(crate::model::lease_sites(&settings), kind, &network);
+    app.turns.record_sites(&turn_id, sites.clone());
     let allow_work_write = work_copy_writable(&settings);
-    let network_label = network.label().to_string();
+    // proxy 既有“只连模型”也有“按网站清单”，指纹不能把两种权限当成同一种。
+    let network_label = format!(
+        "{}:{}",
+        lease_network(&settings).unwrap_or("default"),
+        network.label()
+    );
     // 落在进程里的驱动先立边界：立不起来就让这一回合诚实失败，不裸跑。
     let sandbox = if matches!(kind, DriverKind::Pi | DriverKind::ExecJson(_) | DriverKind::Acp(_)) {
         match TurnSandbox::plan(TurnInputs {
@@ -606,6 +643,30 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     })
 }
 
+fn control_hosts_of(kind: DriverKind) -> &'static [&'static str] {
+    match kind {
+        DriverKind::ExecJson(id) | DriverKind::Acp(id) => crate::drivers::profiles::find(id)
+            .map(|profile| profile.capabilities.control_hosts)
+            .unwrap_or(&[]),
+        _ => &[],
+    }
+}
+
+/// 引擎声明的控制面主机（Codex 要连 chatgpt.com / ab.chatgpt.com）是它能启动的条件，
+/// 不是用户声明的网站。只在有出口代理时并入；network=none 时仍然整轮不出网。
+fn with_control_hosts(mut sites: Vec<String>, kind: DriverKind, network: &Network) -> Vec<String> {
+    if matches!(network, Network::None) {
+        return sites;
+    }
+    for host in control_hosts_of(kind) {
+        let host = host.trim().to_ascii_lowercase();
+        if !host.is_empty() && !sites.iter().any(|site| site.eq_ignore_ascii_case(&host)) {
+            sites.push(host);
+        }
+    }
+    sites
+}
+
 /// MCP 给的 URL 如果落在本机回环，返回端口；只认 127.0.0.1 / localhost / ::1。
 fn loopback_port(url: &str) -> Option<u16> {
     let rest = url.split_once("://")?.1;
@@ -643,7 +704,8 @@ fn network_for(
 
 #[cfg(test)]
 mod tests {
-    use super::network_for;
+    use super::{network_for, with_control_hosts};
+    use crate::drivers::DriverKind;
     use crate::sandbox::Network;
 
     #[test]
@@ -680,5 +742,25 @@ mod tests {
         assert!(network_for("", None, Some(2), true).is_err());
         // 沙箱明确关掉时才允许 Open，这是开发退路。
         assert!(matches!(network_for("", None, Some(2), false), Ok(Network::Open)));
+    }
+
+    #[test]
+    fn an_engine_control_plane_joins_the_site_list_only_when_the_network_is_on() {
+        let proxy = Network::Proxy { port: 1 };
+        let codex = with_control_hosts(Vec::new(), DriverKind::ExecJson("codex"), &proxy);
+        assert!(codex.contains(&"chatgpt.com".to_string()));
+        assert!(codex.contains(&"ab.chatgpt.com".to_string()));
+        // 同一个主机不因为重复声明出现两次。
+        let once = with_control_hosts(codex.clone(), DriverKind::ExecJson("codex"), &proxy);
+        assert_eq!(once, codex);
+        // network=none 是整轮不出网，控制面也不能例外。
+        let none = with_control_hosts(
+            vec!["example.com".into()],
+            DriverKind::ExecJson("codex"),
+            &Network::None,
+        );
+        assert_eq!(none, vec!["example.com".to_string()]);
+        // 不声明控制面的引擎不改清单。
+        assert!(with_control_hosts(Vec::new(), DriverKind::Pi, &proxy).is_empty());
     }
 }
