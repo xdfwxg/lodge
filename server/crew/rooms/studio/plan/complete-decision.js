@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { persistenceKind } from '../../../service-policy.js'
+import { currentVerdictOf } from '../../../../../shared/attempt.js'
 import { ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
 import { isClosedAssignment } from '../../../assignments.js'
 
@@ -10,6 +11,42 @@ const openOf = assignments => (assignments ?? []).filter(assignment => !isClosed
 const stagePassed = (room, assignment) => room.stages?.[assignment.stageIndex]?.state === STAGE_STATE.passed
 
 const message = (text, meta = null) => ({ kind: 'system', text, ...(meta === null ? {} : { meta }) })
+
+// 交付前置条件：每条合同要求都要落到某个阶段，并且那个阶段有通过的判定。
+// 缺口只描述事实；完成入口说人话，完成后守卫说诊断话。
+const deliveryClauseGaps = (room, messages = []) => {
+  const stages = Array.isArray(room?.stages) ? room.stages : []
+  const outcomes = Array.isArray(room?.plan?.contract?.outcomes) ? room.plan.contract.outcomes : []
+  // 每个阶段只算一次：重做线之后、绑定最新结果的那条判定。
+  const passed = new Map()
+  const stagePassed = index => {
+    if (!passed.has(index)) passed.set(index, currentVerdictOf(messages, index).passed === true)
+    return passed.get(index)
+  }
+  const out = []
+  for (const outcome of outcomes) {
+    const statement = typeof outcome.statement === 'string' && outcome.statement.trim() !== ''
+      ? outcome.statement.trim()
+      : String(outcome.id ?? '')
+    const owners = stages
+      .map((stage, index) => (Array.isArray(stage?.clauseIds) && stage.clauseIds.includes(outcome.id) ? index : null))
+      .filter(index => index !== null)
+    if (owners.length === 0) {
+      out.push({ clauseId: outcome.id, statement, reason: 'unassigned' })
+      continue
+    }
+    if (!owners.some(stagePassed)) {
+      out.push({ clauseId: outcome.id, statement, reason: 'unverified' })
+    }
+  }
+  return out
+}
+
+// 完成后守卫的诊断文案：说清是哪条、缺什么。
+export const deliveryClauseViolations = (room, messages = []) => deliveryClauseGaps(room, messages)
+  .map(gap => (gap.reason === 'unassigned'
+    ? `交付时契约要求 ${gap.clauseId} 没有落到任何阶段`
+    : `交付时契约要求 ${gap.clauseId} 没有通过的判定`))
 
 const conclusionOf = room => ({
   kind: 'conclusion',
@@ -69,6 +106,20 @@ export const decideComplete = ({
       conclusion,
       events: alreadyConcluded ? [] : [{ type: 'room.conclusion', payload: { stages: room.stages.length } }],
       messages: [message('示例房间 · 不写结论文件，也不生成版本记录')],
+    }
+  }
+
+  // 合同要求缺判定时停在原地：不关交接、不写结论、不收口；说清差哪条，用界面上的词。
+  const clauseGaps = deliveryClauseGaps(room, messages)
+  if (clauseGaps.length > 0) {
+    return {
+      action: 'blocked',
+      closeAssignments: [],
+      messages: clauseGaps.slice(0, 3).map(gap => message(
+        `这一轮还不能交付：合同要求「${gap.statement}」${
+          gap.reason === 'unassigned' ? '还没有安排到任何一步' : '还没有通过检查'
+        }。`,
+      )),
     }
   }
 
@@ -138,7 +189,8 @@ export const decideFinish = ({
       patch: { completedAt: decision.completedAt, completedCommit, completion },
       eventType: 'round.completed',
       eventPayload: { stages: decision.round.stages?.length ?? 0 },
-      idempotencyKey: `round-complete:${decision.round.id}`,
+      // 重开后的再次收口是新的一次交付，不是上一次的重放：幂等键按会话 epoch 区分。
+      idempotencyKey: `round-complete:${decision.round.id}:e${Number(decision.round.sessionEpoch ?? 0)}`,
     },
   }
 }

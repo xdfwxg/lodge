@@ -1,5 +1,6 @@
 import { isExecutor } from '../../../room-members.js'
 import { evidenceView } from '../../../evidence.js'
+import { deliveryClauseViolations } from '../plan/complete-decision.js'
 // 工作室的状态守卫：状态是事实的投影，写入前对照事实和结构。
 // 默认 strict（写坏就拒绝）；排查时 LODGE_STATE_GUARD=shadow 只记诊断、不拦。
 
@@ -41,22 +42,7 @@ export const invariantViolations = (room, messages = []) => {
   // 交付时每条契约要求都要有通过的判定；缺一条就是交付链断了。
   if (String(status) === ROUND_STATUS.completed) {
     if (open.length > 0) out.push(`轮次已经完成，但还有 ${open.length} 个 open 义务`)
-    const outcomes = Array.isArray(room?.plan?.contract?.outcomes) ? room.plan.contract.outcomes : []
-    const passedStages = new Set((Array.isArray(messages) ? messages : [])
-      .filter(message => message?.kind === 'verdict' && message.meta?.pass === true)
-      .map(message => message.meta?.stage ?? 0))
-    for (const outcome of outcomes) {
-      const owners = stages
-        .map((stage, index) => (Array.isArray(stage?.clauseIds) && stage.clauseIds.includes(outcome.id) ? index : null))
-        .filter(index => index !== null)
-      if (owners.length === 0) {
-        out.push(`交付时契约要求 ${outcome.id} 没有落到任何阶段`)
-        continue
-      }
-      if (!owners.some(index => passedStages.has(index))) {
-        out.push(`交付时契约要求 ${outcome.id} 没有通过的判定`)
-      }
-    }
+    out.push(...deliveryClauseViolations(room, messages))
   }
   const planStages = Array.isArray(room?.plan?.stages) ? room.plan.stages : []
   if (planStages.length > 0) {

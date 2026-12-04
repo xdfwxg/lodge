@@ -86,6 +86,41 @@ test('projections can be deleted and rebuilt from the fact log alone', () => wit
   assert.deepEqual(store.db.prepare('SELECT id, status FROM ncr WHERE room_id = ?').all('room-1'), beforeRows.ncr)
 }))
 
+test('completion facts rebuild the delivered round from the log alone', () => withStore(store => {
+  const obligation = {
+    id: 'obl-execute-1', kind: 'execute', semanticKey: 'execute:1:实现', stage: 1, ownerMemberId: 'worker',
+    attempt: 1, parentObligationId: null, state: 'open', contractRevision: 1, planRevision: 1,
+  }
+  const snapshot = {
+    contractRevision: 1,
+    contractHash: 'sha256:v1',
+    clauses: [{ id: 'c1', passed: true, stages: [1] }],
+    stages: [],
+  }
+  store.appendFacts({
+    roomId: 'room-1', roundId: 'round-1', actor: 'platform',
+    facts: [
+      { type: 'obligation.created', payload: { obligation } },
+      { type: 'obligation.completed', payload: { obligationId: obligation.id, state: 'completed' } },
+      { type: 'delivery.snapshot', payload: snapshot },
+    ],
+  })
+  const before = store.readWorkRound('round-1')
+  assert.equal(before.obligations[0].state, 'completed')
+  assert.deepEqual(before.deliverySnapshot, snapshot)
+
+  // 投影弄坏，日志不动：义务收口和交付快照必须能长回来。
+  store.db.prepare("UPDATE work_round SET payload = json_remove(payload, '$.obligations', '$.deliverySnapshot') WHERE id = 'round-1'").run()
+  store.db.prepare('DELETE FROM work_obligation WHERE room_id = ?').run('room-1')
+  const rebuilt = rebuildRoundProjections({ db: store.db, roomId: 'room-1', roundId: 'round-1' })
+  assert.equal(rebuilt.facts, 3)
+
+  const after = store.readWorkRound('round-1')
+  assert.deepEqual(after.obligations, before.obligations)
+  assert.deepEqual(after.deliverySnapshot, before.deliverySnapshot)
+  assert.equal(store.db.prepare('SELECT state FROM work_obligation WHERE id = ?').get(obligation.id).state, 'completed')
+}))
+
 test('rebuilding twice is the same projection', () => withStore(store => {
   store.appendFacts({
     roomId: 'room-1', roundId: 'round-1',

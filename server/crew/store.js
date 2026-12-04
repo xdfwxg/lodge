@@ -331,6 +331,9 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
   }
 
   const timeline = createTimelineStore({ db, emit, readRoom, roundIdForRead, insertEvent, mirrorEvent })
+  const roundProjector = createRoundProjector({ db })
+  // 事实与效果同事务；投影只做 SQL，读事实写只读模型。轮次收口也在它的事务里复用同一份写入。
+  const factsStore = createFactsStore({ db, enqueueWork: work.enqueueWork })
   const roundLifecycle = createRoundLifecycleStore({
     db,
     readRoom,
@@ -338,6 +341,8 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     readWorkRound: rounds.readWorkRound,
     insertEvent,
     mirrorEvent,
+    projectFacts: roundProjector,
+    writeFacts: factsStore.writeFacts,
     persistMessage: (message, options = {}) => {
       const room = readRoom(message.roomId)
       return timeline.persistMessage(
@@ -349,10 +354,6 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     emitMessage: (message, seq) => emit('msg', message, seq),
   })
   const assignments = createAssignmentStore({ db, readRoom, roundIdForRead })
-
-  // 事实与效果同事务；投影只做 SQL，读事实写只读模型。
-  const factsStore = createFactsStore({ db, enqueueWork: work.enqueueWork })
-  const roundProjector = createRoundProjector({ db })
   const appendFacts = options => factsStore.appendFacts({ ...options, project: options?.project ?? roundProjector })
 
   // 状态守卫：影子模式只记诊断；strict 模式直接拒绝写坏的状态。

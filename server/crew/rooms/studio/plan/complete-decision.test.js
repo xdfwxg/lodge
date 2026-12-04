@@ -116,5 +116,121 @@ test('the finish decision turns a persist result into events, messages and a com
   assert.equal(passed.messages.length, 0)
   assert.equal(passed.completion.completedCommit, 'abc')
   assert.deepEqual(passed.completion.decisions, ['走 A'])
-  assert.equal(passed.finish.idempotencyKey, 'round-complete:round-1')
+  assert.equal(passed.finish.idempotencyKey, 'round-complete:round-1:e0')
+})
+
+test('a reopened round completes on a new idempotency key, not the old delivery replay', () => {
+  const decision = decideComplete({
+    room: room({
+      workRound: { ...room().workRound, sessionEpoch: 2, status: 'active' },
+    }),
+    assignments: [],
+    messages: [],
+    capabilities: capabilities(),
+    roomRoot: '/work',
+    completedAt: 999,
+  })
+  const finish = decideFinish({ decision, capabilities: capabilities(), committed: true })
+  assert.equal(finish.finish.idempotencyKey, 'round-complete:round-1:e2')
+})
+
+test('a contract clause without a passing verdict blocks completion and names the gap in plain words', () => {
+  const decision = decideComplete({
+    room: room({
+      stages: [{ title: '实现', kind: 'deliverable', state: 'passed', clauseIds: ['c1'] }],
+      plan: { contract: { revision: 1, outcomes: [{ id: 'c1', statement: '导出按钮可用' }] } },
+    }),
+    assignments: [assignment({ id: 'summary', reason: 'summary' })],
+    messages: [],
+    capabilities: capabilities(),
+    roomRoot: '/work',
+  })
+  assert.equal(decision.action, 'blocked')
+  assert.deepEqual(decision.closeAssignments, [], '没交付就不收口交接')
+  assert.match(decision.messages[0].text, /这一轮还不能交付：合同要求「导出按钮可用」还没有通过检查/)
+  assert.doesNotMatch(decision.messages[0].text, /契约|判定|c1/)
+})
+
+test('a contract requirement that no stage owns blocks completion and says so', () => {
+  const decision = decideComplete({
+    room: room({
+      stages: [{ title: '实现', kind: 'deliverable', state: 'passed', clauseIds: [] }],
+      plan: { contract: { revision: 1, outcomes: [{ id: 'c1', statement: '导出按钮可用' }] } },
+    }),
+    assignments: [],
+    messages: [],
+    capabilities: capabilities(),
+    roomRoot: '/work',
+  })
+  assert.equal(decision.action, 'blocked')
+  assert.match(decision.messages[0].text, /合同要求「导出按钮可用」还没有安排到任何一步/)
+})
+
+test('a pass from before the last rework does not unlock completion', () => {
+  const decision = decideComplete({
+    room: room({
+      stages: [{ title: '实现', kind: 'deliverable', state: 'passed', clauseIds: ['c1'] }],
+      plan: { contract: { revision: 1, outcomes: [{ id: 'c1', statement: '导出按钮可用' }] } },
+    }),
+    assignments: [],
+    messages: [
+      { kind: 'verdict', seq: 1, meta: { stage: 0, pass: true } },
+      { kind: 'rework', seq: 2, meta: { stage: 0 } },
+    ],
+    capabilities: capabilities(),
+    roomRoot: '/work',
+  })
+  assert.equal(decision.action, 'blocked')
+  assert.match(decision.messages[0].text, /还没有通过检查/)
+})
+
+test('a pass bound to an older result does not unlock completion', () => {
+  const decision = decideComplete({
+    room: room({
+      stages: [{ title: '实现', kind: 'deliverable', state: 'passed', clauseIds: ['c1'] }],
+      plan: { contract: { revision: 1, outcomes: [{ id: 'c1', statement: '导出按钮可用' }] } },
+    }),
+    assignments: [],
+    messages: [
+      { id: 'e1', kind: 'evidence', seq: 1, meta: { stage: 0, kind: 'result' } },
+      { id: 'e2', kind: 'evidence', seq: 2, meta: { stage: 0, kind: 'result' } },
+      { id: 'v1', kind: 'verdict', seq: 3, meta: { stage: 0, pass: true, evidenceId: 'e1' } },
+    ],
+    capabilities: capabilities(),
+    roomRoot: '/work',
+  })
+  assert.equal(decision.action, 'blocked')
+  assert.match(decision.messages[0].text, /还没有通过检查/)
+})
+
+test('a human release after a rejection unlocks completion', () => {
+  const decision = decideComplete({
+    room: room({
+      stages: [{ title: '实现', kind: 'deliverable', state: 'passed', clauseIds: ['c1'] }],
+      plan: { contract: { revision: 1, outcomes: [{ id: 'c1', statement: '导出按钮可用' }] } },
+    }),
+    assignments: [],
+    messages: [
+      { id: 'e1', kind: 'evidence', seq: 1, meta: { stage: 0, kind: 'result' } },
+      { id: 'v1', kind: 'verdict', seq: 2, meta: { stage: 0, pass: false, evidenceId: 'e1' } },
+      { kind: 'system', seq: 3, meta: { kind: 'human_release', stage: 0 } },
+    ],
+    capabilities: capabilities(),
+    roomRoot: '/work',
+  })
+  assert.equal(decision.action, 'finish')
+})
+
+test('a passing verdict for the owning stage unlocks completion', () => {
+  const decision = decideComplete({
+    room: room({
+      stages: [{ title: '实现', kind: 'deliverable', state: 'passed', clauseIds: ['c1'] }],
+      plan: { contract: { revision: 1, outcomes: [{ id: 'c1', statement: '导出按钮可用' }] } },
+    }),
+    assignments: [],
+    messages: [{ kind: 'verdict', meta: { stage: 0, pass: true } }],
+    capabilities: capabilities(),
+    roomRoot: '/work',
+  })
+  assert.equal(decision.action, 'finish')
 })

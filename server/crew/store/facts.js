@@ -32,6 +32,45 @@ export const createFactsStore = ({ db, enqueueWork }) => {
     }))
   }
 
+  // 在调用方已开启的事务里写事实并投影：appendFacts 和轮次收口共用这一份插入逻辑。
+  // 事务是调用方的责任，所以硬断言：事务外调用会让事实与投影一成一败，没有回滚兜底。
+  const writeFacts = ({
+    roomId,
+    roundId = null,
+    actor = 'system',
+    facts = [],
+    project = null,
+  } = {}) => {
+    if (db.isTransaction !== true) throw new Error('事实写入必须在调用方的事务里；单独写事实用 appendFacts')
+    if (typeof roomId !== 'string' || roomId === '') throw new Error('事实缺少房间')
+    const list = Array.isArray(facts) ? facts.filter(Boolean) : []
+    const stored = []
+    for (const fact of list) {
+      if (typeof fact.type !== 'string' || fact.type === '') throw new Error('事实缺少类型')
+      const id = fact.id ?? randomUUID()
+      const payload = JSON.stringify(fact.payload ?? {})
+      const idempotencyKey = fact.idempotencyKey ?? null
+      const row = {
+        id,
+        roomId,
+        roundId,
+        actor,
+        type: fact.type,
+        payload,
+        idempotencyKey,
+        v: Number.isInteger(fact.v) ? fact.v : factVersionOf(fact.type),
+        at: Number.isFinite(fact.at) ? fact.at : Date.now(),
+      }
+      const result = db.prepare(
+        'INSERT OR IGNORE INTO room_event (id, room_id, round_id, actor, type, payload, idempotency_key, v, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).run(row.id, row.roomId, row.roundId, row.actor, row.type, row.payload, row.idempotencyKey, row.v, row.at)
+      if (Number(result.changes) > 0) stored.push({ ...row, payload: fact.payload ?? {} })
+    }
+    // 投影在同一事务里，只能做 SQL；它只读事实，不写事实。
+    if (typeof project === 'function' && stored.length > 0) project({ roomId, roundId, facts: stored })
+    return stored
+  }
+
   const appendFacts = ({
     roomId,
     roundId = null,
@@ -40,35 +79,14 @@ export const createFactsStore = ({ db, enqueueWork }) => {
     effects = [],
     project = null,
   } = {}) => {
-    if (typeof roomId !== 'string' || roomId === '') throw new Error('事实缺少房间')
     const list = Array.isArray(facts) ? facts.filter(Boolean) : []
     const jobs = Array.isArray(effects) ? effects.filter(Boolean) : []
+    if (typeof roomId !== 'string' || roomId === '') throw new Error('事实缺少房间')
     if (list.length === 0 && jobs.length === 0) return { facts: [], effects: [] }
 
     db.exec('BEGIN IMMEDIATE')
     try {
-      const stored = []
-      for (const fact of list) {
-        if (typeof fact.type !== 'string' || fact.type === '') throw new Error('事实缺少类型')
-        const id = fact.id ?? randomUUID()
-        const payload = JSON.stringify(fact.payload ?? {})
-        const idempotencyKey = fact.idempotencyKey ?? null
-        const row = {
-          id,
-          roomId,
-          roundId,
-          actor,
-          type: fact.type,
-          payload,
-          idempotencyKey,
-          v: Number.isInteger(fact.v) ? fact.v : factVersionOf(fact.type),
-          at: Number.isFinite(fact.at) ? fact.at : Date.now(),
-        }
-        const result = db.prepare(
-          'INSERT OR IGNORE INTO room_event (id, room_id, round_id, actor, type, payload, idempotency_key, v, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        ).run(row.id, row.roomId, row.roundId, row.actor, row.type, row.payload, row.idempotencyKey, row.v, row.at)
-        if (Number(result.changes) > 0) stored.push({ ...row, payload: fact.payload ?? {} })
-      }
+      const stored = writeFacts({ roomId, roundId, actor, facts: list, project })
       const queued = []
       for (const effect of jobs) {
         const queuedItem = enqueueWork({
@@ -82,8 +100,6 @@ export const createFactsStore = ({ db, enqueueWork }) => {
         })
         if (queuedItem !== null) queued.push(queuedItem)
       }
-      // 投影在同一事务里，只能做 SQL；它只读事实，不写事实。
-      if (typeof project === 'function' && stored.length > 0) project({ roomId, roundId, facts: stored })
       db.exec('COMMIT')
       return { facts: stored, effects: queued }
     } catch (error) {
@@ -96,5 +112,5 @@ export const createFactsStore = ({ db, enqueueWork }) => {
     db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM room_event WHERE room_id = ?').get(roomId)?.seq ?? 0,
   )
 
-  return { appendFacts, readFacts, latestFactSeq }
+  return { appendFacts, writeFacts, readFacts, latestFactSeq }
 }

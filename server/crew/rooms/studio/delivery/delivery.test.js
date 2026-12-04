@@ -219,16 +219,17 @@ test('delivery trace links clauses to stage, evidence, verdict and rework count'
     ],
   })
   const linked = [
+    // 重做线在前：交付追溯只认这条线之后的证据和判定。
+    { id: 'r1', kind: 'rework', seq: 1, meta: { stage: 1 } },
     {
       id: 'e1',
       kind: 'evidence',
-      seq: 1,
+      seq: 2,
       meta: {
         stage: 1, kind: 'result', assignmentId: 'as-1', obligationId: 'obl-1',
         contractRevision: 3, viewHash: 'sha256:view', changedFiles: ['src/a.js'],
       },
     },
-    { id: 'r1', kind: 'rework', seq: 2, meta: { stage: 1 } },
     { id: 'v1', kind: 'verdict', seq: 3, meta: { stage: 1, pass: true, evidenceId: 'e1' } },
   ]
   const trace = traceOfDelivery(withContract, linked)

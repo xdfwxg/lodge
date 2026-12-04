@@ -1,7 +1,7 @@
 import { independenceLabel } from '../../../digest.js'
 import { memberLabelMap } from '../../../members/labels.js'
 import { artifactKindOf } from '../../../../../shared/artifact.js'
-import { reworkFloor } from '../../../../../shared/attempt.js'
+import { currentVerdictOf, reworkFloor } from '../../../../../shared/attempt.js'
 import { deliveryKindOf } from '../../../../../shared/delivery.js'
 import { judgmentOf, verdictPassed } from '../../../../../shared/judgment.js'
 import { evidenceView } from '../../../evidence.js'
@@ -72,16 +72,8 @@ const previewArtifacts = room => {
 export const traceOfDelivery = (room, messages = []) => {
   const contract = room.plan?.contract ?? null
   const stages = (room.stages ?? []).map((stage, index) => {
-    const result = messages
-      .filter(message => message.kind === 'evidence' && (message.meta?.stage ?? 0) === index && message.meta?.kind === 'result')
-      .at(-1) ?? null
-    const verdict = messages
-      .filter(message => (
-        message.kind === 'verdict' &&
-        (message.meta?.stage ?? 0) === index &&
-        (result === null || message.meta?.evidenceId === undefined || message.meta.evidenceId === result.id)
-      ))
-      .at(-1) ?? null
+    // 和完成前置条件读同一份：重做线之后、绑定最新结果的那条判定。
+    const { result, verdict, passed } = currentVerdictOf(messages, index)
     return {
       index,
       title: stage.title,
@@ -93,7 +85,7 @@ export const traceOfDelivery = (room, messages = []) => {
       contractRevision: result?.meta?.contractRevision ?? null,
       viewHash: result?.meta?.viewHash ?? null,
       verdictId: verdict?.id ?? null,
-      passed: verdict === null ? null : verdictPassed(verdict),
+      passed,
       ncrCount: messages.filter(message => (
         message.kind === 'rework' && (message.meta?.stage ?? 0) === index
       )).length,

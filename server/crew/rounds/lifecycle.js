@@ -57,7 +57,8 @@ export const stopRound = ({ store, live, emit, room, reason = '' }) => settle({
   event: 'stop',
   reason,
   eventType: 'round.stopped',
-  idempotencyKey: `round-stop:${room?.workRound?.id ?? room?.id}`,
+  // 接回来再停是新的会话边界；幂等键按 epoch 区分，否则第二次停会被当成重放。
+  idempotencyKey: `round-stop:${room?.workRound?.id ?? room?.id}:e${Number(room?.workRound?.sessionEpoch ?? 0)}`,
 })
 
 // 停下的一轮接回来：只恢复这一轮和目标，不新建、不改目标；阶段与证据原样保留。
@@ -82,7 +83,7 @@ export const rejectRound = ({ store, live, emit, room, reason = '' }) => settle(
   event: 'reject',
   reason,
   eventType: 'round.rejected',
-  idempotencyKey: `round-reject:${room?.workRound?.id ?? room?.id}`,
+  idempotencyKey: `round-reject:${room?.workRound?.id ?? room?.id}:e${Number(room?.workRound?.sessionEpoch ?? 0)}`,
 })
 
 export const failRound = ({ store, live, emit, room, reason = '' }) => settle({
@@ -93,7 +94,7 @@ export const failRound = ({ store, live, emit, room, reason = '' }) => settle({
   event: 'fail',
   reason,
   eventType: 'round.failed',
-  idempotencyKey: `round-fail:${room?.workRound?.id ?? room?.id}`,
+  idempotencyKey: `round-fail:${room?.workRound?.id ?? room?.id}:e${Number(room?.workRound?.sessionEpoch ?? 0)}`,
 })
 
 export const supersedeRound = async ({ store, live, emit, room, body = {}, roomFiles = null }) => {

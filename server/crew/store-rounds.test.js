@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { SCHEMA_VERSION, createStore } from './store.js'
+import { createRoundLifecycleStore } from './store/rounds.js'
 
 const temp = () => {
   const dir = mkdtempSync(join(tmpdir(), 'lodge-store-rounds-'))
@@ -515,5 +517,137 @@ test('round-scoped handoff state is visible on the room view, and does not leak 
   } finally {
     store.db.close()
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('completion facts and the terminal state commit together', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({ id: 'room-1', roomType: 'studio', state: 'active', activeRoundId: 'round-1' })
+    store.writeWorkRound({
+      id: 'round-1',
+      roomId: 'room-1',
+      ordinal: 1,
+      status: 'active',
+      stages: [{ title: '实现', state: 'passed', clauseIds: ['c1'] }],
+      plan: { contract: { revision: 1, hash: 'sha256:h', outcomes: [{ id: 'c1' }] } },
+      obligations: [{ id: 'o1', kind: 'execute', state: 'open', semanticKey: 'execute:1:x', attempt: 1, ownerMemberId: 'worker' }],
+    })
+    const finished = store.finishWorkRound({
+      roomId: 'room-1',
+      roundId: 'round-1',
+      status: 'completed',
+      eventType: 'round.completed',
+      idempotencyKey: 'round:round-1:completed',
+      facts: [
+        { type: 'obligation.completed', idempotencyKey: 'obligation:o1:completed', payload: { obligationId: 'o1', state: 'completed' } },
+        { type: 'delivery.snapshot', idempotencyKey: 'delivery:round-1', payload: { contractRevision: 1, clauses: [] } },
+      ],
+    })
+    assert.equal(finished.round.status, 'completed')
+    const round = store.readWorkRound('round-1')
+    assert.equal(round.status, 'completed')
+    assert.equal(round.obligations[0].state, 'completed')
+    assert.deepEqual(round.deliverySnapshot, { contractRevision: 1, clauses: [] })
+    assert.equal(store.readFacts('room-1', { type: 'delivery.snapshot' }).length, 1)
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a repeated completion does not write the completion facts twice', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({ id: 'room-1', roomType: 'studio', state: 'active', activeRoundId: 'round-1' })
+    store.writeWorkRound({ id: 'round-1', roomId: 'room-1', status: 'active' })
+    const options = {
+      roomId: 'room-1',
+      roundId: 'round-1',
+      status: 'completed',
+      eventType: 'round.completed',
+      idempotencyKey: 'round:round-1:completed',
+      facts: [{ type: 'delivery.snapshot', idempotencyKey: 'delivery:round-1', payload: { clauses: [] } }],
+    }
+    store.finishWorkRound(options)
+    const second = store.finishWorkRound(options)
+    assert.equal(second.duplicate, true)
+    assert.equal(store.readFacts('room-1', { type: 'delivery.snapshot' }).length, 1)
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a reopened round completes again on the next delivery attempt', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({ id: 'room-1', roomType: 'studio', state: 'active', activeRoundId: 'round-1' })
+    store.writeWorkRound({ id: 'round-1', roomId: 'room-1', status: 'active', stages: [{ title: '实现', state: 'passed' }] })
+    store.finishWorkRound({
+      roomId: 'room-1',
+      roundId: 'round-1',
+      status: 'completed',
+      eventType: 'round.completed',
+      idempotencyKey: 'round-complete:round-1:e0',
+      facts: [{ type: 'delivery.snapshot', idempotencyKey: 'delivery:round-1:e0', payload: { attempt: 1 } }],
+    })
+    const reopened = store.reopenWorkRound({ roomId: 'room-1', roundId: 'round-1' })
+    assert.equal(reopened.round.status, 'active')
+    assert.equal(reopened.round.sessionEpoch, 1)
+    const second = store.finishWorkRound({
+      roomId: 'room-1',
+      roundId: 'round-1',
+      status: 'completed',
+      eventType: 'round.completed',
+      idempotencyKey: 'round-complete:round-1:e1',
+      facts: [{ type: 'delivery.snapshot', idempotencyKey: 'delivery:round-1:e1', payload: { attempt: 2 } }],
+    })
+    assert.equal(second.duplicate, undefined)
+    assert.equal(second.round.status, 'completed')
+    // 两次交付各留一份快照；最新一份是这一轮的交付记录。
+    const snapshots = store.readFacts('room-1', { type: 'delivery.snapshot' })
+    assert.deepEqual(snapshots.map(fact => fact.payload.attempt), [1, 2])
+    assert.deepEqual(store.readWorkRound('round-1').deliverySnapshot, { attempt: 2 })
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('finishing with facts refuses to run without a projection port', () => {
+  // 只写事实、不做投影等于半状态：投影端口没接上时，连事实都不该写。
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec(`
+      CREATE TABLE work_round (id TEXT PRIMARY KEY, room_id TEXT, project_id TEXT, ordinal INTEGER, status TEXT, payload TEXT NOT NULL, version INTEGER, created_at INTEGER, updated_at INTEGER);
+      CREATE TABLE room (id TEXT PRIMARY KEY, payload TEXT NOT NULL, version INTEGER);
+      CREATE TABLE work_item (id TEXT PRIMARY KEY, room_id TEXT, round_id TEXT, status TEXT, lease_until INTEGER, updated_at INTEGER);
+    `)
+    db.prepare('INSERT INTO work_round (id, room_id, ordinal, status, payload, version, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run('round-1', 'room-1', 1, 'active', JSON.stringify({ id: 'round-1', roomId: 'room-1', ordinal: 1, status: 'active' }), 1, 1)
+    db.prepare('INSERT INTO room (id, payload, version) VALUES (?, ?, ?)')
+      .run('room-1', JSON.stringify({ id: 'room-1', state: 'active', activeRoundId: 'round-1' }), 1)
+    let wroteFacts = false
+    const lifecycle = createRoundLifecycleStore({
+      db,
+      readRoom: () => null,
+      writeWorkRound: () => null,
+      readWorkRound: () => null,
+      insertEvent: () => null,
+      mirrorEvent: () => {},
+      writeFacts: () => { wroteFacts = true; return [] },
+      // projectFacts 故意不接
+    })
+    assert.throws(() => lifecycle.finishWorkRound({
+      roomId: 'room-1',
+      roundId: 'round-1',
+      status: 'completed',
+      facts: [{ type: 'delivery.snapshot', payload: { clauses: [] } }],
+    }), /事实投影端口没有接上/)
+    assert.equal(wroteFacts, false)
+    assert.equal(db.prepare('SELECT status FROM work_round WHERE id = ?').get('round-1').status, 'active')
+  } finally {
+    db.close()
   }
 })

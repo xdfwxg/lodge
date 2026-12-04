@@ -85,7 +85,7 @@ export const createRoundStore = ({ db }) => {
 }
 
 // 一轮开始/结束的事务：轮次、房间指针、事件一起提交。
-export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWorkRound, insertEvent, mirrorEvent, persistMessage = null, mirrorMessage = null, emitMessage = null }) => {
+export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWorkRound, insertEvent, mirrorEvent, persistMessage = null, mirrorMessage = null, emitMessage = null, projectFacts = null, writeFacts = null }) => {
   const startWorkRound = ({ roomId, round, message = null }) => {
     db.exec('BEGIN IMMEDIATE')
     try {
@@ -199,6 +199,9 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
     idempotencyKey = null,
     message = null,
     cancelAssignmentsReason = null,
+    // 完成时的事实和终态同一个事务：义务收口、交付快照不能等完成后再改终态轮。
+    facts = [],
+    actor = 'platform',
   }) => {
     const assignmentEvents = []
     db.exec('BEGIN IMMEDIATE')
@@ -254,9 +257,18 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
       const storedMessage = message === null || persistMessage === null
         ? null
         : persistMessage({ ...message, roomId, workRoundId: roundId }, { transcript: false })
+      // 事实走和 appendFacts 同一份插入/投影逻辑，不在这里另写一套。
+      // 两个端口都硬断言：只写事实、不做投影，等于制造半状态。
+      const pendingFacts = Array.isArray(facts) ? facts.filter(Boolean) : []
+      if (pendingFacts.length > 0) {
+        if (typeof writeFacts !== 'function') throw new Error('事实写入端口没有接上')
+        if (typeof projectFacts !== 'function') throw new Error('事实投影端口没有接上')
+        writeFacts({ roomId, roundId, actor, facts: pendingFacts, project: projectFacts })
+      }
       db.exec('COMMIT')
       if (event !== null) mirrorEvent(roomId, event)
       for (const assignmentEvent of assignmentEvents) mirrorEvent(roomId, assignmentEvent)
+      // 事实只进 DB 事实日志（appendFacts 也一样）：SQLite 是真相，事件镜像只补崩溃窗口。
       if (storedMessage !== null) {
         mirrorMessage?.(storedMessage)
         emitMessage?.(storedMessage, storedMessage.seq)

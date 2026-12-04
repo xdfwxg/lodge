@@ -3,7 +3,9 @@ import test from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { createStore } from '../store.js'
+import { createFactsStore } from './facts.js'
 
 const withStore = fn => {
   const root = mkdtempSync(join(tmpdir(), 'lodge-facts-'))
@@ -116,3 +118,22 @@ test('a failed projection rolls the fact and effect back', () => withStore(store
   assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM room_event WHERE room_id = ?').get('room-1').n, 0)
   assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM work_item WHERE room_id = ?').get('room-1').n, 0)
 }))
+
+test('writeFacts refuses to run outside the caller transaction', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    const facts = createFactsStore({ db, enqueueWork: () => null })
+    assert.throws(
+      () => facts.writeFacts({ roomId: 'room-1', facts: [{ type: 'baseline', payload: { head: 'abc' } }] }),
+      /必须在调用方的事务里/,
+    )
+    db.exec('CREATE TABLE room_event (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, room_id TEXT NOT NULL, round_id TEXT, actor TEXT, type TEXT NOT NULL, payload TEXT NOT NULL, idempotency_key TEXT, v INTEGER NOT NULL DEFAULT 1, at INTEGER NOT NULL)')
+    db.exec('BEGIN IMMEDIATE')
+    const stored = facts.writeFacts({ roomId: 'room-1', facts: [{ type: 'baseline', payload: { head: 'abc' } }] })
+    db.exec('ROLLBACK')
+    assert.equal(stored.length, 1)
+    assert.equal(stored[0].type, 'baseline')
+  } finally {
+    db.close()
+  }
+})
