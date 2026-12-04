@@ -1,4 +1,5 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
+import { STAGE_STATE } from '../../../../../shared/states.js'
 import { stageGuidance } from '../../../prompt-modes.js'
 import { contractLimitsOf, taskPackageOf } from '../../../task-package.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
@@ -67,8 +68,21 @@ export const studioWorkerPrompt = ({
   const measurements = measurementsOf(messages, index)
   const contract = pkg.contract
   const hasContract = contractLimitsOf(contract) !== null
+  // 整轮位置是事实：执行官要知道“为什么是这一步、前后还有什么”，而不是只看眼前一包。
+  const stageMap = (room.stages ?? [])
+    .map((item, at) => `${at + 1}.${sanitizeUntrusted(item?.title ?? '', 40)}${item?.state === STAGE_STATE.passed ? '（已过）' : ''}`)
+    .join('；')
+  const remaining = (room.stages ?? []).filter((item, at) => at > index && item?.spine !== true).length
+  const dependsOn = Array.isArray(pkg.stage?.dependsOn) ? pkg.stage.dependsOn : []
   return [
     `阶段 ${index + 1}「${sanitizeUntrusted(pkg.stage?.title ?? '', 120)}」。这一步要交付：${sanitizeUntrusted(pkg.stage?.deliverable ?? pkg.goal ?? '', 500)}`,
+    ...(stageMap === '' ? [] : [`整轮步骤：${stageMap}。这一步是第 ${index + 1} 步${dependsOn.length === 0 ? '' : `，依赖第 ${dependsOn.map(at => at + 1).join('、')} 步`}，后面还有 ${remaining} 步。`]),
+    ...(Number.isInteger(contract?.revision)
+      ? [`合同：第 ${contract.revision} 版${typeof contract.hash === 'string' && contract.hash !== '' ? `（${contract.hash.slice(0, 15)}…）` : ''}。`]
+      : []),
+    ...(typeof pkg.baseline?.head !== 'string' || pkg.baseline.head === ''
+      ? []
+      : [`起点：${sanitizeUntrusted(pkg.baseline.head, 60)}${Array.isArray(pkg.baseline.dirtyFiles) && pkg.baseline.dirtyFiles.length > 0 ? `，开工前已有 ${pkg.baseline.dirtyFiles.length} 个改动` : ''}。`]),
     ...(clauses.length === 0
       ? []
       : [

@@ -32,6 +32,13 @@ LODGE_ACTION_TOKEN=<dev 日志里的 uuid> npm run eval:rooms
 - 工作流是直接推 `main`，不设分支保护。CI 在推送之后才跑，所以它是记录，不是推前的门；钩子没接时推前要手动跑一次 `check:done`，红了先修再继续。
 - 提交与推送钩子默认不启用；`npm run setup:hooks` 接上两道门：提交前按暂存区、推送前按本次推送的改动裁剪步骤（`check:done --changed`）。`git config --unset core.hooksPath` 关掉。标签推送不跑推前门禁，发版工作流自己跑完整清单。
 
+## 事实与重建
+
+- 轮次的业务事实（合同版本、义务、NCR、起点基线）只追加在 `room_event`；`room`、`work_round`、`assignment` 和只读模型表是投影，可以丢、可以从日志重建。
+- 重建一间房：`npm run data:rebuild -- --room <id> [--round <id>]`。只回放投影认得的类型；未登记的事实留在日志里，不影响当前读模型。
+- 事实带类型和载荷版本（`server/crew/rounds/facts-schema.js`）；加字段先升版本，不改写旧事实。
+- 流式输出、busy、光标这类瞬时状态不是业务事实，不写日志。消息暂走原表，下一片再迁。
+
 ## 桌面版
 
 Electron 壳只做三件事：启动 Lodge 服务、把同源 UI 装进窗口、寻找或启动基座。

@@ -19,6 +19,7 @@ export const createReviewCoordinator = ({
   advanceStage = null,
   runCommand = runCheck,
   emit = null,
+  queueWork = null,
 }) => {
   const handoffTrigger = handoff?.trigger ?? (async ({ to, prompt, privateRoom }) => sendToMember(
     to,
@@ -41,7 +42,7 @@ export const createReviewCoordinator = ({
       store, roomId, session, stageIndex, handoffTrigger, previews, attachments, advanceStage, sendToMember, runCommand, emit,
     }),
     consume: params => consumeVerdict({
-      store, roomId, session, runCommand, advanceStage, handoffTrigger, emit, ...params,
+      store, roomId, session, runCommand, advanceStage, handoffTrigger, emit, queueWork, ...params,
     }),
     // 验收员这一回合没跑完（被停下、失败）：复核不能就这么挂着等人等到超时。
     // 一次抖动不等于一次停摆：平台先把这一拍重发一次（同一位验收员、同一份证据），

@@ -67,6 +67,57 @@ const previewArtifacts = room => {
   })
 }
 
+// 交付追溯：每条合同要求落在哪一步、哪次派发、哪份证据、哪条判定、返工几次。
+// 只从房间事实生成；交付完成时快照一份，之后读快照，不再随消息变化。
+export const traceOfDelivery = (room, messages = []) => {
+  const contract = room.plan?.contract ?? null
+  const stages = (room.stages ?? []).map((stage, index) => {
+    const result = messages
+      .filter(message => message.kind === 'evidence' && (message.meta?.stage ?? 0) === index && message.meta?.kind === 'result')
+      .at(-1) ?? null
+    const verdict = messages
+      .filter(message => (
+        message.kind === 'verdict' &&
+        (message.meta?.stage ?? 0) === index &&
+        (result === null || message.meta?.evidenceId === undefined || message.meta.evidenceId === result.id)
+      ))
+      .at(-1) ?? null
+    return {
+      index,
+      title: stage.title,
+      state: stage.state,
+      clauseIds: Array.isArray(stage.clauseIds) ? stage.clauseIds : [],
+      evidenceId: result?.id ?? null,
+      assignmentId: result?.meta?.assignmentId ?? null,
+      obligationId: result?.meta?.obligationId ?? null,
+      contractRevision: result?.meta?.contractRevision ?? null,
+      viewHash: result?.meta?.viewHash ?? null,
+      verdictId: verdict?.id ?? null,
+      passed: verdict === null ? null : verdictPassed(verdict),
+      ncrCount: messages.filter(message => (
+        message.kind === 'rework' && (message.meta?.stage ?? 0) === index
+      )).length,
+      changedFiles: Array.isArray(result?.meta?.changedFiles) ? result.meta.changedFiles : [],
+    }
+  })
+  const clauses = (contract?.outcomes ?? []).map(outcome => {
+    const owners = stages.filter(stage => stage.clauseIds.includes(outcome.id))
+    return {
+      id: outcome.id,
+      statement: outcome.statement,
+      observable: outcome.observable,
+      stages: owners.map(stage => stage.index),
+      passed: owners.length > 0 && owners.every(stage => stage.passed === true),
+    }
+  })
+  return {
+    contractRevision: Number.isInteger(contract?.revision) ? contract.revision : null,
+    contractHash: typeof contract?.hash === 'string' ? contract.hash : null,
+    clauses,
+    stages,
+  }
+}
+
 // 完成态交付卡只读投影：目标、阶段、结果证据、改动文件、结论与 commit。
 export const buildDelivery = (room, messages = []) => {
   const view = evidenceView(messages)
@@ -178,6 +229,8 @@ export const buildDelivery = (room, messages = []) => {
     independenceLabel: independenceLabel(room),
     archived: Boolean(room.archivedAt),
     usage: room.usage ?? null,
+    // 合同版本 + 条款 → 阶段 → 证据 → 判定；完成时快照，之后只读。
+    trace: room.deliverySnapshot ?? traceOfDelivery(room, messages),
     memberNames: memberLabelMap(room),
     workspace: {
       provider: room.workspace?.provider ?? 'git',

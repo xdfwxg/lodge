@@ -13,6 +13,7 @@ import { systemNotice } from '../../notices.js'
 import { INTERNAL_PROMPT_MARKER } from '../../internal-prompts.js'
 import { openRoomFromIntent } from './lodge.js'
 import { siteOf } from '../../../../shared/egress-scope.js'
+import { queueStudioEffect } from '../../rooms/studio/runtime/facade.js'
 
 // 一轮工作的动作：开新一轮、发消息、人拍板、结束和退回。
 export const createRoundActions = deps => {
@@ -63,6 +64,73 @@ export const createRoundActions = deps => {
       if (result?.ok !== true) return result
       const updated = result.body?.room ?? store.readRoom(room.id) ?? room
       emit('room', updated)
+      return accepted({ room: updated })
+    },
+
+    // 界面房间的唯一主决定：人看过合同后按开始。评测/脚本房间走自动批准，不经过这里。
+    'approve-contract': async ({ roomId, room: input, readBody }) => {
+      const body = await readBody()
+      const current = readRoom(roomId) ?? input
+      if (current.approval !== 'human') return fail('conflict', '这间房不需要人批准')
+      const round = current.workRound ?? {}
+      if (round.contractApproval !== 'pending') return fail('conflict', '合同不在等你批准')
+      const contract = round.plan?.contract ?? null
+      const revision = Number(body.revision)
+      if (contract === null || !Number.isInteger(revision) || revision !== Number(contract.revision)) {
+        return fail('conflict', '合同版本对不上，刷新后再试')
+      }
+      try {
+        store.appendFacts?.({
+          roomId,
+          roundId: round.id,
+          actor: 'you',
+          facts: [{
+            type: 'contract.approved',
+            idempotencyKey: `contract:${round.id}:${revision}:approved`,
+            payload: {
+              revision,
+              hash: contract.hash,
+              parentHash: contract.parentHash ?? '',
+              contract,
+              changes: contract.changes ?? [],
+              approvedBy: 'you',
+              approvedAt: Date.now(),
+              planRevision: round.planRevision ?? 1,
+            },
+          }],
+        })
+      } catch {
+        return fail('upstream', '合同批准没能落账；再试一次')
+      }
+      const updated = updateRound(roomId, value => {
+        value.contractApproval = 'approved'
+        return { events: [{ type: 'contract.approved', payload: { revision } }] }
+      })
+      if (updated === null) return fail('conflict', '合同刚变过，刷新后再试')
+      emit('room', updated)
+      const workIndex = (updated.stages ?? []).findIndex((stage, index) => (
+        index > 0 && stage?.spine !== true && stage?.state === STAGE_STATE.active
+      ))
+      if (workIndex >= 0) {
+        try {
+          const queued = await queueStudioEffect({
+            store,
+            live,
+            roomId,
+            roundId: updated.workRound?.id ?? round.id,
+            kind: 'studio.dispatch',
+            payload: { stageIndex: workIndex },
+            dedupeKey: `studio.dispatch:${updated.workRound?.id ?? round.id}:${workIndex}:1`,
+            fallback: () => live.startStage?.(updated, workIndex),
+          })
+          if (queued.handled !== true && queued.queued !== true) {
+            return fail('upstream', '第一步没能开始；稍后再试')
+          }
+        } catch (error) {
+          systemNotice({ store, roomId, text: '合同已批准，但第一步没能开始；稍后重试。', error })
+          return fail('upstream', '第一步没能开始；稍后再试')
+        }
+      }
       return accepted({ room: updated })
     },
 

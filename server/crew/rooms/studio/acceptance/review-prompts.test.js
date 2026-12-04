@@ -221,3 +221,26 @@ test('an unsupported proof is handed to the verifier instead of being treated as
   assert.match(prompt, /平台不执行/)
   assert.match(prompt, /交给你或人判断/)
 })
+
+test('the verifier sees the round position and earlier rejections without the execution chat', () => {
+  const withStages = {
+    ...room,
+    stages: [
+      { title: '对齐', spine: true, state: 'passed' },
+      { title: '实现', kind: 'deliverable', state: 'active', deliverable: '导出按钮能用' },
+      { title: '收尾', spine: true, state: 'pending' },
+    ],
+  }
+  const prompt = verifierPromptOf({
+    room: withStages,
+    stage: withStages.stages[1],
+    stageIndex: 1,
+    verifier: 'v',
+    evidence: { id: 'e1', meta: {} },
+    meta: {},
+    messages: [{ id: 'r1', kind: 'rework', meta: { stage: 1, note: '下划线被当成连接符' } }],
+  })
+  assert.match(prompt, /整轮步骤：1\.对齐（已过）；2\.实现；3\.收尾/)
+  assert.match(prompt, /之前的退回（事实，不含执行对话）/)
+  assert.match(prompt, /下划线被当成连接符/)
+})

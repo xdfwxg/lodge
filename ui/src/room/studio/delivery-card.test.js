@@ -419,3 +419,32 @@ test('the delivery card says what is left for a person to judge', async () => {
   assert.match(text(tree), /文案读起来像人话/)
   assert.match(text(tree), /没有可执行的判断/)
 })
+
+test('the delivery sheet shows the contract trace when present', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      goal: '保存后刷新仍生效',
+      workspacePath: '/tmp/room',
+      completedAt: 1,
+      memberNames: {},
+      workspace: { vcs: 'git' },
+      stages: [],
+      trace: {
+        contractRevision: 2,
+        clauses: [
+          { id: 'c1', statement: '保存后刷新仍生效', passed: true },
+          { id: 'c2', statement: '.env 不进改动', passed: false },
+        ],
+        stages: [],
+      },
+    },
+  }))
+  const body = text(tree)
+  assert.match(body, /合同要求/)
+  assert.match(body, /v2/)
+  assert.match(body, /保存后刷新仍生效/)
+  assert.match(body, /已验/)
+  assert.match(body, /未验/)
+})

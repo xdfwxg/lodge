@@ -92,6 +92,30 @@ export const createStudioRuntime = ({
         stopRound,
         resumeRound,
         setMembers,
+        // 返工/退回的效果走持久队列：先写事实和 work_item，再当场跑一次；失败留队重试。
+        queueWork: async ({ stageIndex, rework = false, note = '', only = null, dedupeKey = null } = {}) => {
+          const current = store.readRoom(room.id) ?? room
+          const roundId = current.workRound?.id ?? current.activeRoundId ?? null
+          if (roundId === null) return false
+          const queued = store.appendFacts?.({
+            roomId: room.id,
+            roundId,
+            actor: 'verifier',
+            effects: [{ kind: 'studio.dispatch', payload: { stageIndex, rework, note, only }, dedupeKey }],
+          })
+          const effect = queued?.effects?.[0]
+          if (effect === undefined) return false
+          try {
+            await entry.turns.startStage(store.readRoom(room.id) ?? current, stageIndex, rework
+              ? { rework: true, note, ...(Array.isArray(only) && only.length > 0 ? { only } : {}) }
+              : {})
+            store.completeWork?.(effect.id)
+            return true
+          } catch (error) {
+            store.failWork?.(effect.id, error?.message ?? error)
+            return false
+          }
+        },
         expireCards: () => {
           const task = approvals.expireApprovals(entry, room.id, '这一步已经重做了')
           if (task !== undefined && task !== null && typeof task.catch === 'function') task.catch(() => {})
@@ -178,5 +202,27 @@ export const createStudioRuntime = ({
     resolveMerged: async (entry, stage) => entry.turns.resolveMerged(stage),
     startStage: async (entry, room, index, options = {}) => entry.turns.startStage(room, index, options),
     sendToMember: (entry, room, memberId, text, options = {}) => sendMember(room.id, room, memberId, text, options),
+
+    // 持久队列到期后执行的工作室效果；调度器不认识阶段，只按 kind 交回来。
+    handleWork: async (entry, event) => {
+      const room = store.readRoom(event.roomId) ?? null
+      if (room === null) return false
+      if (event.kind === 'studio.dispatch') {
+        const stageIndex = event.payload?.stageIndex
+        if (!Number.isInteger(stageIndex) || stageIndex < 0) return false
+        const rework = event.payload?.rework === true
+        const note = typeof event.payload?.note === 'string' ? event.payload.note : ''
+        const only = Array.isArray(event.payload?.only) && event.payload.only.length > 0 ? event.payload.only : null
+        await entry.turns.startStage(room, stageIndex, rework ? { rework: true, note, ...(only === null ? {} : { only }) } : {})
+        return true
+      }
+      if (event.kind === 'studio.review') {
+        const stageIndex = event.payload?.stageIndex
+        if (!Number.isInteger(stageIndex) || stageIndex < 0) return false
+        await entry.turns.requestReview(stageIndex)
+        return true
+      }
+      return false
+    },
   }
 }

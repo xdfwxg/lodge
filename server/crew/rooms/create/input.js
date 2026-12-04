@@ -48,6 +48,8 @@ export const normalizeRequest = body => {
   const onlyPlanner = hasMembers && requested.every(member => member?.role === 'lead')
   const bootstrap = isStudio && !hasPlan && (!hasMembers || onlyPlanner)
   const autoDeliver = isStudio && body.autoDeliver === true
+  // 界面房间默认停下等人批准合同；评测/脚本房间经平台校验后自动批准。
+  const approval = isStudio && body.approval === 'human' ? 'human' : 'auto'
   // 编排归系统：按工作包的独立程度决定；建房请求里带了就走拒绝，不静默忽略。
   if (body.orchestration !== undefined || body.plan?.orchestration !== undefined) {
     return { error: '编排方式由系统按工作包决定，建房时不能指定' }
@@ -70,6 +72,7 @@ export const normalizeRequest = body => {
     project,
     orchestration,
     autoDeliver,
+    approval,
     handoffBrief,
     handoffBriefReviewed,
     receipt,

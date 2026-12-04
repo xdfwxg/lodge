@@ -72,6 +72,7 @@ test('the base task package carries goal, inputs, acceptance and evidence from t
     kind: 'deliverable',
     behavior: 'change',
     clauseIds: ['c1'],
+    dependsOn: [],
   })
   assert.deepEqual(pkg.workPackage, { title: '导出', files: ['src/export.js'], clauseIds: ['c1'] })
   // 只带当前阶段的契约条目，边界/非目标/假设原样来自房间。

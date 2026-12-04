@@ -181,3 +181,24 @@ test('a stage without package clauses still points at the gate context', () => {
   assert.match(prompt, /\.crew\/gate-context\.json/)
   assert.doesNotMatch(prompt, /"entry"/)
 })
+
+test('the worker sees the whole round and where this step sits', () => {
+  const twoStage = {
+    ...room,
+    stages: [
+      { title: '对齐', spine: true, state: 'passed' },
+      { ...room.stages[0], state: 'active', dependsOn: [0] },
+      { title: '收尾', spine: true, state: 'pending' },
+    ],
+  }
+  const prompt = studioWorkerPrompt({
+    room: twoStage,
+    messages: [],
+    memberId: 'executor',
+    stage: twoStage.stages[1],
+    index: 1,
+  })
+  assert.match(prompt, /整轮步骤：1\.对齐（已过）；2\.实现；3\.收尾/)
+  assert.match(prompt, /依赖第 1 步/)
+  assert.match(prompt, /后面还有 0 步/)
+})

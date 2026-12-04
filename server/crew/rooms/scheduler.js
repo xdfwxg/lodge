@@ -44,6 +44,8 @@ export const createRoomScheduler = ({ store, live, intervalMs = 1000, now = Date
     const tasks = []
     for (const room of store.readRooms()) {
       if (running.has(room.id)) continue
+      // 空转只报事实：有 open 义务、有人在等、或者刚写过都不算。
+      try { await live.checkIdle?.(room) } catch {}
       const event = store.claimWork(room.id, { now: now() })
       if (event === null) continue
       // 先占住这一间房，再并发跑；慢聊天不会挡住别的房间。

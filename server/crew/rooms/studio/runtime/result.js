@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { systemNotice } from '../../../notices.js'
 import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.js'
 import { verifierIds } from '../../../room-members.js'
+import { latestDispatchAssignment } from '../../../assignments.js'
 import { repoPathOf } from './turn-utils.js'
 import { workspaceOf } from './workspace.js'
 import { runProof } from '../delivery/proof-runner.js'
@@ -304,6 +305,16 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     const parallel = room.orchestration === 'parallel' ||
       (Array.isArray(stage?.assignees) && stage.assignees.length > 1)
     const hasVerifier = verifierIds(room).length > 0
+    // 证据必须能回答“哪次派发、哪版合同、哪份视图、什么起点”：这些不是消息顺序能补的。
+    const assignment = latestDispatchAssignment(store, roomId, stageIndex, memberId)
+    const evidenceLinks = {
+      assignmentId: assignment?.id ?? null,
+      obligationId: assignment?.context?.obligationId ?? null,
+      viewHash: assignment?.context?.viewHash ?? null,
+      contractRevision: Number.isInteger(room.plan?.contract?.revision) ? room.plan.contract.revision : null,
+      planRevision: Number.isInteger(room.planRevision) ? room.planRevision : null,
+      baseline: room.baseline ?? null,
+    }
     store.appendMessage(roomId, {
       kind: 'evidence',
       authorId: 'system',
@@ -312,6 +323,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         kind: 'result',
         stage: stageIndex,
         turnId,
+        ...evidenceLinks,
         candidate,
         head: typeof acceptedRef === 'string' && acceptedRef !== '' ? acceptedRef : null,
         files,

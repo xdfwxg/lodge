@@ -82,17 +82,22 @@ export const taskPackageOf = ({
         kind: current.kind ?? '',
         behavior: current.behavior ?? '',
         clauseIds,
+        dependsOn: Array.isArray(current.dependsOn) ? current.dependsOn : [],
       },
     workPackage: normalizeWorkPackage(workPackage),
     acceptance,
     contract: contract === null
       ? null
       : {
+        ...(Number.isInteger(contract.revision) ? { revision: contract.revision } : {}),
+        ...(typeof contract.hash === 'string' && contract.hash !== '' ? { hash: contract.hash } : {}),
         boundaries: listOf(contract.boundaries),
         nonGoals: listOf(contract.nonGoals),
         assumptions: listOf(contract.assumptions),
       },
     inputs: Array.isArray(env?.inputs) ? env.inputs : [],
+    // 这一轮的起点：HEAD + 开工前已有的改动；证据和视图都引用它。
+    baseline: room?.baseline ?? null,
     environment: {
       workspace: env?.workspace ?? memberId,
       tools: Array.isArray(env?.tools) ? env.tools : [],

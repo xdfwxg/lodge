@@ -99,6 +99,7 @@ export const studioView = {
       hideKinds: [],
       delivery: room.delivery ?? null,
       onDecision: actions.answerDecision,
+      onApproveContract: actions.approveContract,
       onRework: actions.rework,
       onChoose: actions.chooseHuman,
       onReadArtifact: actions.readArtifact,

@@ -16,6 +16,7 @@ export const ROOM_ACTIONS = Object.freeze([
   'resume',
   'interrupt',
   'reject-plan',
+  'approve-contract',
   'stop-round',
   'fail-round',
   'supersede-round',

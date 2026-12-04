@@ -15,7 +15,7 @@ const TERMINAL = new Set([
 ])
 
 // 结构不变量：任何写者、任何入口写进来的房间都必须满足。
-export const invariantViolations = room => {
+export const invariantViolations = (room, messages = []) => {
   const out = []
   const stages = Array.isArray(room?.stages) ? room.stages : []
   const active = stages.filter(stage => stage?.state === STAGE_STATE.active)
@@ -23,6 +23,40 @@ export const invariantViolations = room => {
   const status = room?.status ?? room?.workRound?.status ?? ''
   if (TERMINAL.has(String(status)) && active.length > 0) {
     out.push('轮次已经结束，但还有进行中的阶段')
+  }
+  // 义务是派发的单位：每个 open 义务必须有 owner，同一语义键只能有一个 open 实例。
+  const obligations = Array.isArray(room?.workRound?.obligations)
+    ? room.workRound.obligations
+    : (Array.isArray(room?.obligations) ? room.obligations : [])
+  const open = obligations.filter(item => item?.state === 'open' || item?.state === 'assigned')
+  const seenKeys = new Set()
+  for (const obligation of open) {
+    if (typeof obligation?.ownerMemberId !== 'string' || obligation.ownerMemberId === '') {
+      out.push(`义务 ${obligation?.id ?? ''} 没有 owner`)
+    }
+    const key = `${obligation?.semanticKey ?? obligation?.id ?? ''}:${obligation?.attempt ?? 1}`
+    if (seenKeys.has(key)) out.push(`义务 ${key} 同时有两个 open 实例`)
+    seenKeys.add(key)
+  }
+  // 交付时每条契约要求都要有通过的判定；缺一条就是交付链断了。
+  if (String(status) === ROUND_STATUS.completed) {
+    if (open.length > 0) out.push(`轮次已经完成，但还有 ${open.length} 个 open 义务`)
+    const outcomes = Array.isArray(room?.plan?.contract?.outcomes) ? room.plan.contract.outcomes : []
+    const passedStages = new Set((Array.isArray(messages) ? messages : [])
+      .filter(message => message?.kind === 'verdict' && message.meta?.pass === true)
+      .map(message => message.meta?.stage ?? 0))
+    for (const outcome of outcomes) {
+      const owners = stages
+        .map((stage, index) => (Array.isArray(stage?.clauseIds) && stage.clauseIds.includes(outcome.id) ? index : null))
+        .filter(index => index !== null)
+      if (owners.length === 0) {
+        out.push(`交付时契约要求 ${outcome.id} 没有落到任何阶段`)
+        continue
+      }
+      if (!owners.some(index => passedStages.has(index))) {
+        out.push(`交付时契约要求 ${outcome.id} 没有通过的判定`)
+      }
+    }
   }
   const planStages = Array.isArray(room?.plan?.stages) ? room.plan.stages : []
   if (planStages.length > 0) {
@@ -60,6 +94,6 @@ export const projectionDrift = (room, messages = []) => {
 }
 
 export const studioFindings = ({ room, messages = [] }) => ({
-  violations: invariantViolations(room),
+  violations: invariantViolations(room, messages),
   drift: projectionDrift(room, messages),
 })

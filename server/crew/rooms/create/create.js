@@ -41,6 +41,7 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     project,
     orchestration,
     autoDeliver,
+    approval,
     handoffBrief,
     handoffBriefReviewed,
     receipt,
@@ -306,7 +307,8 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       budgetMicroUsd: budgetMicroUsd ?? null,
       budgetTokens: budgetTokens ?? null,
       orchestration: roomOrchestration.id,
-        autoDeliver,
+      autoDeliver,
+      approval,
       builtStages,
       align: initialAlign,
       policy,
@@ -327,6 +329,19 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
         ? provider.head?.({ path: room.repoPath })
         : null
       if (typeof startHead === 'string' && startHead !== '') room = { ...room, startHead }
+      // 起点脏改动是基线的一部分：不记录，验收只能看见“改动”，分不清是执行官的还是本来就在的。
+      const changes = typeof room.repoPath === 'string' && room.repoPath !== ''
+        ? await provider.changes?.({ path: room.repoPath })
+        : null
+      room = {
+        ...room,
+        baseline: {
+          head: startHead ?? room.startHead ?? null,
+          dirtyFiles: Array.isArray(changes?.files) ? changes.files.slice(0, 200) : [],
+          dirtyStatus: String(changes?.status ?? '').slice(0, 4000),
+          capturedAt: Date.now(),
+        },
+      }
     } catch {}
     let sharedMemory = []
     try {

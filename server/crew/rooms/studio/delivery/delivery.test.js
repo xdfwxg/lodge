@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildDelivery } from './delivery.js'
+import { buildDelivery, traceOfDelivery } from './delivery.js'
 import { presentRoom } from '../../../presentation.js'
 
 const room = (over = {}) => ({
@@ -202,4 +202,50 @@ test('delivery verdicts print roster names, not base names', () => {
   })
   const delivery = buildDelivery(withRoster, messages)
   assert.equal(delivery.memberNames.verifier, '验收员')
+})
+
+test('delivery trace links clauses to stage, evidence, verdict and rework count', () => {
+  const withContract = room({
+    plan: {
+      contract: {
+        revision: 3,
+        hash: 'sha256:contract',
+        outcomes: [{ id: 'c1', statement: '保存后刷新仍生效', observable: '刷新后仍在' }],
+      },
+    },
+    stages: [
+      { title: '对齐', kind: 'decision', state: 'passed' },
+      { title: '实现', kind: 'deliverable', state: 'passed', clauseIds: ['c1'] },
+    ],
+  })
+  const linked = [
+    {
+      id: 'e1',
+      kind: 'evidence',
+      seq: 1,
+      meta: {
+        stage: 1, kind: 'result', assignmentId: 'as-1', obligationId: 'obl-1',
+        contractRevision: 3, viewHash: 'sha256:view', changedFiles: ['src/a.js'],
+      },
+    },
+    { id: 'r1', kind: 'rework', seq: 2, meta: { stage: 1 } },
+    { id: 'v1', kind: 'verdict', seq: 3, meta: { stage: 1, pass: true, evidenceId: 'e1' } },
+  ]
+  const trace = traceOfDelivery(withContract, linked)
+  assert.equal(trace.contractRevision, 3)
+  assert.equal(trace.stages[1].assignmentId, 'as-1')
+  assert.equal(trace.stages[1].obligationId, 'obl-1')
+  assert.equal(trace.stages[1].viewHash, 'sha256:view')
+  assert.equal(trace.stages[1].ncrCount, 1)
+  assert.equal(trace.stages[1].passed, true)
+  assert.deepEqual(trace.clauses, [{
+    id: 'c1',
+    statement: '保存后刷新仍生效',
+    observable: '刷新后仍在',
+    stages: [1],
+    passed: true,
+  }])
+  // 完成态读快照，不再随消息重算。
+  const snapshot = { contractRevision: 3, clauses: [], stages: [] }
+  assert.equal(buildDelivery(room({ deliverySnapshot: snapshot }), linked).trace, snapshot)
 })

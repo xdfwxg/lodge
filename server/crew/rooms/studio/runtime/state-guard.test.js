@@ -69,3 +69,55 @@ test('a stopped round is resumable, so its active stage is not a violation', () 
   // 真正结束的轮次仍不能挂着进行中的阶段。
   assert.ok(invariantViolations({ ...room, status: 'completed' }).length > 0)
 })
+test('an open obligation must have an owner and only one open instance per key', () => {
+  const room = {
+    roomType: 'studio',
+    stages: [{ title: '实现', state: 'active', clauseIds: ['c1'] }],
+    workRound: {
+      status: 'active',
+      obligations: [
+        { id: 'o1', state: 'open', semanticKey: 'execute:1:实现', attempt: 1, ownerMemberId: '' },
+        { id: 'o2', state: 'open', semanticKey: 'execute:2:实现', attempt: 1, ownerMemberId: 'worker' },
+        { id: 'o3', state: 'open', semanticKey: 'execute:2:实现', attempt: 1, ownerMemberId: 'worker' },
+        { id: 'o4', state: 'failed', semanticKey: 'execute:3:实现', attempt: 1, ownerMemberId: '' },
+      ],
+    },
+  }
+  const findings = invariantViolations(room)
+  assert.ok(findings.some(text => /义务 o1 没有 owner/.test(text)))
+  assert.ok(findings.some(text => /execute:2:实现:1 同时有两个 open 实例/.test(text)))
+  assert.equal(findings.some(text => /o4/.test(text)), false, '失败的义务不查 owner')
+})
+
+test('a completed round needs a passing verdict for every contract clause', () => {
+  const room = {
+    roomType: 'studio',
+    stages: [
+      { title: '实现', state: 'passed', clauseIds: ['c1'] },
+      { title: '收尾', state: 'passed', clauseIds: ['c2'] },
+    ],
+    plan: { contract: { outcomes: [{ id: 'c1' }, { id: 'c2' }] } },
+    workRound: { status: 'completed', obligations: [] },
+  }
+  const missing = invariantViolations(room, [{ kind: 'verdict', meta: { stage: 0, pass: true } }])
+  assert.ok(missing.some(text => /契约要求 c2 没有通过的判定/.test(text)))
+  const covered = invariantViolations(room, [
+    { kind: 'verdict', meta: { stage: 0, pass: true } },
+    { kind: 'verdict', meta: { stage: 1, pass: true } },
+  ])
+  assert.deepEqual(covered.filter(text => /契约要求/.test(text)), [])
+})
+
+test('a completed round cannot leave an open obligation', () => {
+  const room = {
+    roomType: 'studio',
+    stages: [{ title: '实现', state: 'passed', clauseIds: ['c1'] }],
+    plan: { contract: { outcomes: [{ id: 'c1' }] } },
+    workRound: {
+      status: 'completed',
+      obligations: [{ id: 'o1', state: 'open', semanticKey: 'verify:1:v', attempt: 1, ownerMemberId: 'v' }],
+    },
+  }
+  const findings = invariantViolations(room, [{ kind: 'verdict', meta: { stage: 0, pass: true } }])
+  assert.ok(findings.some(text => /还有 1 个 open 义务/.test(text)))
+})

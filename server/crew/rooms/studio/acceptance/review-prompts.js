@@ -1,4 +1,5 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
+import { STAGE_STATE } from '../../../../../shared/states.js'
 import { VERDICT_JSON_HINT } from '../../../../../shared/judgment.js'
 import { fenceUntrusted, sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { historyForTurnOf } from '../../../history-contract.js'
@@ -167,6 +168,14 @@ export const verifierPromptOf = ({
   const position = ids.length > 1
     ? `（${targets.indexOf(verifier) + 1}/${targets.length} 个本轮请求）`
     : ''
+  // 盲评藏执行对话，不藏事实：位置、剩余步骤和之前退回的理由都要给验收员。
+  const stageMap = (room.stages ?? [])
+    .map((item, at) => `${at + 1}.${sanitizeUntrusted(item?.title ?? '', 40)}${item?.state === STAGE_STATE.passed ? '（已过）' : ''}`)
+    .join('；')
+  const remaining = (room.stages ?? []).filter((item, at) => at > stageIndex && item?.spine !== true).length
+  const priorReworks = (Array.isArray(messages) ? messages : [])
+    .filter(message => message?.kind === 'rework' && (message.meta?.stage ?? 0) === stageIndex)
+    .slice(-3)
   const files = Array.isArray(meta.changedFiles) && meta.changedFiles.length > 0
     ? meta.changedFiles
     : (Array.isArray(meta.files) ? meta.files : [])
@@ -187,6 +196,17 @@ export const verifierPromptOf = ({
     ...(decidedText === '' ? [] : [`用户已经拍板：${sanitizeUntrusted(decidedText, 300)}`]),
     ...(mergeNote === '' ? [] : [mergeNote]),
     `当前阶段：第 ${stageIndex + 1} 步「${stage.title}」`,
+    ...(stageMap === '' ? [] : [`整轮步骤：${stageMap}。这一步是第 ${stageIndex + 1} 步，后面还有 ${remaining} 步。`]),
+    ...(Number.isInteger(contract?.revision) ? [`合同版本：第 ${contract.revision} 版`] : []),
+    ...(typeof meta?.baseline?.head !== 'string' || meta.baseline.head === ''
+      ? []
+      : [`交付起点：${sanitizeUntrusted(meta.baseline.head, 60)}`]),
+    ...(priorReworks.length === 0
+      ? []
+      : [
+        '之前的退回（事实，不含执行对话）：',
+        ...priorReworks.map((message, at) => `- 第 ${at + 1} 次：${sanitizeUntrusted(message.meta?.note ?? message.text ?? '', 300)}`),
+      ]),
     ...(typeof stage.deliverable === 'string' && stage.deliverable.trim() !== ''
       ? [`这一步的交付物：${sanitizeUntrusted(stage.deliverable, 500)}`]
       : []),

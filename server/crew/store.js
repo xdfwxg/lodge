@@ -11,8 +11,10 @@ import { createRoundLifecycleStore, createRoundStore } from './store/rounds.js'
 import { createProjectStore } from './store/projects.js'
 import { createAssignmentStore } from './store/assignments.js'
 import { createTimelineStore } from './store/timeline.js'
+import { createFactsStore } from './store/facts.js'
+import { createRoundProjector } from './rounds/project.js'
 
-export const SCHEMA_VERSION = 9
+export const SCHEMA_VERSION = 10
 
 // 房间历史的全文索引：三字滑窗对中文有效，英文按词也能命中。
 const MESSAGE_FTS_SQL = `
@@ -48,6 +50,7 @@ const SCHEMA_SQL = `
     room_id TEXT NOT NULL,
     work_round_id TEXT,
     stage INTEGER NOT NULL,
+    obligation_id TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     payload TEXT NOT NULL
@@ -80,13 +83,65 @@ const SCHEMA_SQL = `
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
     room_id TEXT NOT NULL,
+    round_id TEXT,
+    actor TEXT,
     type TEXT NOT NULL,
     payload TEXT NOT NULL,
     idempotency_key TEXT,
+    v INTEGER NOT NULL DEFAULT 1,
     at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS room_event_room ON room_event(room_id, seq);
+  CREATE INDEX IF NOT EXISTS room_event_round ON room_event(room_id, round_id, seq);
   CREATE UNIQUE INDEX IF NOT EXISTS room_event_idempotency ON room_event(room_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+  -- 合同版本、义务和 NCR 是事实的只读投影：事实在 room_event，投影只服务查询和门禁。
+  CREATE TABLE IF NOT EXISTS contract_revision (
+    room_id TEXT NOT NULL,
+    round_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    hash TEXT NOT NULL,
+    parent_hash TEXT,
+    payload TEXT NOT NULL,
+    approved_by TEXT,
+    approved_at INTEGER,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (room_id, round_id, revision)
+  );
+  CREATE TABLE IF NOT EXISTS work_obligation (
+    id TEXT PRIMARY KEY,
+    room_id TEXT NOT NULL,
+    round_id TEXT NOT NULL,
+    semantic_key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    stage INTEGER,
+    attempt INTEGER NOT NULL DEFAULT 1,
+    parent_obligation_id TEXT,
+    owner_member_id TEXT,
+    state TEXT NOT NULL,
+    contract_revision INTEGER,
+    plan_revision INTEGER,
+    payload TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS work_obligation_semantic ON work_obligation(room_id, round_id, semantic_key, attempt);
+  CREATE INDEX IF NOT EXISTS work_obligation_room ON work_obligation(room_id, round_id, state);
+  CREATE TABLE IF NOT EXISTS ncr (
+    id TEXT PRIMARY KEY,
+    room_id TEXT NOT NULL,
+    round_id TEXT NOT NULL,
+    obligation_id TEXT,
+    assignment_id TEXT,
+    evidence_id TEXT,
+    verdict_id TEXT,
+    contract_revision INTEGER,
+    view_hash TEXT,
+    clause_ids TEXT,
+    status TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS ncr_room ON ncr(room_id, round_id, created_at);
   -- 帧/回合的处理凭证：一条帧只处理一次，靠库里的唯一键，而不是各条路径各记一个内存集合。
   CREATE TABLE IF NOT EXISTS frame_claim (
     room_id TEXT NOT NULL,
@@ -252,13 +307,16 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     const row = {
       id: randomUUID(),
       roomId,
+      roundId: event.roundId === undefined ? roundIdForRead(roomId) : event.roundId,
+      actor: event.actor ?? null,
       type: String(event.type),
       payload: JSON.stringify(event.payload ?? {}),
       idempotencyKey: event.idempotencyKey ?? null,
+      v: Number.isInteger(event.v) ? event.v : 1,
       at: event.at ?? Date.now(),
     }
-    db.prepare('INSERT INTO room_event (id, room_id, type, payload, idempotency_key, at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(row.id, row.roomId, row.type, row.payload, row.idempotencyKey, row.at)
+    db.prepare('INSERT INTO room_event (id, room_id, round_id, actor, type, payload, idempotency_key, v, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(row.id, row.roomId, row.roundId, row.actor, row.type, row.payload, row.idempotencyKey, row.v, row.at)
     return row
   }
 
@@ -291,6 +349,11 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     emitMessage: (message, seq) => emit('msg', message, seq),
   })
   const assignments = createAssignmentStore({ db, readRoom, roundIdForRead })
+
+  // 事实与效果同事务；投影只做 SQL，读事实写只读模型。
+  const factsStore = createFactsStore({ db, enqueueWork: work.enqueueWork })
+  const roundProjector = createRoundProjector({ db })
+  const appendFacts = options => factsStore.appendFacts({ ...options, project: options?.project ?? roundProjector })
 
   // 状态守卫：影子模式只记诊断；strict 模式直接拒绝写坏的状态。
   const guardState = (roomId, view, before) => {
@@ -425,6 +488,9 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
       db.prepare('DELETE FROM assignment WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM work_round WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM room_event WHERE room_id = ?').run(id)
+      db.prepare('DELETE FROM contract_revision WHERE room_id = ?').run(id)
+      db.prepare('DELETE FROM work_obligation WHERE room_id = ?').run(id)
+      db.prepare('DELETE FROM ncr WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM work_item WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM frame_claim WHERE room_id = ?').run(id)
       const result = db.prepare('DELETE FROM room WHERE id = ?').run(id)
@@ -456,6 +522,9 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     projectsOfRoom,
     claimFrame,
     pruneFrames,
+    appendFacts,
+    readFacts: factsStore.readFacts,
+    latestFactSeq: factsStore.latestFactSeq,
     ...rounds,
     ...roundLifecycle,
     ...projects,

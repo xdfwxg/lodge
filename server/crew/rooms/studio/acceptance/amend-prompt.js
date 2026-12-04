@@ -1,4 +1,5 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
+import { STAGE_STATE } from '../../../../../shared/states.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 
 // 契约缺陷退回规划师的唯一话术：哪一步、哪些要求没被盯住、改完平台做什么。
@@ -7,9 +8,18 @@ export const amendAcceptancePrompt = ({
   stageIndex,
   stageTitle,
   gaps = [],
+  room = null,
   recovery = '改完平台会重新复核；改成要检查证明的，平台会先退回执行官补命令',
 }) => [
   `第 ${stageIndex + 1} 步「${sanitizeUntrusted(stageTitle, 120)}」被退回，但问题不在交付，在契约的验收方式。`,
+  ...(room === null
+    ? []
+    : [
+      '当前契约：',
+      ...(room.plan?.contract?.outcomes ?? []).map(outcome => `- [${sanitizeUntrusted(outcome.id, 40)}] ${sanitizeUntrusted(outcome.statement, 300)}`),
+      '当前计划：',
+      ...(room.stages ?? []).map((stage, at) => `- ${at + 1}. ${sanitizeUntrusted(stage?.title ?? '', 80)}${stage?.state === STAGE_STATE.passed ? '（已过）' : ''}`),
+    ]),
   ...(Array.isArray(gaps) && gaps.length > 0
     ? [
       '覆盖缺口：',

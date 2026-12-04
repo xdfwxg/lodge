@@ -92,12 +92,12 @@ test('rework records the human objection and re-dispatches the active stage', as
   assert.equal(ctx.room().lastPlannerDecision ?? null, null)
 })
 
-test('a planner tool can rewind while its own turn is busy', () => {
+test('a planner tool can rewind while its own turn is busy', async () => {
   const ctx = setup(room({ busyMembers: ['planner'] }))
-  const blocked = ctx.stages.rewind(ctx.room(), { stage: 0, note: '补一句：先看 README' })
+  const blocked = await ctx.stages.rewind(ctx.room(), { stage: 0, note: '补一句：先看 README' })
   assert.equal(blocked.ok, false)
   assert.equal(blocked.reason, 'conflict')
-  const allowed = ctx.stages.rewind(ctx.room(), { stage: 0, note: '补一句：先看 README' }, { allowBusy: true })
+  const allowed = await ctx.stages.rewind(ctx.room(), { stage: 0, note: '补一句：先看 README' }, { allowBusy: true })
   assert.equal(allowed.ok, true)
   assert.equal(ctx.room().stages[0].state, 'active')
 })
@@ -147,18 +147,18 @@ test('adding context to the current step reruns it in place', async () => {
   assert.equal(markers[0].meta.source, 'rewind')
 })
 
-test('rewind needs a note, refuses pending steps, and can reopen a decision node', () => {
+test('rewind needs a note, refuses pending steps, and can reopen a decision node', async () => {
   const ctx = setup(room())
-  assert.equal(ctx.stages.rewind(ctx.room(), { stage: 0, note: '' }).ok, false)
+  assert.equal((await ctx.stages.rewind(ctx.room(), { stage: 0, note: '' })).ok, false)
   const pending = room({
     stages: [
       { title: '实现', kind: 'deliverable', state: 'active', deliverable: 'ship it' },
       { title: '补一条', kind: 'deliverable', state: 'pending', deliverable: 'ship it' },
     ],
   })
-  assert.match(ctx.stages.rewind(pending, { stage: 1, note: 'x' }).error, /还没开始/)
+  assert.match((await ctx.stages.rewind(pending, { stage: 1, note: 'x' })).error, /还没开始/)
   const decision = room({ stages: [{ title: '定方向', kind: 'decision', state: 'passed' }] })
-  const reopened = ctx.stages.rewind(decision, { stage: 0, note: '重新对一下方向' })
+  const reopened = await ctx.stages.rewind(decision, { stage: 0, note: '重新对一下方向' })
   assert.equal(reopened.ok, true)
   assert.equal(reopened.body.room.stages[0].state, 'active')
 })
@@ -296,7 +296,7 @@ test('a human can release a rejected step, and the room says so', () => {
   assert.ok(ctx.messages.some(message => message.kind === 'verdict' && message.meta?.pass === false), '退回记录原样留着')
 })
 
-test('a delivered room can be sent back after the person looked at it', () => {
+test('a delivered room can be sent back after the person looked at it', async () => {
   // 人只事后否决：结果摆出来之后才看得清要不要重做，所以已交付的房间也要能退回。
   const ctx = setup(room({
     live: false,
@@ -305,7 +305,7 @@ test('a delivered room can be sent back after the person looked at it', () => {
     workRound: { id: 'round-1', status: 'completed' },
   }))
   ctx.room().stages[0].state = 'passed'
-  const result = ctx.stages.rewind(ctx.room(), { stage: 0, note: '看过结果，这一步要重做' })
+  const result = await ctx.stages.rewind(ctx.room(), { stage: 0, note: '看过结果，这一步要重做' })
   assert.equal(result.ok, true, result.error)
   assert.equal(ctx.room().state, 'active')
   assert.equal(ctx.room().workRound?.status, 'active')

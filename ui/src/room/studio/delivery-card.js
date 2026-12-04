@@ -402,6 +402,17 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                         }, '打开')))
               })))
             : null,
+          // 合同要求 → 证据 → 判定：交付卡最该被记得的那一层，放在阶段明细之前。
+          (Array.isArray(delivery.trace?.clauses) && delivery.trace.clauses.length > 0)
+            ? h('div', { className: 'crew-delivery-trace' },
+              h('div', { className: 'studio-delivery-file-head' },
+                h('b', null, '合同要求'),
+                h('span', null, `v${delivery.trace.contractRevision ?? 1}`)),
+              ...delivery.trace.clauses.map(clause => h('div', { key: clause.id, className: 'crew-delivery-fact' },
+                h('span', null, clause.id),
+                h('span', null, clause.statement),
+                h('b', { 'data-pass': clause.passed === true }, clause.passed === true ? '已验' : '未验'))))
+            : null,
           h('div', { className: 'crew-delivery-stages' },
             ...stages.map(stage => h('div', { key: stage.index, className: 'crew-delivery-stage' },
               h('div', { className: 'crew-delivery-stage-head' },

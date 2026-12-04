@@ -22,6 +22,7 @@ import { ensurePreviews } from '../../delivery/previews.js'
 import { reviewState, verifierIds } from '../../acceptance/verifiers.js'
 import { writeGateContext } from '../gate-context.js'
 import { taskPackageOf } from '../../../../task-package.js'
+import { nextDispatchObligation, openObligationOf } from '../../../../work-obligations.js'
 import { reviewGuidanceFor } from '../../../../orchestration/index.js'
 import { leadMemberOf, workerIds } from '../../../../room-members.js'
 import { activeDispatchAssignments } from '../../../../assignments.js'
@@ -388,6 +389,39 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       stage,
       stageIndex,
     })
+    // 复核也是一份义务：先确保验收员有一份 open verify 义务，再派复核。
+    let verifyObligationId = null
+    try {
+      const currentRoom = store.readRoom(roomId) ?? room
+      const roundId = currentRoom.workRound?.id ?? currentRoom.activeRoundId ?? null
+      const obligations = Array.isArray(currentRoom.workRound?.obligations) ? currentRoom.workRound.obligations : []
+      const hit = openObligationOf({ obligations, kind: 'verify', stage: stageIndex, ownerMemberId: verifier })
+      if (hit !== null) {
+        verifyObligationId = hit.id
+      } else if (roundId !== null) {
+        const semanticKey = `verify:${stageIndex}:${verifier}`
+        const obligation = nextDispatchObligation({
+          obligations,
+          kind: 'verify',
+          semanticKey,
+          stage: stageIndex,
+          ownerMemberId: verifier,
+          contractRevision: currentRoom.plan?.contract?.revision ?? null,
+          planRevision: currentRoom.planRevision ?? 1,
+          scope: { clauseIds: Array.isArray(stage?.clauseIds) ? stage.clauseIds : [] },
+        })
+        store.appendFacts?.({
+          roomId,
+          roundId,
+          actor: 'platform',
+          facts: [{ type: 'obligation.created', idempotencyKey: `obligation:${obligation.id}`, payload: { obligation } }],
+        })
+        verifyObligationId = obligation.id
+      }
+      task.identity.obligationId = verifyObligationId
+    } catch (error) {
+      systemNotice({ store, roomId, text: '复核义务没能落账；这次复核照常继续。', error })
+    }
     if (room.worktrees?.[verifier] !== undefined && canRefreshCopy) {
       try {
         // 复核副本必须和刚才验收的那份一致：优先用证据里的候选提交，分支可能还没跟上。
@@ -537,6 +571,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         task,
         evidence,
         verdict: outcome.verdicts?.at(-1) ?? null,
+        context: { obligationId: verifyObligationId },
         parentAssignmentId: parent?.id ?? null,
         // 同一份证据、同一位验收员、同一次重发状态 = 同一次交接。重启后重新发起复核时，
         // 交接账本能认出“这一拍已经发过”，不会再多出一条并行的复核。

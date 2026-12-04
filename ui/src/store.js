@@ -485,6 +485,7 @@ export function createStore() {
     },
     humanChoice: (stage, choice, note = '') => post(`/api/rooms/${state.activeId}/human-choice`, { stage, choice, note }),
     rework: (stage, note) => post(`/api/rooms/${state.activeId}/rework`, { stage, note }),
+    approveContract: revision => post(`/api/rooms/${state.activeId}/approve-contract`, { revision }),
     // 人看过已交付的结果之后要求退回：已交付的房间会重新打开。
     rewind: (stage, note) => post(`/api/rooms/${state.activeId}/rewind`, { stage, note }),
     retry: (stage, note) => post(`/api/rooms/${state.activeId}/retry`, { stage, note }),
@@ -508,7 +509,8 @@ export function createStore() {
     answerCard: (memberId, requestId, message) => post(`/api/rooms/${state.activeId}/answer-card`, { memberId, requestId, message }),
 
     createRoom: async (goal, answers = {}) => {
-      const data = await post('/api/rooms', { goal, ...answers })
+      // 界面新建的工作室：合同由人看过再开始；评测/脚本房间不经过这条路径。
+      const data = await post('/api/rooms', { goal, approval: 'human', ...answers })
       if (data?.room === undefined) return { ok: false, error: failureText('房间没能建起来') }
       // 房间已经建好了：先把返回的房间放进列表；后面这次全量刷新失败，不能再倒过来说“没建起来”。
       acceptRoom(data.room)

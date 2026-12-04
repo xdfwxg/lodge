@@ -7,6 +7,7 @@ import { renderStudioMessage } from './message-view.js'
 import { isChainMessage } from '../message-view.js'
 import { HumanGateCard } from './human-gate.js'
 import { PendingDecisionCard } from './pending-decision.js'
+import { ContractCard } from './contract-card.js'
 import { MergeConflictCard } from './merge-conflict.js'
 import { DeliveryCard } from './delivery-card.js'
 import { BoundaryCard } from './boundary-card.js'
@@ -44,6 +45,7 @@ export function StudioTranscript({
   room,
   members,
   onDecision = null,
+  onApproveContract = null,
   onAnswerCard = null,
   onCancelQueue = null,
   onSteerQueue = null,
@@ -222,6 +224,7 @@ export function StudioTranscript({
       ? h('div', { key: 'approval-queue', className: 'crew-system' },
         `还有 ${pendingApprovals.length - 1} 个操作待确认，先处理眼前这个。`)
       : null,
+    h(ContractCard, { key: 'contract', room, onApprove: onApproveContract }),
     h(PendingDecisionCard, { key: 'pending-decision', room, onAnswer: onDecision }),
     h(HumanGateCard, { key: `human-gate-${activeIndex}`, room, onChoose, onRework }),
     h(MergeConflictCard, { key: `merge-${activeIndex}`, room, onRework: onReworkStage }))

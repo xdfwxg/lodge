@@ -1452,6 +1452,10 @@ test('a rejection hands the verifier findings and their checks to the executor',
   assert.match(reworkPrompt, /下划线被当成分隔符/)
   assert.match(reworkPrompt, /slugify\('A_B!'\) 得到 'a-b'/)
   assert.match(reworkPrompt, /node -e/)
+  // 返工不是一段说明：执行官拿到同一份执行官视图，NCR 和视图一起送出。
+  assert.match(reworkPrompt, /^阶段 1「impl」/m)
+  assert.match(reworkPrompt, /这一步要交付：ship it/)
+  assert.match(reworkPrompt, /不合格报告（第 1 次）/)
 })
 
 test('a reject that is only a coverage gap goes to the planner, not back to the executor', async () => {
@@ -1855,4 +1859,58 @@ test('a contract that changed only its examples reuses the pass instead of a sec
   assert.equal(sent.some(item => item.memberId === 'verifier'), false)
   assert.ok(store.events.some(event => event.type === 'review.reused'))
   assert.deepEqual(advanced, [0])
+})
+
+test('a rejection goes through the durable queue instead of a direct send', async () => {
+  const room = makeRoom({ verifiers: ['verifier'] })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    authorId: 'executor',
+    meta: { stage: 0, kind: 'result', resultText: '', diff: '', changedFiles: ['src/slug.js'] },
+  })
+  const sent = []
+  const queued = []
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    queueWork: async request => {
+      queued.push(request)
+      return true
+    },
+  })
+  await review.request(0)
+  await review.consume({
+    turn: { reply: '' },
+    memberId: 'verifier',
+    turnId: 't1',
+    room,
+    calls: [{
+      name: 'mcp__lodge_gate__submit_verdict',
+      input: JSON.stringify({
+        decision: 'REJECT',
+        reason: '非法字符应该是删掉',
+        findings: [{
+          title: 'c3 未完成：下划线被当成分隔符',
+          severity: 'blocker',
+          evidence: "slugify('A_B!') 得到 'a-b'，应为 'ab'",
+          check: "node -e \"import('./src/slug.js').then(m=>process.exit(m.slugify('A_B!')==='ab'?0:1))\"",
+        }],
+      }),
+    }],
+  })
+  assert.equal(queued.length, 1)
+  assert.equal(queued[0].rework, true)
+  assert.equal(queued[0].stageIndex, 0)
+  assert.deepEqual(queued[0].only, ['executor'])
+  assert.match(queued[0].note, /下划线被当成分隔符/)
+  // 返工不再由 settle 直接发给执行官：只发了复核请求。
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].memberId, 'verifier')
 })

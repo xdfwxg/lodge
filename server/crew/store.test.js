@@ -429,7 +429,10 @@ test('deleting a room leaves nothing behind, and every table has an owner', () =
   const store = createStore({ dataDir })
   try {
     // 表清单是门禁：新增一张按房间存的表，必须现在就决定它归删房流程还是明确不归它。
-    const HANDLED = new Set(['messages', 'message_fts', 'assignment', 'work_round', 'room_event', 'work_item', 'room', 'project', 'frame_claim'])
+    const HANDLED = new Set([
+      'messages', 'message_fts', 'assignment', 'work_round', 'room_event', 'work_item', 'room', 'project', 'frame_claim',
+      'contract_revision', 'work_obligation', 'ncr',
+    ])
     const NOT_ROOM_SCOPED = new Set(['profile'])
     const tables = store.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name)
     const unknown = tables.filter(name => !HANDLED.has(name) && !NOT_ROOM_SCOPED.has(name) && !name.startsWith('message_fts_') && name !== 'sqlite_sequence')

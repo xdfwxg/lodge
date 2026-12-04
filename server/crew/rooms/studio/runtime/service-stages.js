@@ -11,6 +11,7 @@ import { appendHumanContext } from '../../../human-context.js'
 import { ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 import { passStage, rewindTo } from '../plan/stage-transitions.js'
 import { decideAccept, decideRetry, decideRework, decideRewind } from '../plan/stage-commands.js'
+import { queueStudioEffect } from '../effects/queue.js'
 
 export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles, workspace = null }) => {
   const { readMessages, readEvidence, updateRound, appendMessage } = store
@@ -19,6 +20,27 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
   const expireCards = (roomId, reason) => {
     const task = live?.expireApprovals?.(roomId, reason)
     if (task !== undefined && task !== null && typeof task.catch === 'function') task.catch(() => {})
+  }
+
+  // 退回/重做会作废从某一步起的整段义务：不只收口有 assignment 的那几条，
+  // 完成时留下的 open 复核义务也要一起收口。
+  const closeStageObligations = (roomId, roundId, fromStage, type) => {
+    if (typeof roundId !== 'string' || roundId === '') return
+    const current = typeof store.readRoom === 'function' ? store.readRoom(roomId) : null
+    const obligations = Array.isArray(current?.workRound?.obligations) ? current.workRound.obligations : []
+    const facts = obligations
+      .filter(item => Number(item?.stage) >= fromStage && (item?.state === 'open' || item?.state === 'assigned'))
+      .map(item => ({
+        type,
+        idempotencyKey: `obligation:${item.id}:${type}:stage-${fromStage}`,
+        payload: { obligationId: item.id, state: type === 'obligation.rewound' ? 'rewound' : 'failed' },
+      }))
+    if (facts.length === 0) return
+    try {
+      store.appendFacts?.({ roomId, roundId, actor: 'you', facts })
+    } catch (error) {
+      systemNotice({ store, roomId, text: '旧义务没能收口；这一步照常继续。', error })
+    }
   }
 
   // 阶段变成 active 的那一刻记下 HEAD：验收和交付不再依赖派发路径有没有调 startStage。
@@ -195,9 +217,11 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       return { events: [{ type: 'stage.rework', payload: { stage: index, note } }] }
     })
     if (updated === null) return fail('conflict', '这一步的状态变了，再试一次')
-    for (const assignment of activeDispatchAssignments(store, room.id, index)) {
+    const reworked = activeDispatchAssignments(store, room.id, index)
+    for (const assignment of reworked) {
       closeAssignment(store, assignment.id, 'failed')
     }
+    closeStageObligations(room.id, updated.workRound?.id ?? room.workRound?.id, index, 'obligation.failed')
     emit('room', updated)
     expireCards(room.id, '这一步已经重做了')
     if (room.live === true && typeof live.reworkStage === 'function') {
@@ -212,7 +236,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
 
   // 退回指定步骤：目标步骤重新变成当前步骤，后面的步骤全部重来。
   // 人工关口的“补一句再跑”也走这里——目标是当前步骤时，效果就是带上下文重跑一次。
-  const rewind = (room, body, { allowBusy = false } = {}) => {
+  const rewind = async (room, body, { allowBusy = false } = {}) => {
     const index = Number(body?.stage)
     const reviewBusy = room.live === true && typeof live.busyReview === 'function'
       ? live.busyReview(room.id) === true
@@ -257,15 +281,39 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
         closeAssignment(store, assignment.id, at === index ? 'failed' : 'cancelled')
       }
     }
+    closeStageObligations(room.id, updated.workRound?.id ?? room.workRound?.id, index, 'obligation.rewound')
     appendMessage(room.id, decision.message)
     appendHumanContext({ store, roomId: room.id, ...decision.context })
     for (const notice of decision.laterMessages) appendMessage(room.id, notice)
     emit('room', updated)
     expireCards(room.id, '这一步已经重做了')
-    if (room.live === true && typeof live.reworkStage === 'function') {
-      void live.reworkStage(updated, index, note).catch(error => {
+    if (room.live === true) {
+      const roundId = updated.workRound?.id ?? room.workRound?.id ?? null
+      // 已交付的房间里退回：轮次重开了，但 live 可能已经 detach；先接回来再派。
+      if (typeof live.isAttached === 'function' && live.isAttached(room.id) !== true && typeof live.attach === 'function') {
+        try {
+          await live.attach(updated, { resume: false })
+        } catch (error) {
+          systemNotice({ store, roomId: room.id, text: '退回时没能接回房间；待处理。', error })
+        }
+      }
+      try {
+        const queued = await queueStudioEffect({
+          store,
+          live,
+          roomId: room.id,
+          roundId,
+          kind: 'studio.dispatch',
+          payload: { stageIndex: index, rework: true, note },
+          dedupeKey: `studio.dispatch:${roundId}:${index}:rewind:${Date.now()}`,
+          fallback: () => live.reworkStage?.(updated, index, note),
+        })
+        if (queued.handled !== true && queued.queued !== true) {
+          appendMessage(room.id, { kind: 'system', text: '退回已记录；这一步还没开始，稍后再试。' })
+        }
+      } catch (error) {
         systemNotice({ store, roomId: room.id, text: '退回没能开始；待处理。', error })
-      })
+      }
     } else {
       appendMessage(room.id, { kind: 'system', text: '已记录退回意见；这个房间现在没有连上，请继续或重新开始。' })
     }

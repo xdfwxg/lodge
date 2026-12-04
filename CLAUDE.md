@@ -10,7 +10,7 @@
 - 构建：`npm run build`
 - 真实评测：`npm run eval:rooms`（需要 Lodge 8787 和基座 8799）
 - 完成前验证：发版、开 PR 或用户明确要求时跑 `npm run check:done`（单测、UI 端到端、构建和门禁）。增量改动只跑改动文件对应的定向测试（`node --test <file>`）和必要的单项门禁，不自动跑全量。门禁清单只有 `scripts/gates.mjs` 一份，清单里每一步都拦；建议项只登记需要真实模型、外部凭据或特定系统的步骤（目前没有），不拿来放过确定性检查。CI 跑同一份清单（`check:ci`），发版也跑同一份（`check:done`）；每步有 15 分钟上界。提交与推送钩子默认不启用；需要时 `npm run setup:hooks` 接上两道门（提交前按暂存区、推送前按本次推送的改动跑 `check:done --changed`），`git config --unset core.hooksPath` 关掉。默认输出每步一行，失败才打印该步尾部，`--verbose` 打全量。
-- 门禁：`npm run check:unused`（knip）、`npm run check:deps`（dependency-cruiser）、`npm run check:docs`、`npm run check:acceptance`、`npm run check:regressions`
+- 门禁：`npm run check:unused`（knip）、`npm run check:deps`（dependency-cruiser）、`npm run check:facts`（派发只走事实 + 队列）、`npm run check:docs`、`npm run check:acceptance`、`npm run check:regressions`
 
 ## 数据与运行
 

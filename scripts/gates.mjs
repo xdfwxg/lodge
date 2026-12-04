@@ -4,6 +4,7 @@ export const GATE_STEPS = Object.freeze([
   'test',
   'check:unused',
   'check:deps',
+  'check:facts',
   'check:base-vocab',
   'check:skills',
   'check:prompts',

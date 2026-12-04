@@ -18,6 +18,7 @@ import { resetWriteGuard } from '../../workspace/guard.js'
 import { roomModeOfRoom } from '../kinds.js'
 import { sessionContractOf } from '../session-scope.js'
 import { resolveRoomType } from '../kinds.js'
+import { idleRoundOf } from '../../round-idle.js'
 import { supportsRuntime } from '../../runtime-port.js'
 import { createChatRuntime } from '../chat/runtime.js'
 import { createStudioRuntime } from '../studio/runtime/runtime.js'
@@ -713,6 +714,20 @@ export const createLiveRooms = ({
     }
   }
 
+  // 调度器每个 tick 顺手看一眼：active 轮次既没有 open 义务也没有人在等，就落一条事实。
+  // 只报不改：业务结论仍归房间，下一步由人或重派决定。
+  const checkIdle = async room => {
+    const current = store.readRoom(room.id) ?? room
+    const idle = idleRoundOf({ room: current })
+    if (idle === null) return false
+    store.appendMessage(room.id, { kind: 'system', text: '这一步没有在跑，也没有人在等；已记下，稍后处理。' })
+    store.updateRound?.(room.id, value => {
+      value.idleReportedAt = value.updatedAt
+      return { events: [{ type: 'round.idle_surfaced', payload: idle }] }
+    })
+    return true
+  }
+
   return {
     start,
     attach,
@@ -736,6 +751,7 @@ export const createLiveRooms = ({
     setPromiseRunner: handler => { promiseRunner = handler },
     setEmailRunner: handler => { emailRunner = handler },
     handleWork,
+    checkIdle,
     decideApproval,
     expireApprovals,
     answerCard,

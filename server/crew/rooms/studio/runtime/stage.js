@@ -18,6 +18,7 @@ import { allowedFilesFor } from '../delivery/write-boundary.js'
 import { beginWriteGuard } from '../../../workspace/guard.js'
 import { decideStageDispatch } from '../plan/dispatch-decision.js'
 import { taskPackageOf } from '../../../task-package.js'
+import { nextDispatchObligation, openObligationOf } from '../../../work-obligations.js'
 
 // 重做的“这一拍”由最近一条重做消息标识；同一拍重放幂等，新一拍必须重新派发。
 const reworkBeatOf = (store, roomId, stageIndex) => {
@@ -103,6 +104,48 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     const parallel = dispatch.parallel
     const targetsByMember = new Map(dispatch.targets.map(item => [item.memberId, item]))
     const messages = store.readMessages(roomId)
+    // 派活的单位是义务，不是“给某个成员发一条消息”：先确保每个目标有一份 open 义务。
+    const ensureObligations = targets => {
+      const current = store.readRoom(roomId) ?? room
+      const roundId = current.workRound?.id ?? current.activeRoundId ?? null
+      if (roundId === null) return new Map()
+      const existing = Array.isArray(current.workRound?.obligations) ? current.workRound.obligations : []
+      const ids = new Map()
+      const facts = []
+      for (const target of targets) {
+        const hit = openObligationOf({ obligations: existing, kind: 'execute', stage: index, ownerMemberId: target.memberId })
+        if (hit !== null) {
+          ids.set(target.memberId, hit.id)
+          continue
+        }
+        const semanticKey = `execute:${index}:${target.workPackage?.title ?? target.memberId}`
+        const obligation = nextDispatchObligation({
+          obligations: existing,
+          kind: 'execute',
+          semanticKey,
+          stage: index,
+          ownerMemberId: target.memberId,
+          contractRevision: current.plan?.contract?.revision ?? null,
+          planRevision: current.planRevision ?? 1,
+          scope: {
+            packageIndex: targets.indexOf(target),
+            packageTitle: target.workPackage?.title ?? '',
+            clauseIds: Array.isArray(target.clauseIds) ? target.clauseIds : [],
+          },
+        })
+        facts.push({ type: 'obligation.created', idempotencyKey: `obligation:${obligation.id}`, payload: { obligation } })
+        ids.set(target.memberId, obligation.id)
+      }
+      if (facts.length > 0) {
+        try {
+          store.appendFacts?.({ roomId, roundId, actor: 'platform', facts })
+        } catch (error) {
+          systemNotice({ store, roomId, text: '派活义务没能落账；这一步照常继续。', error })
+        }
+      }
+      return ids
+    }
+    const obligationIds = ensureObligations(dispatch.targets)
     const taskPackages = new Map()
     // 一次派发只投影一次：prompt、gate-context 和投递拿到的是同一个对象。
     const taskFor = worker => {
@@ -116,6 +159,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         workPackage: target?.workPackage ?? null,
         stageIndex: index,
       })
+      task.identity.obligationId = obligationIds.get(worker) ?? null
       taskPackages.set(worker, task)
       return task
     }
@@ -231,7 +275,10 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         parentAssignmentId: parentAssignment?.id ?? null,
         beat: handoffBeat,
         task: taskFor(worker),
-        context: { clauseIds: targetsByMember.get(worker).clauseIds },
+        context: {
+          clauseIds: targetsByMember.get(worker).clauseIds,
+          obligationId: obligationIds.get(worker) ?? null,
+        },
         beforeSend: assignment => writeContext(worker, assignment),
       })
       appendHandoffProjection({
@@ -292,7 +339,12 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       parentAssignmentId: parentAssignment?.id ?? null,
       beat: handoffBeat,
       task: taskFor(worker),
-      context: { base: stageBase, parallel: true, clauseIds: targetsByMember.get(worker).clauseIds },
+      context: {
+        base: stageBase,
+        parallel: true,
+        clauseIds: targetsByMember.get(worker).clauseIds,
+        obligationId: obligationIds.get(worker) ?? null,
+      },
       privateRoom: true,
       beforeSend: assignment => writeContext(worker, assignment),
     })))

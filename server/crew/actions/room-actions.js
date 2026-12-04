@@ -10,7 +10,7 @@ const ROUND_ACTIONS = new Set([
   // messages 不在这里：人自己按的暂停，一开口就是继续；停止/其它暂停由 messages 处理器自己拒绝。
   'rounds', 'human-choice', 'decision', 'chat-continue', 'chat-resume', 'chat-review',
   'reject-plan', 'stop-round', 'fail-round', 'supersede-round', 'resolve-merge',
-  'rework', 'retry', 'rewind',
+  'rework', 'retry', 'rewind', 'approve-contract',
 ])
 
 // 房间 HTTP 动作只按名字分派；每个动作的规则在 room/<family>.js 里。

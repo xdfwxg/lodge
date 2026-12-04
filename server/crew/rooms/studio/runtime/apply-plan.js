@@ -12,6 +12,8 @@ import { instancesAtNeed } from '../../../instances.js'
 import { boundaryOf, sandboxFactsOf } from '../../../../../shared/round-boundary.js'
 import { isAbsolutePath } from '../../../../../shared/crew-proposal.js'
 import { decidePlan, preparePlan } from '../plan/plan-decision.js'
+import { nextContractRevision } from '../../../contract-revision.js'
+import { queueStudioEffect } from '../effects/queue.js'
 
 // 退回是平台在教规划师改：给三次机会再停下来问人。三次都改不对，说明不是措辞问题。
 const rejectionLimit = 3
@@ -262,9 +264,23 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       return { events: [] }
     })
   }
+  // 合同的第一版身份：哈希 + revision + 变更记录；计划从它推导，不另写一份契约。
+  const contractRevision = nextContractRevision({
+    contract: proposal.contract,
+    actor: 'planner',
+    reason: '方案提交',
+  })
   const planForStages = {
     ...proposal.plan,
-    contract: proposal.contract,
+    contract: contractRevision === null
+      ? proposal.contract
+      : {
+        ...proposal.contract,
+        revision: contractRevision.revision,
+        hash: contractRevision.hash,
+        parentHash: contractRevision.parentHash,
+        changes: contractRevision.changes,
+      },
     stages: proposal.plan.stages.map(stage => ({
       title: stage.title,
       deliverable: stage.deliverable ?? '',
@@ -294,12 +310,45 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   store.updateRound(roomId, round => {
     round.plan = planForStages
     round.stages = stages
+    // 界面房间停在“等你看合同”；评测/脚本房间平台校验后直接开工。
+    round.contractApproval = current.approval === 'human' ? 'pending' : 'approved'
     // 开工前的边界卡：计划能写什么、这台机器的保护检查过没有，随轮次保存，界面和回执读同一份。
     // 引擎自己的控制面和开发网站分开写：它是引擎启动要连的，不是这轮干活要去的。
     round.boundary = { ...boundary, engineSites }
     if (workIndex >= 0) activateStage(round, workIndex)
     return { events: [{ type: 'plan.applied', payload: { members: crew.map(item => item.memberId), stages: stages.length } }] }
   })
+  // 合同版本是事实，计划只是它的投影；平台自动批准只用于脚本/评测房间，
+  // 界面房间的人批准由 approveContract 转换补上（下一刀）。
+  if (contractRevision !== null) {
+    const roundId = current.workRound?.id ?? current.activeRoundId ?? null
+    if (roundId !== null) {
+      try {
+        const approvedAt = Date.now()
+        store.appendFacts?.({
+          roomId,
+          roundId,
+          actor: 'planner',
+          facts: [
+            {
+              type: 'contract.proposed',
+              idempotencyKey: `contract:${roundId}:${contractRevision.revision}:proposed`,
+              payload: { ...contractRevision, planRevision: 1 },
+            },
+            ...(current.approval === 'human'
+              ? []
+              : [{
+                type: 'contract.approved',
+                idempotencyKey: `contract:${roundId}:${contractRevision.revision}:approved`,
+                payload: { ...contractRevision, approvedBy: 'platform', approvedAt, planRevision: 1 },
+              }]),
+          ],
+        })
+      } catch (error) {
+        systemNotice({ store, roomId, text: '合同的版本没能落账；这一步仍按方案继续。', error })
+      }
+    }
+  }
   // 有独立工作包时，这一轮按并行派发；单个包仍按流水线。orchestration 属于轮次。
   store.updateRound(roomId, current => {
     current.orchestration = needed > 1 ? 'parallel' : current.orchestration
@@ -314,9 +363,22 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     })
   }
   emit?.('room', store.readRoom(roomId))
-  if (workIndex >= 0) {
+  if (workIndex >= 0 && current.approval !== 'human') {
+    const roundId = current.workRound?.id ?? current.activeRoundId ?? null
     try {
-      await live.startStage(store.readRoom(roomId), workIndex)
+      const queued = await queueStudioEffect({
+        store,
+        live,
+        roomId,
+        roundId,
+        kind: 'studio.dispatch',
+        payload: { stageIndex: workIndex },
+        dedupeKey: `studio.dispatch:${roundId}:${workIndex}:1`,
+        fallback: () => live.startStage(store.readRoom(roomId), workIndex),
+      })
+      if (queued.handled !== true && queued.queued !== true) {
+        systemNotice({ store, roomId, text: '队伍开好了，但第一步没能开始；待处理。' })
+      }
     } catch (error) {
       systemNotice({ store, roomId, text: '队伍开好了，但第一步没能开始；待处理。', error })
     }

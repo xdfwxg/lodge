@@ -1,6 +1,6 @@
 import { stripAttachmentTags } from '../../../shared/attachments.js'
 import { fail, ok } from '../result.js'
-import { normalizePlan, startInitialStage, studioConstraints } from '../rooms/studio/runtime/facade.js'
+import { normalizePlan, startInitialStage, studioConstraints, workspaceOf } from '../rooms/studio/runtime/facade.js'
 import { buildStages } from '../room-types/studio.js'
 import { ROOM_STATE } from '../../../shared/states.js'
 import { isExecutor } from '../room-members.js'
@@ -28,8 +28,25 @@ export const startRound = async ({ store, live, emit, room, body, roomFiles, sta
   const cleanGoal = stripAttachmentTags(goal).trim() || '这一轮'
   const title = shortTitleOf(cleanGoal)
   const built = buildStages({ title, plan: planned.plan, align: false })
+  // 这一轮的起点：HEAD + 已有的脏改动。它和轮次一起写，证据/判定都引用它。
+  let baseline = null
+  try {
+    const provider = workspaceOf(room)
+    const head = typeof room.repoPath === 'string' && room.repoPath !== ''
+      ? (provider.head?.({ path: room.repoPath }) ?? room.workspaceHead ?? room.startHead ?? null)
+      : (room.workspaceHead ?? room.startHead ?? null)
+    const changes = typeof room.repoPath === 'string' && room.repoPath !== ''
+      ? await provider.changes?.({ path: room.repoPath })
+      : null
+    baseline = {
+      head,
+      dirtyFiles: Array.isArray(changes?.files) ? changes.files.slice(0, 200) : [],
+      dirtyStatus: String(changes?.status ?? '').slice(0, 4000),
+      capturedAt: Date.now(),
+    }
+  } catch {}
   const round = buildRound({
-    room,
+    room: baseline === null ? room : { ...room, baseline },
     goal,
     name: title,
     // 承诺自己开的轮次：到点跑完就交付，不停在人的确认上。
@@ -66,6 +83,16 @@ export const startRound = async ({ store, live, emit, room, body, roomFiles, sta
   if (opened === null) return fail('conflict', '这一轮还没结束；先停下或作废这一轮')
   const updated = opened.room
   const activeRound = opened.round ?? round
+  if (baseline !== null) {
+    try {
+      store.appendFacts?.({
+        roomId: room.id,
+        roundId: activeRound.id,
+        actor: 'platform',
+        facts: [{ type: 'baseline', idempotencyKey: `baseline:${activeRound.id}`, payload: baseline }],
+      })
+    } catch {}
+  }
 
   const view = composeRoundView(updated, activeRound)
   for (const message of built.messages ?? []) {

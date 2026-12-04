@@ -158,3 +158,21 @@ test('one slow room does not block another room', async () => {
   await tick
   assert.deepEqual(completed.sort(), ['w1', 'w2'])
 })
+
+test('the scheduler asks live to surface idle rounds before claiming work', async () => {
+  const checked = []
+  const { createRoomScheduler } = await import('./scheduler.js')
+  const scheduler = createRoomScheduler({
+    store: {
+      readRooms: () => [{ id: 'room-1' }],
+      reclaimWork: () => ({ dead: [] }),
+      claimWork: () => null,
+    },
+    live: {
+      checkIdle: async room => { checked.push(room.id); return false },
+      handleWork: async () => true,
+    },
+  })
+  await scheduler.tick()
+  assert.deepEqual(checked, ['room-1'])
+})

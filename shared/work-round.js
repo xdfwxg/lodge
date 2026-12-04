@@ -1,6 +1,17 @@
 export const ROUND_FIELDS = Object.freeze([
   'goal',
   'plan',
+  // 合同和计划的版本：事实在 room_event，这几个字段是投影，供界面和门禁读。
+  'contractRevision',
+  'planRevision',
+  'contractApproval',
+  'obligations',
+  // 开工时的起点：HEAD + 已有的脏改动；改动清单和验收都对它。
+  'baseline',
+  // 交付完成时的追溯快照：之后读快照，不随消息重算。
+  'deliverySnapshot',
+  // 空转报过一次的状态版本：同一份状态只报一次。
+  'idleReportedAt',
   // 这一轮的用户输入：引擎可读的只读文件组，返工和验收都沿用同一份。
   'inputs',
   // 这一轮的边界：计划能写什么、机器的保护检查结果（开工前展示，和回执同一份）。

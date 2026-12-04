@@ -15,6 +15,7 @@ import { systemNotice } from '../../../notices.js'
 import { leadMemberOf } from '../../../room-members.js'
 import { conflictRepairPrompt } from '../delivery/conflict-repair.js'
 import { invalidatesChecks } from '../../../../../shared/contract.js'
+import { nextContractRevision } from '../../../contract-revision.js'
 import { workspaceOf } from './workspace.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { allowedFilesFor, grantsOf, reservedFilesFor, withGrants } from '../delivery/write-boundary.js'
@@ -29,7 +30,7 @@ import { BLOCKED_REASON } from '../../../../../shared/states.js'
 // 拿不到副本就不验（不能凭空判死），拿到就以命令打出来的字为准。
 
 // 实时房间的回合副作用：证据捕获、验收命令、复核请求。
-export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMember, askPlanner = null, files, expireCards = null, writeDiagnostic = null, confirmStage = null, applyPlan = null, rewindStage = null, stopRound = null, resumeRound = null, screenshots = null, attachments = null, setMembers = null, runCommand = null }) => {
+export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMember, askPlanner = null, files, expireCards = null, writeDiagnostic = null, confirmStage = null, applyPlan = null, rewindStage = null, stopRound = null, resumeRound = null, screenshots = null, attachments = null, setMembers = null, runCommand = null, queueWork = null }) => {
   const state = createTurnState({ store, roomId, emit })
   // 接上房间时如果卡还开着，基座群聊只留规划师；其余成员等第一次派活再放回。
   const syncDecisionMembers = () => {
@@ -171,6 +172,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     attachments,
     // 中间步骤验收通过就自动收口；最后一步仍走人的确认。
     advanceStage: confirmStage,
+    queueWork,
     ...(runCommand === null ? {} : { runCommand }),
   })
   // 验收员指出某条要求既没被检查盯住、也不该交给人时，规划师改这条要求的验收方式；
@@ -181,6 +183,21 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     const stageIndex = deliverableStageIndex(room)
     // 只换了例子（kind 仍是 evidence）：旧命令照旧算数，验收员对同一份交付的通过也还能沿用。
     let reusePass = false
+    // 改验收方式是一次合同改版：旧版合同保留，新版带 revision/hash/变更记录。
+    const currentContract = room.plan?.contract ?? null
+    const amendedRevision = currentContract === null
+      ? null
+      : nextContractRevision({
+        contract: {
+          ...currentContract,
+          outcomes: (currentContract.outcomes ?? []).map(outcome => (
+            outcome?.id === outcomeId ? { ...outcome, acceptance } : outcome
+          )),
+        },
+        previous: currentContract,
+        actor: 'planner',
+        reason: `验收方式更新：${outcomeId}`,
+      })
     const updated = store.updateRound(roomId, current => {
       const outcome = (current.plan?.contract?.outcomes ?? []).find(item => item?.id === outcomeId)
       if (outcome === undefined) return null
@@ -201,6 +218,25 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
       return { events: [{ type: 'contract.amended', payload: { outcomeId, kind: acceptance.kind, stage: stageIndex } }] }
     })
     if (updated === null) return { ok: false, error: '契约里没有这条要求，或契约刚变过' }
+    if (amendedRevision !== null) {
+      const roundId = (store.readRoom(roomId) ?? room)?.workRound?.id ?? null
+      if (roundId !== null) {
+        try {
+          store.appendFacts?.({
+            roomId,
+            roundId,
+            actor: 'planner',
+            facts: [{
+              type: 'contract.amended',
+              idempotencyKey: `contract:${roundId}:${amendedRevision.revision}:amended`,
+              payload: { ...amendedRevision, planRevision: room.planRevision ?? 1 },
+            }],
+          })
+        } catch (error) {
+          systemNotice({ store, roomId, text: '合同改版没能落账；复核仍按新要求继续。', error })
+        }
+      }
+    }
     store.appendMessage(roomId, {
       kind: 'system',
       text: `验收方式已更新：[${outcomeId}] ${acceptance.kind === 'judgment' ? `改由人判断：${acceptance.why}` : '改由检查证明'}`,

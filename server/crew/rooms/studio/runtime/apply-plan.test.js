@@ -219,6 +219,15 @@ test('a valid plan opens the crew and starts the first work stage', async () => 
   assert.deepEqual(ctx.room.workRound.boundary.gaps, [])
 })
 
+test('a human-approval room applies the plan but waits for the person before starting', async () => {
+  const ctx = setup()
+  ctx.room.approval = 'human'
+  await ctx.applier('room-1', proposal())
+  assert.deepEqual(ctx.started, [], '合同没批准前不派第一步')
+  assert.equal(ctx.room.workRound.contractApproval, 'pending')
+  assert.equal(ctx.room.workRound.plan.contract.revision, 1)
+})
+
 test('an engine that needs its own control plane is swapped by the platform in a model-only room', async () => {
   // 真房教训：规划师点了 Codex CLI，房间是最稳（只连模型），codex 启动要连 chatgpt.com，
   // 回合根本起不来，房间白停两分钟。引擎归平台：换一台能开工的，并说清换了谁。

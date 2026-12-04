@@ -193,6 +193,7 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
     rooms: state.rooms,
     send: (text, options) => store.send(text, options),
     rework: (stage, note) => store.rework(stage, note),
+    approveContract: revision => store.approveContract(revision),
     // 看过已交付的结果之后要求退回：房间会重新打开，记录写清改什么。
     rewind: (stage, note) => store.rewind(stage, note),
     chooseHuman: (stage, choice, note) => store.humanChoice(stage, choice, note),

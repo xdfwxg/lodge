@@ -1,4 +1,5 @@
 阶段 1「写清单」。这一步要交付：一份发布检查清单
+整轮步骤：1.写清单。这一步是第 1 步，后面还有 0 步。
 开工前先读工作区里的 .crew/gate-context.json：验收例子、边界、proof 格式和 claim 都在这里，claim.dispatchId 就是这一拍的 claimId。调用 lodge_gate_claim_task 时带上 claimId，next 写你打算做的下一步，files 写打算改的文件（只能在派的包里）；交回时 lodge_gate_submit_work 也带上同一个 claimId。没有认领或 claimId 对不上，submit_work 会被拒。
 交回时调用 lodge_gate_submit_work，在 proof 字段里写证明：kind 用 "command"，entry 写一条能重跑的命令，steps 里每条写 run 并用 outcomes 标出契约要求 id；格式也写在 .crew/gate-context.json 里。平台会在干净副本里原样执行；跑绿算可重跑，跑红不算。proof 不是工作区文件，不要把它写进交付；辅助脚本要作为工作包文件随交付走，不要用 .lodge/、临时目录或工作区外的文件。
 这一步要改变行为：证明必须在改动前的版本上失败、在交付上通过；在旧版本上也绿的检查证明不了这次改动。
