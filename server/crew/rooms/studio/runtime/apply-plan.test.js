@@ -113,6 +113,53 @@ test('a package that omits a file named in the goal is refused before anyone is 
   assert.deepEqual(ctx.started, [])
 })
 
+test('the stop message tells the user what happened in plain words, not the plan schema', async () => {
+  // 三次都不过就停在等人：房间里的那句话是给用户的，不能带 plan.inputs、工作包这些内部词。
+  const ctx = setup()
+  ctx.room.goal = '在仓库根目录新建 hello.txt。'
+  await ctx.applier('room-1', proposal())
+  await ctx.applier('room-1', proposal())
+  await ctx.applier('room-1', proposal())
+  const notice = ctx.messages.find(message => message.kind === 'system' && /方案还没通过/.test(message.text ?? ''))
+  assert.ok(notice)
+  assert.match(notice.text, /hello\.txt/)
+  assert.doesNotMatch(notice.text, /plan\.inputs|工作包|engine/)
+  // 卡片拿到的是同一份人话，分类是“规划师能改”，不给用户一个假的按钮。
+  const block = ctx.room.workRound.planBlock
+  assert.equal(block.fix, 'planner')
+  assert.match(block.plain, /hello\.txt/)
+  assert.doesNotMatch(block.plain, /plan\.inputs|工作包/)
+  // 规划师拿到的仍是带字段名和修法的技术版。
+  assert.ok(ctx.sent.some(item => /plan\.inputs/.test(item.text ?? '')))
+})
+
+test('the same rejection reason coming back is marked as repeated', async () => {
+  // 用户按了一次“让它再改一版”，同样的原因又回来：再来一轮未必有用，卡片要提示换路子。
+  const ctx = setup()
+  ctx.room.goal = '在仓库根目录新建 hello.txt。'
+  for (let at = 0; at < 3; at += 1) await ctx.applier('room-1', proposal())
+  const first = ctx.room.workRound.planBlock
+  assert.equal(first.repeated, undefined)
+  // 模拟用户回话：问题卡收掉，上一份停因留作对照。
+  ctx.room.workRound.lastPlanBlock = first
+  ctx.room.workRound.planBlock = null
+  ctx.room.workRound.openQuestion = null
+  ctx.room.workRound.planRejections = 0
+  for (let at = 0; at < 3; at += 1) await ctx.applier('room-1', proposal())
+  assert.equal(ctx.room.workRound.planBlock?.repeated, true)
+})
+
+test('a machine-level plan failure is classified for the user, not the planner', async () => {
+  const ctx = setup()
+  const broken = proposal({
+    crew: { executors: [{ engine: 'deepseek', model: 'x', name: '执行官' }], verifiers: [] },
+  })
+  await ctx.applier('room-1', broken)
+  await ctx.applier('room-1', broken)
+  await ctx.applier('room-1', broken)
+  assert.equal(ctx.room.workRound.planBlock?.fix, 'machine')
+  assert.match(ctx.room.workRound.planBlock?.plain ?? '', /这台机器/)
+})
 
 test('a file that already exists is an input, not a missing deliverable', async () => {
   // 真房：切图目标里点名了原图和检查脚本，两者本来就在仓库里，方案因此被连退两次。

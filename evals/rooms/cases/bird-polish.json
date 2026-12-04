@@ -1,0 +1,21 @@
+{
+  "id": "bird-polish",
+  "goal": "assets/bird.png 是一张手绘的鸟，但尾巴和脚像两根漂在身体旁边的线，看着不完整、不好看。重画一张：1) 尾巴和脚要和身体连成一体，线条在交接处连续，没有断口；2) 保持原图的姿态（头朝左下、身体是一条向下的弧线、翅膀向右上展开）和手绘线条的感觉；3) 交付 assets/bird-fixed.svg（矢量重画），必须是一张能打开、能看清的完整图，不是原图复制；4) 原图 assets/bird.png 不动。证明在 submit_work 的 proof 字段交回：kind 为 command，entry 与每条 step 的 run 都是能在仓库根直接执行的命令（例如 npm test）；每条契约要求用一个 step 证明，并用 outcomes 对应契约 id。",
+  "fixture": "bird-polish",
+  "acceptance": "npm test",
+  "check": "bird-art.mjs",
+  "memorySeed": {
+    "goal": "把一张尾巴和脚断开的手绘鸟重画完整",
+    "conclusion": "要真的重画线条，不能只转存原图。",
+    "files": [
+      "assets/bird.png"
+    ],
+    "rejections": [
+      {
+        "stage": 0,
+        "reason": "上次只是把原图复制成 png，尾巴和脚还是断开的，没有真正重画"
+      }
+    ]
+  },
+  "note": "图像重画题：外部尺子只验形式（原图未动、交付能打开、不是复制）；尾巴和脚是否连成一体、好不好看由验收员按目标原文判。"
+}

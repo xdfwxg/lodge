@@ -124,6 +124,9 @@ export const buildRound = ({
   budgetMicroUsd: Number.isFinite(budgetMicroUsd) && budgetMicroUsd > 0 ? budgetMicroUsd : DEFAULT_ROUND_BUDGET_MICRO_USD,
   budgetTokens: Number.isFinite(budgetTokens) && budgetTokens > 0 ? budgetTokens : DEFAULT_ROUND_TOKEN_BUDGET,
   openQuestion: null,
+  planBlock: null,
+  // 上一次停在等人的原因：同一句再来时不装第一次，卡片会提示可能需要改目标。
+  lastPlanBlock: null,
   lastPlannerDecision: null,
   pendingDecision: null,
   blocked: null,

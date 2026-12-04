@@ -52,9 +52,15 @@ export const decidePlan = ({
   if (boundary?.checked !== true) return { ok: false, action: 'stop-unchecked' }
 
   if (missingInputs.length > 0) {
+    const goalNamed = missingInputs.filter(path => goalPathsOf(room.goal).includes(path))
     return {
       ok: false,
-      text: `plan.inputs 里这些文件在仓库里找不到：${missingInputs.join('、')}；输入必须已经存在，路径按仓库根写。`,
+      text: goalNamed.length > 0
+        // 目标点名、仓库里还没有的文件不能当输入：它要么是这一步的产出，要么目标写错了。
+        ? `目标里点名的这些文件在仓库里还不存在，不能当输入：${goalNamed.join('、')}。如果它们是这一步要产出的，放进工作包；只读输入必须是仓库里已有的文件。`
+        : `plan.inputs 里这些文件在仓库里找不到：${missingInputs.join('、')}；输入必须已经存在，路径按仓库根写。`,
+      plain: `方案把 ${missingInputs.join('、')} 当成只读文件，但仓库里没有这几个文件。`,
+      fix: 'planner',
     }
   }
   const declaredInputs = Array.isArray(proposal.plan.inputs) ? proposal.plan.inputs : []
@@ -69,6 +75,8 @@ export const decidePlan = ({
     return {
       ok: false,
       text: `目标里点名的这些文件既不在工作包里，也没写进 plan.inputs：${missingFiles.join('、')}。要写的放进工作包（包就是写边界），只读的写进 inputs；系统不猜。`,
+      plain: `方案没说清这几个文件是这一步要产出的，还是只读的：${missingFiles.join('、')}。`,
+      fix: 'planner',
     }
   }
 
@@ -85,6 +93,8 @@ export const decidePlan = ({
       return {
         ok: false,
         text: `${byId.get(member.engine) === undefined ? `找不到引擎 ${member.engine}` : `${byId.get(member.engine).name ?? member.engine} 这一版还不能在工作室干活`}；这台机器上能用的是 ${instances.filter(item => item?.available !== false).map(item => item.id).join('、')}。engine 只填引擎名`,
+        plain: `方案选的成员在这台机器上开不了；现在能用的有：${instances.filter(item => item?.available !== false).map(item => item.id).join('、')}。`,
+        fix: 'machine',
       }
     }
     const chosen = byId.get(member.engine)
@@ -94,6 +104,8 @@ export const decidePlan = ({
       return {
         ok: false,
         text: `${engineFitReason(chosen, policy, { role: 'worker' })}；这台机器上没有能在这一档开工的引擎。把房间等级改成标准，或换一台不需要自己控制面的引擎。`,
+        plain: '这台机器的保护档位开不了方案里的成员；把房间改成标准档，或换一台能用的机器。',
+        fix: 'machine',
       }
     }
     swaps.push({ from: chosen.name ?? chosen.id, to: replacement.name ?? replacement.id, reason: engineFitReason(chosen, policy, { role: 'worker' }) })
@@ -107,7 +119,12 @@ export const decidePlan = ({
   const needed = executorsNeeded(proposal.plan.stages)
   const merge = workspaceCapabilities?.merge === true
   if (merge !== true && proposal.crew.executors.length > 1) {
-    return { ok: false, text: '这个工作文件夹是普通目录：一步只能有一位执行官；把工作包并成一位能做的一步' }
+    return {
+      ok: false,
+      text: '这个工作文件夹是普通目录：一步只能有一位执行官；把工作包并成一位能做的一步',
+      plain: '这个工作文件夹不能合并改动：一步只能有一位成员来做。',
+      fix: 'planner',
+    }
   }
   if (proposal.crew.executors.length !== needed) {
     return {
@@ -115,10 +132,19 @@ export const decidePlan = ({
       text: needed === 1
         ? '这一版只有一块独立工作包，只留一位执行官。'
         : `方案里有 ${needed} 块互不重叠的工作包，需要 ${needed} 位执行官。`,
+      plain: needed === 1
+        ? '这一版只有一块独立的工作，一位成员就够。'
+        : `方案里有 ${needed} 块互不重叠的工作，需要 ${needed} 位成员一起做。`,
+      fix: 'planner',
     }
   }
   if (needed > 1 && merge !== true) {
-    return { ok: false, text: '这个工作文件夹不能合并改动；把工作包并成一位执行官能做的一步。' }
+    return {
+      ok: false,
+      text: '这个工作文件夹不能合并改动；把工作包并成一位执行官能做的一步。',
+      plain: '这个工作文件夹不能合并改动：一步只能有一位成员来做。',
+      fix: 'planner',
+    }
   }
 
   const verifierPlan = planVerifierCrew({
@@ -127,7 +153,9 @@ export const decidePlan = ({
     instances,
     prefer: room.verifierPreference ?? null,
   })
-  if (verifierPlan.error !== undefined) return { ok: false, text: verifierPlan.error }
+  if (verifierPlan.error !== undefined) {
+    return { ok: false, text: verifierPlan.error, plain: '验收员没能按这台机器组起来。', fix: 'planner' }
+  }
   const verifierCrew = verifierPlan.verifiers
   const engineSites = normalizeSites([
     ...proposal.crew.executors.flatMap(member => controlHostsOf(byId.get(member.engine))),

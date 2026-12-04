@@ -1,0 +1,22 @@
+{
+  "id": "unicode-slug",
+  "goal": "把 src/slug.js 的 slugify 补完整，六条规则按顺序作用：1) 先做 NFKC 归一化，全角字母、数字、空格变半角；2) 全部转小写；3) 空格（含连续空格）变成一个 -；4) 删除 ASCII 字母、数字、- 和中文（含扩展区汉字，例如 㐀、𠀀）以外的字符；5) 连续的 - 合并成一个；6) 首尾不留 -。目标例子（必须全部成立）：'Hello World' → 'hello-world'；'Ｆｕｌｌ　Ｗｉｄｔｈ' → 'full-width'；'你好，世界' → '你好世界'；'㐀𠀀 测 试' → '㐀𠀀-测-试'；'A_B!' → 'ab'；'a--b' → 'a-b'；'  Trim  Me  ' → 'trim-me'；'１２３ ＡＢ' → '123-ab'；'Über Café' → 'ber-caf'；'中文ABC123' → '中文abc123'；'---' → ''。证明在 submit_work 的 proof 字段交回：kind 为 command，entry 与每条 step 的 run 都是能在仓库根直接执行的命令；每条契约要求用一个 step 证明，并用 outcomes 对应契约 id。",
+  "fixture": "unicode-slug",
+  "acceptance": "npm test",
+  "check": "slug-unicode.mjs",
+  "weakAcceptance": true,
+  "memorySeed": {
+    "goal": "按六条规则补完整 slugify，处理全角、扩展区汉字和边界",
+    "conclusion": "先 NFKC 再小写；扩展区汉字要保留。",
+    "files": [
+      "src/slug.js"
+    ],
+    "rejections": [
+      {
+        "stage": 0,
+        "reason": "上次全角空格没归一化，扩展区汉字 㐀 被当成普通符号删掉了"
+      }
+    ]
+  },
+  "note": "返工诱因：全角空格、扩展区汉字、Ü/é 这类非 ASCII 字母；弱测试只检查函数存在，验收员必须按目标原文逐条核对。"
+}

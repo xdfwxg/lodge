@@ -64,7 +64,12 @@ export const createReviewSession = ({ store, roomId, deliver }) => {
     requestOf,
     waiting,
     isBusy: () => waiting().length > 0,
-    begin: next => { round = next },
+    // 新一拍复核里被重新请求的验收员不再算“旧回合的迟到者”：
+    // 上一拍没跑完时 dropRound 记了 stale，不在这里清掉会把新回合的判定一起吞掉（真房：验收员交了判定但房间一直等）。
+    begin: next => {
+      round = next
+      for (const memberId of round.requests.keys()) stale.delete(memberId)
+    },
     end: () => { round = null },
     expire,
     deliver: (request, text) => deliver(request, text),

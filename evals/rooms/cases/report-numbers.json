@@ -1,0 +1,22 @@
+{
+  "id": "report-numbers",
+  "goal": "按 data/orders.csv 生成 report.md：1) 同一订单 id 的重复行只算一次；2) 状态 refund 的行金额按负数计入，但单数照常算；3) 金额写成 $xx.xx，负数写成 -$xx.xx，保留两位小数；4) report.md 里写三样东西：一行「总净额：$xx.xx」；一行「净额前三：商品1、商品2、商品3」（按净额从高到低，同额按商品名升序）；一张表，每个商品一行，列出商品、净额、单数，按净额从高到低；5) 不修改 data/orders.csv。证明在 submit_work 的 proof 字段交回：kind 为 command，entry 与每条 step 的 run 都是能在仓库根直接执行的命令；每条契约要求用一个 step 证明，并用 outcomes 对应契约 id。",
+  "fixture": "report-numbers",
+  "acceptance": "npm test",
+  "check": "report-numbers.mjs",
+  "weakAcceptance": true,
+  "memorySeed": {
+    "goal": "按订单明细生成带净额、单数和前三名的报表",
+    "conclusion": "重复 id 只算一次，退款记负数。",
+    "files": [
+      "data/orders.csv"
+    ],
+    "rejections": [
+      {
+        "stage": 0,
+        "reason": "上次把退款行当成正数，总净额算成了 213.80"
+      }
+    ]
+  },
+  "note": "返工诱因：重复订单、退款记负数、两位小数和前三排序；弱测试只检查入口存在，验收员要自己按数据重算。"
+}

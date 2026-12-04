@@ -4,6 +4,7 @@ import { Composer } from '../composer.js'
 import { BodySwapDialog } from '../room/body-swap-dialog.js'
 import { StatePanel } from '../state-panel.js'
 import { StopReply, turnRunning } from '../room/stop-reply.js'
+import { PlanBlockCard } from '../room/plan-block-card.js'
 import { uiKindOfRoom } from '../room/kinds.js'
 import { roleLabelOf } from '../room/member-options.js'
 import { uiModeOfRoom } from './room-modes.js'
@@ -268,6 +269,8 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
     })
     : null
 
+  // 卡片的主动作和输入框走同一条发送路径：用户按一下，等于他把这句话说给规划师。
+  const sendText = (text, options) => (canStartRound ? store.startRound(text, options) : store.send(text, options))
   const hasFiles = event => Array.from(event.dataTransfer?.types ?? []).includes('Files')
   const dragEnter = event => {
     if (!hasFiles(event)) return
@@ -358,13 +361,21 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
           onClick: followBottom,
         }, h(ArrowDownIcon))
         : null,
-      // 规划师问的话要能看见：岛上只给一句话，问题本身得在房间里。
-      // 只在房间还在跑时显示：停掉/结束的轮次里那句话已经没人等，回答也发不出去。
-      room.state === 'active' && typeof room.openQuestion === 'string' && room.openQuestion.trim() !== ''
-        ? h('div', { className: 'crew-open-question', 'data-room-decision': 'true' },
-          h('span', { className: 'crew-open-question-kicker' }, '规划师在等你的回答'),
-          h('p', { className: 'crew-open-question-text' }, room.openQuestion))
-        : null,
+      // 方案被退回三次：一张卡片说清原因，主动作按“谁能改”来定，用户不用自己组织改法。
+      // 只在房间还在跑时显示：停了以后这张卡也不再等人。
+      room.state === 'active' && room.planBlock !== null && room.planBlock !== undefined
+        ? h(PlanBlockCard, {
+          room,
+          onSend: text => sendText(text),
+          onSupplement: () => composerInput.current?.focus?.(),
+          onStop: () => store.interruptRoom(),
+        })
+        : room.state === 'active' && typeof room.openQuestion === 'string' && room.openQuestion.trim() !== ''
+          // 规划师问的话要能看见：岛上只给一句话，问题本身得在房间里。
+          ? h('div', { className: 'crew-open-question', 'data-room-decision': 'true' },
+            h('span', { className: 'crew-open-question-kicker' }, '规划师在等你的回答'),
+            h('p', { className: 'crew-open-question-text' }, room.openQuestion))
+          : null,
       h('div', { ref: composerRef, className: 'dsb-composer' },
         h(Composer, {
           members: mentionMembers,
@@ -383,9 +394,7 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
           dropping: dragging,
           incoming: dropped,
           onIncomingDone: () => setDropped(null),
-          onSend: (text, options) => (canStartRound
-            ? store.startRound(text, options)
-            : store.send(text, options)),
+          onSend: sendText,
           onUpload: file => store.uploadAttachment(file),
         }))),
     swapId === null

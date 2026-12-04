@@ -24,6 +24,8 @@ export const ROUND_FIELDS = Object.freeze([
   'budgetMicroUsd',
   'budgetTokens',
   'openQuestion',
+  // 方案被退回三次后停在等人的事实：给人看的原因、谁能改、给规划师的技术版。
+  'planBlock',
   'lastPlannerDecision',
   'pendingDecision',
   'planRejections',

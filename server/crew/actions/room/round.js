@@ -246,6 +246,8 @@ export const createRoundActions = deps => {
         if (wasQuestion) {
           const updated = updateRound(roomId, current => {
             current.openQuestion = null
+            current.lastPlanBlock = current.planBlock ?? null
+            current.planBlock = null
             return { events: [] }
           })
           if (updated !== null) emit('room', updated)
@@ -279,6 +281,8 @@ export const createRoundActions = deps => {
       if (room.openQuestion !== null && active?.kind === 'decision') {
         const updated = updateRound(roomId, current => {
           current.openQuestion = null
+          current.lastPlanBlock = current.planBlock ?? null
+          current.planBlock = null
           return { events: [] }
         })
         if (updated !== null) emit('room', updated)

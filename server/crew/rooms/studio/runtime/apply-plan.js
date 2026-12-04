@@ -62,32 +62,45 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   const workspaceFact = () => (workspaceOf(room).capabilities().merge === true
     ? ''
     : '这个工作文件夹是普通目录：一步只能有一位执行官，工作包不能再拆。')
-  const reject = async (message) => {
+  const reject = async message => {
     const current = store.readRoom(roomId) ?? room
     const round = current.workRound ?? {}
     const count = Number(round.planRejections ?? 0) + 1
+    // message 可以带两句：text 给规划师（带字段名和修法），plain 给房间（普通人的话）。
+    // 对用户只说发生了什么、下一步做什么；plan.inputs 这类字段名不进主界面。
+    const detail = typeof message === 'string' ? message : String(message?.text ?? '方案的格式不对')
+    const plain = typeof message === 'object' && message !== null && typeof message.plain === 'string' && message.plain.trim() !== ''
+      ? message.plain.trim()
+      : '方案没有通过检查'
     store.updateRound(roomId, now => {
       now.planRejections = count
-      return { events: [{ type: 'plan.rejected', payload: { count, message } }] }
+      return { events: [{ type: 'plan.rejected', payload: { count, message: detail } }] }
     })
     const lead = leadMemberOf(current)
-    const clean = String(message).replace(/[。．.]+$/u, '')
+    const clean = detail.replace(/[。．.]+$/u, '')
     if (count < rejectionLimit && lead !== null && typeof sendToMember === 'function') {
       // 退回的时候把事实再给一遍：重试那一回合看不到开场的引擎清单，只写“不合规”它会再猜一次。
       void sendToMember(roomId, lead.id, `队伍或方案还不合规：${clean}。这台机器上能用的是 ${offered()}。engine 只填引擎名，模型不用写。${workspaceFact()}改一版，再用 submit_plan 提交。`).catch(() => {})
       return
     }
+    // 卡片要带上“谁能改”：规划师能改的给重试按钮，目标或机器的问题交给用户。
+    const fix = typeof message === 'object' && ['planner', 'goal', 'machine'].includes(message?.fix)
+      ? message.fix
+      : 'planner'
     systemNotice({
       store,
       roomId,
-      text: `组队没有通过：${clean}。这一轮先停在这里，等你看；你可以直接告诉规划师怎么改，它会再提交一版。`,
+      text: `方案还没通过：${plain}。这一轮先停在这里；在下面告诉规划师怎么改，它会再提交一版。`,
     })
     // 话说“等你看”，就要有一个看得见、回得了的入口：问题卡会拦住规划师再提交，
     // 用户回复时解除它并把话送到规划师手里，等于重新给一次组队机会。
-    // openQuestion 是轮次字段，只能走 updateRound（用 updateRoom 写会被守卫拒绝）。
+    // openQuestion 和 planBlock 是轮次字段，只能走 updateRound（用 updateRoom 写会被守卫拒绝）。
     const waiting = store.updateRound(roomId, current => {
       if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
       current.openQuestion = '方案还没通过：告诉规划师怎么改。'
+      // 同一句原因又回来了：说明再交一版未必有用，卡片上要说出来。
+      const repeated = typeof current.lastPlanBlock?.plain === 'string' && current.lastPlanBlock.plain === plain
+      current.planBlock = { plain, fix, technical: clean, at: Date.now(), ...(repeated ? { repeated: true } : {}) }
       return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
     })
     if (waiting !== null) emit?.('room', waiting)
@@ -115,6 +128,12 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     const waiting = store.updateRound(roomId, current => {
       if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
       current.openQuestion = '这台机器的沙箱保护不完整：修好后再继续。'
+      current.planBlock = {
+        plain: `这台机器缺少 ${gaps.length} 项硬保证：${labels}。修好后再继续。`,
+        fix: 'machine',
+        technical: gaps.map(gap => gap.label ?? gap.id).join('、'),
+        at: Date.now(),
+      }
       return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
     })
     if (waiting !== null) emit?.('room', waiting)
@@ -129,6 +148,12 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     const waiting = store.updateRound(roomId, current => {
       if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
       current.openQuestion = '这台机器的保护还没检查过：检查完成后在这里回复继续。'
+      current.planBlock = {
+        plain: '这台机器的保护还没检查过，工作室不会在没检查的机器上开跑。',
+        fix: 'machine',
+        technical: 'sandbox readiness unchecked',
+        at: Date.now(),
+      }
       return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
     })
     if (waiting !== null) emit?.('room', waiting)
@@ -179,7 +204,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       await stopForUnchecked()
       return
     }
-    await reject(decision.text)
+    await reject(decision)
     return
   }
   proposal = decision.proposal
@@ -310,6 +335,10 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   store.updateRound(roomId, round => {
     round.plan = planForStages
     round.stages = stages
+    // 方案落地：上一次停在等人的原因不再成立，卡片收掉。
+    round.planBlock = null
+    round.lastPlanBlock = null
+    round.openQuestion = null
     // 界面房间停在“等你看合同”；评测/脚本房间平台校验后直接开工。
     round.contractApproval = current.approval === 'human' ? 'pending' : 'approved'
     // 开工前的边界卡：计划能写什么、这台机器的保护检查过没有，随轮次保存，界面和回执读同一份。

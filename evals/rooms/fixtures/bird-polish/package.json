@@ -1,0 +1,8 @@
+{
+  "name": "bird-polish",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
