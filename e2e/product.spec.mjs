@@ -68,6 +68,8 @@ test('new room dialog, sample chat and archive restore', async ({ page, request 
   expect(id).toBeTruthy()
   expect((await request.post(`/api/rooms/${id}/archive`, { data: { archived: true } })).ok()).toBe(true)
   await page.reload()
+  // 归档默认折叠；要恢复就先把它展开。
+  await page.locator('.crew-side-group-toggle').click()
   // 行内的“⋯”只在悬停或键盘聚焦时出现；先让行进入悬停态。
   await page.getByRole('button', { name: /示例：把「朏朏住在灵动岛上」.*已归档/ }).hover()
   await page.getByRole('button', { name: /管理 示例：把「朏朏住在灵动岛上」/ }).click()

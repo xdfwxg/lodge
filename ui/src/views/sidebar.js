@@ -20,6 +20,8 @@ function Sidebar({ state, onSelect, onNew, onRename, onArchive, onDelete, onRoun
   const [sideWidth, setSideWidthPx] = useState(248)
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
+  // 归档默认收起来：一屏先给正在用的房间，归档只在要找回时展开。
+  const [archivedOpen, setArchivedOpen] = useState(false)
   const sidebarRef = useRef(null)
   const searchRef = useRef(null)
   const collapsedRef = useRef(false)
@@ -27,6 +29,8 @@ function Sidebar({ state, onSelect, onNew, onRename, onArchive, onDelete, onRoun
   const showSearch = liveCount >= SEARCH_MIN_ROOMS || searchOpen || query.trim() !== ''
   const ordered = orderRooms(filterRooms(rooms, query))
   const archivedRooms = ordered.filter(room => room.archivedAt)
+  // 搜索时把归档也翻开，否则搜到的东西藏在折叠里。
+  const archivedExpanded = archivedOpen || query.trim() !== ''
   const activeRooms = ordered.filter(room => !room.archivedAt)
   const regularRooms = lodgeRoom === null ? activeRooms : activeRooms.filter(room => room.id !== lodgeRoom.id)
   const hasRail = rail || sideCollapsed
@@ -293,8 +297,14 @@ function Sidebar({ state, onSelect, onNew, onRename, onArchive, onDelete, onRoun
           regularRooms.map(renderRoom),
           archivedRooms.length === 0
             ? null
-            : h('div', { key: 'archived-label', className: 'crew-side-group-label' }, '已归档'),
-          archivedRooms.map(room => roomRow(room)))),
+            : h('button', {
+              key: 'archived-label',
+              type: 'button',
+              className: 'crew-side-group-label crew-side-group-toggle',
+              'aria-expanded': archivedExpanded,
+              onClick: () => setArchivedOpen(value => !value),
+            }, `已归档 · ${archivedRooms.length}`),
+          archivedExpanded ? archivedRooms.map(room => roomRow(room)) : [])),
       profile === null || onProfile === null
         ? null
         : h('button', {

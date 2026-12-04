@@ -12,6 +12,20 @@ test('a room row shows one visible status word', async ({ page, request }) => {
   await expect(studio.locator('.crew-side-room-meta')).toHaveCount(1)
 })
 
+test('archived rooms stay folded until asked for', async ({ page, request }) => {
+  expect((await request.post('/api/rooms/sample')).ok()).toBe(true)
+  const state = await (await request.get('/api/state')).json()
+  const studio = (state.rooms ?? []).find(room => String(room.name).startsWith('示例：把《羽仙记》'))
+  expect(studio).toBeTruthy()
+  expect((await request.post(`/api/rooms/${studio.id}/archive`, { data: { archived: true } })).ok()).toBe(true)
+  await page.goto('/')
+  const label = page.locator('.crew-side-group-toggle')
+  await expect(label).toHaveText('已归档 · 1')
+  await expect(page.locator('.crew-side-room').filter({ hasText: '示例：把《羽仙记》' })).toHaveCount(0)
+  await label.click()
+  await expect(page.locator('.crew-side-room').filter({ hasText: '示例：把《羽仙记》' })).toHaveCount(1)
+})
+
 test('the sidebar drags into a single icon rail and back', async ({ page, request }) => {
   expect((await request.post('/api/rooms/sample')).ok()).toBe(true)
   await page.goto('/')

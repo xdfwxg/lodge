@@ -24,6 +24,8 @@ b,strong{font-weight:600}
 
 .crew-side-tools{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 8px 10px;font-size:var(--bt-text-helper);color:var(--bt-ink-3)}
 .crew-side-group-label{padding:12px 8px 6px;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);font-weight:600;color:var(--bt-ink-3);letter-spacing:var(--bt-tracking-meta)}
+.crew-side-group-toggle{display:block;width:100%;background:none;border:0;cursor:pointer;text-align:left;font:inherit}
+.crew-side-group-toggle:hover{color:var(--bt-ink-2)}
 /* Front door: one question and one input, no dashboard. */
 .crew-home{display:flex;align-items:center;justify-content:center;min-height:100%;padding:48px 24px}
 .crew-home-inner{display:flex;flex-direction:column;gap:18px;width:min(560px,100%)}
