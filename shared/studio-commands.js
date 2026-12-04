@@ -97,37 +97,195 @@ export const STUDIO_COMMANDS = Object.freeze([
     transition: { round: ROUND_STATUS.active },
     copy: { missing: '', kind: '', state: '', round: '这一轮没有停着', role: '只有规划师能接着做' },
   },
+  // 系统侧动作：和人的命令共用同一张表，入口不再各判一次房间/阶段状态。
+  {
+    id: 'submit_work',
+    by: [COMMAND_BY.SYSTEM],
+    room: [ROOM_STATE.active],
+    kind: DELIVERABLE,
+    state: ACTIVE,
+    transition: {},
+    copy: { missing: '没有这一步', kind: '这一步不收工作结果', state: '这一步已经不在等结果', room: '这一轮已经结束，不能再交回', role: '只有执行官能交回结果' },
+  },
+  {
+    id: 'submit_verdict',
+    by: [COMMAND_BY.SYSTEM],
+    room: [ROOM_STATE.active],
+    kind: DELIVERABLE,
+    state: ACTIVE,
+    transition: {},
+    copy: { missing: '没有这一步', kind: '这一步不收判定', state: '这一步已经不在等判定', room: '这一轮已经结束，判定不再生效', role: '只有验收员能交判定' },
+  },
+  {
+    id: 'request_review',
+    by: [COMMAND_BY.YOU, COMMAND_BY.SYSTEM],
+    room: [ROOM_STATE.active],
+    kind: DELIVERABLE,
+    state: ACTIVE,
+    transition: {},
+    wait: ['room-paused'],
+    copy: { missing: '没有这一步', kind: '这个阶段不是交付型', state: '这个阶段不在待验收状态', room: '这一轮已经结束，不能再发起复核', role: '这个身份不能发起复核', wait: '房间在暂停中，恢复后再复核' },
+  },
+  {
+    id: 'dispatch',
+    by: [COMMAND_BY.SYSTEM],
+    round: [ROUND_STATUS.active],
+    kind: DELIVERABLE,
+    state: ACTIVE,
+    transition: {},
+    // 队列到点执行：房间在等人或暂停时推迟，不跟人抢。
+    wait: ['room-paused', 'question', 'decision'],
+    copy: { missing: '没有这一步', kind: '这一步不能派活', state: '这一步已经不在等派活', round: '这一轮已经结束', room: '这一轮已经结束', role: '只有平台能派活', wait: '房间在等人，稍后再派' },
+  },
+  {
+    id: 'ask_decision',
+    by: [COMMAND_BY.LEAD],
+    kind: null,
+    state: null,
+    room: [ROOM_STATE.active],
+    transition: {},
+    requires: 'clear-card',
+    copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有规划师能开决策卡', requires: '已经有一张卡在等你处理' },
+  },
+  {
+    id: 'ask_question',
+    by: [COMMAND_BY.LEAD],
+    kind: null,
+    state: null,
+    room: [ROOM_STATE.active],
+    transition: {},
+    requires: 'clear-card',
+    copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有规划师能提问', requires: '已经有一张卡在等你处理' },
+  },
+  {
+    id: 'answer_decision',
+    by: [COMMAND_BY.YOU],
+    kind: null,
+    state: null,
+    room: [ROOM_STATE.active],
+    transition: {},
+    requires: 'open-decision',
+    copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有人能回答', requires: '现在没有等你决定的卡' },
+  },
+  {
+    id: 'answer_question',
+    by: [COMMAND_BY.YOU],
+    kind: null,
+    state: null,
+    room: [ROOM_STATE.active],
+    transition: {},
+    requires: 'open-question',
+    copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有人能回答', requires: '现在没有等你的问题' },
+  },
+  {
+    id: 'approve_contract',
+    by: [COMMAND_BY.YOU],
+    kind: null,
+    state: null,
+    room: [ROOM_STATE.active],
+    transition: {},
+    requires: 'contract-pending',
+    copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有人能批准', requires: '合同不在等你批准' },
+  },
+  {
+    id: 'amend_acceptance',
+    by: [COMMAND_BY.LEAD],
+    kind: null,
+    state: null,
+    room: [ROOM_STATE.active],
+    transition: {},
+    copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有规划师能改契约' },
+  },
+  {
+    id: 'submit_decision',
+    by: [COMMAND_BY.LEAD],
+    kind: null,
+    state: null,
+    room: [ROOM_STATE.active],
+    transition: {},
+    copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有规划师能提交决定' },
+  },
+  {
+    id: 'request_scope',
+    by: [COMMAND_BY.SYSTEM],
+    room: [ROOM_STATE.active],
+    kind: DELIVERABLE,
+    state: ACTIVE,
+    transition: {},
+    copy: { missing: '没有这一步', kind: '这一步不能扩包', state: '这一步已经不在跑', room: '这一轮已经结束', role: '这个身份不能扩包' },
+  },
+  {
+    id: 'interrupt',
+    by: [COMMAND_BY.YOU],
+    kind: null,
+    state: null,
+    room: [ROOM_STATE.active],
+    transition: {},
+    copy: { missing: '没有这一步', room: '房间没有在跑', role: '只有人能停下' },
+  },
 ])
 
 const TABLE = new Map(STUDIO_COMMANDS.map(command => [command.id, command]))
 
 const inList = (list, value) => list === null || list === undefined || list.includes(value)
 
-// 返回 { code, text } 或 null。code 直接给入口当业务错误码（invalid / conflict）。
-export const commandRefusal = ({ command, room, by = COMMAND_BY.YOU, stageIndex = null }) => {
+// 返回 { code, reason, text, wait? } 或 null。code 给入口当业务错误码（invalid / conflict）；
+// reason 是机器可读的停因，队列据此决定丢弃还是推迟；wait 表示“现在不行、不是错的”。
+export const commandRefusal = ({ command, room, by = COMMAND_BY.YOU, stageIndex = null, roundId = null }) => {
   const row = TABLE.get(command)
-  if (row === undefined) return { code: 'invalid', text: '没有这个命令' }
+  if (row === undefined) return { code: 'invalid', reason: 'unknown', text: '没有这个命令' }
   const stage = Number.isInteger(stageIndex) ? room?.stages?.[stageIndex] : null
   if (row.kind !== null && Number.isInteger(stageIndex) && stage === undefined) {
-    return { code: 'invalid', text: row.copy.missing }
+    return { code: 'invalid', reason: 'missing', text: row.copy.missing }
   }
-  if (!row.by.includes(by)) return { code: 'conflict', text: row.copy.role }
+  if (!row.by.includes(by)) return { code: 'conflict', reason: 'role', text: row.copy.role }
   if (row.round !== undefined) {
     const roundStatus = room?.workRound?.status ?? room?.status ?? null
-    if (!row.round.includes(roundStatus)) return { code: 'conflict', text: row.copy.round }
+    if (!row.round.includes(roundStatus)) return { code: 'conflict', reason: 'round', text: row.copy.round }
+  }
+  // 队列里的旧动作带着当时的轮次：换了一轮就不能再执行。
+  if (typeof roundId === 'string' && roundId !== '' &&
+    typeof room?.workRound?.id === 'string' && room.workRound.id !== roundId) {
+    return { code: 'conflict', reason: 'round-changed', text: '这一轮已经换过了' }
+  }
+  // 等人/暂停不是错误：声明了 wait 的动作推迟执行，其余动作照常按拒绝处理。
+  if (Array.isArray(row.wait)) {
+    if (row.wait.includes('room-paused') && room?.state !== ROOM_STATE.active) {
+      return { code: 'conflict', reason: 'room-paused', text: row.copy.wait, wait: true }
+    }
+    if (row.wait.includes('decision') && room?.pendingDecision?.status === 'open') {
+      return { code: 'conflict', reason: 'waiting-decision', text: row.copy.wait, wait: true }
+    }
+    if (row.wait.includes('question') && typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '') {
+      return { code: 'conflict', reason: 'waiting-question', text: row.copy.wait, wait: true }
+    }
   }
   if (row.room !== undefined && !inList(row.room, room?.state)) {
-    return { code: 'conflict', text: row.copy.room }
+    return { code: 'conflict', reason: 'room', text: row.copy.room }
   }
   if (row.kind !== null) {
     // 没有阶段维度的命令（停/继续）不看阶段号，缺一步不算它的错。
-    if (stage === null || stage === undefined) return { code: 'invalid', text: row.copy.missing }
-    if (!row.kind.includes(stage.kind)) return { code: 'invalid', text: row.copy.kind }
+    if (stage === null || stage === undefined) return { code: 'invalid', reason: 'missing', text: row.copy.missing }
+    if (!row.kind.includes(stage.kind)) return { code: 'invalid', reason: 'kind', text: row.copy.kind }
     // 已经过了的阶段对“确认”是幂等成功，由入口自己处理；这里只判断能不能进入。
-    if (!row.state.includes(stage.state)) return { code: 'conflict', text: row.copy.state }
+    if (!row.state.includes(stage.state)) return { code: 'conflict', reason: 'state', text: row.copy.state }
   }
   if (row.requires === 'merge-conflict' && room?.mergeConflict?.stage !== stageIndex) {
-    return { code: 'conflict', text: row.copy.requires }
+    return { code: 'conflict', reason: 'requires', text: row.copy.requires }
+  }
+  if (row.requires === 'clear-card') {
+    const busy = (typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '') ||
+      room?.pendingDecision?.status === 'open'
+    if (busy) return { code: 'conflict', reason: 'requires', text: row.copy.requires }
+  }
+  if (row.requires === 'open-decision' && room?.pendingDecision?.status !== 'open') {
+    return { code: 'conflict', reason: 'requires', text: row.copy.requires }
+  }
+  if (row.requires === 'open-question' && !(typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '')) {
+    return { code: 'conflict', reason: 'requires', text: row.copy.requires }
+  }
+  if (row.requires === 'contract-pending' && room?.workRound?.contractApproval !== 'pending') {
+    return { code: 'conflict', reason: 'requires', text: row.copy.requires }
   }
   return null
 }

@@ -13,7 +13,8 @@ import { systemNotice } from '../../notices.js'
 import { INTERNAL_PROMPT_MARKER } from '../../internal-prompts.js'
 import { openRoomFromIntent } from './lodge.js'
 import { siteOf } from '../../../../shared/egress-scope.js'
-import { queueStudioEffect } from '../../rooms/studio/runtime/facade.js'
+import { queueStudioEffect, roundGateOf } from '../../rooms/studio/runtime/facade.js'
+import { COMMAND_BY } from '../../../../shared/studio-commands.js'
 
 // 一轮工作的动作：开新一轮、发消息、人拍板、结束和退回。
 export const createRoundActions = deps => {
@@ -72,6 +73,8 @@ export const createRoundActions = deps => {
       const body = await readBody()
       const current = readRoom(roomId) ?? input
       if (current.approval !== 'human') return fail('conflict', '这间房不需要人批准')
+      const gate = roundGateOf({ room: current, action: 'contract.approve', by: COMMAND_BY.YOU })
+      if (gate.ok !== true) return fail(gate.code, gate.text)
       const round = current.workRound ?? {}
       if (round.contractApproval !== 'pending') return fail('conflict', '合同不在等你批准')
       const contract = round.plan?.contract ?? null
@@ -318,7 +321,8 @@ export const createRoundActions = deps => {
 
     // 规划师给的决策卡：用户选一条路，记下来并把选择送回规划师；系统不替人选。
     decision: async ({ room, readBody }) => {
-      if (room.state !== ROOM_STATE.active) return fail('conflict', '房间没有在跑')
+      const gate = roundGateOf({ room, action: 'decision.answer', by: COMMAND_BY.YOU })
+      if (gate.ok !== true) return fail(gate.code, gate.text)
       const body = await readBody()
       const pending = room.pendingDecision
       if (pending === undefined || pending === null || pending.status !== 'open') {

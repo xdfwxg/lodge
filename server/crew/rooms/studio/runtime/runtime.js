@@ -6,7 +6,7 @@ import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { systemNotice } from '../../../notices.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { foreignReadsOf } from '../acceptance/read-boundary.js'
-import { workGateOf } from './work-guard.js'
+import { queueGateOf } from '../round-gate.js'
 
 // 基座群聊回合还在跑时派活会 409；这是暂时状态，不是失败：把到点时间推后，不消耗尝试次数。
 const BASE_BUSY = /这一轮还在跑/
@@ -230,7 +230,7 @@ export const createStudioRuntime = ({
       // 到点再核对一次房间：停轮、重开、退回、决策卡都会让旧动作过期；
       // 过期的直接丢，等人在场的推迟，不能把执行官派进一个已经不等它的房间。
       if (event.kind === 'studio.dispatch' || event.kind === 'studio.review') {
-        const gate = workGateOf({ room, event })
+        const gate = queueGateOf({ room, event })
         if (gate?.defer !== undefined) {
           store.deferWork?.(event.id, { availableAt: Date.now() + 30_000 })
           throw Object.assign(new Error(`房间在等人（${gate.defer}）；稍后再来`), { deferred: true })

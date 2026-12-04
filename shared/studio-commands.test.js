@@ -3,11 +3,20 @@ import test from 'node:test'
 import { COMMAND_BY, STUDIO_COMMANDS, commandRefusal } from './studio-commands.js'
 
 const stage = (kind, state) => ({ kind, state })
-const room = ({ state = 'active', stages = [], mergeConflict = null, round = null } = {}) => ({
+const room = ({
+  state = 'active', stages = [], mergeConflict = null, round = 'active',
+  pendingDecision = null, openQuestion = null, contractApproval = null,
+} = {}) => ({
   state,
   stages,
   mergeConflict,
-  ...(round === null ? {} : { workRound: { status: round } }),
+  pendingDecision,
+  openQuestion,
+  workRound: {
+    id: 'round-1',
+    status: round,
+    ...(contractApproval === null ? {} : { contractApproval }),
+  },
 })
 
 const ALLOW = 'allow'
@@ -56,6 +65,34 @@ const EXPECTED = [
   ['stop_round', COMMAND_BY.YOU, room({ round: 'active' }), null, '只有规划师'],
   ['resume_round', COMMAND_BY.LEAD, room({ round: 'stopped' }), null, ALLOW],
   ['resume_round', COMMAND_BY.LEAD, room({ round: 'active' }), null, '没有停着'],
+  // 系统动作和人用同一张表：入口只取参数，状态与身份都问这里。
+  ['submit_work', COMMAND_BY.SYSTEM, room({ stages: [stage('deliverable', 'active')] }), 0, ALLOW],
+  ['submit_work', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'active')] }), 0, '只有执行官'],
+  ['submit_verdict', COMMAND_BY.SYSTEM, room({ stages: [stage('deliverable', 'active')] }), 0, ALLOW],
+  ['submit_verdict', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'active')] }), 0, '只有验收员'],
+  ['request_review', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'active')] }), 0, ALLOW],
+  ['request_review', COMMAND_BY.YOU, room({ state: 'paused', stages: [stage('deliverable', 'active')] }), 0, '房间在暂停中'],
+  ['dispatch', COMMAND_BY.SYSTEM, room({ stages: [stage('deliverable', 'active')] }), 0, ALLOW],
+  ['dispatch', COMMAND_BY.SYSTEM, room({ state: 'paused', stages: [stage('deliverable', 'active')] }), 0, '房间在等人'],
+  ['ask_decision', COMMAND_BY.LEAD, room(), null, ALLOW],
+  ['ask_decision', COMMAND_BY.LEAD, room({ openQuestion: '先回答' }), null, '已经有一张卡'],
+  ['ask_question', COMMAND_BY.LEAD, room(), null, ALLOW],
+  ['ask_question', COMMAND_BY.LEAD, room({ pendingDecision: { status: 'open' } }), null, '已经有一张卡'],
+  ['answer_decision', COMMAND_BY.YOU, room({ pendingDecision: { status: 'open' } }), null, ALLOW],
+  ['answer_decision', COMMAND_BY.YOU, room(), null, '没有等你决定'],
+  ['answer_question', COMMAND_BY.YOU, room({ openQuestion: '选哪个？' }), null, ALLOW],
+  ['answer_question', COMMAND_BY.YOU, room(), null, '没有等你'],
+  ['approve_contract', COMMAND_BY.YOU, room({ contractApproval: 'pending' }), null, ALLOW],
+  ['approve_contract', COMMAND_BY.YOU, room(), null, '合同不在'],
+  ['amend_acceptance', COMMAND_BY.LEAD, room(), null, ALLOW],
+  ['amend_acceptance', COMMAND_BY.YOU, room(), null, '只有规划师'],
+  ['submit_decision', COMMAND_BY.LEAD, room(), null, ALLOW],
+  ['submit_decision', COMMAND_BY.YOU, room(), null, '只有规划师'],
+  ['request_scope', COMMAND_BY.SYSTEM, room({ stages: [stage('deliverable', 'active')] }), 0, ALLOW],
+  ['request_scope', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'active')] }), 0, '这个身份不能扩包'],
+  ['interrupt', COMMAND_BY.YOU, room(), null, ALLOW],
+  ['interrupt', COMMAND_BY.YOU, room({ state: 'idle' }), null, '房间没有在跑'],
+
 ]
 
 test('the command matrix allows exactly the documented transitions', () => {
@@ -83,5 +120,5 @@ test('every command in the catalog has at least one allowed row and one refused 
 
 test('an unknown command is refused instead of silently doing nothing', () => {
   const refusal = commandRefusal({ command: 'delete_everything', room: room({}), by: COMMAND_BY.YOU, stageIndex: 0 })
-  assert.deepEqual(refusal, { code: 'invalid', text: '没有这个命令' })
+  assert.deepEqual(refusal, { code: 'invalid', reason: 'unknown', text: '没有这个命令' })
 })

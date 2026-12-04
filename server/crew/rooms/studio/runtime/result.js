@@ -14,6 +14,8 @@ import { proofCommandsOf } from '../../../../../shared/proof.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
 import { BLOCKED_REASON } from '../../../../../shared/states.js'
 import { decideResultReview, decideSelfCheckRetry } from '../plan/result-decision.js'
+import { roundGateOf } from '../round-gate.js'
+import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 
 // 执行官交回一步的结果：平台只负责把候选提交、diff 和文件清单固定下来，
 // 再把结果交给验收员。怎么验证、验什么，由验收员按房间目标自己决定。
@@ -135,6 +137,9 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
   }
 
   const markResultReady = async (room, stageIndex, turnId, worked, resultText = '', memberId = '', grant = null, { scope = [], egress = null, sources = null, submission = null } = {}) => {
+    // 交回也要先过转移门：阶段已经不在等、轮次已经结束的迟到结果不落库，也不送去复核。
+    const gate = roundGateOf({ room, action: 'work.submit', stageIndex, by: COMMAND_BY.SYSTEM })
+    if (gate.ok !== true) return
     // 被写/读边界拦停的回合不算交付结果：平台没有接受它，也不能把它送去复核。
     if (room.blocked?.stage === stageIndex
       && (room.blocked.reason === 'boundary' || room.blocked.reason === 'read-boundary')) return

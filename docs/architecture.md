@@ -339,7 +339,7 @@ Google Antigravity 2.0（2026-05）是同一类机制的另一份实现：桌面
 - `room_event` 存结构化轮次/运行时事件，带 `idempotency_key`；`assignment` 存房间内交接并带 `work_round_id`。旧轮和新轮在存储上就分开。
 - `work_item` 是唯一的持久队列：定时、审批、重试和恢复都走它，带 `attempts/max_attempts/available_at/lease_until/dedupe_key/last_error`。`enqueueWork` 是唯一入口，同一个 id 再投一次表示重设到点时间；轮次结束时同事务作废属于该轮的待办，领取过期后按退避重试，耗尽即死信并通知人。
 - 调度器不认识房型：到期项交给 `live.handleWork`，房型按 `kind` 处理自己的活（`approval`、`chat.round`）。新增一种长期动作只需注册一个处理器，不改调度器和存储。存活不在队列里：回合停滞由监督面按心跳 nudge/pause，阶段截止和交接租约已删。
-- 工作室的派发/复核到点前再核对一次房间（`runtime/work-guard.js`）：轮次已结束或换了一轮、阶段不再 active 的旧动作直接丢弃（记一条 `work.dropped`），房间在等决策或回答时推迟 30 秒再来。队列只认“到点了”，不等於“这一步还要它”——真房出现过决策卡刚开、上一拍的返工还是把执行官派了出去。
+- 工作室的四类入口（HTTP 动作、gate 工具、持久队列、回合捕获/规划师回合）共用一张“动作 × 状态”表：命令目录在 `shared/studio-commands.js`，入口侧的适配在 `rooms/studio/round-gate.js`。表回答三件事：允许、拒绝（带原因）、或者现在不行等人（`wait`）。队列拿到拒绝时，轮次/阶段过期的动作直接丢弃（记一条 `work.dropped`），房间在等决策或回答时推迟 30 秒再来。队列只认“到点了”，不等于“这一步还要它”——真房出现过决策卡刚开、上一拍的返工还是把执行官派了出去。
 - 聊天室也有持久时钟：一轮讨论进行时占一条 `chat.round` 工作项，`chat.turns` 落了已发言次数；进程重启后从下一次发言续跑，不把整轮从第一句重来。发送前先落 `chat.pending`（第几回合、谁、之前的消息 id）；重启时用它在基座历史里找已经到达的回复，找到就补账，找不到只记一次未回应，不重发。
 - 交接只记事实；存活与停人归监督面。阶段截止和交接租约已删，不再入队；一个回合跑太久由监督面按心跳 nudge/pause，资源上限由基座 `maxMs` 兜底。
 - 存储拆成 `store/` 仓库：`work.js`、`rounds.js`、`timeline.js`、`assignments.js`、`projects.js`；`store.js` 只做打开、组合和房间视图。房间写入和轮次写入是两条显式路径：`updateRoom` 只写房间自己的字段，`updateRound` 才读写当前轮次；终态轮拒绝写入。轮次字段清单在 `shared/work-round.js`，两边共用。开新一轮时轮次和用户消息在同一个事务里落库，收口时结论消息和轮次完成也在同一个事务里落库；启动失败可以安全恢复。HTTP 动作按动作族放在 `actions/room/{lodge,run,admin,round}.js`，`room-actions.js` 只做分派，`service.js` 只做组合根。

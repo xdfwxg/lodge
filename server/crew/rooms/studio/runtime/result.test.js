@@ -37,6 +37,8 @@ const setup = (proof, options = {}) => {
   const room = {
     id: 'room-1',
     name: 'Room',
+    state: 'active',
+    workRound: { id: 'round-1', status: 'active' },
     repoPath: source,
     worktrees: { executor: source },
     workspace: { provider },

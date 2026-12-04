@@ -11,6 +11,8 @@ import { REVIEW_CHECKS } from './checks/index.js'
 import { OWNER, ownerOfFacts, rejectionFactsOf } from './owners.js'
 import { settleReview } from './settle.js'
 import { decideVerdict, decideVerdictCheck } from '../../plan/verdict-decision.js'
+import { roundGateOf } from '../../round-gate.js'
+import { COMMAND_BY } from '../../../../../../shared/studio-commands.js'
 
 const nearNumber = (value, expected, tolerance = 2) => (
   Number.isInteger(value) && Number.isInteger(expected) && Math.abs(value - expected) <= tolerance
@@ -68,6 +70,16 @@ export const consumeVerdict = async ({
     messages: store.readMessages(roomId),
     pending,
   })) return false
+  // 判定也过转移门：阶段已经不在、轮次已经结束的迟到判定不落库（晚到的有效判定除外）。
+  if (!late) {
+    const gate = roundGateOf({
+      room: store.readRoom(roomId) ?? room,
+      action: 'verdict.submit',
+      stageIndex: pending.stage,
+      by: COMMAND_BY.SYSTEM,
+    })
+    if (gate.ok !== true) return false
+  }
   const gate = gateSubmissionOf(calls, {
     type: 'verdict',
     stage: pending.stage,

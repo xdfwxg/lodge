@@ -23,6 +23,8 @@ import { createBoundaryWatch } from './boundary-watch.js'
 import { claimedByOther, scopePathOf, scopeRequestOf } from './scope-request.js'
 import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.js'
 import { BLOCKED_REASON } from '../../../../../shared/states.js'
+import { roundGateOf } from '../round-gate.js'
+import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 
 // 改契约的那一刻先验例子：在**这份交付**的干净副本上跑一遍——和复核量的是同一份东西。
 // 以前在验收员的复核副本上跑：那份可能还停在改动前，例子会被判成“对不上”，
@@ -132,6 +134,11 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     const room = store.readRoom(roomId)
     if (room === null) return
     const stageIndex = deliverableStageIndex(room)
+    const scopeGate = roundGateOf({ room, action: 'scope.request', stageIndex, by: COMMAND_BY.SYSTEM })
+    if (scopeGate.ok !== true) {
+      store.appendMessage(roomId, { kind: 'system', text: `这次扩包没有生效：${scopeGate.text}。` })
+      return
+    }
     const stage = room.stages?.[stageIndex] ?? null
     const root = repoPathOf(room, memberId)
     const normalized = scopePathOf(path, root)
@@ -180,6 +187,8 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
   const amendAcceptance = async ({ outcomeId, acceptance }) => {
     const room = store.readRoom(roomId)
     if (room === null) return { ok: false, error: '房间不在' }
+    const amendGate = roundGateOf({ room, action: 'acceptance.amend', by: COMMAND_BY.LEAD })
+    if (amendGate.ok !== true) return { ok: false, error: amendGate.text }
     const stageIndex = deliverableStageIndex(room)
     // 只换了例子（kind 仍是 evidence）：旧命令照旧算数，验收员对同一份交付的通过也还能沿用。
     let reusePass = false

@@ -2,6 +2,8 @@
 // 首次组队的催问、目标对齐自动通过、验收通过后的系统收口。
 // 只回答一件事：这个回合被它处理掉了吗？其余情况交回编排继续。
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
+import { roundGateOf } from '../round-gate.js'
+import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { isOpenAssignment, markSubmitted } from '../../../assignments.js'
@@ -218,7 +220,9 @@ export const handlePlannerTurn = async (deps) => {
   if (intent.action === 'decision') {
     const ask = intent.ask
     state.capturedTurns.add(turnId)
-    if (room.pendingDecision?.status !== 'open') {
+    // 开卡也问同一张表：已经有卡在等人时不再叠一张。
+    const canAsk = roundGateOf({ room, action: 'decision.ask', by: COMMAND_BY.LEAD }).ok === true
+    if (canAsk) {
       // 等用户拍板时基座群聊里只留规划师；被移出的人连 @ 都收不到。
       // 对齐开局已经只留规划师，不再重复改名单，免得撞上基座正在跑回合。
       const first = room.stages?.[0]
@@ -245,8 +249,8 @@ export const handlePlannerTurn = async (deps) => {
       lead: memberId,
     })
     if (asked) return
-    const open = typeof room.openQuestion === 'string' && room.openQuestion.trim() !== ''
-    if (!open && room.pendingDecision?.status !== 'open') {
+    const canAsk = roundGateOf({ room, action: 'question.ask', by: COMMAND_BY.LEAD }).ok === true
+    if (canAsk) {
       const updated = store.updateRound(roomId, current => {
         current.openQuestion = intent.question.text
         return { events: [{ type: 'question.asked', payload: { text: intent.question.text } }] }
