@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createLodgeApp } from './app.js'
+import { listenFailureText } from './listener-watch.js'
 
 // 进程入口：组装在 app.js，这里只负责监听、信号和退出。
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
@@ -59,7 +60,7 @@ app.server.on('close', () => {
 })
 
 app.server.once('error', error => {
-  console.error(`[lodge] 服务监听失败：${String(error?.message ?? error)}`)
+  console.error(`[lodge] ${listenFailureText(error, app.port)}`)
   void shutdown('ERROR')
 })
 

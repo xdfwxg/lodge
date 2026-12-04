@@ -6,10 +6,11 @@
 import { createServer } from 'node:http'
 import { readFileSync, writeFileSync, existsSync, statSync, createReadStream } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
+import { DEFAULT_LODGE_URL } from '../shared/ports.js'
 
 const DEFAULT_OUT = process.env.LODGE_SSE_FIXTURE ?? '.data/fixtures/sse.json'
 
-export const capture = async ({ baseUrl = 'http://127.0.0.1:8787', out = DEFAULT_OUT, maxFrames = 600, idleMs = 1500 } = {}) => {
+export const capture = async ({ baseUrl = DEFAULT_LODGE_URL, out = DEFAULT_OUT, maxFrames = 600, idleMs = 1500 } = {}) => {
   const state = await (await fetch(`${baseUrl}/api/state`)).json()
   const frames = []
   const controller = new AbortController()

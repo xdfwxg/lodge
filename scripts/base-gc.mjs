@@ -1,9 +1,10 @@
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { selectOrphanResources } from '../server/base-gc.js'
+import { DEFAULT_BASE_URL } from '../shared/ports.js'
 
 const dbPath = process.env.CREW_DB ?? fileURLToPath(new URL('../.data/crew.db', import.meta.url))
-const baseUrl = (process.env.CREW_BASE_URL ?? 'http://127.0.0.1:8799').replace(/\/+$/, '')
+const baseUrl = (process.env.CREW_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
 const apply = process.argv.includes('--apply')
 const force = process.argv.includes('--force')
 const all = process.argv.includes('--all')

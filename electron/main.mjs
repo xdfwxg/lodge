@@ -12,10 +12,9 @@ import { navigationTarget, windowOptions } from './navigation.mjs'
 import { openPath, runtimeLogin } from './ipc.mjs'
 import { loginEntry } from './runtime-login.mjs'
 import { workspaceRoot, worktreeRoot } from '../platform/paths.js'
+import { DEFAULT_LODGE_PORT as DEFAULT_PORT, DEFAULT_BASE_PORT } from '../shared/ports.js'
 
 const APP_NAME = 'Lodge'
-const DEFAULT_PORT = 8787
-const DEFAULT_BASE_PORT = 8799
 const smoke = process.env.LODGE_SMOKE === '1'
 
 // 冒烟测试用自己的用户目录：单实例锁、数据和日志都不碰用户正在用的 Lodge。

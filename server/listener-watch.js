@@ -1,6 +1,13 @@
 import net from 'node:net'
 import * as logger from './crew/log.js'
 
+// 启动时监听失败的那句话：端口被占是最常见的一种，直接告诉人换哪个变量、下一步做什么。
+export const listenFailureText = (error, port) => (
+  error?.code === 'EADDRINUSE'
+    ? `端口 ${port} 已被占用；换一个：CREW_PORT=${Number(port) + 1} npm start，或先停掉旧进程。`
+    : `服务监听失败：${String(error?.message ?? error)}`
+)
+
 // 连一次端口，分清“没人接”和“循环忙”：拒连说明端口后面真的没了；
 // 超时说明连接堆在队列里没人处理，那是负载，不是监听丢了。
 const tcpProbe = (host, port, timeoutMs) => new Promise(resolve => {

@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { frameIssue, helloOf } from '../shared/base-contract.js'
+import { DEFAULT_BASE_URL } from '../shared/ports.js'
 
-const DEFAULT_BASE = 'http://127.0.0.1:8799'
+const DEFAULT_BASE = DEFAULT_BASE_URL
 
 // 同步桥：工作区端口是同步的（guard/result 在同步调用栈里对账），Node 没有同步 fetch。
 // 这一段只做一次 HTTP POST，真正的 git 由基座在边界里跑；没有第二条执行路径。

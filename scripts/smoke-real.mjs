@@ -6,11 +6,12 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { compareShapes, shapeEndpoints } from '../server/base-shape.js'
+import { DEFAULT_LODGE_URL, DEFAULT_BASE_URL } from '../shared/ports.js'
 
 const baseShape = JSON.parse(readFileSync(fileURLToPath(new URL('../server/fixtures/base-shape.json', import.meta.url)), 'utf8'))
 
-const lodgeUrl = (process.env.LODGE_URL ?? 'http://127.0.0.1:8787').replace(/\/+$/, '')
-const baseUrl = (process.env.CREW_BASE_URL ?? 'http://127.0.0.1:8799').replace(/\/+$/, '')
+const lodgeUrl = (process.env.LODGE_URL ?? DEFAULT_LODGE_URL).replace(/\/+$/, '')
+const baseUrl = (process.env.CREW_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
 
 const getJson = async url => {
   const response = await fetch(url, { signal: AbortSignal.timeout(5000) })

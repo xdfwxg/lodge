@@ -33,6 +33,7 @@ import { createStudioAutoAcceptor } from './crew/rooms/studio/runtime/auto-accep
 import { createListenerWatch, rebuildOnce } from './listener-watch.js'
 import { captureListenerReport } from './listener-report.js'
 import { createReconciler } from './crew/rooms/studio/runtime/reconcile.js'
+import { DEFAULT_LODGE_PORT } from '../shared/ports.js'
 
 // 唯一的装配点：配置、存储、引擎、房间和 HTTP 都从这里注入。
 // 进程入口只负责 listen、信号和退出，不再自己读状态或创建 Agent。
@@ -299,7 +300,7 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   // 不在已经坏掉的句柄上再 listen 一次。
   let server = http.createServer(handler)
   const currentServer = () => server
-  const port = Number(env.CREW_PORT ?? 8787)
+  const port = Number(env.CREW_PORT ?? DEFAULT_LODGE_PORT)
   // 监听消失时进程往往还活着：房间照跑、界面全白。自检发现连续连不上时，先拍现场、再重建；
   // 重建也起不来就交回入口退出——不留下一个不响应的进程。
   let rebinding = false

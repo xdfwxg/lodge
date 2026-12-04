@@ -3,8 +3,9 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { shapeEndpoints } from '../server/base-shape.js'
+import { DEFAULT_BASE_URL } from '../shared/ports.js'
 
-const baseUrl = (process.env.CREW_BASE_URL ?? 'http://127.0.0.1:8799').replace(/\/+$/, '')
+const baseUrl = (process.env.CREW_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
 const target = fileURLToPath(new URL('../server/fixtures/base-shape.json', import.meta.url))
 
 const get = async path => {

@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { DEFAULT_LODGE_URL, DEFAULT_BASE_URL } from '../shared/ports.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const reportDir = join(root, 'evals', 'nightly', 'results')
@@ -105,8 +106,8 @@ export const main = async ({
     log(`[nightly] 今天已有日报：${reportPath}；跳过`)
     return { code: 0, skipped: true, report: null, reportPath, stages: [], environment: null }
   }
-  const lodgeUrl = env.LODGE_URL ?? 'http://127.0.0.1:8787'
-  const baseUrl = env.CREW_BASE_URL ?? 'http://127.0.0.1:8799'
+  const lodgeUrl = env.LODGE_URL ?? DEFAULT_LODGE_URL
+  const baseUrl = env.CREW_BASE_URL ?? DEFAULT_BASE_URL
   const [lodgeError, baseError] = await Promise.all([check(`${lodgeUrl}/api/health`), check(`${baseUrl}/api/health`)])
   const environment = [
     lodgeError === null ? '' : `Lodge 8787：${lodgeError}`,

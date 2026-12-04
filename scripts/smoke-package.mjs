@@ -4,6 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { packageArgs, packageLayout } from './package-layout.mjs'
+import { DEFAULT_BASE_URL } from '../shared/ports.js'
 
 const { app: appPath } = packageArgs(process.argv.slice(2))
 const app = resolve(appPath)
@@ -27,7 +28,7 @@ const child = spawn(layout.binary, [join(layout.resources, 'app', 'server', 'ind
     ELECTRON_RUN_AS_NODE: '1',
     CREW_PORT: String(port),
     CREW_DATA_DIR: dataDir,
-    CREW_BASE_URL: 'http://127.0.0.1:8799',
+    CREW_BASE_URL: DEFAULT_BASE_URL,
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 })

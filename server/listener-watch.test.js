@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
-import { createListenerWatch, rebuildOnce } from './listener-watch.js'
+import { createListenerWatch, listenFailureText, rebuildOnce } from './listener-watch.js'
 
 test('a listener that stops accepting connections is reported once, not on every tick', async () => {
   const logs = []
@@ -176,4 +176,15 @@ test('a rebuild that cannot listen reports the reason instead of throwing', asyn
   })
   assert.equal(built.ok, false)
   assert.match(built.error, /EADDRINUSE/)
+})
+
+test('a busy port says how to change it instead of naming the syscall', () => {
+  const busy = Object.assign(new Error('listen EADDRINUSE: address already in use 127.0.0.1:8787'), { code: 'EADDRINUSE' })
+  const text = listenFailureText(busy, 8787)
+  assert.match(text, /端口 8787 已被占用/)
+  assert.match(text, /CREW_PORT=8788/)
+  assert.doesNotMatch(text, /EADDRINUSE/)
+  // 别的监听错误如实说，不冒充端口冲突。
+  assert.match(listenFailureText(new Error('permission denied'), 8787), /permission denied/)
+  assert.doesNotMatch(listenFailureText(new Error('permission denied'), 8787), /已被占用/)
 })

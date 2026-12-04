@@ -5,9 +5,10 @@ import { join, resolve } from 'node:path'
 import { ROOM_CHAT_BULLETIN } from '../server/crew/room-chat.js'
 import { isExecutor } from '../server/crew/room-members.js'
 import { pickChatRoom } from './eval-chat-room.mjs'
+import { DEFAULT_LODGE_URL, DEFAULT_BASE_URL } from '../shared/ports.js'
 
-const baseUrl = process.env.CREW_BASE_URL ?? 'http://127.0.0.1:8799'
-const stateUrl = process.env.LODGE_STATE_URL ?? 'http://127.0.0.1:8787/api/state'
+const baseUrl = process.env.CREW_BASE_URL ?? DEFAULT_BASE_URL
+const stateUrl = process.env.LODGE_STATE_URL ?? `${DEFAULT_LODGE_URL}/api/state`
 const dataDir = resolve(process.env.CREW_DATA_DIR ?? '.data')
 const roomArg = process.argv.find(arg => arg.startsWith('--room='))?.slice('--room='.length)
 const timeoutMs = Number(process.env.LODGE_EVAL_CHAT_TIMEOUT_MS ?? 90_000)
