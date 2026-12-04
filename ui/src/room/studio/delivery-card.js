@@ -408,10 +408,41 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
               h('div', { className: 'studio-delivery-file-head' },
                 h('b', null, '合同要求'),
                 h('span', null, `v${delivery.trace.contractRevision ?? 1}`)),
-              ...delivery.trace.clauses.map(clause => h('div', { key: clause.id, className: 'crew-delivery-fact' },
-                h('span', null, clause.id),
-                h('span', null, clause.statement),
-                h('b', { 'data-pass': clause.passed === true }, clause.passed === true ? '已验' : '未验'))))
+              ...delivery.trace.clauses.map(clause => {
+                // 需求 → 归属步骤 → 结果/判定/检查：展开就能看到这条要求凭什么算做到。
+                const owners = (delivery.trace.stages ?? [])
+                  .filter(item => (Array.isArray(clause.stages) ? clause.stages : []).includes(item.index))
+                return h('details', { key: clause.id, className: 'crew-fold crew-delivery-clause' },
+                  h('summary', null,
+                    h('div', { className: 'crew-delivery-fact' },
+                      h('span', null, clause.id),
+                      h('span', null, clause.statement),
+                      h('b', { 'data-pass': clause.passed === true }, clause.passed === true ? '已验' : '未验'))),
+                  clause.observable
+                    ? h('p', { className: 'crew-field-hint' }, `看到：${clause.observable}`)
+                    : null,
+                  ...owners.map(owner => {
+                    const stage = stages.find(item => item.index === owner.index) ?? null
+                    const result = stage?.results?.find(item => item.evidenceId === owner.evidenceId) ?? stage?.results?.at(-1) ?? null
+                    const verdicts = stage?.verdicts ?? []
+                    const checks = uniqueChecksOf(verdicts)
+                    const verdictText = verdicts.map(item => item.text).filter(Boolean).join('；')
+                    return h('div', { key: owner.index, className: 'crew-delivery-clause-stage' },
+                      h('div', { className: 'crew-delivery-fact' },
+                        h('span', null, `第 ${owner.index + 1} 步`),
+                        h('span', null, owner.title ?? stage?.title ?? ''),
+                        h('b', { 'data-pass': owner.passed === true }, owner.passed === true ? '已验' : '未验')),
+                      result?.resultText
+                        ? h('p', { className: 'crew-field-hint' }, result.resultText)
+                        : null,
+                      ...verdicts.map(verdict => h('div', { key: verdict.id, className: 'crew-delivery-fact' },
+                        h('span', null, '验收'),
+                        h('span', null, delivery.memberNames?.[verdict.authorId] ?? verdict.authorId),
+                        h('b', { 'data-pass': verdict.pass }, verdict.pass ? '通过' : '退回'))),
+                      verdictText === '' ? null : h('p', { className: 'crew-field-hint' }, verdictText),
+                      checks.length === 0 ? null : h(ChecksLine, { checks }))
+                  }))
+              }))
             : null,
           h('div', { className: 'crew-delivery-stages' },
             ...stages.map(stage => h('div', { key: stage.index, className: 'crew-delivery-stage' },

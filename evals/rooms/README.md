@@ -10,7 +10,7 @@
 npm run eval:rooms -- --validate              # 只检查题库：原样必须不通过，且自带验收不能原样就绿
 npm run eval:rooms                           # 全部 case，各跑一次
 npm run eval:rooms -- --case slice-sheet --runs 3
-npm run eval:rooms -- --engine pi --model gpt-5.1
+npm run eval:rooms -- --engine pi
 npm run eval:rooms -- --engine claude,pi --runs 2   # 交叉对照
 npm run eval:rooms -- --memory off,seeded --runs 3  # 记忆 A/B
 npm run eval:rooms -- --baseline results/before.json
@@ -40,6 +40,8 @@ npm run eval:rooms -- --baseline results/before.json
 ## 指标
 
 - `pass`：房间交付、最后一条验收通过，**并且**外部尺子通过。
+- `rescued` / `rescuedRuns`：评测替人做了动作（网络出口批准、临时清理批准、签收代点）；`passedWithoutRescue` 才对应“不需要人工救”。
+- `idle` / `idleRooms`：房间触发过空转信号（`round.idle_surfaced`）。
 - `rework`：验收退回次数；`reworkedRuns` 有多少次运行经历过返工。
 - `elapsedMs`：建房到收口的墙钟。
 - `costUsd`：房间记账的用量；未知单独计数，不用 0 冒充。

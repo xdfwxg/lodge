@@ -721,10 +721,13 @@ export const createLiveRooms = ({
     const idle = idleRoundOf({ room: current })
     if (idle === null) return false
     store.appendMessage(room.id, { kind: 'system', text: '这一步没有在跑，也没有人在等；已记下，稍后处理。' })
+    // 报告本身不算活动：touch=false 保留轮次的 updatedAt，idleReportedAt 才能和它相等，
+    // 同一份状态只报一次；下一次业务写入刷新 updatedAt，再空转才会再报。
+    // 组合视图上的 updatedAt 是房间级字段，轮次的在 workRound 上。
     store.updateRound?.(room.id, value => {
-      value.idleReportedAt = value.updatedAt
+      value.idleReportedAt = value.workRound?.updatedAt ?? value.idleReportedAt
       return { events: [{ type: 'round.idle_surfaced', payload: idle }] }
-    })
+    }, { touch: false })
     return true
   }
 

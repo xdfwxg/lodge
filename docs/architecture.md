@@ -427,6 +427,7 @@ Google Antigravity 2.0（2026-05）是同一类机制的另一份实现：桌面
 - 返工指向被退回的那条；复核指向被复核的执行；收尾和例外决定分别指向刚才那条复核。
 - 历史分页 `GET /api/rooms/:id/assignments`；每房保留最近 2000 条终态交接，未收口的不清理。
 - **webhook 入口**：房间动作 `webhook`（enable/rotate/disable）把令牌写在房间上；`POST /api/webhooks/:room/:token` 是唯一不走桌面动作令牌的写入口，鉴权就是那个令牌（常量时间比较），按 `id` 幂等。消息作者是 `webhook`（界面显示「外部事件」）；聊天室因此接话，工作室只记录。
+- **每一棒的事实必须装齐**：任务包和提示词按 `docs/bots.md` 的「任务链完整性」渲染；缺字段是产品缺陷，不靠提示词补。测试锚在 `handoff-matrix.test.js` 与 `resume.test.js`；续接重发完整任务包，不只发一句“继续”。
 
 ## 状态与事件
 

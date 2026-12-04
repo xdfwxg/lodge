@@ -448,3 +448,41 @@ test('the delivery sheet shows the contract trace when present', async () => {
   assert.match(body, /已验/)
   assert.match(body, /未验/)
 })
+
+test('a contract clause expands to the evidence behind it', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '导出',
+      goal: '导出按钮可用',
+      workspacePath: '/tmp/room',
+      completedAt: 1,
+      memberNames: { verifier: '验收员' },
+      workspace: { vcs: 'git' },
+      stages: [{
+        index: 0,
+        title: '实现',
+        deliverable: '导出',
+        results: [{ evidenceId: 'e1', resultText: '加了导出按钮', proof: null }],
+        verdicts: [{
+          id: 'v1',
+          authorId: 'verifier',
+          pass: true,
+          text: '按钮可见',
+          checks: [{ id: 'c1', statement: '导出按钮可用', command: 'npm test', status: 'passed' }],
+        }],
+      }],
+      trace: {
+        contractRevision: 1,
+        clauses: [{ id: 'c1', statement: '导出按钮可用', observable: '点导出有文件', passed: true, stages: [0] }],
+        stages: [{ index: 0, title: '实现', passed: true, evidenceId: 'e1', verdictId: 'v1' }],
+      },
+    },
+  }))
+  const body = text(tree)
+  assert.match(body, /看到：点导出有文件/)
+  assert.match(body, /加了导出按钮/)
+  assert.match(body, /验收员/)
+  assert.match(body, /按钮可见/)
+  assert.match(body, /检查 1 条通过/)
+})

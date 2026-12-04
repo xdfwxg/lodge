@@ -271,7 +271,8 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     return room.activeRoundId ?? room.lastRoundId ?? null
   }
 
-  function applyRoundPatch(roundId, patch) {
+  // touch=false：这次写不算“房间有活动”（空转标记），不刷新 updatedAt。
+  function applyRoundPatch(roundId, patch, { touch = true } = {}) {
     const row = db.prepare('SELECT payload, version FROM work_round WHERE id = ?').get(roundId)
     if (row === undefined) return null
     const round = JSON.parse(row.payload)
@@ -280,7 +281,7 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     }
     const version = Number(row.version) + 1
     round.version = version
-    round.updatedAt = Date.now()
+    if (touch) round.updatedAt = Date.now()
     const updated = db.prepare(
       'UPDATE work_round SET project_id = ?, ordinal = ?, status = ?, payload = ?, version = ?, updated_at = ? WHERE id = ? AND version = ?',
     ).run(
@@ -418,7 +419,7 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
   }
 
   // 当前轮写入：mutate 拿到房间和轮次组合视图；轮次字段写回 work_round，房间字段写回 room。
-  const updateRound = (id, mutate) => {
+  const updateRound = (id, mutate, { touch = true } = {}) => {
     db.exec('BEGIN IMMEDIATE')
     try {
       const row = db.prepare('SELECT payload, version FROM room WHERE id = ?').get(id)
@@ -446,7 +447,7 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
           if (raw.activeRoundId === undefined || raw.activeRoundId === null) {
             throw new Error('已结束的轮次不能再改')
           }
-          const updatedRound = applyRoundPatch(view.workRound.id, roundPatch)
+          const updatedRound = applyRoundPatch(view.workRound.id, roundPatch, { touch })
           if (updatedRound === null) {
             db.exec('ROLLBACK')
             return null

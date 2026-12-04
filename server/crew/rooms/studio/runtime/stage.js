@@ -18,6 +18,16 @@ import { allowedFilesFor } from '../delivery/write-boundary.js'
 import { beginWriteGuard } from '../../../workspace/guard.js'
 import { decideStageDispatch } from '../plan/dispatch-decision.js'
 import { taskPackageOf } from '../../../task-package.js'
+import { DECISION_STATUS } from '../../../../../shared/decision.js'
+
+// 规划师只在“重做带着新的决定”时补一句；房间还在等人拍板时不再叫它——
+// 否则每一拍都叫一次，规划师只会反复提交已经定过的方案（真房：复核退回后连续空转）。
+export const plannerNarrationWanted = ({ rework = false, note = '', room = null } = {}) => (
+  rework === true &&
+  typeof note === 'string' && note.trim() !== '' &&
+  room?.pendingDecision?.status !== DECISION_STATUS.open &&
+  !(typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '')
+)
 import { nextDispatchObligation, openObligationOf } from '../../../work-obligations.js'
 
 // 重做的“这一拍”由最近一条重做消息标识；同一拍重放幂等，新一拍必须重新派发。
@@ -202,7 +212,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     // 只有重做**带着新的决定**（退回理由）时才让规划师补一句；平台自己的重派
     // （回合没跑完、例子对不上）没有新决定可补——问一句只会多一回合，还可能问完没人接。
     // 真房：重派先问了规划师，那一问没起来，房间干等十五分钟到派活超时。
-    if (typeof askPlanner === 'function' && rework && note.trim() !== '') {
+    if (typeof askPlanner === 'function' && plannerNarrationWanted({ rework, note, room })) {
       const assigneeNames = assignees.map(id => memberDisplayName(room, id)).join('、')
       const history = historyBriefOf({ store, room, query: stage?.title ?? room.goal, before: Date.now() })
       if (history.messageIds.length > 0) {

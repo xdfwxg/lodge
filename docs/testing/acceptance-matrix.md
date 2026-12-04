@@ -236,6 +236,15 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 
 ## 最近真实运行
 
+- 2026-12-04：**修复后的真实交付基线复跑 9/10（窗口退出条件达到）**。同一组 10 间（5 case × 2，pi 规划师走 DeepSeek `deepseek-flash`，执行/验收由方案开人）：9 PASS、0 rescues、0 空转、p50 149 秒、rework 2；成本记 0（基座未报 pi 用量）。唯一失败 `self-check-recovery #1`：验收员退回，理由是实现在过滤前先 `toLowerCase`，`K`(U+212A)、`İ`(U+0130) 被折成 `k/i` 穿透，违反契约假设「非 ASCII 字母应去除」；外部尺子的 6 条规则不覆盖这两个字符，所以 `check.pass=true` 但房间不交付——这是验收员抓到了外部尺子抓不到的契约缺口，不是产品丢链。随后规划师开了一张「按哪条口径改？」的决策卡，房间停下等人；平台仍在每次返工派发时叫规划师补一句，规划师反复 `submit_plan` 被「方案已经定过」拒绝并空转。已修：`plannerNarrationWanted`——决策卡/问题还开着时不再叫规划师（`stage.test.js`）。房间仍会等人拍板，不会自行猜口径。
+
+- 2026-12-04：**真实交付基线 10 间 6/10，3 间失败复跑通过**。`npm run eval:rooms -- --runs 2 --engine pi`（5 case × 2，pi 1.6.1 规划师走 DeepSeek `deepseek-flash`；执行/验收由方案开人，多为 pi/claude，claude CLI 走 DeepSeek `deepseek-v4-pro`）。基线：6/10 PASS，p50 186 秒，rescues 0，空转 0，rework 2；成本记 0（基座未报 pi 用量，不能当作真实成本）。失败与修复：
+  1. `self-check-recovery #2`（`room-addec49f`）：验收退回后返工派发撞上基座群聊「这一轮还在跑」409，work item 按普通失败重试 3 次后永久失败，房间停在 open execute 义务。修：`handleWork` 把 409/「这一轮还在跑」交给 `deferWork`，5 秒后再来、不消耗尝试，最多等 30 分钟；`runtime.test.js` 锁规则。
+  2. `hello-proof #2`（`room-680aa985`）与 `slice-sheet #1`（`room-3ce1b737`）：验收员两次撞 5 分钟回合上限，平台给了复核超时卡，但评测先按 180 秒安静判了 stall。修：评测先看停因卡再判 stall；复跑分别 117 秒、317 秒通过。
+  3. `self-check-recovery #1`（`room-9d6c30ec`）：交付和验收都过，外部尺子抓到 slugify 两例规则错（`你好，世界`、`A_B!`），验收员 pi 漏判——模型判断质量，保留记录，不改门禁。
+  另有一次未复现异常：`hello-proof #2` 的验收员发出 `submit_verdict` 工具调用但没有落下 verdict，随后回合结束；复跑未再出现，记在这里观察。
+  复跑（独立输出目录）：`hello-proof` PASS 117 秒、`self-check-recovery` PASS 130 秒、`slice-sheet` PASS 317 秒，均 0 rework / 0 rescues / 0 idle。两次 PASS 也说明失败不是确定性的；409 修复没有被复跑触发（0 返工），目前只有单测与代码路径支撑。
+
 - 2026-12-04：**合同版本 / 义务 / rewind 的真实复跑（`room-72ec9192`）**。`verify-catch` 真房 PASS，117.8 秒，pi/codex/claude，合同 v1。对已通过的第 2 步执行 rewind 后：阶段重新 active，旧 execute/verify 义务标 `rewound`；新 execute 义务是 attempt 4，`parentObligationId` 指回 attempt 3；verify 义务 attempt 2 指回 attempt 1；规划和执行重新派发。途中暴露并修掉两处：交付完成时没有收口 open 义务；已交付房间 rewind 时 live 未接回、派发走 direct。现在完成时统一收口义务，rewind 会先接回房间再走 `studio.dispatch` 队列。同题另一次实跑 FAIL（模型输出错误），评测把新房间 hold 住了，不计入。
 
 - 2026-12-04：**验收退回路由修复后的真实复跑（`room-491e75f0`）**。同样的 pi / pi / claude，停一次再接回；17.7 秒暂停、2 秒后接回。验收员以带 check 的 blocker finding 退回后，平台把原 dispatch 关成 failed、review 关成 rejected，新增 `reason: rework` 交给执行官，没有再叫规划师补契约；确认后手动停下留现场。之后再接回，房间里出现一条作者记为 you 的退回说明（工作区 `.env` 在本轮开始前已被删，契约第 5 条因此必然失败）；规划师 `rewind_stage` 退到 stage 0，此后没有新派发：三条 assignment 全部关闭，阶段 active、无 busy 成员、无 blocked/needsYou，空转约 25 分钟未交付。发现：退回后没有重新派发；工作区起点脏状态没有进任务包和证据。房间留现场。

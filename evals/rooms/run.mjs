@@ -239,6 +239,8 @@ const waitForRoom = async roomId => {
   let quietSince = Date.now()
   let lastFingerprint = null
   let stopPolls = 0
+  // 评测替人做的动作必须记账：它们是“人工救”，不能混进平台自己完成。
+  const rescues = { network: 0, temp: 0, signoff: 0 }
   while (Date.now() < deadline) {
     await sleep(3_000)
     let state = null
@@ -263,8 +265,10 @@ const waitForRoom = async roomId => {
       lastFingerprint = fingerprint
       quietSince = Date.now()
     }
-    if (!busy && Date.now() - quietSince > quietLimitMs) {
-      return { room, timedOut: false, stalled: true, quietMs: Date.now() - quietSince }
+    // 房间亮着“等你处理”的卡不是空转：先让停因逻辑（下面）按稳定拍数收口。
+    const stopSignal = roomStop(room)
+    if (!busy && stopSignal === null && Date.now() - quietSince > quietLimitMs) {
+      return { room, timedOut: false, stalled: true, quietMs: Date.now() - quietSince, rescues }
     }
     // 评测房只替 /tmp 下的清理拍板；其他动作仍停着等真人，不在无人值守时绕过门禁。
     let approvedTemp = false
@@ -278,6 +282,7 @@ const waitForRoom = async roomId => {
             body: JSON.stringify({ id: approval.id, decision: 'allow' }),
           })
           console.log(`auto-approved egress: ${approval.target}`)
+          rescues.network += 1
           approvedTemp = true
           continue
         } catch {}
@@ -289,6 +294,7 @@ const waitForRoom = async roomId => {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ id: approval.id, decision: 'allow' }),
         })
+        rescues.temp += 1
         approvedTemp = true
         console.log(`auto-approved temp cleanup: ${approval.target}`)
       } catch {}
@@ -304,21 +310,22 @@ const waitForRoom = async roomId => {
           body: JSON.stringify({ stage: room.pendingSignoff.stage, choice: 'accept' }),
         })
         signoffs.set(room.id, room.pendingSignoff.reason ?? 'advisory')
+        rescues.signoff += 1
         console.log(`human signoff (by eval): ${room.id} stage ${room.pendingSignoff.stage} · ${room.pendingSignoff.reason ?? ''}`)
         continue
       } catch (error) {
         console.log(`signoff failed (by eval): ${room.id} · ${String(error?.message ?? error).slice(0, 120)}`)
       }
     }
-    if (room !== null && roomDone(room)) return { room, timedOut: false }
+    if (room !== null && roomDone(room)) return { room, timedOut: false, rescues }
     // 停因要连续多拍一致、且没人在跑，才算停下：平台内部的交接会短暂露出“待你处理”，
     // 下一拍自己就走了。真跑教训：返工中的一次短暂停因被两拍就收摊，房间几分钟后自己交付了。
-    const key = stopKeyOf(roomStop(room))
+    const key = stopKeyOf(stopSignal)
     stopPolls = key !== null && key === lastStopKey && !busy ? stopPolls + 1 : 0
-    if (key !== null && stopPolls >= STOP_POLLS) return { room, timedOut: false }
+    if (key !== null && stopPolls >= STOP_POLLS) return { room, timedOut: false, rescues }
     lastStopKey = key
   }
-  return { room, timedOut: true }
+  return { room, timedOut: true, rescues }
 }
 
 // 评测换题后旧房还在跑，会继续烧模型；留现场不等于让它继续跑。
@@ -493,6 +500,10 @@ for (const testCase of cases) {
           checkPasses: check.pass,
         })
         const accepted = outcome.accepted
+        const rescues = waited.rescues ?? { network: 0, temp: 0, signoff: 0 }
+        const rescueTotal = rescues.network + rescues.temp + rescues.signoff
+        // 空转信号：轮子亮过 round.idle_surfaced（同一个状态只记一次）。
+        const idle = (room.idleReportedAt ?? room.workRound?.idleReportedAt ?? null) !== null
         row = {
           caseId: testCase.id,
           variant: variant.label,
@@ -507,6 +518,9 @@ for (const testCase of cases) {
           ...(waited.stalled === true ? { stallReason: `房间 ${Math.round((waited.quietMs ?? 0) / 1000)} 秒没有任何变化：没人在跑，也没有新证据或新阶段` } : {}),
           delivered,
           signoff: signoffs.get(room.id) ?? null,
+          rescues,
+          rescued: rescueTotal > 0,
+          idle,
           accepted,
           pass: outcome.pass,
           verdict: lastVerdict === null ? null : (verdictPassed(lastVerdict) ? 'pass' : 'reject'),
@@ -609,6 +623,10 @@ const comparison = baseline === null
       }
   })()
 
+const rescuedRuns = results.filter(row => row.rescued === true).length
+const idleRooms = results.filter(row => row.idle === true).length
+const passedWithoutRescue = results.filter(row => row.pass === true && row.rescued !== true).length
+
 const summary = {
   at,
   lodge,
@@ -617,6 +635,10 @@ const summary = {
   passed,
   failed: results.length - passed,
   passRate: results.length === 0 ? 0 : passed / results.length,
+  // 评测代点的批准/签收单独算：通过率不能把“人救过”混成“平台自己完成”。
+  rescuedRuns,
+  passedWithoutRescue,
+  idleRooms,
   reworkedRuns: reworked,
   reworkTotal: results.reduce((total, item) => total + item.rework, 0),
   durationMs: { p50: percentile(0.5), p95: percentile(0.95), max: durations.at(-1) ?? 0 },
@@ -638,12 +660,14 @@ const lines = [
   `- lodge: ${lodge}`,
   `- runs: ${runs}`,
   `- passed: ${passed}/${results.length} (${Math.round(summary.passRate * 100)}%)`,
+  `- 未救通过: ${passedWithoutRescue}/${results.length}`,
+  `- 人工救: ${rescuedRuns} 次运行 · 空转: ${idleRooms} 间`,
   `- rework: ${summary.reworkTotal} 次，涉及 ${reworked}/${results.length} 次运行`,
   `- 墙钟: p50 ${summary.durationMs.p50}ms · p95 ${summary.durationMs.p95}ms · max ${summary.durationMs.max}ms`,
   `- 成本: ${summary.costUsd.mean === null ? '未知' : `平均 $${summary.costUsd.mean.toFixed(4)}`} · 合计 $${summary.costUsd.total.toFixed(4)} · 未知 ${summary.costUsd.unknownRuns} 次`,
   '',
-  '| case | variant | run | result | delivered | verdict | rework | ms | cost | check |',
-  '|---|---|---:|---|---|---|---:|---:|---:|---|',
+  '| case | variant | run | result | delivered | verdict | rescues | idle | rework | ms | cost | check |',
+  '|---|---|---:|---|---|---|---|---|---:|---:|---:|---|',
   ...results.map(row => [
     row.caseId,
     row.variant,
@@ -651,6 +675,10 @@ const lines = [
     row.pass ? 'PASS' : 'FAIL',
     row.delivered ? (row.signoff === null ? 'yes' : `yes（签收由评测代点:${row.signoff}）`) : 'no',
     row.verdict ?? '—',
+    row.rescued === true
+      ? `网${row.rescues?.network ?? 0}/临${row.rescues?.temp ?? 0}/签${row.rescues?.signoff ?? 0}`
+      : '—',
+    row.idle === true ? 'yes' : '—',
     row.rework,
     row.elapsedMs,
     Number.isFinite(row.costUsd) ? `$${row.costUsd.toFixed(4)}` : '—',

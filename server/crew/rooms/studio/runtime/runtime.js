@@ -7,6 +7,25 @@ import { systemNotice } from '../../../notices.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { foreignReadsOf } from '../acceptance/read-boundary.js'
 
+// 基座群聊回合还在跑时派活会 409；这是暂时状态，不是失败：把到点时间推后，不消耗尝试次数。
+const BASE_BUSY = /这一轮还在跑/
+const BASE_BUSY_MAX_WAIT_MS = 30 * 60_000
+const BASE_BUSY_RETRY_MS = 5_000
+
+export const busyBaseDeferral = ({
+  error,
+  createdAt = null,
+  now = Date.now(),
+  maxWaitMs = BASE_BUSY_MAX_WAIT_MS,
+  retryMs = BASE_BUSY_RETRY_MS,
+}) => {
+  const busy = error?.status === 409 || BASE_BUSY.test(String(error?.message ?? error))
+  if (!busy) return null
+  // 等也有个头：超过一整个回合预算还忙，说明不是“马上就好”，交给失败路径如实报。
+  if (Number.isFinite(createdAt) && now - createdAt >= maxWaitMs) return null
+  return now + retryMs
+}
+
 // 工作室上下文运行时：阶段派发、执行、验收、重做和确认都走群聊 @，没有讨论轮次。
 export const createStudioRuntime = ({
   store,
@@ -207,20 +226,34 @@ export const createStudioRuntime = ({
     handleWork: async (entry, event) => {
       const room = store.readRoom(event.roomId) ?? null
       if (room === null) return false
+      // 基座群聊回合还在跑：换个到点时间再来，这一拍不算尝试，也不把交接记成失败。
+      const runEffect = async action => {
+        try {
+          await action()
+          return true
+        } catch (error) {
+          const availableAt = busyBaseDeferral({ error, createdAt: event.createdAt })
+          if (availableAt === null) throw error
+          store.deferWork?.(event.id, { availableAt })
+          throw Object.assign(new Error('基座群聊还在跑；等它空出来再派'), { deferred: true })
+        }
+      }
       if (event.kind === 'studio.dispatch') {
         const stageIndex = event.payload?.stageIndex
         if (!Number.isInteger(stageIndex) || stageIndex < 0) return false
         const rework = event.payload?.rework === true
         const note = typeof event.payload?.note === 'string' ? event.payload.note : ''
         const only = Array.isArray(event.payload?.only) && event.payload.only.length > 0 ? event.payload.only : null
-        await entry.turns.startStage(room, stageIndex, rework ? { rework: true, note, ...(only === null ? {} : { only }) } : {})
-        return true
+        return runEffect(() => entry.turns.startStage(
+          room,
+          stageIndex,
+          rework ? { rework: true, note, ...(only === null ? {} : { only }) } : {},
+        ))
       }
       if (event.kind === 'studio.review') {
         const stageIndex = event.payload?.stageIndex
         if (!Number.isInteger(stageIndex) || stageIndex < 0) return false
-        await entry.turns.requestReview(stageIndex)
-        return true
+        return runEffect(() => entry.turns.requestReview(stageIndex))
       }
       return false
     },

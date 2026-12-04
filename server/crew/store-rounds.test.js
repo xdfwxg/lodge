@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { SCHEMA_VERSION, createStore } from './store.js'
 import { createRoundLifecycleStore } from './store/rounds.js'
+import { idleRoundOf } from './round-idle.js'
 
 const temp = () => {
   const dir = mkdtempSync(join(tmpdir(), 'lodge-store-rounds-'))
@@ -609,6 +610,36 @@ test('a reopened round completes again on the next delivery attempt', () => {
     const snapshots = store.readFacts('room-1', { type: 'delivery.snapshot' })
     assert.deepEqual(snapshots.map(fact => fact.payload.attempt), [1, 2])
     assert.deepEqual(store.readWorkRound('round-1').deliverySnapshot, { attempt: 2 })
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('an idle report does not count as activity, so the same state reports once', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({ id: 'room-1', roomType: 'studio', state: 'active', activeRoundId: 'round-1' })
+    store.writeWorkRound({
+      id: 'round-1', roomId: 'room-1', status: 'active', updatedAt: 1_000,
+      stages: [{ title: '实现', state: 'active' }],
+    })
+    assert.ok(idleRoundOf({ room: store.readRoom('room-1'), now: 61_000 }))
+    store.updateRound('room-1', view => {
+      view.idleReportedAt = view.workRound.updatedAt
+      return { events: [] }
+    }, { touch: false })
+    const reported = store.readRoom('room-1')
+    assert.equal(reported.workRound.updatedAt, 1_000)
+    assert.equal(reported.idleReportedAt, 1_000)
+    assert.equal(idleRoundOf({ room: reported, now: 10 * 60_000 }), null)
+    // 业务写入刷新 updatedAt：同一轮再次空转是新状态，可以再报一次。
+    store.updateRound('room-1', view => {
+      view.goal = '换一个目标再试'
+      return { events: [] }
+    })
+    assert.notEqual(store.readRoom('room-1').workRound.updatedAt, 1_000)
+    assert.notEqual(idleRoundOf({ room: store.readRoom('room-1'), now: Date.now() + 61_000 }), null)
   } finally {
     store.db.close()
     rmSync(dir, { recursive: true, force: true })

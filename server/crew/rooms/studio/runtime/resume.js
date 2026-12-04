@@ -13,6 +13,14 @@ import { systemNotice } from '../../../notices.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { decideResume } from '../plan/resume-decision.js'
 
+// 续接不是“再喊一声继续”：引擎不一定会话续跑，交回的必须是完整任务包。
+// 已做过动作的成员也带上原任务包，避免换会话后只剩一句“继续”而没有目标、契约和证据。
+export const resumeBodyOf = item => {
+  const base = '继续刚才没做完的部分；如果已经完成，只汇报结果和证据，不要从头再来。'
+  const task = typeof item?.prompt === 'string' ? item.prompt.trim() : ''
+  return task === '' ? base : `${base}\n\n这一步完整的任务包（按它核对后接着做）：\n${task}`
+}
+
 export const createResume = ({
   store,
   roomId,
@@ -72,7 +80,8 @@ export const createResume = ({
           try {
             await sendToMember(
               item.memberId,
-              '继续刚才没做完的部分；如果已经完成，只汇报结果和证据，不要从头再来。',
+              resumeBodyOf(item),
+              // 同一拍续接：带上原任务包，换会话也能接着做。
               { intent: 'handoff', from, sendId: `resume-${item.id}` },
             )
           } catch (error) {
