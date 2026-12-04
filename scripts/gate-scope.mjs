@@ -1,4 +1,4 @@
-// 提交前的门禁按暂存区改动裁剪：只跳过与改动无关的重步骤，其余照跑。
+// 提交和推送前的门禁按本次改动裁剪：只跳过与改动无关的重步骤，其余照跑。
 // 不裁剪“能不能过”的判定，只裁剪“有没有必要跑”：看不懂的改动一律跑全套。
 import { gatesFor } from './gates.mjs'
 
@@ -34,7 +34,7 @@ const RELEVANT = {
   'eval:rooms -- --validate': ({ paths }) => under(paths, 'evals/'),
 }
 
-export const stepsForStaged = (paths, { ci = false } = {}) => {
+export const stepsForChangedPaths = (paths, { ci = false } = {}) => {
   const list = (Array.isArray(paths) ? paths : [])
     .map(path => String(path ?? '').trim())
     .filter(path => path !== '')

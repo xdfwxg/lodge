@@ -5,10 +5,12 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { E2E_SPEC_PATTERN, NODE_TEST_PATTERNS, emptyTestBodies } from './test-globs.mjs'
 import { gateScripts } from './gates.mjs'
+import { bareTestNames, linkedTests } from './acceptance-links.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const matrix = readFileSync(resolve(root, 'docs/testing/acceptance-matrix.md'), 'utf8')
-const tests = [...new Set([...matrix.matchAll(/`([^`]+\.(?:test|spec)\.(?:js|mjs))`/g)].map(match => match[1]))]
+const tests = linkedTests(matrix)
+const bare = bareTestNames(tests)
 
 // 和 npm test / playwright.config.mjs / base:rs:test 的入口保持一致：矩阵里的用例必须真的会被某个门禁跑到。
 // 基座那套是独立脚本（自带 assert、需要先构建二进制），不算 node:test 文件，由 base:rs:test 跑。
@@ -58,11 +60,12 @@ for (const file of tests) {
 }
 
 if (tests.length === 0) console.error('FAIL acceptance matrix references no tests')
+if (bare.length > 0) console.error(`FAIL test references must be repo-relative paths:\n${bare.join('\n')}`)
 if (missing.length > 0) console.error(`FAIL missing test files:\n${missing.join('\n')}`)
 if (empty.length > 0) console.error(`FAIL tests with no assertion:\n${empty.join('\n')}`)
 if (notRunnable.length > 0) console.error(`FAIL test files with no test():\n${notRunnable.join('\n')}`)
 if (notLinkedToGate.length > 0) console.error(`FAIL files not picked up by npm test or Playwright:\n${notLinkedToGate.join('\n')}`)
-if (tests.length === 0 || missing.length > 0 || empty.length > 0 || notRunnable.length > 0 || notLinkedToGate.length > 0) {
+if (tests.length === 0 || bare.length > 0 || missing.length > 0 || empty.length > 0 || notRunnable.length > 0 || notLinkedToGate.length > 0) {
   process.exit(1)
 }
 

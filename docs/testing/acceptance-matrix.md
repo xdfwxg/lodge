@@ -8,7 +8,7 @@
 npm test                 # 服务端、共享契约和 UI 单元测试
 npm run test:e2e         # 房间端到端
 npm run check:regressions
-npm run check:acceptance # 检查这张表引用的用例都还在
+npm run check:acceptance # 检查这张表引用的用例都还在（只认表格行里的仓库相对路径）
 npm run eval:planning-probe -- --validate
 npm run eval:execution-probe -- --validate
 npm run base:rs:test      # 薄基座契约、持久化、pi/claude/codex 驱动、沙箱、行为、扩展门、杀进程矩阵

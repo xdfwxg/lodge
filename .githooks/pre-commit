@@ -8,4 +8,4 @@ set -e
 STAGED_FILES=$(git diff --cached --name-only)
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-LODGE_STAGED_FILES="$STAGED_FILES" npm run check:done -- --staged
+LODGE_GATE_PATHS="$STAGED_FILES" npm run check:done -- --changed

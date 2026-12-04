@@ -5,9 +5,19 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+# 同一分支的新提交取消上一轮：门禁结果只认最新代码。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    # 一步挂住不能把整条流水线烧到 6 小时：job 有上界，run-gates 里每步也有。
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -16,15 +26,29 @@ jobs:
           cache: npm
       # 门禁里有基座单测与契约（check:base），CI 也要有 Rust。
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            base-rs/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('base-rs/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
       - run: npm ci
       - run: npx playwright install-deps chromium
       # 与本地 check:done 同一套（桌面壳冒烟在 macOS job 里跑）。
+      # 清单里的每一步都拦；CI 绿就是全部判定都过了。
       - run: npm run check:ci
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results
+          path: test-results/
+          if-no-files-found: ignore
 
   desktop:
     runs-on: macos-latest
-    # 桌面壳冒烟是提示项：macOS runner 慢或取消时不拦 main。
-    continue-on-error: true
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -32,6 +56,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run build
       # 真启动 Electron：建房、退出、重开仍在场。
+      - run: npm run build
       - run: npm run smoke:electron

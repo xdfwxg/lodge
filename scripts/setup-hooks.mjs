@@ -1,4 +1,5 @@
 // 把仓库内的 .githooks 接到当前 checkout；npm install 后自动执行，也可手动 npm run setup:hooks。
+// 接上的是两道门：提交前按暂存区、推送前按本次推送的改动裁剪门禁。
 import { chmodSync, existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, resolve } from 'node:path'
@@ -12,13 +13,14 @@ if (inside.status !== 0) {
   process.exit(0)
 }
 
-const hook = resolve(root, '.githooks', 'pre-commit')
-if (!existsSync(hook)) {
-  console.error('setup-hooks: .githooks/pre-commit 不存在')
+const hooks = ['pre-commit', 'pre-push']
+const missing = hooks.filter(name => !existsSync(resolve(root, '.githooks', name)))
+if (missing.length > 0) {
+  console.error(`setup-hooks: .githooks/${missing.join('、.githooks/')} 不存在`)
   process.exit(1)
 }
-chmodSync(hook, 0o755)
+for (const name of hooks) chmodSync(resolve(root, '.githooks', name), 0o755)
 
 const result = spawnSync('git', ['config', 'core.hooksPath', '.githooks'], { cwd: root, stdio: 'inherit' })
 if (result.status !== 0) process.exit(result.status ?? 1)
-console.log('setup-hooks: pre-commit 已接到 .githooks/pre-commit')
+console.log('setup-hooks: 已接到 .githooks/pre-commit 和 .githooks/pre-push')

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { BLOCKING_STEPS, GATE_STEPS, MAC_ONLY, gateScripts, gatesFor, isBlockingStep } from './gates.mjs'
+import { ADVISORY_STEPS, GATE_STEPS, MAC_ONLY, gateScripts, gatesFor, isAdvisoryStep, isBlockingStep } from './gates.mjs'
 
 const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts ?? {}
 
@@ -29,10 +29,11 @@ test('the gate closure reaches the base tests and stops at unreferenced scripts'
   assert.equal(reached.has('base:rs:soak'), false, '没人引用的脚本不算门禁覆盖')
 })
 
-test('only incident or irreversible checks block', () => {
-  assert.deepEqual([...BLOCKING_STEPS].sort(), ['check:base', 'check:sandbox', 'test'])
-  assert.equal(isBlockingStep('test'), true)
-  assert.equal(isBlockingStep('check:base'), true)
-  assert.equal(isBlockingStep('check:unused'), false)
-  assert.equal(isBlockingStep('test:ui'), false)
+test('every step that can be decided automatically blocks', () => {
+  // 建议项只留给真实模型、外部凭据或特定系统；目前一条都没有。
+  assert.deepEqual([...ADVISORY_STEPS], [])
+  for (const step of gatesFor()) assert.equal(isBlockingStep(step), true, `本该拦截：${step}`)
+  assert.equal(isAdvisoryStep('test'), false)
+  assert.equal(isAdvisoryStep('check:acceptance'), false)
+  assert.equal(isAdvisoryStep('test:ui'), false)
 })

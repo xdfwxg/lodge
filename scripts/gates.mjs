@@ -1,4 +1,4 @@
-// 完成门禁的唯一清单：check:done 和 check:ci 都从这里派生，不再各写一份。
+// 完成门禁的唯一清单：check:done、check:ci、提交钩子和发版工作流都从这里派生，不再各写一份。
 // 顺序就是这里的顺序；加一步只改这一份。每一步都是 package.json 里的脚本（可带参数）。
 export const GATE_STEPS = Object.freeze([
   'test',
@@ -19,15 +19,13 @@ export const GATE_STEPS = Object.freeze([
   'eval:history-bench',
 ])
 
-// 拦截项只有两类：出过事的、出了事不可逆的。
-// 其余步骤照跑、照报告，但失败不拦合并；发版前用 `check:done --strict` 全拦。
-export const BLOCKING_STEPS = Object.freeze(new Set([
-  'test',
-  'check:base',
-  'check:sandbox',
-]))
+// 拦截规则：只要判定不依赖真实模型、外部凭据或特定系统，就必须拦。
+// 建议项只留给这三类；目前没有，所以每个步骤都拦——CI 绿就是真绿。
+// 红过就降级成“提示”会把门禁变成装饰：先修，或者把步骤从清单里删掉。
+export const ADVISORY_STEPS = Object.freeze(new Set([]))
 
-export const isBlockingStep = step => BLOCKING_STEPS.has(String(step ?? '').split(' ')[0])
+export const isAdvisoryStep = step => ADVISORY_STEPS.has(String(step ?? '').split(' ')[0])
+export const isBlockingStep = step => !isAdvisoryStep(step)
 
 // 只在 macOS 上跑的步骤：CI 的 Linux job 跳过，macOS job 单独跑一遍。
 export const MAC_ONLY = Object.freeze(new Set(['smoke:electron']))

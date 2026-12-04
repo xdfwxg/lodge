@@ -9,7 +9,7 @@
 - UI 端到端：`npm run test:ui`
 - 构建：`npm run build`
 - 真实评测：`npm run eval:rooms`（需要 Lodge 8787 和基座 8799）
-- 完成前验证：发版、开 PR 或用户明确要求时跑 `npm run check:done`（单测、UI 端到端、构建和门禁）。增量改动只跑改动文件对应的定向测试（`node --test <file>`）和必要的单项门禁，不自动跑全量。拦截项只有 `test`、`check:base`、`check:sandbox`（出过事的、不可逆的）；其余步骤照跑、照报告，失败只提示不拦截。发版或开 PR 前用 `npm run check:done --strict` 全拦。提交钩子默认不启用；需要时 `npm run setup:hooks` 接上暂存区门禁（`check:done --staged`），`git config --unset core.hooksPath` 关掉。默认输出每步一行，失败才打印该步尾部，`--verbose` 打全量。
+- 完成前验证：发版、开 PR 或用户明确要求时跑 `npm run check:done`（单测、UI 端到端、构建和门禁）。增量改动只跑改动文件对应的定向测试（`node --test <file>`）和必要的单项门禁，不自动跑全量。门禁清单只有 `scripts/gates.mjs` 一份，清单里每一步都拦；建议项只登记需要真实模型、外部凭据或特定系统的步骤（目前没有），不拿来放过确定性检查。CI 跑同一份清单（`check:ci`），发版也跑同一份（`check:done`）；每步有 15 分钟上界。提交与推送钩子默认不启用；需要时 `npm run setup:hooks` 接上两道门（提交前按暂存区、推送前按本次推送的改动跑 `check:done --changed`），`git config --unset core.hooksPath` 关掉。默认输出每步一行，失败才打印该步尾部，`--verbose` 打全量。
 - 门禁：`npm run check:unused`（knip）、`npm run check:deps`（dependency-cruiser）、`npm run check:docs`、`npm run check:acceptance`、`npm run check:regressions`
 
 ## 数据与运行
@@ -23,7 +23,7 @@
 - 只有两套房间引擎：聊天室（规则）和工作室（Planner/Executor/Verifier）。不新增第四种底层角色，不把完整执行引擎挂进聊天室。
 - 验收契约：规划师只拆解，执行官每步执行，验收员每步自验，人只事后否决。规划师只写交付物和“怎么算做到”（能亲眼看到的要求带一个「输入 → 输出」例子，判不了的写清理由），不写验收命令；命令由执行官交回时给，平台验它绑不绑这次改动；完成 = 验收通过，不需要人在中间确认。
 - 不引 CrewAI/LangGraph/AutoGen 这类编排框架；房间、阶段、证据是唯一真相。
-- 不自动 commit / push / 开 PR；外部动作先问人。提交钩子默认不启用：需要时 `npm run setup:hooks` 接上（跑 `check:done --staged`，按暂存区改动跳过无关重步骤），`git config --unset core.hooksPath` 关掉。开 PR 前手动跑一次 `check:done --strict`。
+- 不自动 commit / push / 开 PR；外部动作先问人。提交与推送钩子默认不启用：需要时 `npm run setup:hooks` 接上（提交前按暂存区、推送前按本次推送的改动跑 `check:done --changed`，跳过无关重步骤），`git config --unset core.hooksPath` 关掉。直接推 `main`，不做分支保护；钩子没接时推前手动跑一次 `check:done`。CI 只做推送后的记录，红了先修再继续。
 - 旧数据直接清掉，不留兼容 shim。
 - 真 bug 先补回归测试或门禁；能用测试或门禁拒绝的约定，不靠自觉；没有测试缝先修架构，不先改提示词。
 - 用户能看到的文案走 `shared/product-copy.js` 和文案门禁；内部词、第二人称状态不进主界面。
