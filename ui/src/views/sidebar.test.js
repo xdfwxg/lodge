@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { filterRooms, metaOf, orderRooms, roomLabelOf, roomStampOf, toneOf } from './room-list.js'
+import { filterRooms, metaOf, orderRooms, roomLabelOf, roomStampOf, rowStatusOf, toneOf } from './room-list.js'
 
 test('sidebar room labels carry name, status, unread and needs-you text', () => {
   assert.equal(roomLabelOf({ name: '简历', state: 'active', live: true }), '简历，进行中')
@@ -26,6 +26,17 @@ test('chat sidebar labels use the same words as the island', () => {
   assert.equal(toneOf(chat({ state: 'paused', chat: { phase: 'discussing' } })), 'waiting')
   assert.equal(toneOf(chat({ state: 'stopped', chat: { phase: 'discussing' } })), 'idle')
   assert.equal(toneOf(chat({ chat: { phase: 'concluded' } })), 'waiting')
+})
+
+test('a row carries one visible status word for every active state', () => {
+  assert.equal(rowStatusOf({ name: '进行中', state: 'active', live: true }), '进行中')
+  assert.equal(rowStatusOf({ name: '暂停', state: 'paused' }), '已暂停')
+  assert.equal(rowStatusOf({ name: '交付', state: 'idle', workRound: { id: 'round-1', status: 'completed' } }), '已交付')
+  assert.equal(rowStatusOf({ name: '等你', state: 'active', needsYou: { kind: 'decision' } }), '待拍板')
+  assert.equal(rowStatusOf({ name: '还没开始', state: 'idle' }), '')
+  assert.equal(rowStatusOf({ name: '聊天', state: 'active', modeCapabilities: { stages: false }, chat: { phase: 'discussing', running: true } }), '正在聊')
+  // 验收中不是待办，但行上仍要说清它正在跑。
+  assert.equal(rowStatusOf({ name: '复核中', state: 'active', live: true, needsYou: { kind: 'review', actionable: false } }), '进行中')
 })
 
 test('room search matches name, goal and status text', () => {

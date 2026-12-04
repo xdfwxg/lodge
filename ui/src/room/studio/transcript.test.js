@@ -137,6 +137,45 @@ test('a finished room keeps the work record open and ends with the result', asyn
   assert.equal(hasClass(tree, 'studio-result'), true)
 })
 
+test('only one decision card is shown at a time', async () => {
+  const { StudioTranscript } = await load()
+  const room = {
+    id: 'room-1',
+    name: '冲突',
+    goal: '把合并冲突处理掉',
+    state: 'active',
+    messages: [],
+    stages: [{ index: 0, title: '实现', kind: 'deliverable', state: 'active' }],
+    mergeConflict: { stage: 0, files: ['a.txt'], versions: [] },
+    pendingDecision: {
+      status: 'open',
+      id: 'd1',
+      stage: 0,
+      question: '选哪个？',
+      options: [{ id: 'a', title: 'A' }],
+      recommended: 'a',
+    },
+  }
+  const tree = render(StudioTranscript({
+    room,
+    members,
+    onReworkStage: () => {},
+    onDecision: () => {},
+  }))
+  // 合并冲突更靠前：只画它，分叉卡排队并报数量。
+  assert.equal(countClass(tree, 'crew-merge-card'), 1)
+  assert.equal(countClass(tree, 'crew-decision'), 0)
+  assert.match(text(tree), /还有 1 件事等你处理，先处理眼前这个/)
+
+  const single = render(StudioTranscript({
+    room: { ...room, mergeConflict: null },
+    members,
+    onDecision: () => {},
+  }))
+  assert.equal(countClass(single, 'crew-decision'), 1)
+  assert.doesNotMatch(text(single), /还有 .*件事等你处理/)
+})
+
 test('the round boundary sits above the timeline and reads the round facts', async () => {
   const { StudioTranscript } = await load()
   const bare = render(StudioTranscript({ room: finishedRoom(), members, delivery }))

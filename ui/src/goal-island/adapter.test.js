@@ -71,10 +71,14 @@ test('a completed room still reports all stages passed', () => {
     activeRoundId: null,
     workRound: { id: 'round-1', status: 'completed' },
     stages: room().stages.map(stage => ({ ...stage, state: 'passed' })),
+    delivery: { name: '设置页保存', artifacts: [{ path: 'out/设置页.html' }, { path: 'out/a.css' }] },
   })
   const goal = toIslandGoal(complete)
   assert.equal(goal.status, 'complete')
   assert.equal(goal.stages.every(stage => stage.status === 'passed'), true)
+  // 岛上也要读得到“交付了什么”，不只是一句“已交付”；长了就用主产物 + 数量。
+  assert.equal(goal.result, '设置页.html 等 2 个文件')
+  assert.equal(toIslandGoal(room()).result, '')
 })
 
 test('a new active round is not delivered while the previous one completed', () => {

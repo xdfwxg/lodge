@@ -71,13 +71,16 @@ const pendingRoom = () => ({
 
 test('the contract card shows the clauses and waits for the person', async () => {
   const { ContractCard } = await load()
-  const body = text(render(ContractCard({ room: pendingRoom(), onApprove: async () => ({ ok: true }) })))
+  const tree = render(ContractCard({ room: pendingRoom(), onApprove: async () => ({ ok: true }) }))
+  const body = text(tree)
   assert.match(body, /这一轮怎么做/)
   assert.match(body, /合同 v2/)
   assert.match(body, /保留 CJK 扩展区/)
   assert.match(body, /看到：㐀 → 㐀/)
   assert.match(body, /边界：只改 src\/slug\.js/)
   assert.match(body, /开始/)
+  // 岛的「去处理」靠这个标记找到要人拍板的卡。
+  assert.equal(tree.props['data-room-decision'], 'contract')
 })
 
 test('the contract card disappears once the contract is approved', async () => {

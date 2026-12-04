@@ -7,7 +7,7 @@ import { SideMembers } from './side-members.js'
 import { PermissionDialog } from '../room/permission-dialog.js'
 import { SandboxCheckDialog } from '../room/sandbox-check-dialog.js'
 import { EventLinkDialog } from '../room/event-link-dialog.js'
-import { deliveredOf, metaOf, roomLabelOf, toneOf } from './room-list.js'
+import { deliveredOf, roomLabelOf, rowStatusOf, toneOf } from './room-list.js'
 import { hasNeedsAction, needsAction } from '../needs.js'
 import { roomArchivableNow } from '../../../shared/room-status.js'
 import { policyIsDefault, roomPolicyOf } from '../../../shared/room-policy.js'
@@ -289,7 +289,7 @@ function RoomRow({ room, stamp = '', active, onSelect, onRename, onArchive, onDe
       room.chatUnread === true && !active
         ? h('span', { className: 'crew-unread-dot', title: '聊天有新消息' }, h('span', { className: 'visually-hidden' }, '聊天有新消息'))
         : null,
-      active || metaOf(room) === '' ? null : h('span', { className: 'crew-side-room-meta', 'data-tone': toneOf(room) }, metaOf(room)),
+      active || rowStatusOf(room) === '' ? null : h('span', { className: 'crew-side-room-meta', 'data-tone': toneOf(room) }, rowStatusOf(room)),
       h('span', { className: 'crew-side-room-dot', 'data-tone': toneOf(room), title: needsAction(room)?.label ?? '' })),
     manage && !renaming
       ? h('button', {

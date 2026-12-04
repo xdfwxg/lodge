@@ -5,10 +5,10 @@ import { downloadDeliveryRecord } from './delivery-record.js'
 import { downloadReproBundle } from './repro-bundle.js'
 import { renderStudioMessage } from './message-view.js'
 import { isChainMessage } from '../message-view.js'
-import { HumanGateCard } from './human-gate.js'
+import { HumanGateCard, humanGateOf } from './human-gate.js'
 import { PendingDecisionCard } from './pending-decision.js'
 import { ContractCard } from './contract-card.js'
-import { MergeConflictCard } from './merge-conflict.js'
+import { MergeConflictCard, mergeConflictOf } from './merge-conflict.js'
 import { DeliveryCard } from './delivery-card.js'
 import { BoundaryCard } from './boundary-card.js'
 import { ApprovalCard } from '../../approval-card.js'
@@ -37,6 +37,25 @@ export const dedupeSystemNotices = messages => {
     if (isVisibleNotice(message)) latest.set(message.text, message.id)
   }
   return messages.filter(message => !isVisibleNotice(message) || latest.get(message.text) === message.id)
+}
+
+// 一屏只推一个决定：合并冲突 > 外部确认 > 合同 > 人工关口 > 规划师分叉。
+// 其余排队，处理完眼前这张，下一张自然出现。
+export const decisionQueueOf = ({
+  room,
+  approvals = 0,
+  canAnswer = true,
+  canChoose = true,
+  canMerge = true,
+} = {}) => {
+  const queue = []
+  if (canMerge && mergeConflictOf(room) !== null) queue.push('merge')
+  if (approvals > 0) queue.push('approval')
+  const contract = room?.workRound?.plan?.contract ?? null
+  if (room?.workRound?.contractApproval === 'pending' && contract !== null) queue.push('contract')
+  if (canChoose && humanGateOf(room) !== null) queue.push('human')
+  if (canAnswer && room?.pendingDecision?.status === 'open') queue.push('decision')
+  return queue
 }
 
 // 工作室时间线就是一条聊天记录：规划师排期、交接、执行、验收、退回都在同一条线上，
@@ -216,16 +235,35 @@ export function StudioTranscript({
               onDownloadRepro: () => { downloadReproBundle(room, delivery) },
             }))))
   }
+  // 一次只推一张要人拍的卡；其余只报数量，处理完眼前这张下一张自然出现。
+  const decisionQueue = decisionQueueOf({
+    room,
+    approvals: pendingApprovals.length,
+    canAnswer: typeof onDecision === 'function',
+    canChoose: typeof onChoose === 'function' || typeof onRework === 'function',
+    canMerge: typeof onReworkStage === 'function',
+  })
+  const primaryDecision = decisionQueue[0] ?? null
+  const queuedDecisionCount = decisionQueue.slice(1)
+    .reduce((sum, key) => sum + (key === 'approval' ? pendingApprovals.length : 1), 0) +
+    (primaryDecision === 'approval' ? Math.max(0, pendingApprovals.length - 1) : 0)
+  const primaryDecisionCard = primaryDecision === 'merge'
+    ? h(MergeConflictCard, { key: `merge-${activeIndex}`, room, onRework: onReworkStage })
+    : primaryDecision === 'approval'
+      ? (approvalCards[0] ?? null)
+      : primaryDecision === 'contract'
+        ? h(ContractCard, { key: 'contract', room, onApprove: onApproveContract })
+        : primaryDecision === 'human'
+          ? h(HumanGateCard, { key: `human-gate-${activeIndex}`, room, onChoose, onRework })
+          : primaryDecision === 'decision'
+            ? h(PendingDecisionCard, { key: 'pending-decision', room, onAnswer: onDecision })
+            : null
   return h(Fragment, null,
     boundary === null ? null : h('div', { className: 'studio-timeline' }, h(BoundaryCard, { key: 'boundary', boundary })),
     h('div', { className: 'studio-timeline' }, ...items),
-    ...approvalCards,
-    pendingApprovals.length > 1
-      ? h('div', { key: 'approval-queue', className: 'crew-system' },
-        `还有 ${pendingApprovals.length - 1} 个操作待确认，先处理眼前这个。`)
-      : null,
-    h(ContractCard, { key: 'contract', room, onApprove: onApproveContract }),
-    h(PendingDecisionCard, { key: 'pending-decision', room, onAnswer: onDecision }),
-    h(HumanGateCard, { key: `human-gate-${activeIndex}`, room, onChoose, onRework }),
-    h(MergeConflictCard, { key: `merge-${activeIndex}`, room, onRework: onReworkStage }))
+    primaryDecisionCard,
+    queuedDecisionCount > 0
+      ? h('div', { key: 'decision-queue', className: 'crew-system' },
+        `还有 ${queuedDecisionCount} 件事等你处理，先处理眼前这个。`)
+      : null)
 }

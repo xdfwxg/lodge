@@ -1,5 +1,17 @@
 import { expect, test } from '@playwright/test'
 
+test('a room row shows one visible status word', async ({ page, request }) => {
+  expect((await request.post('/api/rooms/sample')).ok()).toBe(true)
+  expect((await request.post('/api/rooms/sample', { data: { kind: 'chat' } })).ok()).toBe(true)
+  await page.goto('/')
+  const studio = page.locator('.crew-side-room').filter({ hasText: '示例：把《羽仙记》' }).first()
+  // 选中的行把状态交给岛；先选中聊天示例，让工作室示例回到普通行。
+  await page.locator('.crew-side-room').filter({ hasText: '示例：把「朏朏' }).first().click()
+  // 交付不是只靠颜色：行上有一个“已交付”。
+  await expect(studio.locator('.crew-side-room-meta')).toHaveText('已交付')
+  await expect(studio.locator('.crew-side-room-meta')).toHaveCount(1)
+})
+
 test('the sidebar drags into a single icon rail and back', async ({ page, request }) => {
   expect((await request.post('/api/rooms/sample')).ok()).toBe(true)
   await page.goto('/')

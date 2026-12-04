@@ -72,6 +72,23 @@ export const metaOf = room => {
   return room.archivedAt || needs === null ? '' : needWord(needs.kind, 'row') ?? '待处理'
 }
 
+// 行上那一个可见的状态词：先人的待办，再结果/暂停/进行中；普通空闲不说话。
+// 和 metaOf 分开：后者只回答“要不要你”，前者回答“这间房现在是什么样”。
+export const rowStatusOf = room => {
+  if (room?.archivedAt) return ''
+  const needs = needsAction(room)
+  if (needs !== null) return needWord(needs.kind, 'row') ?? '待处理'
+  if (deliveredOf(room)) return DELIVERED_WORD
+  if (room?.state === 'paused') return ROOM_STATE_WORD.paused
+  if (room?.state === 'stopped') return ROOM_STATE_WORD.stopped
+  if (room?.modeCapabilities?.stages === false) {
+    const status = chatStatusOf(room)
+    const key = status === CHAT_STATUS.thinking || status === CHAT_STATUS.discussing ? CHAT_STATUS.running : status
+    return key === CHAT_STATUS.running ? CHAT_STATE_WORD.running : ''
+  }
+  return roomStatusOf(room) === 'active' ? ROOM_STATE_WORD.active : ''
+}
+
 const stateLabelOf = room => {
   // 房型状态只查一次（roomStatusOf / chatStatusOf），词从共享词表转出。
   if (room?.modeCapabilities?.stages === false) {

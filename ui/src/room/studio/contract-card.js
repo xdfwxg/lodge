@@ -19,7 +19,12 @@ export function ContractCard({ room = null, onApprove = null }) {
     if (result?.ok === false) setError(result.error ?? '没能开始；再试一次')
     setBusy(false)
   }
-  return h('section', { className: 'studio-contract-card', 'aria-label': '合同' },
+  return h('section', {
+    className: 'studio-contract-card',
+    'aria-label': '合同',
+    // 岛的「去处理」按这个标记滚到要拍的卡；合同卡也是人的一个决定。
+    'data-room-decision': 'contract',
+  },
     h('div', { className: 'studio-contract-head' },
       h('b', null, '这一轮怎么做'),
       h('span', null, `合同 v${contract.revision ?? 1}`)),

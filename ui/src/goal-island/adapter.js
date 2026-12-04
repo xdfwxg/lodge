@@ -28,9 +28,19 @@ const deliveredNow = room => islandStatusOf(room, kindOfRoom(room)).key === 'don
 export const toIslandGoal = room => {
   const islandStatus = islandStatusOf(room, kindOfRoom(room))
   const done = deliveredNow(room)
+  // “交付了什么”也要在岛上读得到：收成胶囊时标题带上主产物名，悬停再展开目标原句。
+  // 不用 delivery.name：它常常就是房间目标，重复且太长；没有产物就只留“已交付”。
+  const artifacts = done && Array.isArray(room.delivery?.artifacts) ? room.delivery.artifacts : []
+  const primaryName = artifacts.length === 0
+    ? ''
+    : String(artifacts[0]?.relativePath ?? artifacts[0]?.path ?? artifacts[0]?.name ?? '').split('/').pop()
+  const deliveredName = primaryName === ''
+    ? ''
+    : artifacts.length > 1 ? `${primaryName} 等 ${artifacts.length} 个文件` : primaryName
   return {
     id: room.id,
     title: cleanTitle(room.name),
+    result: deliveredName,
     status: done
       ? 'complete'
       : islandStatus.key === 'paused' ? 'paused'
@@ -119,7 +129,7 @@ function DoneIsland({ goal, label, lingchongMode = 'studio', onOpen = null }) {
     h('span', { className: 'crew-island-done-dot', 'aria-hidden': true }),
     h('span', { className: 'crew-island-done-copy' },
       h('span', { className: 'crew-island-done-kicker' }, goal.objective || goal.title),
-      h('span', { className: 'crew-island-done-title' }, label))))
+      h('span', { className: 'crew-island-done-title' }, goal.result ? `${label} · ${goal.result}` : label))))
 }
 
 export function GoalIslandHeader({ room, goal: goalOverride = null, status = null, onOpenRoom, onSignalAction = null }) {
