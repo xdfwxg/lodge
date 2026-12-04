@@ -686,6 +686,7 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 - 一个 `roundTransitionGateOf(room, action)`：动作是封闭集合（派发、复核、签收、退回、重问、重排、回答、暂停、停止、完成），每个动作声明所需状态（轮次 active、阶段 active、轮次 id 对得上、没有未答决策/开放问题、不在暂停），返回允许 / 拒绝原因 / 需要等待。
 - 四类入口全部先过它：HTTP 动作、gate 工具、持久队列 `handleWork`、回合捕获/规划师回合。命令目录仍是 `shared/studio-commands.js`，入口适配在 `rooms/studio/round-gate.js`；旧的 `work-guard.js` 已收进同一张表。
 - `roundGateOf` 返回允许 / 拒绝（带原因）/ 现在不行等人（`wait`）；队列据此丢弃过期动作或推迟。入口覆盖由 `round-gate-coverage.test.js` 锁定，新增入口要登记。
+- **接受等人**：契约本身有歧义、需要人拍板时，房间停在决策卡上等人——这是产品选择，不是缺陷；评测按 `needsYou` 记 `humanStops`，和静默停住分开统计。
 - 测试：把四个已修 bug 各写成一条用例，再加一条“回放真实房事件，每一步都过同一个门”。验收标准：没有入口能绕过它。
 
 **全量 reducer（升级条件满足后再做，1–2 周）**

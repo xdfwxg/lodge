@@ -78,3 +78,20 @@ test('rewind requires a note and leaves later-stage messages to the caller', () 
   assert.equal(decision.message.meta.requestedAt, 11)
   assert.deepEqual(decision.laterMessages.map(item => item.meta.stage), [1])
 })
+
+test('rewinding to the alignment step is refused instead of stalling the room', () => {
+  // 一轮只收一次方案：退回对齐以后没有入口再提交方案，房间会停在原地。
+  const aligned = room({
+    stages: [
+      { title: '目标对齐', kind: 'decision', spine: true, state: 'passed' },
+      { title: '实现', kind: 'deliverable', state: 'active' },
+      { title: '验收与结论', kind: 'decision', spine: true, state: 'pending' },
+    ],
+  })
+  const decision = decideRewind({ room: aligned, body: { stage: 0, note: '方案不对' } })
+  assert.equal(decision.ok, false)
+  assert.match(decision.text, /对齐已经定稿/)
+  // 工作步骤照常可以退回。
+  const work = decideRewind({ room: aligned, body: { stage: 1, note: '改实现' } })
+  assert.equal(work.ok, true)
+})

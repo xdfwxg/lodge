@@ -18,6 +18,7 @@ npm run eval:rooms -- --baseline results/before.json
 
 - 每次建房都会用临时 fixture 仓库；默认跑完归档并删除房间，同时收掉这次房间自己的 worktree。
 - `--keep` 保留房间、仓库和 worktree，方便打开现场看。
+- `--parallel N` 同时跑最多 N 间（默认 1）。总墙钟下降，但单间 p50/p95 和成本会受资源竞争影响，不能和串行基线直接比；`--repo` 的合同复用实验必须串行。
 - `--timeout 900` 改单次上限（秒）。
 - `--memory seeded` 在临时工作区放一条已发布记忆再建房；默认 `off`。记忆文件写在 Lodge 的 `dataDir/memory`，源码默认 `.data/memory`，桌面版用 `--data-dir` 指过去。
 - `--baseline results/before/latest.json` 和上一次同题结果对照：通过率、返工、平均墙钟、平均成本逐项给差值。先跑一次存到 `--out results/before`，改完再拿它当基线。
@@ -65,6 +66,7 @@ npm run eval:rooms -- --case slice-sheet --repo "$TMPDIR/reuse-repo" --keep-memo
 - `pass`：房间交付、最后一条验收通过，**并且**外部尺子通过。
 - `rescued` / `rescuedRuns`：评测替人做了动作（网络出口批准、临时清理批准、签收代点）；`passedWithoutRescue` 才对应“不需要人工救”。
 - `idle` / `idleRooms`：房间触发过空转信号（`round.idle_surfaced`）。
+- `needs` / `humanStops`：房间停下时停在哪种卡上（决策、问题、审批、复核作废…）；人工停住和静默停住分开统计。契约歧义需要人拍板时，按产品决定就是等人，记在这里，不算静默停住。
 - `rework`：验收退回次数；`reworkedRuns` 有多少次运行经历过返工。
 - `elapsedMs`：建房到收口的墙钟。
 - `costUsd`：房间记账的用量；未知单独计数，不用 0 冒充。

@@ -129,6 +129,11 @@ export const decideRewind = ({
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 4000) : ''
   const blocked = refusal(commandRefusal({ command: 'rewind', room, by: COMMAND_BY.YOU, stageIndex: index }))
   if (blocked !== null) return blocked
+  // 对齐是方案的收口，不是可重做的工作步：退回它以后没人会再提交方案（一轮只收一次 plan），
+  // 房间会停在那里（真房：规划师退回对齐后 183 秒没人推进）。
+  if (index === 0 && room?.stages?.[0]?.spine === true && room.stages[0].kind === 'decision') {
+    return { ok: false, code: 'conflict', text: '对齐已经定稿，不能退回；要重做请退回工作步骤。' }
+  }
   if (allowBusy !== true) {
     const roomBusy = busy(room)
     if (roomBusy !== null) return roomBusy

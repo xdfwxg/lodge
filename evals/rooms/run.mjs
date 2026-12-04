@@ -12,6 +12,7 @@ import { isTempDeleteApproval } from './approvals.mjs'
 import { terminalRoom } from './lifecycle.mjs'
 import { compareRuns } from './compare.mjs'
 import { rowOutcome, stopKeyOf } from './row-outcome.mjs'
+import { pooledMap } from './pool.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const args = process.argv.slice(2)
@@ -25,6 +26,8 @@ const flag = name => args.includes(name)
 const list = value => value.split(',').map(item => item.trim()).filter(item => item !== '')
 const lodge = option('--lodge', process.env.LODGE_URL ?? 'http://127.0.0.1:8787').replace(/\/+$/, '')
 const runs = Math.max(1, Number(option('--runs', '1')) || 1)
+// 同时跑几间房：默认 1（串行基线）。并行会互相争模型和基座，墙钟和成本不能和串行直接比。
+const parallel = Math.max(1, Number(option('--parallel', '1')) || 1)
 const only = option('--case', '')
 const timeoutMs = Math.max(60, Number(option('--timeout', '1200')) || 1200) * 1000
 // 房间安静多久算停住：默认 3 分钟。有人在跑时不计时，长命令不会误判。
@@ -87,6 +90,11 @@ if (cases.length === 0) {
 // 校验模式会在 finally 里删掉临时仓库；指到调用方仓库时不进这条路径。
 if (repoOverride !== '' && (cases.length !== 1 || runs !== 1 || validate)) {
   console.error('--repo 只接受单题单轮且不能和 --validate 同用：同时传 --case <id> 和 --runs 1')
+  process.exit(2)
+}
+// 同一个固定仓库不能同时跑两遍：合同复用实验必须串行。
+if (repoOverride !== '' && parallel !== 1) {
+  console.error('--repo 只能串行跑：不要同时传 --parallel')
   process.exit(2)
 }
 
@@ -450,10 +458,14 @@ if (baselinePath !== '') {
 }
 
 mkdirSync(outDir, { recursive: true })
-const results = []
+const jobs = []
 for (const testCase of cases) {
   for (const variant of variants) {
-    for (let run = 1; run <= runs; run += 1) {
+    for (let run = 1; run <= runs; run += 1) jobs.push({ testCase, variant, run })
+  }
+}
+const results = new Array(jobs.length)
+const runOne = async ({ testCase, variant, run }) => {
       const startedAt = Date.now()
       let repo = null
       let room = null
@@ -537,6 +549,9 @@ for (const testCase of cases) {
           stalled: waited.stalled === true,
           ...(waited.stalled === true ? { stallReason: `房间 ${Math.round((waited.quietMs ?? 0) / 1000)} 秒没有任何变化：没人在跑，也没有新证据或新阶段` } : {}),
           delivered,
+          // 房间停在哪张卡上：人工停住不等于静默停住，报告要分开。
+          needs: room.needsYou?.kind ?? null,
+          needsLabel: room.needsYou?.label ?? null,
           signoff: signoffs.get(room.id) ?? null,
           rescues,
           rescued: rescueTotal > 0,
@@ -599,7 +614,6 @@ for (const testCase of cases) {
           rmSync(repo, { recursive: true, force: true })
         }
       }
-      results.push(row)
       console.log([
         `${testCase.id} @ ${variant.label} #${run}:`,
         row.pass ? 'PASS' : 'FAIL',
@@ -610,9 +624,12 @@ for (const testCase of cases) {
         row.stalled ? `· 停住：${row.stallReason}` : '',
         row.pass ? '' : `· ${row.check?.detail ?? row.error ?? ''}`,
       ].filter(Boolean).join(' '))
-    }
-  }
+      return row
 }
+
+// 任务池：每间房独立建房/收尾；结果按下标放回去，报告顺序不受完成顺序影响。
+const rows = await pooledMap(jobs, parallel, runOne)
+for (let at = 0; at < rows.length; at += 1) results[at] = rows[at]
 
 const at = new Date().toISOString()
 const passed = results.filter(item => item.pass).length
@@ -647,6 +664,7 @@ const comparison = baseline === null
 const rescuedRuns = results.filter(row => row.rescued === true).length
 const idleRooms = results.filter(row => row.idle === true).length
 const passedWithoutRescue = results.filter(row => row.pass === true && row.rescued !== true).length
+const humanStops = results.filter(row => typeof row.needs === 'string' && row.needs !== '').length
 
 const summary = {
   at,
@@ -660,6 +678,7 @@ const summary = {
   rescuedRuns,
   passedWithoutRescue,
   idleRooms,
+  humanStops,
   reworkedRuns: reworked,
   reworkTotal: results.reduce((total, item) => total + item.rework, 0),
   durationMs: { p50: percentile(0.5), p95: percentile(0.95), max: durations.at(-1) ?? 0 },
@@ -682,13 +701,13 @@ const lines = [
   `- runs: ${runs}`,
   `- passed: ${passed}/${results.length} (${Math.round(summary.passRate * 100)}%)`,
   `- 未救通过: ${passedWithoutRescue}/${results.length}`,
-  `- 人工救: ${rescuedRuns} 次运行 · 空转: ${idleRooms} 间`,
+  `- 人工救: ${rescuedRuns} 次运行 · 空转: ${idleRooms} 间 · 停在卡上: ${humanStops} 次运行`,
   `- rework: ${summary.reworkTotal} 次，涉及 ${reworked}/${results.length} 次运行`,
   `- 墙钟: p50 ${summary.durationMs.p50}ms · p95 ${summary.durationMs.p95}ms · max ${summary.durationMs.max}ms`,
   `- 成本: ${summary.costUsd.mean === null ? '未知' : `平均 $${summary.costUsd.mean.toFixed(4)}`} · 合计 $${summary.costUsd.total.toFixed(4)} · 未知 ${summary.costUsd.unknownRuns} 次`,
   '',
-  '| case | variant | run | result | delivered | verdict | rescues | idle | rework | ms | cost | check |',
-  '|---|---|---:|---|---|---|---|---|---:|---:|---:|---|',
+  '| case | variant | run | result | delivered | verdict | needs | rescues | idle | rework | ms | cost | check |',
+  '|---|---|---:|---|---|---|---|---|---|---|---:|---:|---:|---|',
   ...results.map(row => [
     row.caseId,
     row.variant,
@@ -696,6 +715,7 @@ const lines = [
     row.pass ? 'PASS' : 'FAIL',
     row.delivered ? (row.signoff === null ? 'yes' : `yes（签收由评测代点:${row.signoff}）`) : 'no',
     row.verdict ?? '—',
+    row.needs ?? '—',
     row.rescued === true
       ? `网${row.rescues?.network ?? 0}/临${row.rescues?.temp ?? 0}/签${row.rescues?.signoff ?? 0}`
       : '—',
