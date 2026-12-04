@@ -21,8 +21,28 @@ npm run eval:rooms -- --baseline results/before.json
 - `--timeout 900` 改单次上限（秒）。
 - `--memory seeded` 在临时工作区放一条已发布记忆再建房；默认 `off`。记忆文件写在 Lodge 的 `dataDir/memory`，源码默认 `.data/memory`，桌面版用 `--data-dir` 指过去。
 - `--baseline results/before/latest.json` 和上一次同题结果对照：通过率、返工、平均墙钟、平均成本逐项给差值。先跑一次存到 `--out results/before`，改完再拿它当基线。
+- `--repo <path>` 用一个固定的 git 仓库代替临时 fixture；只接受单题单轮（同时传 `--case` 和 `--runs 1`），评测不删这个仓库。
+- `--keep-memory` 保留这次房间写下的工作区记忆：删房间会连记忆一起清掉，所以房间只归档不删除。和 `--repo` 一起用，就是合同复用实验。
 - 结果写到 `results/latest.json` 和 `results/latest.md`，目录不提交。
 - 任何 case 失败命令以非零退出。
+
+### 合同复用实验
+
+同一题、同一个仓库跑两次，看第二次是否沿用上一版合同、返工是否下降：
+
+```bash
+# 准备一个稳定仓库（用 fixture 初始化一次，之后由调用方自己重置）
+# 放在 Lodge 进程能写的位置：本机用 $TMPDIR，/private/tmp 对受限进程可能不可写。
+npm run eval:rooms -- --case slice-sheet --repo "$TMPDIR/reuse-repo" --keep-memory --out results/reuse-1
+# 人审第一次写下的记忆（memoryId 就是第一次的房间 id）
+curl -s -X POST http://127.0.0.1:8787/api/workspace/memory/review \
+  -H 'content-type: application/json' -H "x-lodge-action: $LODGE_ACTION_TOKEN" \
+  -d "{\"path\":\"$TMPDIR/reuse-repo\",\"memoryId\":\"<第一次的房间 id>\",\"decision\":\"approve\"}"
+# 把仓库重置回起点后跑第二次
+npm run eval:rooms -- --case slice-sheet --repo "$TMPDIR/reuse-repo" --keep-memory --out results/reuse-2
+```
+
+第二次规划师的提示里会带上一条已批准的上一版合同；对照 `results/reuse-1` 和 `results/reuse-2` 的 `rework` 与 `byCase`，记进验收矩阵。记忆未批准时不会进入 `shared()`，第二次等同从零开始。
 
 ## Case
 
@@ -65,5 +85,5 @@ npm run eval:rooms:nightly      # 3 次/题，结果写 results/nightly
 ## 边界
 
 - 调用真实模型，不进入 `npm test`，也不适合无人值守的 CI。
-- 房间会写工作区记忆；清理时只删这次临时仓库对应的记忆文件。
+- 房间会写工作区记忆；清理时只删这次临时仓库对应的记忆文件，`--keep-memory` 或 `--keep` 时保留。
 - HTML 交付会被平台截图并上传基座附件库，这些附件暂不回收。

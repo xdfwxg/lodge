@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { coverageClausesOf, coverageGapsOf, coverageRequirementsOf } from './coverage.js'
+import { coverageClausesOf, coverageGapsOf, coverageNeedsOf, coverageRequirementsOf } from './coverage.js'
 
 const room = (done, stages) => ({ plan: { done }, stages })
 
@@ -18,6 +18,35 @@ test('a contract stage covers the outcomes named by its clause ids', () => {
 
 test('a contract stage without clause ids falls back to every outcome', () => {
   assert.deepEqual(coverageClausesOf({ room: contractRoom([{}]), stageIndex: 0 }), outcomes)
+})
+
+test('a clause the platform already passed and bound does not have to be restated', () => {
+  const current = contractRoom([{ clauseIds: ['export', 'docs'] }])
+  // 平台在交付副本里把 export 跑绿了，且改动前会红：这条不再要验收员复述。
+  const acceptance = [
+    { id: 'export', status: 'passed', vacuous: false, mutation: 'killed' },
+    { id: 'docs', status: 'missing' },
+  ]
+  assert.deepEqual(
+    coverageNeedsOf({ room: current, stageIndex: 0, acceptance }).map(item => item.id),
+    ['docs'],
+  )
+  // 没跑过、跑红、改动前也绿、例子没对上：都还要验收员亲手给证据。
+  for (const result of [
+    { id: 'export', status: 'failed' },
+    { id: 'export', status: 'passed', vacuous: true, mutation: 'survived' },
+    { id: 'export', status: 'passed', vacuous: false, exampleProbe: { status: 'mismatched' } },
+  ]) {
+    assert.deepEqual(
+      coverageNeedsOf({ room: current, stageIndex: 0, acceptance: [result] }).map(item => item.id),
+      ['export', 'docs'],
+    )
+  }
+  // 还没有平台结果时，整阶段的条款都要覆盖。
+  assert.deepEqual(
+    coverageNeedsOf({ room: current, stageIndex: 0, acceptance: [] }).map(item => item.id),
+    ['export', 'docs'],
+  )
 })
 
 test('contract coverage takes the clause id, or the requirement text when the id is missing', () => {

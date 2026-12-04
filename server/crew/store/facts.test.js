@@ -53,6 +53,24 @@ test('facts and effects commit together and project the contract revision', () =
   assert.equal(queued.status, 'pending')
 }))
 
+test('a contract amendment projects its impact surface', () => withStore(store => {
+  const changes = [{ op: 'change', clauseId: 'c1', fields: ['acceptance'] }]
+  const impact = { clauses: ['c1'], stages: [1], obligations: ['obl-exec-1'], invalidatedChecks: ['c1'] }
+  store.appendFacts({
+    roomId: 'room-1',
+    roundId: 'round-1',
+    facts: [{
+      type: 'contract.amended',
+      idempotencyKey: 'contract:round-1:2:amended',
+      payload: { revision: 2, hash: 'sha256:def', parentHash: 'sha256:abc', contract, changes, impact },
+    }],
+  })
+  const round = store.readWorkRound('round-1')
+  assert.equal(round.contractRevision, 2)
+  assert.deepEqual(round.plan.contract.changes, changes)
+  assert.deepEqual(round.plan.contract.impact, impact)
+}))
+
 test('the same fact and effect are not written twice', () => withStore(store => {
   const options = {
     roomId: 'room-1',

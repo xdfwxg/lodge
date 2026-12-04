@@ -130,11 +130,63 @@ export const settleReview = ({
     // 房间明明验过了却永远落不了地；收口不该成为交付的关口。
     if (typeof advanceStage === 'function') {
       const failText = autoDeliver ? '没能自动交付' : later ? '没能自动进入下一步' : '没能自动收口'
-      void Promise.resolve(advanceStage(roomId, pending.stage, { by: 'system', auto: autoDeliver }))
+      const advance = () => Promise.resolve(advanceStage(roomId, pending.stage, { by: 'system', auto: autoDeliver }))
+      // 弱证明挡住签收、房间里又没有人接手时，把这一步标成“停下等人”：
+      // 否则验收已过的房间会安静地停在原地（真房：停 180 秒没人知道）。
+      const markWeakBlocked = () => {
+        store.updateRound(roomId, current => {
+          if (current.blocked?.stage === pending.stage && current.blocked?.reason === 'proof-weak') return null
+          current.blocked = { stage: pending.stage, reason: 'proof-weak', at: Date.now() }
+          return { events: [{ type: 'stage.blocked', payload: { stage: pending.stage, reason: 'proof-weak' } }] }
+        })
+      }
+      void advance()
         .then(result => {
-          if (result !== null && result?.ok === false) {
+          if (result === null || result?.ok !== false) return result
+          const blockers = Array.isArray(result.fields?.blockers) ? result.fields.blockers : []
+          const weak = blockers.some(item => item?.code === 'proof-weak')
+          // 这一步一个文件都没改：它本身就是一次验证，按“行为不变”收口。
+          // 交付的改动必须由前面某一步的检查绑住；把验证步骤当行为变更，会要求它证明一件它没做的事。
+          // 前面也没有绑住的证明时不做这个转换：整轮没有东西能证明“改了什么”，交回人去定。
+          const boundEarlier = (store.readMessages(roomId) ?? []).some(message => (
+            message?.kind === 'evidence' &&
+            Number(message.meta?.stage ?? 0) < pending.stage &&
+            message.meta?.proof?.status === 'verified' &&
+            message.meta?.proof?.weak !== true
+          ))
+          const unchanged = weak &&
+            boundEarlier &&
+            Array.isArray(pending.changedFiles) &&
+            pending.changedFiles.length === 0
+          if (!unchanged) {
+            if (weak) markWeakBlocked()
             store.appendMessage(roomId, { kind: 'system', text: `验收通过了，但${failText}：${result.error ?? '待处理'}。` })
+            return result
           }
+          const stageNow = store.readRoom(roomId)?.stages?.[pending.stage]
+          if (stageNow?.behavior === 'preserve') {
+            markWeakBlocked()
+            store.appendMessage(roomId, { kind: 'system', text: `验收通过了，但${failText}：${result.error ?? '待处理'}。` })
+            return result
+          }
+          store.updateRound(roomId, current => {
+            const target = current.stages?.[pending.stage]
+            if (target === undefined || target.behavior === 'preserve') return null
+            target.behavior = 'preserve'
+            return { events: [{ type: 'stage.verification_only', payload: { stage: pending.stage } }] }
+          })
+          store.appendMessage(roomId, {
+            kind: 'system',
+            text: '这一步没有改文件，按验证步骤收口；交付的改动由前面的检查绑定。',
+            meta: { kind: 'verification_only', stage: pending.stage },
+          })
+          return advance().then(second => {
+            if (second !== null && second?.ok === false) {
+              markWeakBlocked()
+              store.appendMessage(roomId, { kind: 'system', text: `验收通过了，但${failText}：${second.error ?? '待处理'}。` })
+            }
+            return second
+          })
         })
         .catch(error => {
           systemNotice({ store, roomId, text: `验收通过了，但${failText}；待处理。`, error })

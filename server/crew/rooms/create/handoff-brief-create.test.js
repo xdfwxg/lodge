@@ -73,6 +73,29 @@ test('the project acceptance suite reaches the planner', () => {
   assert.match(aligned, /npm test — 能跑/)
 })
 
+test('a prior approved contract reaches the planner as a reusable start', () => {
+  const aligned = alignmentPrompt('再补一版说明', null, [], [], [{
+    goal: '补一版发布说明',
+    contract: {
+      revision: 3,
+      outcomes: [{
+        id: 'c1',
+        statement: '保留 CJK',
+        observable: '㐀 → 㐀',
+        acceptance: { kind: 'evidence', examples: [{ input: '㐀', expect: '㐀' }] },
+      }],
+      boundaries: ['只改 src/a.js'],
+      nonGoals: [],
+      assumptions: [],
+    },
+  }])
+  assert.match(aligned, /已经交付过的合同/)
+  assert.match(aligned, /合同第 3 版/)
+  assert.match(aligned, /\[c1\] 保留 CJK/)
+  assert.match(aligned, /㐀 → 㐀/)
+  assert.match(aligned, /目标不同就忽略/)
+})
+
 test('without a handoffBrief the opening prompt stays short', () => {
   assert.doesNotMatch(roomBulletin('发布检查清单'), /交接简报/)
 })

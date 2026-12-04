@@ -4,6 +4,7 @@ import {
   approvedContractOf,
   canonicalContractOf,
   contractHashOf,
+  contractImpactOf,
   contractRevisionOf,
   diffContracts,
   nextContractRevision,
@@ -59,6 +60,32 @@ test('diff reports added, removed, changed clauses and contract limits', () => {
   assert.ok(changes.some(item => item.op === 'change' && item.clauseId === 'c1' && item.fields.includes('observable')))
   assert.ok(changes.some(item => item.op === 'add' && item.clauseId === 'c3'))
   assert.ok(changes.some(item => item.op === 'set' && item.field === 'boundaries'))
+})
+
+test('a change reports the clauses, stages, open obligations and invalidated checks it touches', () => {
+  const before = contract()
+  const after = contract()
+  after.outcomes[0].statement = 'slugify 保留 CJK 扩展区'
+  after.outcomes[1].acceptance = { kind: 'evidence', examples: [{ input: 'git status', expect: 'clean' }] }
+  const impact = contractImpactOf({
+    before,
+    after,
+    changes: diffContracts(before, after),
+    stages: [
+      { title: '对齐', spine: true, clauseIds: [] },
+      { title: '实现', clauseIds: ['c1', 'c2'] },
+      { title: '收尾', spine: true },
+    ],
+    obligations: [
+      { id: 'o1', state: 'open', stage: 1 },
+      { id: 'o2', state: 'completed', stage: 1 },
+    ],
+  })
+  assert.deepEqual(impact.clauses.sort(), ['c1', 'c2'])
+  assert.deepEqual(impact.stages, [1])
+  assert.deepEqual(impact.obligations, ['o1'])
+  // c2 从人判断改成检查证明，旧命令作废；c1 只是改了文字，不作废。
+  assert.deepEqual(impact.invalidatedChecks, ['c2'])
 })
 
 test('a malformed contract has no identity', () => {

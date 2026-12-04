@@ -10,6 +10,22 @@ import { IconAction } from '../../primitives.js'
 import { ChatIcon } from '../type-icons.js'
 import { DownloadIcon, MoreIcon } from '../../icons.js'
 
+// 改版影响面：这一版改了什么、落在哪些步骤、几条旧检查作废。没有改版就不占一行。
+const traceImpactLine = trace => {
+  const changes = Array.isArray(trace?.changes) ? trace.changes.length : 0
+  const impact = trace?.impact ?? null
+  if (changes === 0 && impact === null) return ''
+  const parts = []
+  if (changes > 0) parts.push(`本版改了 ${changes} 处`)
+  if (Array.isArray(impact?.stages) && impact.stages.length > 0) {
+    parts.push(`影响第 ${impact.stages.map(index => index + 1).join('、')} 步`)
+  }
+  if (Array.isArray(impact?.invalidatedChecks) && impact.invalidatedChecks.length > 0) {
+    parts.push(`${impact.invalidatedChecks.length} 条旧检查作废`)
+  }
+  return parts.join(' · ')
+}
+
 const isAbsolutePath = value => value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value)
 const joinPath = (base, file) => isAbsolutePath(file) ? file : `${base.replace(/\/$/, '')}/${file}`
 
@@ -408,6 +424,9 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
               h('div', { className: 'studio-delivery-file-head' },
                 h('b', null, '合同要求'),
                 h('span', null, `v${delivery.trace.contractRevision ?? 1}`)),
+              traceImpactLine(delivery.trace) === ''
+                ? null
+                : h('p', { className: 'crew-field-hint' }, traceImpactLine(delivery.trace)),
               ...delivery.trace.clauses.map(clause => {
                 // 需求 → 归属步骤 → 结果/判定/检查：展开就能看到这条要求凭什么算做到。
                 const owners = (delivery.trace.stages ?? [])

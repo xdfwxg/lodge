@@ -37,6 +37,9 @@ const memories = list(option('--memory', 'off'))
 const dataDir = resolve(option('--data-dir', process.env.CREW_DATA_DIR ?? join(root, '..', '..', '.data')))
 const baselinePath = option('--baseline', '')
 const keep = flag('--keep')
+// 合同复用实验：同一个仓库跑两次，第一次交付后记忆人审，第二次看规划师是否沿用上一版合同。
+const repoOverride = option('--repo', '')
+const keepMemory = flag('--keep-memory')
 const validate = flag('--validate')
 const outDir = resolve(option('--out', join(root, 'results')))
 if (memories.some(mode => !['off', 'seeded'].includes(mode))) {
@@ -80,6 +83,12 @@ if (cases.length === 0) {
   console.error(only === '' ? '没有评测 case' : `没有 case: ${only}`)
   process.exit(2)
 }
+// 固定仓库只有一个起点：同时跑多题或多轮会互相覆盖交付，比较也就没有意义。
+// 校验模式会在 finally 里删掉临时仓库；指到调用方仓库时不进这条路径。
+if (repoOverride !== '' && (cases.length !== 1 || runs !== 1 || validate)) {
+  console.error('--repo 只接受单题单轮且不能和 --validate 同用：同时传 --case <id> 和 --runs 1')
+  process.exit(2)
+}
 
 const fixtureOf = testCase => join(root, 'fixtures', testCase.fixture)
 const checkOf = testCase => join(root, 'checks', testCase.check)
@@ -87,6 +96,14 @@ const checkOf = testCase => join(root, 'checks', testCase.check)
 const git = (cwd, argv) => execFileSync('git', argv, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 
 const prepareRepo = testCase => {
+  // 复用实验指定一个稳定仓库：记忆按工作区路径复用，两次跑的起点由调用方自己重置。
+  if (repoOverride !== '') {
+    const repo = resolve(repoOverride)
+    if (!existsSync(repo)) throw new Error(`--repo 不存在：${repoOverride}`)
+    // 工作室从 git 起点取交付；固定仓库不是 git 仓库时两次跑没有可比性。
+    if (!existsSync(join(repo, '.git'))) throw new Error(`--repo 不是 git 仓库：${repoOverride}`)
+    return repo
+  }
   const fixture = fixtureOf(testCase)
   if (!existsSync(fixture)) throw new Error(`fixture 不存在：${testCase.fixture}`)
   const repo = mkdtempSync(join(tmpdir(), `lodge-eval-${testCase.id}-`))
@@ -352,7 +369,9 @@ const cleanup = async room => {
     return []
   }
   const errors = []
-  for (const action of ['archive', 'delete']) {
+  // 删房间会连它的工作区记忆一起去掉；复用实验要留下记忆，所以只归档不删除。
+  const actions = keepMemory ? ['archive'] : ['archive', 'delete']
+  for (const action of actions) {
     try {
       await json(`${lodge}/api/rooms/${room.id}/${action}`, {
         method: 'POST',
@@ -370,7 +389,8 @@ const cleanup = async room => {
       errors.push(`worktree: ${String(error?.message ?? error).slice(0, 120)}`)
     }
   }
-  const source = room.sourceRepo ?? room.repoPath ?? ''
+  // 复用实验的第二次跑要靠第一次留下的记忆；--keep-memory 只留记忆，房间照常清。
+  const source = keepMemory ? '' : (room.sourceRepo ?? room.repoPath ?? '')
   if (typeof source === 'string' && source !== '') {
     try {
       const file = join(dataDir, 'memory', `${memoryKeyFor({ sourceRepo: source })}.jsonl`)
@@ -574,7 +594,8 @@ for (const testCase of cases) {
           try { if (existsSync(seedFile)) rmSync(seedFile) } catch {}
         }
         // 房间没结束时保留它的来源仓库；下一次跑同一间房还要用。--keep 保留现场，便于复看。
-        if (repo !== null && !keep && (room === null || terminalRoom(room))) {
+        // --repo 给的是调用方自己的仓库，评测不删它。
+        if (repo !== null && !keep && repoOverride === '' && (room === null || terminalRoom(room))) {
           rmSync(repo, { recursive: true, force: true })
         }
       }

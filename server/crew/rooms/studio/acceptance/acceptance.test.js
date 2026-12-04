@@ -28,6 +28,10 @@ test('every delivery problem is one blocker with a sentence the room can show', 
   assert.deepEqual(codes(deliveryBlockersOf({ facts: weak })), ['proof-weak'])
   // 平台自己跑过、改动前会红的契约检查已经绑定了这次改动，弱 proof 不单独挡签收。
   assert.deepEqual(codes(deliveryBlockersOf({ facts: weak, acceptanceBound: true })), [])
+  // “行为不变”的步骤本来就要在改动前后都绿：弱 proof 不是它的缺陷。
+  assert.deepEqual(codes(deliveryBlockersOf({ facts: weak, behavior: 'preserve' })), [])
+  // 声明了要改变行为的步骤仍然被挡：让交付自己说清这次改了什么。
+  assert.deepEqual(codes(deliveryBlockersOf({ facts: weak, behavior: 'change' })), ['proof-weak'])
 })
 
 test('a record with no proof is only a blocker when the step declares requirements', () => {

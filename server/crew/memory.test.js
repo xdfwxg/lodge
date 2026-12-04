@@ -64,6 +64,32 @@ test('a completed room appends one read-only record per workspace', () => withSt
   assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 1)
 }))
 
+test('a delivered contract is kept in memory and shared after approval', () => withStore(memory => {
+  const contract = {
+    revision: 2,
+    hash: 'sha256:abc',
+    outcomes: [{
+      id: 'c1',
+      statement: '保留 CJK',
+      observable: '㐀 → 㐀',
+      acceptance: { kind: 'evidence', examples: [{ input: '㐀', expect: '㐀' }] },
+    }],
+    boundaries: ['只改 src/a.js'],
+    nonGoals: [],
+    assumptions: [],
+  }
+  const delivered = room({ plan: { contract } })
+  memory.appendRoom({ room: delivered, messages: [{ kind: 'conclusion', text: '已交付' }] })
+  // 草稿不跨房复用。
+  assert.deepEqual(memory.shared({ room: delivered }), [])
+  memory.review({ room: delivered, memoryId: delivered.id, decision: 'approve' })
+  const shared = memory.shared({ room: delivered })
+  assert.equal(shared.length, 1)
+  assert.equal(shared[0].contract.revision, 2)
+  assert.equal(shared[0].contract.outcomes[0].id, 'c1')
+  assert.equal(shared[0].contract.outcomes[0].acceptance.examples[0].expect, '㐀')
+}))
+
 test('memory keeps pointers, not secrets or env files', () => withStore((memory, root) => {
   memory.appendRoom({ room: room(), messages: [
     { kind: 'conclusion', text: '已交付，token=super-secret-value' },

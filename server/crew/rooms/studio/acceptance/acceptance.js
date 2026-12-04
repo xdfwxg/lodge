@@ -58,7 +58,8 @@ export const requiresProofOf = ({ stage }) => (
 )
 
 // 交付自身的 blocker：这些问题出在交付上，和谁来验收无关。
-export const deliveryBlockersOf = ({ facts, requireProof = false, acceptanceBound = false }) => {
+// 「行为不变」的步骤本来就要在改动前后都绿；弱证明不是它的缺陷，不能拿它挡签收。
+export const deliveryBlockersOf = ({ facts, requireProof = false, acceptanceBound = false, behavior = 'change' }) => {
   const blockers = []
   const { files, reverted } = facts.outOfBounds
   if (files.length > 0 && reverted.length < files.length) {
@@ -87,7 +88,7 @@ export const deliveryBlockersOf = ({ facts, requireProof = false, acceptanceBoun
   // 证明在改动前也绿 = 没有绑定这次改动；只有 verified 的证明才谈得上“证明这一步”。
   // 但平台自己跑的契约检查已经在改动前红、交付上绿，那它就是这次改动的绑定证据：
   // 弱 proof 不再单独挡签收，规则的真相只留一份（contract check）。
-  if (proof.status === 'verified' && proof.weak === true && acceptanceBound !== true) {
+  if (proof.status === 'verified' && proof.weak === true && acceptanceBound !== true && behavior !== 'preserve') {
     blockers.push({
       code: 'proof-weak',
       reason: 'conflict',
@@ -168,7 +169,12 @@ export const acceptanceOf = ({ room, stageIndex, messages, evidence, floor = 0, 
     verifierIds(room).length === 0 &&
     allowHumanRelease !== true
   const blockers = [
-    ...deliveryBlockersOf({ facts, requireProof, acceptanceBound }),
+    ...deliveryBlockersOf({
+      facts,
+      requireProof,
+      acceptanceBound,
+      behavior: stage?.behavior === 'preserve' ? 'preserve' : 'change',
+    }),
     ...(proofNeedsHuman
       ? [{ code: 'proof-unsupported', reason: 'conflict', text: '这份检查的类型平台不执行，需要人确认。' }]
       : []),

@@ -1,7 +1,7 @@
 // 合同的版本身份：规范序列化、内容哈希、改版记录。
 // 合同是房间的产品事实；哈希只回答“是不是同一版”，不替代合同本身。
 import { createHash } from 'node:crypto'
-import { normalizeContract } from '../../shared/contract.js'
+import { invalidatesChecks, normalizeContract } from '../../shared/contract.js'
 
 const stable = value => {
   if (Array.isArray(value)) return value.map(stable)
@@ -71,6 +71,50 @@ export const diffContracts = (beforeValue, afterValue) => {
   return changes
 }
 
+// 一次合同改版会影响什么：改到的条款、落在哪些阶段、哪些 open 义务，
+// 以及哪些旧检查因验收方式改变而作废。只读事实，不决定谁重做。
+export const contractImpactOf = ({
+  before = null,
+  after = null,
+  changes = [],
+  stages = [],
+  obligations = [],
+} = {}) => {
+  const list = Array.isArray(changes) ? changes : []
+  const clauseIds = [...new Set(list.map(change => change?.clauseId).filter(id => typeof id === 'string' && id !== ''))]
+  const setFields = [...new Set(list.filter(change => change?.op === 'set').map(change => change.field).filter(Boolean))]
+  const affectedStages = new Set()
+  for (const [index, stage] of (Array.isArray(stages) ? stages : []).entries()) {
+    const ids = Array.isArray(stage?.clauseIds) ? stage.clauseIds : []
+    if (ids.some(id => clauseIds.includes(id))) affectedStages.add(index)
+  }
+  // 边界/非目标/假设变了、又没有条款级的定位时，按整轮的工作阶段算。
+  if (clauseIds.length === 0 && setFields.length > 0) {
+    for (const [index, stage] of (Array.isArray(stages) ? stages : []).entries()) {
+      if (stage?.spine !== true) affectedStages.add(index)
+    }
+  }
+  const affectedObligations = (Array.isArray(obligations) ? obligations : [])
+    .filter(item => item?.state === 'open' || item?.state === 'assigned')
+    .filter(item => affectedStages.has(item.stage) ||
+      (Array.isArray(item.scope?.clauseIds) && item.scope.clauseIds.some(id => clauseIds.includes(id))))
+    .map(item => item.id)
+  const beforeById = new Map((Array.isArray(before?.outcomes) ? before.outcomes : []).map(outcome => [outcome.id, outcome]))
+  const afterById = new Map((Array.isArray(after?.outcomes) ? after.outcomes : []).map(outcome => [outcome.id, outcome]))
+  // 只有“已有条款的验收方式变了”才会作废旧命令；新增条款没有旧检查可作废。
+  const invalidatedChecks = list
+    .filter(change => change?.op === 'change' && Array.isArray(change.fields) && change.fields.includes('acceptance'))
+    .map(change => change.clauseId)
+    .filter(id => invalidatesChecks(beforeById.get(id)?.acceptance, afterById.get(id)?.acceptance))
+  return {
+    clauses: clauseIds,
+    ...(setFields.length === 0 ? {} : { fields: setFields }),
+    stages: [...affectedStages].sort((a, b) => a - b),
+    obligations: [...new Set(affectedObligations)],
+    invalidatedChecks: [...new Set(invalidatedChecks)],
+  }
+}
+
 // 改版只生成版本事实，不改写旧合同；调用方把返回值作为 contract.* 事实的 payload。
 export const nextContractRevision = ({
   contract,
@@ -78,6 +122,7 @@ export const nextContractRevision = ({
   actor = '',
   reason = '',
   changes = null,
+  impact = null,
 } = {}) => {
   const normalized = normalizeContract(contract)
   const hash = contractHashOf(normalized)
@@ -89,6 +134,7 @@ export const nextContractRevision = ({
     parentHash: previous?.hash ?? (parent === null ? '' : contractHashOf(parent)),
     contract: normalized,
     changes: Array.isArray(changes) ? changes : diffContracts(previous?.contract ?? null, normalized),
+    ...(impact === null || typeof impact !== 'object' ? {} : { impact }),
     by: actor,
     reason: typeof reason === 'string' ? reason.slice(0, 300) : '',
   }

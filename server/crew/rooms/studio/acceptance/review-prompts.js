@@ -3,8 +3,7 @@ import { STAGE_STATE } from '../../../../../shared/states.js'
 import { VERDICT_JSON_HINT } from '../../../../../shared/judgment.js'
 import { fenceUntrusted, sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { historyForTurnOf } from '../../../history-contract.js'
-import { coverageClausesOf, coverageRequirementsOf } from './coverage.js'
-import { needsVerifierOf } from './proofs.js'
+import { coverageNeedsOf } from './coverage.js'
 import { hasLaterWorkStage } from './review-policy.js'
 import { tail } from '../text.js'
 
@@ -160,11 +159,8 @@ export const verifierPromptOf = ({
   const protectedLine = protectedFiles.length === 0
     ? []
     : [`受保护文件：${protectedFiles.map(file => sanitizeUntrusted(file, 200)).join('、')}。通过必须在 submit_verdict 的 protectedFiles 里逐条确认这些文件；否则判定无效。改既有测试或删检查默认视为改了判分标准，除非本步目标就是改测试。`]
-  const clauses = coverageClausesOf({ room, stageIndex })
-  const coverageItems = clauses.length > 0 ? clauses : coverageRequirementsOf({ room, stageIndex })
   // 只把平台判不了的条目列给验收员：判得了的复述一遍不会多出事实，只会多一段推理。
-  const acceptanceById = new Map((Array.isArray(acceptance) ? acceptance : []).map(item => [item?.id, item]))
-  const needsItems = coverageItems.filter(item => typeof item === 'string' || needsVerifierOf(acceptanceById.get(item.id)))
+  const needsItems = coverageNeedsOf({ room, stageIndex, acceptance })
   const position = ids.length > 1
     ? `（${targets.indexOf(verifier) + 1}/${targets.length} 个本轮请求）`
     : ''

@@ -2,7 +2,7 @@ import { STAGE_STATE } from '../../../../../shared/states.js'
 import { reworkFloor } from './verifiers.js'
 import { acceptanceOf } from './acceptance.js'
 
-const deny = (reason, error) => ({ ok: false, reason, error })
+const deny = (reason, error, blockers = null) => ({ ok: false, reason, error, ...(blockers === null ? {} : { blockers }) })
 
 // 完成 = 验收员通过。这里只回答一个问题：这一阶段能不能签收。
 // 交付本身的规则（证明、包外改动）与判定规则（谁验、验完没有）都在 acceptance.js，
@@ -28,7 +28,8 @@ export const gateFor = (room, index, messages, evidence, { allowHumanRelease = f
   })
   if (!acceptance.ok) {
     const [first] = acceptance.blockers
-    return deny(first.reason, first.text)
+    // blocker 的代码也要交出去：签收失败后房间要按原因决定是交回人还是只留一句话。
+    return deny(first.reason, first.text, acceptance.blockers)
   }
   return {
     ok: true,

@@ -38,7 +38,14 @@ export const decideAccept = ({
   }))
   if (blocked !== null) return blocked
   const gate = gateFor(room, index, messages, evidence, { allowHumanRelease })
-  if (gate.ok !== true) return { ok: false, code: gate.reason, text: gate.error }
+  if (gate.ok !== true) {
+    return {
+      ok: false,
+      code: gate.reason,
+      text: gate.error,
+      ...(Array.isArray(gate.blockers) ? { blockers: gate.blockers } : {}),
+    }
+  }
   return { ok: true, action: 'accept', index, by, auto, gate }
 }
 

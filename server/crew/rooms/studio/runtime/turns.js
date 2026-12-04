@@ -15,7 +15,7 @@ import { systemNotice } from '../../../notices.js'
 import { leadMemberOf } from '../../../room-members.js'
 import { conflictRepairPrompt } from '../delivery/conflict-repair.js'
 import { invalidatesChecks } from '../../../../../shared/contract.js'
-import { nextContractRevision } from '../../../contract-revision.js'
+import { contractImpactOf, nextContractRevision } from '../../../contract-revision.js'
 import { workspaceOf } from './workspace.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { allowedFilesFor, grantsOf, reservedFilesFor, withGrants } from '../delivery/write-boundary.js'
@@ -185,7 +185,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     let reusePass = false
     // 改验收方式是一次合同改版：旧版合同保留，新版带 revision/hash/变更记录。
     const currentContract = room.plan?.contract ?? null
-    const amendedRevision = currentContract === null
+    const revisionDraft = currentContract === null
       ? null
       : nextContractRevision({
         contract: {
@@ -198,6 +198,19 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
         actor: 'planner',
         reason: `验收方式更新：${outcomeId}`,
       })
+    // 改版的影响面随版本事实一起落：改了哪条、落在哪些阶段/义务、哪些旧检查作废。
+    const amendedRevision = revisionDraft === null
+      ? null
+      : {
+        ...revisionDraft,
+        impact: contractImpactOf({
+          before: currentContract,
+          after: revisionDraft.contract,
+          changes: revisionDraft.changes,
+          stages: room.stages,
+          obligations: room.workRound?.obligations ?? [],
+        }),
+      }
     const updated = store.updateRound(roomId, current => {
       const outcome = (current.plan?.contract?.outcomes ?? []).find(item => item?.id === outcomeId)
       if (outcome === undefined) return null

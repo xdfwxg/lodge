@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { judgmentOf, verdictPassed } from '../../shared/judgment.js'
 import { progressOf } from '../../shared/progress.js'
 import { stripAttachmentTags } from '../../shared/attachments.js'
+import { normalizeContract } from '../../shared/contract.js'
 import { MEMORY_STATUS } from '../../shared/states.js'
 import { redactSecrets } from '../../shared/secrets.js'
 
@@ -48,6 +49,18 @@ const recordOf = (room, messages) => {
       reason: clip(judgmentOf(message)?.reason ?? message.meta?.reason ?? message.text, 300),
     }))
     .filter(item => item.reason !== '')
+  // 合同也进记忆：同类任务第二次做时，规划师能沿用上一版的条款、例子和边界，
+  // 而不是从零再写一份。只存规范化后的合同，不存审批过程或事实日志。
+  const normalizedContract = normalizeContract(room.plan?.contract ?? null)
+  const contract = normalizedContract === null
+    ? null
+    : {
+      ...normalizedContract,
+      ...(Number.isInteger(room.plan?.contract?.revision) ? { revision: room.plan.contract.revision } : {}),
+      ...(typeof room.plan?.contract?.hash === 'string' && room.plan.contract.hash !== ''
+        ? { hash: room.plan.contract.hash }
+        : {}),
+    }
   return {
     version: 1,
     kind: 'memory',
@@ -55,6 +68,7 @@ const recordOf = (room, messages) => {
     roomName: clip(room.name, 120),
     goal: clip(stripAttachmentTags(room.goal), 500),
     conclusion: clip(conclusionText, 1000),
+    ...(contract === null ? {} : { contract }),
     stages: (Array.isArray(room.stages) ? room.stages : []).slice(0, 10).map(stage => ({
       title: clip(stage.title, 80),
       state: stage.state,
@@ -157,6 +171,7 @@ export const createRoomMemory = ({ root }) => {
         files: Array.isArray(entry.files) ? entry.files : [],
         rejections: Array.isArray(entry.rejections) ? entry.rejections : [],
         completedAt: entry.completedAt,
+        ...(entry.contract === null || entry.contract === undefined ? {} : { contract: entry.contract }),
       }))
   }
 

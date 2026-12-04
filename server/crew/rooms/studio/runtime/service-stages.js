@@ -112,7 +112,10 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       messages: readMessages(room.id),
       evidence: readEvidence?.(room.id),
     })
-    if (decision.ok !== true) return fail(decision.code, decision.text)
+    if (decision.ok !== true) {
+      // blocker 代码跟着失败一起交回：调用方（收口、界面）按原因决定下一步。
+      return fail(decision.code, decision.text, Array.isArray(decision.blockers) ? { blockers: decision.blockers } : null)
+    }
     if (decision.action === 'complete') {
       const completed = completeRoom(room) ?? room
       emit('room', completed)

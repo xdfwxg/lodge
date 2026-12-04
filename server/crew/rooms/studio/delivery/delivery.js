@@ -105,6 +105,9 @@ export const traceOfDelivery = (room, messages = []) => {
   return {
     contractRevision: Number.isInteger(contract?.revision) ? contract.revision : null,
     contractHash: typeof contract?.hash === 'string' ? contract.hash : null,
+    // 改版带影响面：交付卡能说清这一版改了什么、旧检查作废了几条。
+    changes: Array.isArray(contract?.changes) ? contract.changes : [],
+    ...(contract?.impact === null || typeof contract?.impact !== 'object' ? {} : { impact: contract.impact }),
     clauses,
     stages,
   }

@@ -236,6 +236,21 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 
 ## 最近真实运行
 
+- 2026-12-04：**合同复用完整对照：5 个 case × 两遍，条款可复用；返工没有出现下降（这组题没有返工）**。每个 case 用一个固定仓库（`$TMPDIR/lodge-reuse-<case>`），第一遍交付后把房间记忆人审批准，仓库重置回起点，再跑第二遍；规划师统一钉 pi（DeepSeek），执行/验收由方案开人。10 次运行全部交付、0 返工、0 重复派工、0 中止：
+
+  | case | 第一遍（无记忆） | 第二遍（已批准记忆） | 合同沿用 |
+  |---|---|---|---|
+  | hello-proof | PASS 196 秒 | PASS 224 秒 | 结构同，措辞重写 |
+  | revise-tone | PASS 157 秒 | PASS 137 秒 | 3 条里 1 条逐字，其余扩写 |
+  | self-check-recovery | PASS 127 秒 | PASS 135 秒 | 6/6 逐字 |
+  | slice-sheet | PASS 332 秒 | PASS 415 秒 | 4 条里 3 条逐字 |
+  | verify-catch | PASS 151 秒 | PASS 68 秒 | 6 条里 4 条逐字 |
+
+  合同复用成立：4/5 的第二次直接沿用条款（自检恢复 6/6 逐字），hello-proof 结构相同但措辞重写。返工下降这组样本证明不了：两遍都是 0 返工，题目对 pi 太容易，需要更难的题面才能测出差别。墙钟第一遍平均 193 秒、第二遍平均 176 秒，差异在噪声内。
+  过程中抓到并修掉两个真问题：
+  1. **覆盖口径矛盾**：slice-sheet 第二遍第一次跑，验收员连续 7 次 `submit_verdict` 都被判「没有逐条覆盖这一步的要求」，两次催问后复核作废；交付其实全绿。原因是复核提示和工具说明只要求覆盖「平台判不了」的条款，复核门的 `coverageCheck` 却要求覆盖阶段全部条款。修：抽出 `coverageNeedsOf`（平台已跑绿并绑住这次改动的条款不再要求复述），复核提示、重试提示、覆盖检查共用这一份（`acceptance/coverage.js`）；回归测试 `review/checks/coverage.test.js`、`acceptance/coverage.test.js`。
+  2. **弱证明签收死路**：slice-sheet 第一遍时规划师把「像素核对」拆成独立工作步；这一步没改任何文件，证明自然在改动前也绿。签收被 `proof-weak` 挡住后，平台只写了一句「补检查或标成行为不变」，没有人能接手，房间静默停住 180 秒（评测判 stall；外部尺子全绿）。修：没改文件的步骤在签收时按验证步骤收口（`behavior` 记为 preserve，房间留一条说明），交付的改动由前一步绑住的证明负责；前面也没有绑定证明时不转换，改为把这一步标成「停下等人」（停因 `proof-weak`，重派时给执行官换检查的指令）。回归测试 `settle.test.js`、`acceptance.test.js`、`blocked.test.js`。修复后同一对重跑：两次都 PASS（332 秒 / 415 秒，0 返工）。
+
 - 2026-12-04：**修复后的真实交付基线复跑 9/10（窗口退出条件达到）**。同一组 10 间（5 case × 2，pi 规划师走 DeepSeek `deepseek-flash`，执行/验收由方案开人）：9 PASS、0 rescues、0 空转、p50 149 秒、rework 2；成本记 0（基座未报 pi 用量）。唯一失败 `self-check-recovery #1`：验收员退回，理由是实现在过滤前先 `toLowerCase`，`K`(U+212A)、`İ`(U+0130) 被折成 `k/i` 穿透，违反契约假设「非 ASCII 字母应去除」；外部尺子的 6 条规则不覆盖这两个字符，所以 `check.pass=true` 但房间不交付——这是验收员抓到了外部尺子抓不到的契约缺口，不是产品丢链。随后规划师开了一张「按哪条口径改？」的决策卡，房间停下等人；平台仍在每次返工派发时叫规划师补一句，规划师反复 `submit_plan` 被「方案已经定过」拒绝并空转。已修：`plannerNarrationWanted`——决策卡/问题还开着时不再叫规划师（`stage.test.js`）。房间仍会等人拍板，不会自行猜口径。
 
 - 2026-12-04：**真实交付基线 10 间 6/10，3 间失败复跑通过**。`npm run eval:rooms -- --runs 2 --engine pi`（5 case × 2，pi 1.6.1 规划师走 DeepSeek `deepseek-flash`；执行/验收由方案开人，多为 pi/claude，claude CLI 走 DeepSeek `deepseek-v4-pro`）。基线：6/10 PASS，p50 186 秒，rescues 0，空转 0，rework 2；成本记 0（基座未报 pi 用量，不能当作真实成本）。失败与修复：

@@ -35,6 +35,9 @@ const projectContract = (db, { roundId, fact }) => {
       hash: fact.payload?.hash ?? '',
       parentHash: fact.payload?.parentHash ?? '',
       changes: Array.isArray(fact.payload?.changes) ? fact.payload.changes : [],
+      ...(fact.payload?.impact === null || typeof fact.payload?.impact !== 'object'
+        ? {}
+        : { impact: fact.payload.impact }),
       ...(fact.payload?.approvedBy === undefined ? {} : { approvedBy: fact.payload.approvedBy }),
       ...(fact.payload?.approvedAt === undefined ? {} : { approvedAt: fact.payload.approvedAt }),
       ...(typeof fact.payload?.by === 'string' && fact.payload.by !== '' ? { proposedBy: fact.payload.by } : {}),

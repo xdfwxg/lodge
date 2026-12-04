@@ -1,5 +1,6 @@
 // PASS 的覆盖表必须对得上这一阶段真正要交的东西：有契约时按 clause id，老房间退回交付物/目标文本。
 import { clauseIdOf, coverageKeyOf, coverageTextMatches as textMatches } from '../../../../../shared/contract.js'
+import { needsVerifierOf } from './proofs.js'
 import { hasLaterWorkStage } from './review-policy.js'
 
 export { textMatches }
@@ -30,6 +31,15 @@ export const coverageRequirementsOf = ({ room, stageIndex }) => {
     requirements.push(text)
   }
   return requirements
+}
+
+// 复核时真正要验收员写进 coverage 的要求：平台已经跑绿并绑住这次改动的不用复述，
+// 判不了的和没跑过的才要它亲手给证据。复核提示、重试提示和覆盖检查都用这一份口径。
+export const coverageNeedsOf = ({ room, stageIndex, acceptance = [] }) => {
+  const clauses = coverageClausesOf({ room, stageIndex })
+  const items = clauses.length > 0 ? clauses : coverageRequirementsOf({ room, stageIndex })
+  const byId = new Map((Array.isArray(acceptance) ? acceptance : []).map(item => [item?.id, item]))
+  return items.filter(item => typeof item === 'string' || needsVerifierOf(byId.get(item.id)))
 }
 
 const covered = (entry, requirement) => {

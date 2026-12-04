@@ -1,5 +1,5 @@
 import { judgmentAnchorOf } from '../../../../../../shared/judgment.js'
-import { coverageClausesOf } from '../../acceptance/coverage.js'
+import { coverageNeedsOf } from '../../acceptance/coverage.js'
 import { gateRefusalsOf, gateSubmissionOf } from '../../../../../../shared/gate.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
 import { memberOf } from '../../../../room-members.js'
@@ -79,13 +79,13 @@ export const consumeVerdict = async ({
   const decision = decideVerdict({ room, pending, memberId, gate, textAnchor, refusals, reply: turn.reply })
   if (decision.action === 'nudge-refused') {
     pending.gateRefusedNudges = decision.count
-    const clauses = coverageClausesOf({ room, stageIndex: pending.stage })
+    const clauses = coverageNeedsOf({ room, stageIndex: pending.stage, acceptance: pending.acceptance })
     void session.deliver(pending, verdictRetryPrompt({ clauses, refusals: decision.refusals })).catch(() => {})
     return true
   }
   if (decision.action === 'nudge-missing') {
     pending.verdictNudges = decision.count
-    const clauses = coverageClausesOf({ room, stageIndex: pending.stage })
+    const clauses = coverageNeedsOf({ room, stageIndex: pending.stage, acceptance: pending.acceptance })
     void session.deliver(pending, verdictRetryPrompt({ clauses })).catch(() => {})
     return true
   }

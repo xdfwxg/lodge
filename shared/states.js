@@ -176,6 +176,8 @@ export const BLOCKED_REASON = Object.freeze({
   'rework-budget': 'rework-budget',
   // 交付没能提交成候选（工作副本的 git 写不进去）：没有可复核的那一份。
   unfixed: 'unfixed',
+  // 验收过了，但交付的检查在改动前也通过，绑不住这次改动：平台没有能自动接手的人。
+  'proof-weak': 'proof-weak',
 })
 
 export const PLANNER_DECISION_KIND = Object.freeze({

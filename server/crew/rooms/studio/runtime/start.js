@@ -42,8 +42,12 @@ export const startInitialStage = async ({
       const suite = readAcceptanceSuite(room.defaultProjectId ?? room.projectId)
       savedChecks = suite.length === 0 ? [] : await runSuiteChecks({ room, suite })
     }
+    // 同一个文件夹里已交付的合同：交给规划师做“同类任务”的起点，不再从零起草。
+    const priorContracts = (Array.isArray(room.sharedMemory) ? room.sharedMemory : [])
+      .filter(entry => entry?.contract !== null && entry?.contract !== undefined)
+      .slice(0, 2)
     const opening = align
-      ? alignmentPrompt(goal, room.handoffBrief, engines, savedChecks)
+      ? alignmentPrompt(goal, room.handoffBrief, engines, savedChecks, priorContracts)
       : directPrompt(goal, roster.length === 1, room.handoffBrief)
     // 规划师开口前先看一眼这间房里的旧决策和旧结论；只读、同房间、按本轮话检索。
     const history = align

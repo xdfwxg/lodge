@@ -139,6 +139,87 @@ test('the closing vote delivers without asking anyone to sign off', () => {
   assert.equal(store.current.pendingSignoff, undefined)
 })
 
+test('a pass the platform cannot sign off for a weak proof stops as "needs you"', async () => {
+  // 真房：验收过了，签收却被“证明在改动前也通过”挡住；没人接手时房间会安静停住。
+  const current = room()
+  const store = fakeStore(current)
+  settleReview({
+    store,
+    roomId: 'room-1',
+    session: sessionOf({ passed: 1, rejects: 0, required: 1, total: 1, requests: new Map(), evidenceId: 'e1' }),
+    room: current,
+    pending: { stage: 0, verifier: 'verifier', evidenceId: 'e1' },
+    judgment: { decision: 'pass', reason: 'ok' },
+    gate: null,
+    turn: { reply: '' },
+    name: '验收员',
+    pass: true,
+    verdictMessage: { id: 'v1' },
+    reviewAssignment: undefined,
+    advanceStage: async () => ({
+      ok: false,
+      reason: 'conflict',
+      error: '交付的检查在改动前也通过，不能说明这次改了什么',
+      fields: { blockers: [{ code: 'proof-weak', reason: 'conflict', text: '弱证明' }] },
+    }),
+    handoffTrigger: async () => null,
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(current.blocked?.reason, 'proof-weak')
+  assert.equal(current.blocked?.stage, 0)
+  assert.ok(store.messages.some(message => message.kind === 'system' && /没能自动/.test(message.text ?? '')))
+})
+
+test('a step that changed no files closes as verification instead of stalling', async () => {
+  // 真房：规划师把“像素核对”单独拆成一步；它没改文件，检查当然在改动前也绿。
+  // 这一步是验证，不是行为变更——按“行为不变”收口，交付的改动由前一步绑住。
+  const current = room({
+    stages: [
+      { title: 'impl', kind: 'deliverable', state: 'passed', deliverable: 'a' },
+      { title: 'verify', kind: 'deliverable', state: 'active', behavior: 'change', deliverable: 'b' },
+    ],
+  })
+  const store = fakeStore(current)
+  // 前一步的证明绑住了这次改动；这一步只是补一次核对。
+  store.messages.push({
+    id: 'e0',
+    seq: 1,
+    kind: 'evidence',
+    meta: { stage: 0, kind: 'result', proof: { status: 'verified', weak: false } },
+  })
+  let attempts = 0
+  settleReview({
+    store,
+    roomId: 'room-1',
+    session: sessionOf({ passed: 1, rejects: 0, required: 1, total: 1, requests: new Map(), evidenceId: 'e1' }),
+    room: current,
+    pending: { stage: 1, verifier: 'verifier', evidenceId: 'e1', changedFiles: [] },
+    judgment: { decision: 'pass', reason: 'ok' },
+    gate: null,
+    turn: { reply: '' },
+    name: '验收员',
+    pass: true,
+    verdictMessage: { id: 'v1' },
+    reviewAssignment: undefined,
+    advanceStage: async () => {
+      attempts += 1
+      return current.stages[1].behavior === 'preserve'
+        ? { ok: true }
+        : {
+          ok: false,
+          error: '交付的检查在改动前也通过，不能说明这次改了什么',
+          fields: { blockers: [{ code: 'proof-weak', reason: 'conflict', text: '弱证明' }] },
+        }
+    },
+    handoffTrigger: async () => null,
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(attempts, 2, '改成验证步骤后再收口一次')
+  assert.equal(current.stages[1].behavior, 'preserve')
+  assert.notEqual(current.blocked?.reason, 'proof-weak')
+  assert.ok(store.messages.some(message => message.meta?.kind === 'verification_only'))
+})
+
 test('an intermediate pass still advances without asking', () => {
   const current = room({
     stages: [
