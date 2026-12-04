@@ -6,6 +6,46 @@
 
 **产品是轻的：只给 agent 赋能，不占用户的时间。** 用户的时间该花在真正干活上——想清要什么、看结果、决定下一步，而不是读我们的过程、维护我们的设置、替 agent 过它的卡。尺子不是“功能全不全”，是“这一下之后，用户少花了多少时间”。所以：一屏一个决定；能默认的做对，不设成选项；边界卡只为拦住做不了的事，不为人管边界；过程收进详情，结果放在最先看到的地方；需要人持续照看才成立的功能，砍掉或重做。
 
+## 目标
+
+Lodge 是本地优先、以房间为一等本体的多 agent 工作台：**聊天室把一件事说清楚，工作室把一件事做出来。**
+
+用户只做三件事：说目标、回答最多几个带推荐答案的问题、看结果后说继续 / 退回 / 叫停。房间留下目标、契约、阶段、证据、判定和交付；换成员、换引擎、换身体，房间还在。
+
+Agent 平台的目标只有三条：
+
+1. **不裁剪能力**：目标、边界、验收交给 agent；循环、工具、上下文归引擎。平台只约束副作用。
+2. **看得见、停得下、交得回**：每回合有事实和回执；越界有事实；停止有唯一判据；交付带可重跑的证明。
+3. **长任务可托付**：可停、可续、可重做、可换人；失败落在模型或合同上，不落在调度上。
+
+**非目标**：不做通用编排框架、不做云端多租户、不替模型做理解、不做通用记忆系统、不承诺零失败、不把“多 agent”当卖点。
+
+## 必须原则
+
+这十条不可协商；违反其中一条，方案就不是 Lodge 的方案。
+
+| 原则 | 一句话 |
+| --- | --- |
+| **约束副作用，不约束思考** | 工具面、写边界、审批、沙箱管住能做什么；推理路径、措辞和工具选择留给模型。 |
+| **房间是真相，任务包是投影** | 目标、阶段、契约、证据、判定只在房间；任务包只服务一次交接，不存档。 |
+| **语义归模型，机制归 harness，规则归业务** | 理解、生成、选路归模型；循环、上下文、审批归 harness；完成、权限、证据、金额归业务。 |
+| **完成只认验收，证据优先于自述** | 机器能验的不交给模型；判不了的才交给验收员；人只事后否决。 |
+| **边界落在动作前** | 能用测试、类型、接口、门禁拒绝的，不写进提示词；提示词只留理解和措辞。 |
+| **过程控制归引擎和监督面** | 房间不持有回合 API、存活时钟、重试编排；被停先续跑，续不了才重开。 |
+| **能力从事实来，不从排名来** | 装没装、登录没有、工具面是事实；发现即可见，登记后同一套规则；好坏让任务说。 |
+| **长任务是常态** | 心跳是唯一判活；预算是保险丝；可停、可续、可退回，不用人守着。 |
+| **人只处理不可逆、不可验证、改变方向的事** | 其余默认自动；人拿到的是能看、能退回的交付，不是逐步确认。 |
+| **产品轻，默认值就是产品** | 一屏一个决定；能默认的做对；过程收进详情，结果放在最先看到的地方。 |
+
+## 设计思想
+
+- **房间是账本，引擎是执行者。** 房间写契约、派 assignment、收证据、判验收；引擎自己跑 loop、用工具、管上下文。平台不抢 loop，不替 agent 踩节拍。
+- **先边界、事实、收口，再谈智能。** 智能归引擎，结构归产品；新增功能先回答它属于边界、事实还是收口。
+- **失败便宜且可见。** 能停、能续、能退回、能换人，比“更自主”重要；失败要成为事实，不是沉默。
+- **不猜能力，不排名。** 不预检好坏，不做评分和可派活集；失败即事实，给下一步。
+- **事实只留一份。** 一个概念一个词，一个判断一处推导；旧数据直接清，不为旧字段留兼容层。
+- **文档是承诺。** 没有新判断不新增文档；新增判断先改已有的一份；计划完成即并入正式文档并删除，不养档案。
+
 ## 产品从哪来
 
 房间是一等本体：**聊天室**用规则让多个 agent 围绕一个话题讨论，**工作室**用分工让多个 agent 围绕一个目标协作。成员可以是不同引擎，也可以是同一引擎的多个人——产品不挑“更聪明的那个”，它让不同的智慧落在同一个记录上。
@@ -45,6 +85,23 @@
 - 决定的粒度按步：平台按事实能判的不出卡；分工与证据交给角色，留痕；只有不可逆、朝外的事到人手里。
 - 完成只事后否决：验收通过即完成；人拿到的是能看、能退回的交付卡。
 - 两份证明打架时找契约的主人（`runtime/review/owners.js`）：谁错是一张表。
+
+## 约束落在哪一层
+
+先问一句：这条规则能不能让代码拒绝？能，就不写进提示词。提示词只留给模型真正擅长的事：理解目标、取舍、措辞。
+
+| 约束 | 代码落点 | 钉住它的测试 |
+| --- | --- | --- |
+| 工具面按角色裁剪 | `server/crew/tool-scope.js` | `tool-scope.test.js` |
+| 外部动作先问人 | `server/crew/external-actions.js`、`kernel/live/approvals.js` | `external-actions.test.js`、`live-approvals.test.js` |
+| 下一棒由系统递，模型不写 @ | `rooms/studio/delivery/relay.js`；`@` 只在 `kernel/live/bus.js` 生成；建房 `followMentions: false` | `relay.test.js`、`live-chat.test.js` |
+| 工作包是写边界 | `delivery/write-boundary.js`、`runtime/result.js` | `write-boundary.test.js`、`result-boundary.test.js` |
+| 证明随交回提交 | `shared/proof.js`、`delivery/proof-runner.js` | `proof.test.js`、`proof-runner.test.js` |
+| 完成只认验收 | `acceptance/acceptance.js`、`runtime/review/*` | `server/crew/rooms/studio/acceptance/acceptance.test.js`、`review-flow.test.js` |
+| 轮次、阶段、聊天各只有一张转移表 | `shared/states.js`、`kernel/round.js`、`plan/stage-transitions.js` | `states.test.js`、`round.test.js`、`service-stages.test.js` |
+| assignment 只有事实，没有状态机 | `assignments.js`、`assignment-projections.js` | `assignments.test.js`、`work-state.test.js` |
+| 分层与禁止编排框架 | `layer-boundaries.test.js`、`negative-list.test.js` | 同名测试 |
+| 用户文案不漂 | `shared/product-copy.js` | `ui/src/copy.test.js`、`server/crew/copy.test.js` |
 
 ## 任务包：房间交给引擎的结构化事实
 
@@ -87,6 +144,8 @@
 
 结构化任务信封本身不新。Lodge 独有的不是“给 agent 一个信封”，而是这层倒置：**房间先于任务，任务包只做一次投影，同一份包贯穿提示词、门禁和投递。** 不新增编排层，不保存第二份任务，也不把“任务只是一段 prompt”。
 
+任务包比“目标 / 边界 / 验收”三样多：阶段、工作包、输入、环境和历史都在里面。多出来的是“这次交接是谁、在哪、凭什么算做到”的事实，不是思考路径；平台仍不规定先调哪个工具、按什么顺序想。
+
 ## proof 的类型与消费者
 
 （定于 2026-12-04）
@@ -110,7 +169,7 @@
 
 ## 长任务
 
-长任务是常态，不是边界情况。基座 idle/tool 判停已经关掉，房间也不再按时间判活、不默认新开一拍；被停先 resume 同一会话。目标与迁移见文末「G+：房间没有运行时」；交接事实的现状见 `docs/plans/assignment-lifecycle.md`。
+长任务是常态，不是边界情况。基座 idle/tool 判停已经关掉，房间也不再按时间判活、不默认新开一拍；被停先 resume 同一会话。目标与迁移见文末「G+：房间没有运行时」；交接事实的现状见本文的「assignment 表：先不删」。
 
 ## 不猜能力，不替它做
 
@@ -229,6 +288,8 @@
 
 **“发现即登记、登记即同权”不是“同等权限”**：本机找到就能进清单，登记后同权；但能不能当成员、能当哪个角色，由房间等级和角色边界决定；规划师只读、验收员只连模型、执行官能写——角色边界不是等级。
 
+**代码现状（2026-12-04）**：发现层扫的是驱动画像 + 已知 Agent 名单（`KNOWN_AGENTS`），不是任意二进制；列表只读已记录的事实，不在渲染列表时执行用户机器上的程序。登记是懒的：第一次真的要用一台 `unsupported` / `unknown` 的引擎时才跑冒烟、写画像（`ensureEngine`）；装了但不在名单里的，只能显式给路径注册，当前没有添加/安装入口。登记后进同一张清单、同一套 `engineReady` / `engineFitReason`；这里的“同权”是“同一张清单、同一套规则”，不是“同等能力”：plain-text 引擎能聊天但进不了工作室，角色边界和房间等级仍然拦。
+
 ### 归属
 
 - **基座（`base-rs/`）**：只报事实——发现、定位、版本/参数、指纹、注册冒烟/ACP、登录探测、控制面声明、引擎事实存储。它不知道房间、角色和“该不该列”。
@@ -343,7 +404,7 @@
 | 交得回 | `submit_work`、写边界、判定分层 | 是 |
 | 判得了的不靠自觉 | 检查在交付上重跑、例子原样跑、文案与依赖门禁 | 是 |
 | 规矩落在动作前 | 回合中越界即停；`request_scope` 当场申请 | 是 |
-| 不对身体下判断 | 身体只带 engine/model；同源只写进交付卡 | 是 |
+| 不对身体下判断 | 身体只带 engine；模型由引擎画像决定；同源只写进交付卡 | 是 |
 | 不占用户的时间 | 一屏一个决定、能默认就默认、过程收进详情、卡只在挡住时出现 | 是 |
 
 ## 给后续 agent 功能的七条规则
@@ -404,7 +465,7 @@
 - 不能有：`startTurn / stopTurn / resume / lease / retry`。没有这些入口，“调度进程”这类错误在类型上不可表达。
 - 租约由运行面按合约构造（边界、预算、工具面）；房间只声明，不持有。
 - 不能读模型的思考内容；只读运行事实与交付证据。
-- `workState` 仍是显示投影：回答“在等谁、欠什么”，不回答“卡没卡”；存活从 `run-facts` 读。
+- `workState` 仍是显示投影：回答“在等谁、欠什么”，不回答“卡没卡”；存活从监督面读心跳事实（当前没有独立 `run-facts` 模块）。
 - `claim` 必须带 `dispatch` / 义务 id；归属按这个 id，不按时间窗。
 
 ### 接龙怎么发生
@@ -434,7 +495,7 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 ### 长任务
 
 - **心跳是活着的唯一判据**：模型请求在飞、工具在跑、有输出，都是心跳；思考不算空白。
-- **先续跑，再重开**：被停先 resume 同一会话；resume 不可用才发一条新的 @，并且算一次尝试。
+- **先续跑，再重开**：被停先 resume 同一会话；resume 不可用才发一条新的 @，并且算一次尝试。目前只有 `claude` 画像声明 `resume`；`codex` / `pi` / ACP 每轮重建，按 `thread_context` 回灌最近上下文，不假装有连续性。
 - **次数熔断**：返工上限、重派上限是业务规则；到上限开人卡，不静默重试。
 - **预算是保险丝**：token、时间、磁盘上限到点停，写清原因，开人卡；不用它判断“卡没卡”。
 - **停点可见**：模型没回音、命令卡住、预算用完、义务一直没被认领、验收没开始，各是一条事实、一句人话。派工送出后一个窗口没有任何回合，监督面产出 `dispatch-missing` 并把房间交回人；阶段到点仍然只是义务状态，不是存活判据。
@@ -488,13 +549,50 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 
 ### 门禁（测试，不靠自觉）
 
-1. **部分**：依赖门禁已锁 `crew` 不 import `base` / `engine` 适配器；`run-facts` 接口尚未存在，心跳目前由成员同步直接交给监督面。
+1. **部分**：依赖门禁已锁 `crew` 不 import `base` / `engine` 适配器；心跳目前由成员同步直接交给监督面。`run-facts` 还没有独立模块，但只有 `supervisor.js` 一个读者（门禁锁住），没有第二个消费者前不需要抽。
 2. **已满足（机械部分）**：心跳字段只由 `supervisor.js` 读；定时器持有者是闭集白名单，工作室 `runtime/` 已无定时器；聊天唯一的定时器是交互式提问上限，不判活。
 3. **已满足（机械部分）**：判活定义为“读心跳字段，或产出 `nudge / pause / dispatch-missing`”；三条门禁分别锁住心跳读取、判活事实产出和定时器白名单。
 4. **已覆盖**：thinking-only 回合保持 claimed（`work-state.test.js`）；停止不产生新 assignment、resume 仍是同一条交接（`live-turns.test.js`）；心跳丢失 → 提醒一次 → 人卡、派工没有回合 → `dispatch-missing`（`supervisor.test.js`）。
 5. **部分**：`npm run eval:metrics` 已能从评测结果算续跑率（被停后最终交付 / 被停）和重复派工率（同一交接键的额外 assignment / 全部工作交接）；口径在 `evals/rooms/metrics.mjs`。误杀率在新监督面按构造为 0（只有心跳窗口过去才 pause），保留为监督面测试断言，不再当生产指标。2026-12-03 复跑 3/5（Lodge 进程在改造提交前启动）：`hello-proof` 未交付、`revise-tone` 判定 pass 后 182 秒无变化被评测判停；两处待查，记录在验收矩阵。
 
 验收 G 不看“感觉更自由”，看一件事：下一次 agent 思考五分钟，系统不杀它、能续跑、能交付；如果还失败，失败点必须落在模型或合同上，不再落在调度上。这就是“轻松协调”的可检验定义。
+
+### 实现现状（2026-12-04）
+
+这一节只记录代码里已经有的，避免下一轮重复造；不是新计划。
+
+| 面 | 代码里已有 | 不要再造 |
+| --- | --- | --- |
+| 会话 | `sessionScope` 由房间给：工作室按 `workRound + sessionEpoch`，聊天室按讨论轮（`rooms/session-scope.js`）；基座按（线程、成员、驱动）保存句柄，稳定指纹变了就不续。只有 `claude` 画像声明 `resume`；`codex` / `pi` / ACP 每轮重建，pi 固定 `--no-session`，`thread_context` 回灌最近 12 条文本。不能续的引擎发新 @，`resumedAt` 保证只试一次。 | 不要按“每个身体一个会话”再造一层；缺的是驱动能力就补驱动 |
+| 队列 / 插话 | 基座群队列 + `member-activity.js` 按成员投影；`engine.steerRoomQueue` 三态（steered / refused / indeterminate）。派发队列是义务，不是第二张队列表。 | 不要新增产品队列或按成员调度器 |
+| 心跳 / `run-facts` | 基座发 `turn.heartbeat`，成员同步只转发；只有 `supervisor.js` 读心跳字段，`layer-boundaries.test.js` 锁住。没有单独的 `run-facts` 模块，也还没有第二个读者。 | 没有第二个消费者前不抽 `run-facts`；抽了只是改名 |
+| 边界变化 | 改权限 / 加成员 / 移除成员都先过 `bodyChangeBlocker`，忙时直接拒绝；边界按轮次固定。 | 不要造“边界变化消息”协议 |
+| 证明 | `submit_work.proof`，平台只跑 `command`，在隔离副本里过 `runSandboxed`；不支持的 kind 原样交验收员或人。 | 不要再加 proof 文件或第二套 checks |
+| 停止 / 存活 | `stop.js` 只答“业务上该不该停”；监督面按心跳 nudge / pause / dispatch-missing；房间没有存活时钟。 | 不要把存活判断放回房间或基座 idle/tool |
+| assignment | 只有事实行 + `assignmentPhaseOf` 派生；没有状态机和转移表。 | 不要再加 assignment 状态机或粘性 flag |
+
+### assignment 表：先不删（2026-12-04）
+
+assignment 表现在是**事实行**，不是状态机：`sentAt / submittedAt / closedAt / closeReason / deliveryFailedAt` 加 `brief / context` 落在行里，phase 由 `assignmentPhaseOf` 从事实派生；没有 `ASSIGNMENT_TRANSITIONS`、粘性 flag 或状态字符串。
+
+**删表继续延期。** 不是因为“想统一”，而是现在的事实源还不够替代它：
+
+- `room_event` 是尽力写、按 5000 条截断（`store/timeline.js` 的 `pruneEvents`），不能当唯一真相；`replayRound` 只重建阶段和 phase，不重建 `brief / context / resumedAt`。
+- 恢复需要 `brief.prompt`（续接叫醒）、`context.base`（整合基线）、`context.repairScope / parallel`（返工和采集）、`resumedAt`（重试熔断）。这些今天只在表里；`assignment.created` 事件没有 brief/context，`resumedAt` 的 `updateAssignment` 也不发事件。
+- 表写入和事件写入不在同一事务：`recordFact` 先改表再 `appendEvent`；`emitAssignmentEvent` 失败只记日志。照现在的路径删表，崩溃窗口会留下无法重建的交接。
+
+真要删，顺序是：先收口所有直接 `store.readAssignments` 读点；再让表写入和事实写入进同一事务，`created` 带完整 `brief / context`，`resumedAt` 和 brief 改写也有事件；重建投影时逐字段对比，加崩溃注入和真实评测；最后才删表。做不到这些，表继续当唯一事实行。
+
+阶段 4（义务表 / `closeAndOpen` 同事务不变量）和阶段 5（事件溯源）继续等信号：没有停住类 bug、非回合 actor，或“历史上谁动过几次”成为用户要看的交付物，就不做。
+
+### 验证边界（2026-12-04）
+
+机制存在不等于产品已验证。当前能说的是：
+
+- **单回合内循环完整**：基座不按 idle/tool 判停，监督面只看心跳；**跨回合只有 `claude` 真正续会话**，`codex` / `pi` / ACP 每轮重建上下文，pi 只回灌最近 12 条文本。
+- **多引擎协作的代码路径在**，但真实房间里“多个不同引擎一起干完一件事”的证据还很少。
+- **高质量交付的机制在**（command proof、隔离副本、写边界、验收），但真实评测最近是 3/5：`hello-proof` 未交付，`revise-tone` 判定 pass 后 182 秒无变化被评测判停；结构化 proof 改造后还没有新的真房记录。
+- `check:done` 不跑真实房间；真实评测是单独的 `npm run eval:rooms`，需要 Lodge 8787 和基座 8799。
 
 ### 改选条件
 
@@ -527,10 +625,24 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 
 判断标准只有一句：**agent 强十倍，这个功能还成立吗？** 成立的留下；不成立的，都是发动机，不该上仪表盘。多 agent 是发动机，不是仪表盘；房间越薄，产品越像产品，越不像控制台。
 
+## 文档地图
+
+- `docs/bots.md`（本文）：agent 平台的目标、必须原则、设计思想、架构、G+ 与现状。
+- `Lodge.md`：产品规则与房间细节。
+- `思想.md`：通用判断总表；本文只取与平台相关的部分。
+- `docs/architecture.md`：实现结构、数据真相、交接与门禁。
+- `docs/design.md`：界面、交互与文案。
+- `docs/operations.md`：运行、基座、打包与恢复。
+- `docs/testing/acceptance-matrix.md`：每个能力的测试/真实路径与最近运行。
+- `CLAUDE.md`：协作契约。
+- `乔布斯.md`：取舍来源与边界。
+
+计划文档完成即删：稳定下来的规则并进上面几份，不再保留 `docs/plans/`。
+
 ## 阅读顺序
 
 `shared/role-definitions.js` → `server/crew/tool-scope.js` → `turn-lease.js` → `shared/turn-budget.js` → `rooms/studio/runtime/turn-capture.js` → `kernel/live/*` → `stop.js` → `shared/gate.js` → `gate/mcp-server.js` → `acceptance/*`。
 
-G+ 落地后：`run-facts.js` → 监督面 → 房间 reducer。
+G+ 当前：`supervisor.js` → 房间 reducer。出现第二个心跳读者时，再把 `run-facts.js` 抽成独立端口。
 
 更完整的架构在 `docs/architecture.md`；产品与角色细节在 `Lodge.md`。

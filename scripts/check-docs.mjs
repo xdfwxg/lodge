@@ -19,7 +19,6 @@ const docs = {
   'Lodge.md': read('Lodge.md'),
   'docs/architecture.md': read('docs/architecture.md'),
   'docs/design.md': read('docs/design.md'),
-  'docs/agent-design.md': read('docs/agent-design.md'),
   'docs/operations.md': read('docs/operations.md'),
   'docs/bots.md': read('docs/bots.md'),
 }
@@ -36,7 +35,7 @@ must(
   JSON.stringify(rootDocs) === JSON.stringify(['CLAUDE.md', 'Lodge.md', 'README.md', '乔布斯.md', '思想.md']),
 )
 const docsDir = readdirSync(resolve(root, 'docs')).filter(name => name.endsWith('.md')).sort()
-must('docs keeps architecture, design, agent design, operations and bots', JSON.stringify(docsDir) === JSON.stringify(['agent-design.md', 'architecture.md', 'bots.md', 'design.md', 'operations.md']))
+must('docs keeps architecture, design, operations and bots', JSON.stringify(docsDir) === JSON.stringify(['architecture.md', 'bots.md', 'design.md', 'operations.md']))
 
 for (const [file, text] of Object.entries(docs)) {
   if (file === 'README.md') continue
@@ -46,7 +45,7 @@ for (const [file, text] of Object.entries(docs)) {
 // README 是唯一入口：通用思想、产品规则和四份细则都能从入口点开。
 must('README links 思想.md', docs['README.md'].includes('(思想.md)'))
 must('README links Lodge.md', docs['README.md'].includes('(Lodge.md)'))
-for (const file of ['architecture', 'design', 'agent-design', 'operations', 'bots']) {
+for (const file of ['architecture', 'design', 'operations', 'bots']) {
   must(`README links docs/${file}.md`, docs['README.md'].includes(`(docs/${file}.md)`))
 }
 
