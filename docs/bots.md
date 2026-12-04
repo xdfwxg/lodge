@@ -82,6 +82,7 @@ Agent 平台的目标只有三条：
 - 停的判定只有一处（`server/crew/stop.js`、`runtime/stop.js`）：从审批、问题、交接、复核、越界这些事实推；**基座 idle/tool 判停已关，房间也不再按时间判活，存活只归监督面**。
 - 失败收口（`runtime/review/session.js`、`delivery/handoff.js`）：拒绝逐条说缺什么；重试有界；同一检查两次同样跑红就停，交回契约的主人。
 - 判定分层：机器能验的不交给模型（检查绑住改动、例子原样跑、覆盖与越界按事实核对）；模型只判判不了的（judgment、diff 外的代价）。
+- 验收员带可复跑 `check` 的 blocker/major finding 是交付事实，直接交执行官返工；只有 `coverageGaps` 是契约缺口，交规划师改验收方式。两者同时出现时先修交付，不把“实现已经不对”当成“补一条检查就好”。
 - 决定的粒度按步：平台按事实能判的不出卡；分工与证据交给角色，留痕；只有不可逆、朝外的事到人手里。
 - 完成只事后否决：验收通过即完成；人拿到的是能看、能退回的交付卡。
 - 两份证明打架时找契约的主人（`runtime/review/owners.js`）：谁错是一张表。
@@ -590,7 +591,7 @@ assignment 表现在是**事实行**，不是状态机：`sentAt / submittedAt /
 机制存在不等于产品已验证。当前能说的是：
 
 - **单回合内循环完整**：基座不按 idle/tool 判停，监督面只看心跳；**跨回合只有 `claude` 真正续会话**，`codex` / `pi` / ACP 每轮重建上下文，pi 只回灌最近 12 条文本。
-- **多引擎协作已有真实交付**：2026-12-04 的 `hello-proof` 用 pi 规划师、codex 执行官、claude 验收员跑完三阶段，188 秒交付，独立检查在 worker/verifier 副本都通过；更复杂的 `self-check-recovery` 停后续跑仍暴露验收路由问题，继续查。
+- **多引擎协作已有真实交付**：2026-12-04 的 `hello-proof` 用 pi 规划师、codex 执行官、claude 验收员跑完三阶段，188 秒交付，独立检查在 worker/verifier 副本都通过；更复杂的 `self-check-recovery` 停后续跑暴露了验收路由问题，已修为“带 check 的 blocker/major finding 先交执行官返工”。
 - **高质量交付的机制在**（command proof、隔离副本、写边界、验收）；结构化 proof 后已有三引擎真实交付，但复杂任务仍在验证：最近一次全量评测仍是 3/5，`hello-proof` 当时未交付、`revise-tone` 判定 pass 后 182 秒无变化被评测判停。
 - `check:done` 不跑真实房间；真实评测是单独的 `npm run eval:rooms`，需要 Lodge 8787 和基座 8799。
 

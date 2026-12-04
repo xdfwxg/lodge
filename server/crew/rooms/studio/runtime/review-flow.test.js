@@ -1514,7 +1514,7 @@ test('a reject that is only a coverage gap goes to the planner, not back to the 
   assert.ok(store.events.some(event => event.type === 'review.contract_gap_routed'))
 })
 
-test('a gap plus a checked finding is still a contract problem, not executor rework', async () => {
+test('a gap plus a checked blocker finding goes back to the executor', async () => {
   const room = makeRoom({
     verifiers: ['verifier'],
     leadMemberId: 'planner',
@@ -1563,11 +1563,13 @@ test('a gap plus a checked finding is still a contract problem, not executor rew
       }),
     }],
   })
-  // finding/check 是验收员自己的判据，契约里没有：缺口才是契约问题，交规划师。
-  assert.ok(!store.messages.some(message => message.kind === 'rework'))
-  const planner = sent.find(item => item.memberId === 'planner')
-  assert.ok(planner)
-  assert.match(planner.prompt, /amend_acceptance/)
+  // 带可复跑 check 的 blocker finding 是交付问题，执行官先修；缺口可以一并写进返工说明。
+  assert.ok(store.messages.some(message => message.kind === 'rework'))
+  const executor = sent.find(item => item.memberId === 'executor')
+  assert.ok(executor)
+  assert.match(executor.prompt, /c1 未完成/)
+  assert.match(executor.prompt, /node index\.js/)
+  assert.equal(sent.some(item => item.memberId === 'planner'), false)
 })
 
 test('a result that claims none of the stage requirements is sent back for a claim', async () => {

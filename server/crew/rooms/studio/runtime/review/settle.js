@@ -189,10 +189,16 @@ export const settleReview = ({
     // 改派规划师改契约（平台按新标准重跑检查、重新复核），别让执行官重做一份本来对的交付。
     const gaps = (Array.isArray(judgment?.coverageGaps) ? judgment.coverageGaps : [])
       .filter(gap => gap !== null && typeof gap === 'object')
-    // 交付本身错了（契约检查跑红、judgment 要求判不通过）才回执行官重做；
-    // 只有覆盖缺口是契约问题，交规划师。验收员自己给的 finding/check 不是判据。
+    // 交付本身错了（契约检查跑红、judgment 要求判不通过，或一条带可复跑 check 的
+    // blocker/major finding）才回执行官重做；只有覆盖缺口是契约问题，交规划师。
+    // 验收员不带 check 的主观判断不是判据；带 check 的 blocker/major 是能撞交付的事实。
+    const findingFailed = (Array.isArray(judgment?.findings) ? judgment.findings : [])
+      .some(item => (
+        (item?.severity === 'blocker' || item?.severity === 'major') &&
+        typeof item?.check === 'string' && item.check.trim() !== ''
+      ))
     const judgmentFailed = (Array.isArray(judgment?.judgments) ? judgment.judgments : [])
-      .some(item => item?.decision === 'fail')
+      .some(item => item?.decision === 'fail') || findingFailed
     const checkRed = (Array.isArray(pending.acceptance) ? pending.acceptance : [])
       .some(item => item?.status === 'failed')
     // 返工路线先算出来：主人只读事实，不看分支顺序。
