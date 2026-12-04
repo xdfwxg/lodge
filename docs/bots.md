@@ -590,8 +590,8 @@ assignment 表现在是**事实行**，不是状态机：`sentAt / submittedAt /
 机制存在不等于产品已验证。当前能说的是：
 
 - **单回合内循环完整**：基座不按 idle/tool 判停，监督面只看心跳；**跨回合只有 `claude` 真正续会话**，`codex` / `pi` / ACP 每轮重建上下文，pi 只回灌最近 12 条文本。
-- **多引擎协作的代码路径在**，但真实房间里“多个不同引擎一起干完一件事”的证据还很少。
-- **高质量交付的机制在**（command proof、隔离副本、写边界、验收），但真实评测最近是 3/5：`hello-proof` 未交付，`revise-tone` 判定 pass 后 182 秒无变化被评测判停；结构化 proof 改造后还没有新的真房记录。
+- **多引擎协作已有真实交付**：2026-12-04 的 `hello-proof` 用 pi 规划师、codex 执行官、claude 验收员跑完三阶段，188 秒交付，独立检查在 worker/verifier 副本都通过；更复杂的 `self-check-recovery` 停后续跑仍暴露验收路由问题，继续查。
+- **高质量交付的机制在**（command proof、隔离副本、写边界、验收）；结构化 proof 后已有三引擎真实交付，但复杂任务仍在验证：最近一次全量评测仍是 3/5，`hello-proof` 当时未交付、`revise-tone` 判定 pass 后 182 秒无变化被评测判停。
 - `check:done` 不跑真实房间；真实评测是单独的 `npm run eval:rooms`，需要 Lodge 8787 和基座 8799。
 
 ### 改选条件
