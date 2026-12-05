@@ -34,6 +34,38 @@ test('a busy member queues a durable system message instead of dropping it', asy
   assert.equal(calls.events[0].type, 'delivery.queued')
 })
 
+test('a queued system message keeps one sendId across retries', async () => {
+  const { calls, store } = harness()
+  let attempted = null
+  await deliverSystem({
+    store,
+    roomId: 'room-1',
+    memberId: 'lead',
+    text: '改一版',
+    options: { sendId: 'fixed-system-1' },
+    send: async (_memberId, _text, options) => {
+      attempted = options
+      throw busy()
+    },
+  })
+  assert.equal(attempted.sendId, 'fixed-system-1', 'the caller-provided id wins')
+  assert.equal(calls.queued[0].payload.options.sendId, 'fixed-system-1', 'the retry reuses it')
+
+  // 没有显式 id 时生成一次，并随队列一起保存；重投不能换一个新 id。
+  await deliverSystem({
+    store,
+    roomId: 'room-1',
+    memberId: 'lead',
+    text: '再改一版',
+    send: async (_memberId, _text, options) => {
+      attempted = options
+      throw busy()
+    },
+  })
+  assert.equal(typeof attempted.sendId, 'string')
+  assert.equal(calls.queued[1].payload.options.sendId, attempted.sendId)
+})
+
 test('a best-effort message is dropped on busy with a fact, not a user-visible message', async () => {
   const { calls, store } = harness()
   const result = await deliverSystem({

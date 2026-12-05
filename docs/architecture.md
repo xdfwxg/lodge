@@ -337,7 +337,7 @@ Google Antigravity 2.0（2026-05）是同一类机制的另一份实现：桌面
 - SQLite `room` 存长期工作室、成员、工作区和 `idle/active/paused/stopped`；`work_round` 存一轮的目标、计划、阶段、门、决策、费用、预算和交付；`project` 存轮次分组和北极星。
 - `messages` 存时间线并带 `work_round_id`；`work_round_id=NULL` 是房间级消息，当前视图会带上它，旧轮详情只读该轮。工作室消息写入时归到当前轮，轮次结束后到达的消息归最后一轮；聊天室保持房间级连续。证据和结论都是消息。
 - `room_event` 存结构化轮次/运行时事件，带 `idempotency_key`；`assignment` 存房间内交接并带 `work_round_id`。旧轮和新轮在存储上就分开。
-- `work_item` 是唯一的持久队列：定时、审批、重试和恢复都走它，带 `attempts/max_attempts/available_at/lease_until/dedupe_key/last_error`。`enqueueWork` 是唯一入口，同一个 id 再投一次表示重设到点时间；轮次结束时同事务作废属于该轮的待办，领取过期后按退避重试，耗尽即死信并通知人。
+- `work_item` 是唯一的持久队列：定时、审批、重试和恢复都走它，带 `attempts/max_attempts/available_at/lease_until/lease_token/dedupe_key/last_error`。`enqueueWork` 是唯一入口，同一个 id 再投一次表示重设到点时间；轮次结束时同事务作废属于该轮的待办，领取过期后按退避重试，耗尽即死信并通知人。`dedupeKey` 只在 pending / leased / done 时挡重复：工作项变成 failed 时清掉 key，同一意图的重试能重新排上，不会被死信永久占位。
 - 轮次快照带 `applied_seq`：`work_round` 行记录已经应用到的 `room_event.seq`，事务里随最后一条事件推进；老库打开时补列并把水位回填到已有事件（快照视为当前真相）。等待事实走 `shared/round-reducer.js` 的纯转移 + `rounds/command.js` 的语义事件；其余轮次写入也全部收进同一个命令层：`applyRoundChange(store, roomId, mutate)` 把变化算成结构化变化集，事件按域命名（`plan.applied` / `stage.applied` / `delivery.applied` / `review.applied` / `turn.applied` / `usage.applied` / `pause.applied` / `round.applied`；域从域事件前缀或变化字段推断，可显式指定），payload 为 `{ changes: [{ field, from, to } | { field, from, removed }], stages?: [{ stage, from, to }] }`；阶段只改状态时不重写整份数组。reducer 应用后写回快照，快照和事件同事务。阶段状态另由 `shared/states.js` 的 `STAGE_TRANSITIONS` 校验：from 必须等于当前状态，to 必须在表里；同一写入没有 `stage.*` 意图事件会被命令层拒绝。旧日志的 `round.patched` 与 `{ fields, removed }` 仍认。除命令层和 store 定义外，源码里不允许出现 `store.updateRound(`（`round-command.test.js` 扫描拒绝）；域语义事件随后按域替换补丁，不改变写入路径。复核会话用同一通道写检查点 `review.synced`（`workRound.review`），重启后从投影恢复请求事实，迟到判定仍能处理。
 - 调度器不认识房型：到期项交给 `live.handleWork`，房型按 `kind` 处理自己的活（`approval`、`chat.round`）。新增一种长期动作只需注册一个处理器，不改调度器和存储。存活不在队列里：回合停滞由监督面按心跳 nudge/pause，阶段截止和交接租约已删。
 - 基座是跨数据目录常驻的：Lodge 创建 bot/群时带 `lodge.instance`（由数据目录规范路径派生），启动回收只删本实例盖章、且当前房间没有引用的资源；其他实例的一律不碰。无归属的旧资源只有 `LODGE_CLEAR_BASE_ON_FRESH=1` 时才按旧规则清一次，名字和路径不再用于判定归属。
@@ -347,7 +347,7 @@ Google Antigravity 2.0（2026-05）是同一类机制的另一份实现：桌面
 - 存储拆成 `store/` 仓库：`work.js`、`rounds.js`、`timeline.js`、`assignments.js`、`projects.js`；`store.js` 只做打开、组合和房间视图。房间写入和轮次写入是两条显式路径：`updateRoom` 只写房间自己的字段，`updateRound` 才读写当前轮次；终态轮拒绝写入。轮次字段清单在 `shared/work-round.js`，两边共用。开新一轮时轮次和用户消息在同一个事务里落库，收口时结论消息和轮次完成也在同一个事务里落库；启动失败可以安全恢复。HTTP 动作按动作族放在 `actions/room/{lodge,run,admin,round}.js`，`room-actions.js` 只做分派，`service.js` 只做组合根。
 - `SCHEMA_VERSION=8`；版本不一致直接拒绝启动，运行 `npm run data:reset` 重建。旧数据不迁移、不留兼容字段；同一份状态只有一套读法。
 - 历史检索是房间自己的索引：`message_fts` 在消息追加/更新时维护；`searchMessages(roomId, query, {limit, before})` 只在本房间查，跳过活动噪声。规划师最多拿到 4 行只读简报，命中的消息 id 记 `history.brief`，只作参考，不是新指令。
-- 基座幂等键 `meta.baseId` / `meta.sendId` 有表达式索引；流式收口和回显对账按 id 查一条，不再为了去重把整间房读进内存。长聊天的成本随新增消息增长，不随历史总量平方增长。
+- 基座幂等键 `meta.baseId` / `meta.sendId` 有表达式索引；流式收口和回显对账按 id 查一条，不再为了去重把整间房读进内存。长聊天的成本随新增消息增长，不随历史总量平方增长。基座自己也按 `(group, sendId)` 落 `send_receipts`：同一 `sendId` 在 running / completed 时重投返回原受理，不再起第二个回合；failed / stopped / incomplete / expired 不挡下一次尝试。
 - 房间目录 `transcript.jsonl` 先追加并 fsync，再写 SQLite；轮次级目标、结论和证据文件可重建。
 - 当前用户是全局资料（`profile` 表一份），房间展示和 agent 上下文从它读，不再各存 `humanName`；改昵称后下一次快照即全局生效。
 - 一轮完成只结束这一轮：工作室回到空闲；下一轮在同一工作室开，旧轮保留为可回看的轮次。

@@ -370,6 +370,45 @@ test('a late worker from an old lease cannot finish or fail the retried item', (
   }
 })
 
+test('a dead item frees its dedupe key for the same intent to retry', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'crew-work-dedupe-dead-'))
+  const store = createStore({ dataDir })
+  try {
+    store.enqueueWork({ id: 'email:1', roomId: 'r1', kind: 'email.send', dedupeKey: 'email:1', availableAt: 0, maxAttempts: 1 })
+    const first = store.claimWork('r1')
+    const failed = store.failWork(first.id, 'smtp down', { leaseToken: first.leaseToken })
+    assert.equal(failed.dead, true)
+    assert.equal(store.readWork('r1').find(item => item.id === 'email:1').dedupe_key, null)
+
+    const again = store.enqueueWork({ id: 'email:1', roomId: 'r1', kind: 'email.send', dedupeKey: 'email:1', availableAt: 0, maxAttempts: 1 })
+    assert.notEqual(again, null)
+    const claimed = store.claimWork('r1')
+    assert.equal(claimed.id, 'email:1')
+    store.completeWork(claimed.id, { leaseToken: claimed.leaseToken })
+
+    // 完成后的 key 继续挡重复：同一封邮件不能因为历史行删掉就再发一次。
+    assert.equal(store.enqueueWork({ id: 'email:1', roomId: 'r1', kind: 'email.send', dedupeKey: 'email:1', availableAt: 0 }), null)
+  } finally {
+    store.db.close()
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('a reclaimed dead item frees its dedupe key for a new attempt', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'crew-work-dedupe-reclaim-'))
+  const store = createStore({ dataDir })
+  try {
+    store.enqueueWork({ id: 'dispatch:1', roomId: 'r1', kind: 'studio.dispatch', dedupeKey: 'dispatch:1', availableAt: 0, maxAttempts: 1 })
+    store.claimWork('r1', { now: 1_000, leaseMs: 10 })
+    assert.equal(store.reclaimWork({ now: 2_000 }).dead.length, 1)
+    const again = store.enqueueWork({ id: 'dispatch:2', roomId: 'r1', kind: 'studio.dispatch', dedupeKey: 'dispatch:1', availableAt: 0 })
+    assert.notEqual(again, null)
+  } finally {
+    store.db.close()
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
 test('work items dedupe and timers survive a reopen', () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'crew-work-store-'))
   let store = createStore({ dataDir })

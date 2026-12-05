@@ -66,6 +66,27 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let message_id = Uuid::new_v4().to_string();
+    // 同一 group + sendId 已经受理过，就不再起第二个回合：
+    // 房间的重投（响应丢了、续接重试）拿到的是同一份受理。
+    // failed/stopped 等终态不挡下一次尝试，同一意图仍然能重跑。
+    if !request.send_id.is_empty() {
+        if let Some(receipt) = app
+            .store
+            .send_receipt(&request.group_id, &request.send_id)
+            .map_err(StartError::Internal)?
+        {
+            if receipt.thread_id == thread_id
+                && (receipt.status == "running" || receipt.status == "completed")
+            {
+                return Ok(Started {
+                    thread_id: receipt.thread_id,
+                    message_id: receipt.message_id,
+                    send_id: request.send_id,
+                });
+            }
+        }
+    }
 
     let member_ids: Vec<String> = group
         .get("memberIds")
@@ -147,6 +168,19 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     if let Err(error) = app.store.start_turn(&thread_id, &bot_id, &turn_id) {
         app.turns.cancel(&thread_id);
         return Err(StartError::Internal(error));
+    }
+    if !request.send_id.is_empty() {
+        // 收据是幂等事实；写失败要可见，但不能把一个已经开始的回合判死。
+        if let Err(error) = app.store.put_send_receipt(
+            &request.group_id,
+            &request.send_id,
+            &thread_id,
+            &message_id,
+            &turn_id,
+            "running",
+        ) {
+            eprintln!("lodge-base-slice: 记录投递幂等键失败: {error}");
+        }
     }
 
     app.events.emit(runtime_frame(
@@ -283,7 +317,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             );
             return Ok(Started {
                 thread_id,
-                message_id: Uuid::new_v4().to_string(),
+                message_id: message_id.clone(),
                 send_id: request.send_id,
             });
         }
@@ -357,7 +391,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         );
         return Ok(Started {
             thread_id,
-            message_id: Uuid::new_v4().to_string(),
+            message_id: message_id.clone(),
             send_id: request.send_id,
         });
     }
@@ -472,7 +506,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
                 );
                 return Ok(Started {
                     thread_id,
-                    message_id: Uuid::new_v4().to_string(),
+                    message_id: message_id.clone(),
                     send_id: request.send_id,
                 });
             }
@@ -657,7 +691,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
 
     Ok(Started {
         thread_id,
-        message_id: Uuid::new_v4().to_string(),
+        message_id: message_id.clone(),
         send_id: request.send_id,
     })
 }

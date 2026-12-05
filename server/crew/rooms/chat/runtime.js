@@ -8,7 +8,7 @@ import { deliverToMember } from '../../surface-delivery.js'
 import { memberOf, chatPartyOfRef } from '../../room-members.js'
 import { systemNotice } from '../../notices.js'
 import { isReadOnlyResearchTool } from '../../../../shared/room-access.js'
-import { ROOM_STATE } from '../../../../shared/states.js'
+import { CHAT_PHASE, ROOM_STATE } from '../../../../shared/states.js'
 import { applyRoundChange } from '../../rounds/command.js'
 
 // 聊天室上下文运行时：只有随机发言、主持总结和拍板，没有阶段、验收或交付回合。
@@ -127,11 +127,19 @@ export const createChatRuntime = ({ store, engine, emit, refreshRoom, onSendTurn
     },
 
     // 聊天室也走持久队列：到点的这一轮交给运行时续跑，进程重启不丢。
+    // 队列项才是“这一轮要跑”的持久事实：入队和 chat.running 是两笔写，
+    // 进程可能在中间退出；此时 running 还没落库，但这一轮不能因此被丢掉。
     handleWork: async (entry, event) => {
       if (event.kind !== 'chat.round') return false
       const room = store.readRoom(entry.roomId)
-      if (room === null || room.chat?.running !== true || room.state !== ROOM_STATE.active) return true
-      if (entry.chatRun?.isRunning() === true) return true
+      if (room === null || room.state !== ROOM_STATE.active) return true
+      const round = Number(event.payload?.round)
+      const current = Number(room.chat?.round) || 1
+      // 旧轮次的残留项不能把已经往前走的一轮重新开起来。
+      if (Number.isInteger(round) && round !== current) return true
+      // 已经收尾或被叫停的一轮不再自己复活。
+      if (room.chat?.phase === CHAT_PHASE.concluded || room.chat?.interrupted === true) return true
+      if (room.chat?.running === true && entry.chatRun?.isRunning() === true) return true
       await entry.chatRun.start(room, { resume: true })
       return true
     },

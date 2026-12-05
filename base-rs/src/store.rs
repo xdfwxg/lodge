@@ -38,6 +38,14 @@ pub struct Store {
     degraded: std::sync::atomic::AtomicBool,
 }
 
+/// 一次投递的受理收据：send_id 是房间给的幂等键，重复投递返回同一份 Started。
+#[derive(Clone, Debug)]
+pub struct SendReceipt {
+    pub thread_id: String,
+    pub message_id: String,
+    pub status: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct RunningTurn {
     pub thread_id: String,
@@ -128,6 +136,17 @@ impl Store {
                 state TEXT NOT NULL,
                 started_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
+            );
+            -- 房间给的 sendId 是投递的幂等键：同一 group 同一 sendId 只起一个回合。
+            CREATE TABLE IF NOT EXISTS send_receipts (
+                group_id TEXT NOT NULL,
+                send_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                message_id TEXT NOT NULL,
+                turn_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (group_id, send_id)
             );
             CREATE TABLE IF NOT EXISTS cards (
                 request_id TEXT PRIMARY KEY,
@@ -439,7 +458,7 @@ impl Store {
         if referenced {
             return Ok(());
         }
-        for table in ["events", "turns", "cards", "sessions"] {
+        for table in ["events", "turns", "cards", "sessions", "send_receipts"] {
             db(conn.execute(
                 &format!("DELETE FROM {table} WHERE thread_id = ?1"),
                 params![thread_id],
@@ -505,6 +524,7 @@ impl Store {
             .query_row("SELECT thread_id FROM groups WHERE id = ?1", params![id], |row| row.get(0))
             .optional())?;
         let tx = db(conn.unchecked_transaction())?;
+        db(tx.execute("DELETE FROM send_receipts WHERE group_id = ?1", params![id]))?;
         db(tx.execute("DELETE FROM groups WHERE id = ?1", params![id]))?;
         if let Some(thread_id) = thread_id {
             Self::delete_thread_rows(&tx, &thread_id)?;
@@ -635,6 +655,50 @@ impl Store {
         Ok(())
     }
 
+    /// 同一 group + sendId 的受理收据；重复投递先查这里，不能靠“线程忙不忙”猜。
+    pub fn send_receipt(&self, group_id: &str, send_id: &str) -> StoreResult<Option<SendReceipt>> {
+        let conn = self.conn();
+        db(conn
+            .query_row(
+                "SELECT thread_id, message_id, status FROM send_receipts
+                 WHERE group_id = ?1 AND send_id = ?2",
+                params![group_id, send_id],
+                |row| {
+                    Ok(SendReceipt {
+                        thread_id: row.get(0)?,
+                        message_id: row.get(1)?,
+                        status: row.get(2)?,
+                    })
+                },
+            )
+            .optional())
+    }
+
+    pub fn put_send_receipt(
+        &self,
+        group_id: &str,
+        send_id: &str,
+        thread_id: &str,
+        message_id: &str,
+        turn_id: &str,
+        status: &str,
+    ) -> StoreResult<()> {
+        let conn = self.conn();
+        db(conn.execute(
+            "INSERT INTO send_receipts
+               (group_id, send_id, thread_id, message_id, turn_id, status, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(group_id, send_id) DO UPDATE SET
+               thread_id = excluded.thread_id,
+               message_id = excluded.message_id,
+               turn_id = excluded.turn_id,
+               status = excluded.status,
+               updated_at = excluded.updated_at",
+            params![group_id, send_id, thread_id, message_id, turn_id, status, now()],
+        ))?;
+        Ok(())
+    }
+
     /// 崩溃可能发生在 digest 已落库、turns 行还没更新之间；恢复前先看账本。
     pub fn turn_has_digest(&self, thread_id: &str, turn_id: &str) -> StoreResult<bool> {
         let conn = self.conn();
@@ -668,6 +732,12 @@ impl Store {
             "UPDATE turns SET state = ?3, updated_at = ?4 WHERE thread_id = ?1 AND turn_id = ?2",
             params![thread_id, turn_id, state, now()],
         ))?;
+        // 收据跟着终态走：running/completed 才挡重投；failed/stopped 等要让同一意图还能重试。
+        // 收据是派生事实，写失败不能反转已经结束的回合。
+        let _ = conn.execute(
+            "UPDATE send_receipts SET status = ?2, updated_at = ?3 WHERE turn_id = ?1",
+            params![turn_id, state, now()],
+        );
         Ok(())
     }
 

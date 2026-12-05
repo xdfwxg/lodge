@@ -199,6 +199,20 @@ try {
   assert.ok(echoTurn.message.turn.durationMs >= 0, 'durationMs is not negative')
   assert.ok(events.some(event => event.type === 'delta' && event.delta === 'echo: '), 'runtime delta reaches the engine')
 
+  // 同一个 sendId 重投：返回同一份受理，不再起第二个回合。
+  const dupFirst = await client.sendGroupMessage(group.id, '只跑一次', { sendId: 'dup-send-1' })
+  await waitFor(
+    () => events.some(event => event.type === 'message' && event.message?.text === 'echo: 只跑一次'),
+    'duplicate-send echo',
+  )
+  const dupSecond = await client.sendGroupMessage(group.id, '只跑一次', { sendId: 'dup-send-1' })
+  assert.equal(dupSecond.message?.id, dupFirst.message?.id, 'the retry gets the original receipt')
+  assert.equal(dupSecond.message?.sendId, 'dup-send-1')
+  await sleep(800)
+  const dupEchoes = (await client.threadMessages(group.threadId)).messages
+    .filter(message => message.kind === 'text' && message.text === 'echo: 只跑一次')
+  assert.equal(dupEchoes.length, 1, 'the duplicate send did not start a second turn')
+
   // 点名路由：群里有两位时，mentions 决定谁回答。
   const second = (await client.createBot({
     name: '第二位',
@@ -220,10 +234,17 @@ try {
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, second.id, unsupported.id] })
   const beforeUnsupported = events.length
-  await client.sendGroupMessage(group.id, '你来', { mentions: [unsupported.id] })
+  const unsupportedFirst = await client.sendGroupMessage(group.id, '你来', { mentions: [unsupported.id], sendId: 'failed-retry-1' })
   await waitFor(
     () => events.slice(beforeUnsupported).some(event => event.type === 'message' && /还没有接入/.test(String(event.message?.text ?? ''))),
     'unsupported driver fails honestly',
+  )
+  // 失败不是“已受理”：同一 sendId 的下一次尝试要真的重跑，不能被幂等收据永远挡住。
+  const unsupportedSecond = await client.sendGroupMessage(group.id, '你来', { mentions: [unsupported.id], sendId: 'failed-retry-1' })
+  assert.notEqual(unsupportedSecond.message?.id, unsupportedFirst.message?.id, 'a failed send can be retried')
+  await waitFor(
+    () => events.slice(beforeUnsupported).filter(event => /还没有接入/.test(String(event.message?.text ?? ''))).length >= 2,
+    'the retry runs',
   )
 
   // 2. 审批卡：真实工具名、回答前不结束、只能回答一次。

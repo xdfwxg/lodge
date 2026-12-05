@@ -1,5 +1,6 @@
 // 平台 → 成员的系统消息投递：忙不是失败，排队等；超过期限才写一条可见的“没送到”。
 // 人的消息按 from === 'you' 走同一条队列（live.js 的 member.resend）；这里给系统消息补上同一种语义。
+import { randomUUID } from 'node:crypto'
 import { busyBaseDeferral, isBaseBusy } from './base-busy.js'
 import { systemNotice } from './notices.js'
 
@@ -24,8 +25,14 @@ export const deliverSystem = async ({
   if (typeof memberId !== 'string' || memberId === '' || typeof text !== 'string' || text === '') {
     return { delivered: false, reason: 'invalid' }
   }
+  // 同一条系统消息的每次尝试共用一个 sendId：基座靠它识别“这条已经受理过”，
+  // 响应丢了重投也不会起第二个回合。调用方显式给的 id 优先。
+  const outbound = {
+    ...options,
+    sendId: typeof options.sendId === 'string' && options.sendId !== '' ? options.sendId : randomUUID(),
+  }
   try {
-    await send(memberId, text, options)
+    await send(memberId, text, outbound)
     return { delivered: true }
   } catch (error) {
     if (!isBaseBusy(error)) throw error
@@ -45,7 +52,7 @@ export const deliverSystem = async ({
       roomId,
       roundId,
       kind: 'member.deliver',
-      payload: { memberId, text, options, label, policy, expiresAt },
+      payload: { memberId, text, options: outbound, label, policy, expiresAt },
       availableAt: now + 5_000,
       maxAttempts: 60,
     })

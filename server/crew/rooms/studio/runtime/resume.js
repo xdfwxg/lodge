@@ -103,13 +103,15 @@ export const createResume = ({
           systemNotice({ store, roomId, text: '这一步重启后仍然没有产出；待处理。' })
           continue
         }
-        updateAssignment(store, item.id, { resumedAt: Date.now() })
         try {
           await sendToMember(item.memberId, item.prompt, {
             intent: item.reason === 'review' ? 'review' : 'handoff',
             from,
             sendId: `resume-${item.id}`,
           })
+          // 只有真的送出去了才算“已经接过一次”：送失败要留给下一次重启重试，
+          // 不能先把账记上，下一次重启直接把它判成“仍然没有产出”。
+          updateAssignment(store, item.id, { resumedAt: Date.now() })
           const cleared = applyRoundChange(store, roomId, current => {
             if (current.blocked?.stage !== stageIndex) return null
             current.blocked = null

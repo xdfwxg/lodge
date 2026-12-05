@@ -137,9 +137,40 @@ test('a due chat work item resumes the round', async () => {
   assert.equal(await strategy.handleWork(entry, { kind: 'chat.round' }), true)
   assert.deepEqual(starts, [{ resume: true }])
 
-  room.chat = { ...room.chat, running: false }
+  room.chat = { ...room.chat, running: false, phase: 'concluded' }
   assert.equal(await strategy.handleWork(entry, { kind: 'chat.round' }), true)
   assert.equal(starts.length, 1)
+})
+
+test('a queued chat round whose running marker never landed still starts', async () => {
+  const { strategy, room } = setup()
+  room.state = 'active'
+  // 崩溃窗口：队列项已经写下，chat.running / round 还没来得及写。
+  room.chat = { phase: 'discussing', turns: 0 }
+  const starts = []
+  const entry = {
+    roomId: 'room-1',
+    chatRun: { isRunning: () => false, start: async (_room, options) => { starts.push(options) } },
+  }
+  assert.equal(await strategy.handleWork(entry, { kind: 'chat.round', payload: { round: 1 } }), true)
+  assert.deepEqual(starts, [{ resume: true }])
+})
+
+test('a stale or interrupted chat item is dropped', async () => {
+  const { strategy, room } = setup()
+  room.state = 'active'
+  const starts = []
+  const entry = {
+    roomId: 'room-1',
+    chatRun: { isRunning: () => false, start: async (_room, options) => { starts.push(options) } },
+  }
+  room.chat = { phase: 'discussing', round: 3, running: false }
+  assert.equal(await strategy.handleWork(entry, { kind: 'chat.round', payload: { round: 2 } }), true)
+  assert.equal(starts.length, 0, 'an old round item does not restart a newer round')
+
+  room.chat = { phase: 'discussing', round: 2, running: false, interrupted: true }
+  assert.equal(await strategy.handleWork(entry, { kind: 'chat.round', payload: { round: 2 } }), true)
+  assert.equal(starts.length, 0, 'a round the user stopped does not resume itself')
 })
 
 test('chat allows read-only tools and denies write or exec', async () => {

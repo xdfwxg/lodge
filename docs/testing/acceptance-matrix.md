@@ -236,6 +236,14 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 
 ## 最近真实运行
 
+- 2026-12-05：**聊天室持久队列项成为“这一轮要跑”的权威**。入队和 `chat.running` 是两笔写，崩溃在中间会让重启后的调度器把这一轮当旧项丢掉；现在 `handleWork` 对同一 round、`phase` 未 concluded、`interrupted` 不为 true 的项直接 `start(resume)`。旧轮次残留项和用户叫停的一轮仍然丢弃。验证：`npm test` 2626（含新增“running 没落库也启动 / 旧轮次与中断项不复活”用例）全过。
+
+- 2026-12-05：**sendId 变成真幂等键；死信释放 dedupe 位；续接不再提前记账**。
+  1. 基座新增 `send_receipts (group_id, send_id)`：`start_turn` 先查受理收据，running / completed 的重投直接返回原 `message_id`，不再起第二个回合；failed / stopped / incomplete / expired 允许同一 `sendId` 重跑。同一回合的所有 `Started` 共用一份 message id。系统消息投递在入队时生成一次 `sendId`，`member.deliver` 每次重投复用同一个。
+  2. `work_item` 变成 failed 时清 `dedupe_key`；`enqueueWork` 的 dedupe 路径允许 failed 行让位（含 id == dedupeKey 的邮箱入口）。pending / leased / done 仍挡重复，done 的 key 保留防历史重放。
+  3. 续接只有发送成功才写 `resumedAt`；发送失败留给下一次重启重试，不再被误判成“仍然没有产出”。旧画像与 `KNOWN_AGENTS` 同 id 时只列一行。
+  验证：`npm test` 2624、`cargo test` 188、`check:base`（含 base 契约与注册）、`check:deps`、`check:facts`、`check:unused`、`check:docs` 全过；新增同 `sendId` 重投只跑一回合、失败回合可用同 `sendId` 重跑、系统投递重投复用 `sendId`、死信后同 key 可重排、续接发送失败不记 `resumedAt` 的回归测试。
+
 - 2026-12-05：**系统消息可见性改为写入时声明；工作队列加租约围栏**。
   1. `systemNotice` 删除按文案关键词判断可见性的 `NEEDS_USER` 正则，改为调用方声明 `show`，默认进主时间线；约 9 条“义务没能落账；照常继续”类账本消息显式 `show: false`；“继续没成功”“停止没成功”“没能叫规划师收尾；这一步仍等你确认”等不再被误判为静默。死信、投递没送到、复核重发失败、规划师没交决定、读不到工作副本改走可见通知。
   2. 每次 `claimWork` 生成唯一 `lease_token`，`completeWork` / `failWork` / `deferWork` 必须带当前 token；`reclaimWork` 用 `UPDATE … RETURNING` 原子回收死信；效果队列和工作室的乐观当场执行也先按 id 领取（`countAttempt: false`），不再绕过租约直接完成。

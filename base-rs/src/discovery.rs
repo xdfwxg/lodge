@@ -149,7 +149,7 @@ pub fn list(store: &Store) -> Vec<Discovered> {
     let dirs = search_dirs();
     // 旧格式的用户画像不在注册表里，但也不能静默消失：列出来，让人重新接入一次。
     for stale in crate::drivers::profiles::stale_user_profiles() {
-        if profiles.iter().any(|spec| spec.kind == stale.id) {
+        if stale_is_duplicate(&stale.id, &profiles) {
             continue;
         }
         list.push(stale_discovered(&stale, &dirs));
@@ -506,6 +506,12 @@ pub fn fingerprint_of(binary: &Path) -> Option<String> {
     Some(format!("{}:{}:{}", binary.display(), modified, meta.len()))
 }
 
+// 同一个 id 只出现一行：注册表里的画像优先，已知 Agent 名单接着补；旧画像不能再加一行。
+fn stale_is_duplicate(id: &str, profiles: &[DriverSpec]) -> bool {
+    profiles.iter().any(|spec| spec.kind == id)
+        || KNOWN_AGENTS.iter().any(|(kind, _, _)| *kind == id)
+}
+
 /// 旧画像在列表里只出现一次：不能驱动，但有名字、入口和一句“重新接入”。
 fn stale_discovered(stale: &crate::drivers::profiles::StaleProfile, dirs: &[PathBuf]) -> Discovered {
     let binary = stale_binary(stale, dirs);
@@ -751,6 +757,13 @@ mod tests {
         let second = fingerprint_of(&file).expect("指纹");
         assert_ne!(first, second, "内容与大小变了，旧结论不能再信");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stale_profile_for_a_known_agent_does_not_get_a_second_row() {
+        // gemini 这类 id 由 KNOWN_AGENTS 负责列；旧画像再列一次会出现两行同一个 id。
+        assert!(stale_is_duplicate("gemini", &[]));
+        assert!(!stale_is_duplicate("my-agent", &[]));
     }
 
     #[test]

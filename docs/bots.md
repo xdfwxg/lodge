@@ -768,6 +768,9 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 - **队列每次领取带租约 token。** `completeWork` / `failWork` / `deferWork` 必须带当前 token，晚到的旧处理器改不动新一次尝试；`reclaimWork` 用 `UPDATE … RETURNING` 原子地把到期死信标成 failed；效果队列和工作室的乐观当场执行也先按 id 领取（不消耗重试预算），没有绕过租约的直接完成。
 - **调度器先占房再做 await。** 两拍 `tick` 交错时，同一间房仍然只有一个 worker；占不到活就立刻释放。
 - **系统投递是跨房型的。** `member.deliver` 由 `live.handleWork` 统一重投，走房型已有的 `sendToMember`；工作室和聊天室都不各写一份。放进某一个房型，换房型就会重试到死信。房间还没接上时先推迟（5 秒），不在 attach 之前把消息重试成死信。
+- **`sendId` 在基座是真幂等键（2026-12-05）。** 基座按 `(group, sendId)` 落 `send_receipts`：running / completed 的重投返回同一份受理，不再起第二个回合；failed / stopped / incomplete / expired 不挡下一次尝试，续接失败后仍可用同一 `sendId` 重跑。系统消息投递在入队时生成一次 `sendId`，`member.deliver` 的每次重投都用同一个；调用方显式给的优先。
+- **死信不占 dedupe 位。** 工作项变成 failed 时清掉 `dedupeKey`；pending / leased / done 仍然挡重复。否则一条 `email.send` 或 `studio.dispatch` 重试到死信后，同一意图再也排不上，人按“可以再发一次”操作却什么都不会发生。
+- **聊天室的持久队列项是“这一轮要跑”的事实。** 入队和 `chat.running` 是两笔写，进程可能在中间退出；`handleWork` 看到同一 round、未收尾、未被叫停的项就 `start(resume)`，不会因为 running 还没落库把这一轮丢掉。旧轮次的残留项和用户叫停的一轮仍然丢弃。
 
 ### 能力事实只有一份（#5，已落地 2026-12-05）
 

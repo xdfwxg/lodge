@@ -1006,6 +1006,28 @@ test('restart resumes a member that already acted instead of rerunning the task'
   assert.equal(sent[0].options.sendId, 'resume-as-acted')
 })
 
+test('a resume whose send fails is not marked as already resumed', async () => {
+  const room = makeRoom({ live: true, busy: false })
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-send-fails', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    brief: { prompt: '从头做一遍' }, sentAt: 100, context: {},
+  })
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => { throw new Error('base down') },
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.resume()
+  // 没送出去就不能记“已接过”：否则下一次重启会直接判成“仍然没有产出”，任务永远回不来。
+  const assignment = store.readAssignments('room-1').find(item => item.id === 'as-send-fails')
+  assert.equal(assignment.resumedAt ?? null, null)
+  assert.equal(assignment.closeReason ?? null, null)
+})
+
 test('a second zero-output restart stops instead of sending the task again', async () => {
   const room = makeRoom({ live: true, busy: false })
   const store = fakeStore(room)
