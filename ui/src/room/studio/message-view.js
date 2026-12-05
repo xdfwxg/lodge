@@ -1,6 +1,7 @@
 import { createElement as h } from 'react'
-import { mentionNamesOf, renderSharedMessage, resolveMember } from '../message-view.js'
+import { renderSharedMessage, resolveMember } from '../message-view.js'
 import { ChatLine, Speaker } from '../../message-cards.js'
+import { HandoffCard } from './handoff-card.js'
 import { QuestionCard } from '../question-card.js'
 import { splitVerdictText } from './verdict-text.js'
 import { ChecksLine } from './checks-view.js'
@@ -42,7 +43,6 @@ export const renderStudioMessage = ({
   onAllowSite = null,
 }) => {
   const member = resolveMember(room, byId, message)
-  const mentions = mentionNamesOf(room)
 
   if (message.kind === 'verdict' && message.meta?.human === true) return null
 
@@ -50,7 +50,6 @@ export const renderStudioMessage = ({
     h(ChatLine, {
       message: { ...message, text, ...(fromId === null ? {} : { authorId: fromId }) },
       member: fromId === null ? member : byId[fromId] ?? member,
-      mentions,
       humanName: typeof room?.humanName === 'string' ? room.humanName : '',
     }),
     extra)
@@ -58,12 +57,18 @@ export const renderStudioMessage = ({
   // 规划师的排期是一条消息，步骤直接读得出来。
   if (message.kind === 'plan') return chat(message.text)
 
-  // 交接是某个成员对另一个成员说的话：有真人交接人就用他的气泡，不用系统行隔开。
+  // 交接卡是结构化视图：头部的 @ 和步骤来自 from/to/step，不从正文猜。
   if (message.kind === 'system' && message.meta?.kind === 'handoff') {
     const fromId = typeof message.meta?.from === 'string' && byId[message.meta.from] !== undefined
       ? message.meta.from
       : null
-    if (fromId !== null) return chat(message.text, null, message.id, fromId)
+    return h('div', { key: message.id, className: 'crew-msg-wrap' },
+      h(HandoffCard, {
+        room,
+        byId,
+        message,
+        member: fromId === null ? member : byId[fromId],
+      }))
   }
 
   if (message.kind === 'question') {
@@ -131,7 +136,6 @@ export const renderStudioMessage = ({
       key: message.id,
       message,
       member,
-      mentions,
       humanName: typeof room?.humanName === 'string' ? room.humanName : '',
     })
   }

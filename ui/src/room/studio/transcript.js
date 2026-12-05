@@ -56,6 +56,9 @@ const itemsTimelineOf = ({ items, messages, stages = [] }) => {
         ? item.to.filter(value => typeof value === 'string' && value !== '')
         : (typeof item.to === 'string' && item.to !== '' ? [item.to] : [])
       if (from === null || to.length === 0) continue
+      const stageIndex = typeof item.stepId === 'string'
+        ? stages.findIndex(stage => stage?.stepId === item.stepId)
+        : -1
       add({
         id: item.id,
         kind: 'system',
@@ -63,7 +66,13 @@ const itemsTimelineOf = ({ items, messages, stages = [] }) => {
         text: item.summary ?? '',
         ts: item.at ?? 0,
         seq: item.seq ?? 0,
-        meta: { kind: 'handoff', from, to, authorKind: 'system' },
+        meta: {
+          kind: 'handoff',
+          from,
+          to,
+          authorKind: 'system',
+          ...(stageIndex >= 0 ? { stage: stageIndex } : {}),
+        },
       }, item.stepId ?? null, item.stepTitle ?? null)
       continue
     }

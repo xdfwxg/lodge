@@ -1191,3 +1191,12 @@ body[data-side=rail] .crew-side-me{justify-content:center;padding:8px 0}
 .crew-room-studio .crew-msg-conclusion[data-outcome=delivery] .studio-delivery-goal>summary{cursor:pointer;font-size:var(--bt-text-helper);color:var(--bt-ink-3)}
 .crew-room-studio .crew-msg-conclusion[data-outcome=delivery] .studio-delivery-goal .crew-field-hint{margin:6px 0 0}
 .crew-room-studio .crew-msg-conclusion[data-outcome=delivery] .studio-delivery-proof{padding-top:12px}
+
+/* 交接卡：头部画结构化 @ 和步骤，正文只留人话。 */
+.crew-handoff-surface{padding:12px 16px;border:1px solid transparent;border-radius:12px;background:var(--bt-bubble);font-size:14px;line-height:22px}
+.crew-handoff-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 4px}
+.crew-handoff-targets{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px}
+.crew-handoff-target{display:inline-flex;align-items:center;gap:2px}
+.crew-handoff-target-sep{color:var(--bt-ink-3)}
+.crew-handoff-step{font-size:12px;line-height:18px;color:var(--bt-ink-3)}
+.crew-handoff-line{margin:0;font-size:14px;line-height:22px;color:var(--bt-ink)}

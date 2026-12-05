@@ -261,6 +261,23 @@ Agent 平台的目标只有三条：
 - 主链每条内容都有归属：成员或平台。没有归属的聊天不进主链；运行限制归到触发它的成员 / 回合，进交付卡，不生成匿名气泡或“—”。例：`file-write-create ...` 是某个执行官回合的运行限制，应该归到该成员 / 回合并进交付卡；不能变成中间一枚无主气泡，也不能显示“—”。这由 items 适配器一次解决，不单独打补丁；重构完成后这类气泡不会进入主链。
 - 一条链不按轮次切章节；长任务用目标、步骤、尝试分组，仍在同一条链上。
 
+### 交接卡链路与责任
+
+事件语言和归属只负责事实；交接卡是它们的一个视图，视图不许再从文本猜结构。
+
+| 层 | 负责 | 不负责 |
+| --- | --- | --- |
+| 房间事件 / assignment | `from`、`to`、`stage`、`reason`；谁被叫醒、哪一拍 | 不拼 UI、不解析 `@` |
+| items 适配器 | 把事件投影成 handoff item：`actor=from`、`to` 成员 id、`stepId`、`stepTitle`、`summary` | 不生成文案、不决定样式 |
+| transcript | handoff item 直接交给 `HandoffCard`；普通聊天不再合成 handoff | 不解析名字、不再伪造 system message |
+| `HandoffCard` | 说话人用 `from`；`@` 药丸用 `to` 的成员 id + 当前名字；步骤用 `stepId` / `stepTitle`；正文只留人话 | 不从 summary 找 `@`，不猜步骤 |
+| `handoffText` / `handoffSentenceOf` | 完整文本供消息、导出、回放；卡片只取人话 | 不决定卡片结构 |
+| 聊天渲染 | 普通成员消息里的 `@` 保持普通文字；蓝色药丸只表示系统交接 | 不把 `@` 当路由 |
+
+当前（L1）：`handoff.message` 事件和 system message 双写仍在；UI 读 item，不再解析 `@`。
+
+下一步（L2，样式验收后）：handoff 只留事件，不再写 system message；导出、回放、时间线都读同一事件；`passedNext`、`missingCheck` 这类系统转场也发同一形状的 handoff 事件。责任：projection / assignment 写事件，items 投影 view model，`HandoffCard` 渲染，`handoffText` 只生成人话；旧消息不留兼容 shim。
+
 ### 事件语言
 
 房间层 8 种，详情层 4 种。事件是适配器的输入，不是 UI 的第二种真相；item 的生命周期见下一节，不另算房间事件类型。
