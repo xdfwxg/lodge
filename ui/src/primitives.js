@@ -19,12 +19,18 @@ function CodeBlock({ children, labels }) {
 }
 
 // 只有房间里真实存在的成员才做成药丸；@you 这类不是成员，按普通文字显示。
-const MENTION = /(@[A-Za-z0-9_\-一-龥]+)/g
+// 名字可能带空格（Claude Code），按已知成员名匹配，不用只认单词字符的正则。
+const escapePattern = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const mentionParts = (text, prefix, names) => {
   if (names === null || !text.includes('@')) return [text]
-  return text.split(MENTION).map((part, index) => (
-    part.startsWith('@') && part.length > 1 && names.has(part.slice(1))
+  const known = [...names]
+    .filter(value => typeof value === 'string' && value !== '')
+    .sort((a, b) => b.length - a.length)
+  if (known.length === 0) return [text]
+  const pattern = new RegExp(`(@(?:${known.map(escapePattern).join('|')}))`, 'g')
+  return text.split(pattern).map((part, index) => (
+    part.startsWith('@') && known.includes(part.slice(1))
       ? h('span', { key: `${prefix}-${index}`, className: 'crew-mention' }, part)
       : part
   ))

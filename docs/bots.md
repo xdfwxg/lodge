@@ -236,6 +236,171 @@ Agent 平台的目标只有三条：
 
 这条边界是十年布局的地基：换引擎、换房型、加审计、做多机同步，都只改投影和适配器，事实不动。
 
+## 工作室展示层：事件语言、交接卡与一条链（2026-12-05）
+
+工作室主界面只有一条连续的链：规划师排期 → 交接 → 执行 → 复核 → 结果。数据层换成 `items` 后，链的形状、交接卡和 `@` 药丸不变；换的是适配器、分页和长任务的分组。
+
+### 不可动的视觉契约
+
+- **交接是一张卡，不是一条系统小字**：说话人（from）+ `@成员` 药丸（to）+ 步骤标题（`第 N 步「…」`）+ 一句人话。
+- 基准形态（验收时按这张卡看）：`执行官 → @验收员 第 2 步「造 hello.txt 与检查器」结果好了，请复核。`
+- `@` 只给房间里的真实成员做药丸，用 `ui/src/room/message-view.js` 的 `MentionText`，样式在 `ui/src/crew.css` 的 `.crew-mention`；不认识的名字保持普通文字。
+- 交接卡进主链，不进后台账本。后台账本只留阶段回执、自动重试、没有动作的运行提示。
+- 主链每条内容都有归属：成员或平台。没有归属的聊天不进主链；运行限制归到触发它的成员 / 回合，进交付卡，不生成匿名气泡或“—”。例：`file-write-create ...` 是某个执行官回合的运行限制，应该归到该成员 / 回合并进交付卡；不能变成中间一枚无主气泡，也不能显示“—”。这由 items 适配器一次解决，不单独打补丁；重构完成后这类气泡不会进入主链。
+- 一条链不按轮次切章节；长任务用目标、步骤、尝试分组，仍在同一条链上。
+
+### 事件语言
+
+房间层 8 种，详情层 4 种。事件是适配器的输入，不是 UI 的第二种真相；item 的生命周期见下一节，不另算房间事件类型。
+
+| 层 | 类型 | 含义 | 谁产生 | 主链 |
+|---|---|---|---|---|
+| 房间 | `plan` | 规划师排期；改版带 `revision` | 规划师 | 开头一条，旧版折叠 |
+| 房间 | `handoff` | 系统投递的交接 `from → to` | 系统 | 交接卡 |
+| 房间 | `work` | 执行官做了什么、交回了什么证明 | 执行官 | 工作条目，细节折叠 |
+| 房间 | `review` | 验收员的判定和理由 | 验收员 | 验收卡 |
+| 房间 | `block` | 不是人决定的挡住 | 平台 | 可见的挡住条目 |
+| 房间 | `decision` | 要人做的决定：问题、审批、合并、复核超时 | 平台 / 规划师 | 决定卡，永远在窗口内 |
+| 房间 | `result` | 阶段或目标的最终结果 | 平台 | 链尾结果卡 |
+| 房间 | `talk` | 讨论 | 成员 | 折叠；没有结构化事实时不吞 |
+| 详情 | `command` / `change` / `approval` / `reasoning` | 事件下可展开的细节 | 对应成员或平台 | 不单独占链 |
+
+- `decision` 与 `block` 分开：`decision` 一定等人；`block` 一定不等人，能自动恢复的写恢复动作，不能恢复的升级成 `decision`。
+- `plan` 是房间事件，不是开场白；同一目标跨轮沿用 `goalId`，改版只换 `revision`，旧版折叠。
+- `talk` 只有在没有结构化事实时才留在主链；关键阻塞必须先落成 `block / review / decision`。只有 `talk` 时，主链明确显示“有过程话，但没有可判定事实”，不静默吞掉。
+
+### 归属与归一化
+
+**目标**：主链像一个人交接工作：每一条先看得到“谁”，再看得到“做了什么”，最后看得到“交给谁 / 下一步”。没有归属的内容不进主链。
+
+读起来应该像同事交接：“执行官交回 `hello.txt` 和检查器，交给验收员复核”，不是一串没有主语的日志。
+
+**一条归一化路径**：基座事件 → `normalizeMessage` → projector → item。UI 不猜作者、不按文本猜类型、不补名字；归一化只在一处。
+
+| 基座事件 | 归一化后 | 主链 | 归属 |
+|---|---|---|---|
+| 人的消息 | `chat` | 气泡 | `you` |
+| 成员的文本 | `chat` | 气泡 | `authorRef → 成员` |
+| 工具活动 | `work` 详情 | 过程折叠 | `authorRef → 成员` |
+| 运行提示 / 越界拒绝 | `notice / denial` | 交付卡或平台事实 | `authorRef → 成员`；解析不到则 `platform` |
+| 系统交接 | `handoff` | 交接卡 | `from / to` 都是真实成员 |
+| 证据 / 判定 | `work / review` | 工作卡 / 验收卡 | 提交成员 |
+| digest / 内部提示 | 不进主链 | 账本 | 平台 |
+| 解析不到作者 | 不进主链 | 账本 | 保留 `source / turnId`，不伪造 |
+
+- **没有 `executor` 兜底**：解析不到 `authorRef` 就不编一个成员 id，也不显示“—”；进账本或平台事实。
+- **交接卡必须有 `from / to / step / summary`**：系统投递；`@` 药丸只给真实成员；目标无效时不生成交接，留一条可见事实。
+- **运行限制不是聊天**：`file-write-create ...` 这类原文先归一成 `denial`（`operation / target / turnId / actor`），措辞由 `denialTextOf` 生成；主链不显示原文，交付卡说“谁 · 被运行限制挡住：试过写 …”。
+- **去重不丢归属**：同一条 `chat / evidence` 合并时保留 `actor / turnId / source`；合并后的 item 仍有唯一 actor。
+- **每条主链 item 必须有 `actor`**（成员 id、`you` 或 `platform`），可选 `actorName`；没有 actor 的 item 只能进账本 / 交付卡。
+
+**验收**：
+
+- 归一化表逐类用例；未知 `authorRef` 不落到 `executor`，主链不出现“—”。
+- `file-write-create` 用例：归一化成 `denial`，归属到触发回合的成员，交付卡可见，主链无原文气泡。
+- 交接用例：`from / to` 都是真实成员，卡片有 `@` 药丸和步骤；目标无效不生成交接。
+- 去重用例：`chat / evidence` 合并后 `actor / turn` 不变。
+
+### item 生命周期
+
+- 8 种房间事件和 4 种详情是语义；item 的 `started / updated / completed` 是适配器层的更新协议，不是新的房间事件类型。
+- 每条 item 带 `status`（`running / done / failed / blocked / cancelled`）和 `startedAt / updatedAt / completedAt`；`id` 稳定，后续更新按 id 替换，不新增一条。
+- 离散事件（`plan / handoff / review / decision / result`）创建即 `done`；`work` 和详情 `command / change` 可以先 `running`，输出到达时更新同一条，完成时置 `done`。
+- 迟到更新只能补同一条 id 的细节，不能重排当前链，也不能把已完成的条目改回 `running`。
+- UI 不根据 `messages` 自己拼生命周期；`items` 的 `status` 就是唯一状态。
+
+### 适配器与身份
+
+- `presentRoom` 产出 `items`。主链、岛、决定卡只读 `items`；适配器读 `room_event` 和投影，`messages` 只留给聊天室、旧记录和账本，UI 不再自己解析消息。
+- 结构化 item 读事实：`handoff.message` / `evidence.recorded` / `verdict.recorded`；`talk` 读聊天消息；plan / decision / result 读轮次投影。
+- `items` 是 step 账本 + 事件的展示投影；它不新增写状态，也不和 step 账本各存一份事实。
+- 适配器先解析归属再产出 item：base `authorRef` / `turnId` → 成员；解析不到成员的运行事实（如 `file-write-create ...`）不进主链，归到交付卡的“运行限制”或账本，不能变成 `—` 聊天气泡。
+- item 字段：`id / kind / status / startedAt / updatedAt / completedAt / at / actor / from / to / stepId / stepTitle / goalId / attemptId / contractRevision / summary / detailRef / action / links / source / revision / seq`。大对象放 `detailRef`，不复制进 item。
+- 适配器把 `workState / needsYou` 合进 item 的 `status / action`；UI 不直接读房间状态。需要等人的事实必须落成 `decision` item，不能只留在 `needsYou`。
+- `goalId` 落 `work_round.goal_id`，goal 是独立投影，同一目标跨轮继承；`stepId` 随阶段持久化；`attemptId` 用 dispatch assignment id。一个 step 的多次尝试共享 `stepId`，按 attempt 折叠。
+- 稳定顺序：`revision → seq → at`；迟到事件只能补历史，不能把当前链重新排序；`id` 是身份，后续同 id 更新替换原 item，`id + kind + source` 只用来去重首次创建。
+- 多验收员：每个验收员一条 `review`，同一步下分组；全部结算后才出 `result`；单条 `review` 通过不出结果。
+- 服务端分页 / 窗口化；游标是 `goalId + seq`；默认窗口是“当前 goal + 当前 step 附近 + 所有未处理的 `decision` / `block`（包括旧 goal）”。完整记录走分页，窗口不能漏掉未处理的卡。
+- 适配器按 `(round revision, last seq)` 缓存；计划 / 合同改版时失效。
+- 聊天室不走这套；聊天室继续用原消息投影。
+
+### 一条链与长任务
+
+- 主链只展示当前目标：目标 → 步骤 → 尝试。当前步展开；过去步一行，展开后仍是完整交接卡（含 `@` 药丸）；未来步只给数量；尝试折叠；链尾是该目标的结果；旧目标折叠成一行结果。
+- 不按轮次切章节、不把结果置顶、不在顶部再放一张候选卡；实时状态只归岛。
+- 长任务不截断历史：窗口化只影响一次加载多少，不影响顺序和身份；回到当前步只滚动，不改数据。
+
+### 长任务身份与窗口
+
+- **目标给一条链划边界**。`goal` 是独立投影，不拥有写状态：`id / roomId / title / status(open|done|blocked|cancelled) / createdAt / completedAt`；`work_round.goal_id` 指向它。用户开始一件事时建 goal；说“继续”、暂停后恢复、返工都沿用同一个 goal；用户提出新任务才建新 goal。`goal.status` 由 step 终态和目标 result 投影出来，不手写。主链只展示当前 goal，旧 goal 折叠成一行目标 + 它的结果。
+- **步骤用 `stepId`，不用阶段序号**。`stepId` 随阶段 / 工作包持久化；计划改版保留已有阶段的 `stepId`，新增阶段才发新 id；改标题不改 id；拆 / 并阶段必须显式给出旧 → 新映射。分组键是 `goalId + stepId`，`semanticKey` 只服务义务，不承担展示分组。
+- **尝试**：一次 dispatch assignment 是一个 attempt；resume 同一会话不新增 attempt；重新派发才新增。一个 step 下的多个 attempt 折叠，不另起步骤。
+- **交接卡在长任务里的折叠**：当前 step 展开，交接卡完整显示 `@成员` 药丸、步骤标题和文本；过去 step 收成一行摘要，点开后仍是原来的交接卡，不把 `@` 药丸降级成普通文字；未来 step 只给数量。
+- **并行包**：一个 step 可以有多个 package / assignment。链上它们同属该 step；岛显示主执行者或“N 位在做”，仍只给一个动作；该 step 的 `result` 等所有包和验收结算后才出。
+- **talk 的来源**：`talk` 由聊天投影生成，只有 `talk` 允许读 `messages`；结构化 item 只读 `room_event` / 投影，`messages` 与事件冲突时跟事件。聊天消息仍是聊天室、旧记录和账本的存储，不成为结构化链的第二真相。
+- **窗口**：游标是 `goalId + seq`；默认窗口是“当前 goal + 当前 step 附近 + 所有未处理的 decision / block（包括旧 goal）”。服务端分页，旧 goal 的未处理卡不能被折叠或 500 条上限截掉。
+
+### 可靠性契约
+
+- **一个写根**：`room_event` 是写真相；step 账本、goal、checkpoint、lastSeen 都是投影。goal 不拥第二份合同、计划或步骤；它从账本读出来。
+- **终态**：每个 step 有且只有一个终态 `done / failed / blocked / cancelled`；每个 goal 以 `done / blocked / cancelled` 结束。监督面丢心跳或超时，step 必须落到 `failed / blocked` 并给一个动作，不能无限 `running`。
+- **合同版本**：合同仍是验收的唯一依据，不是被废弃。每个 step / attempt 带 `contractRevision`；合同改版用 `contract_revision.impact`（clauses / stages / obligations）只让受影响的步骤 `stale` 或重验，没受影响的保持有效；没有影响映射时，保守地把引用变更条款的步骤标 `stale`。goal 结果只对最新批准合同成立，不能把旧合同的“通过”直接当目标通过。
+- **checkpoint 是投影**：从账本算，带 `goalId + lastSeq/hash`；与账本不一致就重算，不信任模型总结。模型可以给一句“摘要”，必须标成摘要，不能成为事实。
+- **未处理项永远可见**：所有未处理的 `decision / block`（包括旧 goal）都在窗口和岛；折叠、分页、旧目标收纳都不能藏掉它们。
+- **幂等**：dispatch / attempt / result / evidence 都带幂等键；重复投递、重复交回只更新同一条 item / result，不新增；失败要可见，且只有一个动作。
+- **规模**：goal 读模型有快照 + `applied_seq` + 索引，按 `(goalId, seq)` 增量投影；长任务不做全量重放，分页游标不截断未处理项。
+- **lastSeenSeq**：每个用户 / goal 的读游标，不是房间事实；回来时用它与当前事实算一句“上次之后：N 步完成、N 个决定等你”，不新开链、不写回事实、不用模型总结。
+
+### 岛
+
+- `liveOf(items)` 只读 `items`；`workState` / `needsYou` 已由适配器合进 `status / action`，岛不再读房间状态。只回答：在做什么、谁在做、下一步、一个动作。
+- 优先级：`decision > block > review > work > plan > result`。岛的状态必须等于链上最后一件房间级 item，不能自己算一套。
+- 动作是封闭集合：`open-decision / allow-site / resume / retry / view-result / view-progress`；一次只给一个，且来自最后一件房间级 item 的 `action`，没有 `action` 就不给按钮。
+- 并行包：岛显示主执行者或“N 位在做”，仍只给一个动作；链上多个执行条目同属一个 `stepId`。
+- 回来时：岛或目标头显示一句“上次之后：…”，由 `lastSeenSeq` 到当前事实算；不新开链、不写事实、不用模型总结。
+- 实时流只更新岛和链上的当前条目；不新开第二套“运行中”块。
+
+### 结果门槛
+
+- `review` 通过只表示这一步的判定；阶段 `passed` 或目标完成才出 `result`。
+- 结果按这一步的 `contractRevision` 验；合同改版后旧结果标 `stale`，不能直接算目标结果。
+- `result.scope` 是 `step | goal`；链尾只放一个目标结果，步骤结果挂在步骤下。
+- 结果卡链接交付、证据和复现包；不重复贴完整证明。
+
+### 迁移顺序与门禁
+
+1. 先回退结果置顶、轮次分节、顶部候选卡、房间内重复的实时状态块；保留交接卡和 `@` 药丸。
+2. 建 `goal` 读模型（快照 + `applied_seq` + 索引），`work_round` 加 `goal_id`，阶段 / 工作包加 `stepId`、`contractRevision`；旧数据已清，不做兼容 shim。
+3. `presentRoom` 产出 `items`；第一版可以以现有消息投影为输入，先把 item 形状定下来。
+4. 适配器改读 `room_event` / 投影；item 形状不变，`messages` 只留给聊天室、旧记录和账本。
+5. UI 切到 `items`，接回交接卡、`@` 药丸；再接岛、长任务窗口、结果门槛、lastSeen。
+6. 新事件类型先写文档和测试，再改适配器；聊天室不动。
+
+**验收**
+
+- 8 种房间事件和 4 种详情各有一条适配器用例；`handoff` 用例必须断言 `@` 药丸、`from`、`to`、步骤标题和文本。
+- item 生命周期：同 id 更新、`running` 在完成前可见、迟到更新不新增、不乱序、不把 `done` 改回 `running`。
+- 归属：主链每条 item 有 `actor`；解析不到 `actor` 的运行事实进交付卡 / 账本；主链不出现“—”。
+- 适配器以 `room_event` 为准；`messages` 与事件冲突时，items 跟事件。
+- 目标：继续 / 暂停保持同一个 goal；新任务开新 goal；goal result 只在目标完成时出现；旧 goal 折叠成一行。
+- 步骤：计划改版保留 `stepId`；同名步骤跨轮不合并；rework 尝试折在同一 step 下。
+- 交接折叠：当前 step 是完整交接卡；过去 step 一行，展开后仍是交接卡和 `@` 药丸；未来 step 只计数。
+- 并行包：岛显示主执行者或“N 位在做”，仍一个动作；result 等所有包和验收结算。
+- talk：只有 talk 读 `messages`；结构化 items 与 `messages` 冲突时跟事件。
+- 窗口：旧 goal 的未处理 `decision / block` 也在窗口；不被现有 500 条上限截断。
+- 可靠性：每个 step 只有终态；每个 goal 有 result 或 blocker；合同改版后旧结果标 `stale` 或重验。
+- checkpoint：与账本不一致时重算；模型摘要不成为事实。
+- 幂等：重复 dispatch / result / evidence 不新增 item 或 result。
+- 规模：goal 快照 + `applied_seq` 重建一致；分页不截断未处理项。
+- lastSeen：摘要从事实算，不新开链、不写事实、不用模型总结。
+- 主链快照：交接卡按上面的基准显示；阶段回执、自动重试、没有动作的提示不在主链。
+- 长任务：目标 / 步骤 / 尝试分组、当前步展开、旧步一行、窗口包含未处理的 `decision / block`。
+- 岛：只读 `items`，优先级、一个动作、与最后一件房间级 item 一致；`workState / needsYou` 不直接进 UI，没有 `action` 的 item 不产生按钮。
+- `result`：单条 `review` 通过不出结果；阶段 `passed` 或目标完成才出。
+- 聊天室回归不变。
+
+**边界**：不改聊天室；不加第四种角色；不把 `messages` 当主链；不把交接藏进账本；不在主链外再造一条并行时间线。
+
 ## proof 的类型与消费者
 
 （定于 2026-12-04）
@@ -623,7 +788,7 @@ npm run desktop      # 构建后启动 Electron
 - 只有真正等人处理的提问、审批、失败和交付才通知；进度、重试和后台建议不弹，同一间房短时间内不重复。
 - 停止可用；不自动 push、不自动合并、不产生不可逆操作。
 - 平台不代写气泡；交接由系统投递，聊天按公平顺序；房间只记账和叫醒。
-- 时间线只保留会让人等待或需要人处理的事；系统交接、阶段回执和完成记录留在后台账本。技术提醒放在能行动的地方（交付卡、详情）。
+- 时间线只保留会让人等待或需要人处理的事；阶段回执、自动重试和没有动作的运行提示留在后台账本。系统交接进主链，渲染成带 `@成员` 药丸的交接卡（见「工作室展示层」）。技术提醒放在能行动的地方（交付卡、详情）。
 - 没有让用户做的事，不要 @ 用户；`@` 只给真实成员。
 
 **尺寸与颜色。**

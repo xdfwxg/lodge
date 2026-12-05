@@ -16,6 +16,7 @@ import { leadMemberOf } from '../../../room-members.js'
 import { conflictRepairPrompt } from '../delivery/conflict-repair.js'
 import { invalidatesChecks } from '../../../../../shared/contract.js'
 import { contractImpactOf, nextContractRevision } from '../../../contract-revision.js'
+import { withContractRevision } from '../../../rounds/step-identity.js'
 import { workspaceOf } from './workspace.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { allowedFilesFor, grantsOf, reservedFilesFor, withGrants } from '../delivery/write-boundary.js'
@@ -236,6 +237,14 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
       }
       // 交回的形状重开了，可以再提醒一次补认领/补检查。
       current.claimNudges = { ...(current.claimNudges ?? {}), [stageIndex]: 0 }
+      // 受影响的步骤跟着合同版本走；没受影响的阶段保持原版本，旧结果不陪绑。
+      if (amendedRevision !== null) {
+        current.stages = withContractRevision({
+          stages: current.stages,
+          revision: amendedRevision.revision,
+          affectedStages: amendedRevision.impact?.stages,
+        })
+      }
       // 改契约的时间进复核交接的身份：同一份证据按新标准再复核是另一次交接，不能被去重吞掉。
       current.contractAmendedAt = Date.now()
       return { events: [{ type: 'contract.amended', payload: { outcomeId, kind: acceptance.kind, stage: stageIndex } }] }

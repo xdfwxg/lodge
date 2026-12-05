@@ -42,6 +42,71 @@ test('a chat room only shows the cast the host invited tonight', () => {
   assert.deepEqual(presented.members.map(member => member.name), ['老周', '阿岚'])
 })
 
+test('a studio round exposes its goal identity and derived status', () => {
+  const room = {
+    id: 'room-1',
+    state: 'active',
+    roomType: 'studio',
+    members: [],
+    stages: [],
+    workRound: {
+      id: 'round-1',
+      goalId: 'goal-1',
+      goal: '保存后刷新仍生效',
+      status: 'active',
+      startedAt: 12,
+    },
+  }
+  const presented = presentRoom(room, [])
+  assert.deepEqual(presented.goalState, {
+    id: 'goal-1',
+    roomId: 'room-1',
+    title: '保存后刷新仍生效',
+    status: 'open',
+    startedAt: 12,
+    completedAt: null,
+  })
+  assert.equal(presentRoom({ ...room, workRound: { ...room.workRound, status: 'completed', completedAt: 20 } }, []).goalState.status, 'done')
+  assert.equal(presentRoom({ ...room, workRound: { ...room.workRound, status: 'failed' } }, []).goalState.status, 'blocked')
+  assert.equal(presentRoom({ ...room, workRound: { ...room.workRound, status: 'superseded' } }, []).goalState.status, 'cancelled')
+})
+
+test('a studio room exposes one items chain with the handoff card attached to its step', () => {
+  const room = {
+    id: 'room-1',
+    state: 'active',
+    roomType: 'studio',
+    goal: '实现',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner' },
+      { id: 'worker', name: '执行官', role: 'worker', roleKind: 'executor' },
+    ],
+    stages: [
+      { title: '对齐', kind: 'decision', spine: true },
+      { title: '实现', kind: 'deliverable', stepId: 'goal-1:step-0', contractRevision: 2 },
+      { title: '收尾', kind: 'decision', spine: true },
+    ],
+    workRound: {
+      id: 'round-1',
+      goalId: 'goal-1',
+      goal: '实现',
+      plan: { contract: { revision: 2 } },
+      status: 'active',
+      startedAt: 1,
+    },
+  }
+  const presented = presentRoom(room, [{
+    id: 'h1', kind: 'system', authorId: 'planner', seq: 1, ts: 2,
+    text: '@执行官 第 2 步「实现」交给你。',
+    meta: { kind: 'handoff', stage: 1, from: 'planner', to: ['worker'] },
+  }])
+  const handoff = presented.items.find(item => item.kind === 'handoff')
+  assert.equal(handoff.actor, 'planner')
+  assert.equal(handoff.stepId, 'goal-1:step-0')
+  assert.equal(handoff.contractRevision, 2)
+  assert.equal(presented.items.every(item => typeof item.actor === 'string' && item.actor !== ''), true)
+})
+
 test('a studio room never exposes a chat host', () => {
   const room = {
     id: 'room-studio',

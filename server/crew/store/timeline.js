@@ -248,10 +248,11 @@ export const createTimelineStore = ({
   }
 
   const readEvents = (roomId, limit = 200) => db.prepare(
-    'SELECT id, seq, room_id, type, payload, at FROM room_event WHERE room_id = ? ORDER BY seq DESC LIMIT ?',
+    'SELECT id, seq, room_id, round_id, type, payload, at FROM room_event WHERE room_id = ? ORDER BY seq DESC LIMIT ?',
   ).all(roomId, limit).reverse().map(row => ({
     id: row.id,
     roomId: row.room_id,
+    roundId: row.round_id,
     type: row.type,
     payload: JSON.parse(row.payload),
     at: row.at,

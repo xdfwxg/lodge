@@ -199,6 +199,19 @@ export const consumeVerdict = async ({
       ...(late ? { late: true } : {}),
     },
   })
+  store.appendEvent(roomId, 'verdict.recorded', {
+    id: verdictMessage.id,
+    stage: pending.stage,
+    verifier: pending.verifier,
+    pass,
+    reason: judgment.reason ?? '',
+    judgment,
+    evidenceId: pending.evidenceId ?? null,
+    acceptanceChecks: Array.isArray(verdictMessage.meta?.acceptanceChecks) ? verdictMessage.meta.acceptanceChecks : [],
+    turnId,
+    contractRevision: verdictMessage.meta?.contractRevision ?? null,
+    independent,
+  })
   if (late) {
     store.appendMessage(roomId, {
       kind: 'system',

@@ -22,6 +22,7 @@ export const createServiceQueries = ({
     readRecentMessages,
     readMessagesSince,
     readAssignments,
+    readEvents,
     readWorkRound,
     readWorkRounds,
   } = store
@@ -66,8 +67,9 @@ export const createServiceQueries = ({
     const projectionMessages = displayMessagesOf(room, full ? FULL_MESSAGES : PROJECTION_MESSAGES)
     const messages = full ? projectionMessages : projectionMessages.slice(-SUMMARY_MESSAGES)
     const assignments = readAssignments(room.id, { limit: full ? FULL_ASSIGNMENTS : SUMMARY_ASSIGNMENTS })
+    const events = readEvents?.(room.id, 5000) ?? []
     return {
-      ...presentRoom(room, projectionMessages, assignments),
+      ...presentRoom(room, projectionMessages, assignments, events),
       brief: briefOf(room),
       messages,
       rounds: readWorkRounds(room.id).map(roundSummaryOf),
@@ -147,9 +149,10 @@ export const createServiceQueries = ({
       ))
     const view = composeRoundView(room, round)
     const assignments = readAssignments(room.id, { workRoundId: round.id, limit: 500 })
+    const events = readEvents?.(room.id, 5000) ?? []
     return ok({
       round,
-      room: presentRoom(view, messages, assignments),
+      room: presentRoom(view, messages, assignments, events),
       messages,
     })
   }

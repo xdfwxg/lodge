@@ -14,6 +14,7 @@ import { boundaryOf, sandboxFactsOf } from '../../../../../shared/round-boundary
 import { isAbsolutePath } from '../../../../../shared/crew-proposal.js'
 import { decidePlan, preparePlan } from '../plan/plan-decision.js'
 import { nextContractRevision } from '../../../contract-revision.js'
+import { withStepIdentity } from '../../../rounds/step-identity.js'
 import { queueStudioEffect } from '../effects/queue.js'
 import { applyRoundChange } from '../../../rounds/command.js'
 
@@ -349,7 +350,12 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     align: true,
   })
   // 对齐这一步由方案本身收口；第一步工作阶段直接开跑。
-  const stages = built.stages.map((stage, index) => (
+  const stages = withStepIdentity({
+    goalId: current.workRound?.goalId ?? current.activeRoundId ?? 'round',
+    stages: built.stages,
+    previousStages: current.stages,
+    contractRevision: planForStages.contract?.revision ?? null,
+  }).map((stage, index) => (
     index === 0 ? { ...stage, state: STAGE_STATE.passed, passedAt: Date.now() } : stage
   ))
   const workIndex = stages.findIndex((stage, index) => index > 0 && stage.spine !== true)

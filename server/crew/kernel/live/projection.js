@@ -133,10 +133,19 @@ export const createMessageProjector = ({ store }) => {
       // 边界拒绝是事实：留下发生了什么和回合身份，交付回执按回合归属，不靠文字猜。
       if (message.meta?.kind === 'denial') {
         // 基座报事实，房间说人话：措辞只在 shared/denial-copy.js 一处。
+        const text = denialTextOf({ operation: message.meta.operation, target: message.meta.target })
+        store.appendEvent?.(roomId, 'boundary.denied', {
+          messageId: message.id,
+          operation: typeof message.meta.operation === 'string' ? message.meta.operation : '',
+          target: typeof message.meta.target === 'string' ? message.meta.target : '',
+          turnId: typeof message.turnId === 'string' ? message.turnId : null,
+          memberId: memberId ?? null,
+          text,
+        })
         return {
           ...common,
           kind: 'system',
-          text: denialTextOf({ operation: message.meta.operation, target: message.meta.target }),
+          text,
           ...(typeof message.turnId === 'string' && message.turnId !== '' ? { turnId: message.turnId } : {}),
           meta: {
             kind: 'denial',

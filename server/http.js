@@ -76,7 +76,8 @@ const withPresentedRoom = (store, result) => {
   }
   const messages = store.readRecentMessages?.(room.id) ?? store.readMessages?.(room.id) ?? []
   const assignments = store.readAssignments?.(room.id, { limit: 500 }) ?? []
-  return { ...result, body: { ...result.body, room: presentRoom(room, messages, assignments) } }
+  const events = store.readEvents?.(room.id, 5000) ?? []
+  return { ...result, body: { ...result.body, room: presentRoom(room, messages, assignments, events) } }
 }
 
 export const readJson = (req, limit = 64 * 1024) => new Promise((resolveBody, reject) => {

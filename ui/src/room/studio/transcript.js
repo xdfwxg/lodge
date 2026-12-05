@@ -30,6 +30,56 @@ const isProcessMessage = message => (
   (message?.kind === 'system' && message.meta?.kind === 'stage')
 )
 
+// items 是主链；消息只补卡片细节和过程组。没有 item 的聊天不进时间线。
+const itemsTimelineOf = ({ items, messages }) => {
+  if (!Array.isArray(items)) return messages
+  const byId = new Map(messages.map(message => [message.id, message]))
+  const selected = []
+  const seen = new Set()
+  const add = message => {
+    if (message === null || message === undefined || seen.has(message.id)) return
+    seen.add(message.id)
+    selected.push(message)
+  }
+  for (const item of items) {
+    if (item === null || item === undefined) continue
+    if (item.kind === 'plan' || item.kind === 'decision' || item.kind === 'result') continue
+    if (item.kind === 'handoff') {
+      const from = typeof item.from === 'string' ? item.from : null
+      const to = Array.isArray(item.to)
+        ? item.to.filter(value => typeof value === 'string' && value !== '')
+        : (typeof item.to === 'string' && item.to !== '' ? [item.to] : [])
+      if (from === null || to.length === 0) continue
+      add({
+        id: item.id,
+        kind: 'system',
+        authorId: from,
+        text: item.summary ?? '',
+        ts: item.at ?? 0,
+        seq: item.seq ?? 0,
+        meta: { kind: 'handoff', from, to, authorKind: 'system' },
+      })
+      continue
+    }
+    const ref = item.detailRef?.id ?? item.source?.id
+    const message = typeof ref === 'string' ? byId.get(ref) : undefined
+    if (message !== undefined) add(message)
+  }
+  for (const message of messages) {
+    if (seen.has(message.id)) continue
+    if (message.kind === 'activity' || message.kind === 'rework' || message.kind === 'question') {
+      add(message)
+      continue
+    }
+    // 阶段回执和需要人看的系统提示仍进主链；交接由 items 自己生成，避免重复。
+    if (message.kind === 'system' && message.meta?.kind !== 'handoff' && isChainMessage(message)) add(message)
+  }
+  const orderOf = message => (
+    Number.isFinite(message.ts) ? message.ts : (Number.isFinite(message.seq) ? message.seq : 0)
+  )
+  return selected.sort((a, b) => orderOf(a) - orderOf(b))
+}
+
 // 同一条状态提示重复出现时，只留最后一次；前面的已经被后一次取代。
 export const dedupeSystemNotices = messages => {
   const latest = new Map()
@@ -83,12 +133,14 @@ export function StudioTranscript({
   delivery = null,
 }) {
   const byId = useMemo(() => Object.fromEntries(members.map(member => [member.id, member])), [members])
-  const messages = useMemo(
+  const rawMessages = useMemo(
     () => dedupeSystemNotices(
       dedupeChatStreams(room.messages).slice().sort((a, b) => messageOrderOf(a) - messageOrderOf(b)),
     ),
     [room.messages],
   )
+  const roomItems = Array.isArray(room.items) ? room.items : null
+  const messages = useMemo(() => itemsTimelineOf({ items: roomItems, messages: rawMessages }), [roomItems, rawMessages])
   const timeline = useMemo(() => buildTimeline(messages), [messages])
   const hidden = useMemo(() => new Set(hideKinds), [hideKinds])
   const finished = stagesCompletedOf(room)

@@ -163,7 +163,7 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   // 默认 5000 条是页面用量的上限，不是每次事件都该付的成本。
   const PRESENT_MESSAGES = 400
   const present = room => ({
-    ...presentRoom(room, store.readRecentMessages(room.id, PRESENT_MESSAGES), store.readAssignments(room.id, { limit: 500 })),
+    ...presentRoom(room, store.readRecentMessages(room.id, PRESENT_MESSAGES), store.readAssignments(room.id, { limit: 500 }), store.readEvents(room.id, 5000)),
     rounds: store.readWorkRounds(room.id).map(roundSummaryOf),
   })
 

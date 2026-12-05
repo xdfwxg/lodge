@@ -138,7 +138,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
           semanticKey,
           stage: index,
           ownerMemberId: target.memberId,
-          contractRevision: current.plan?.contract?.revision ?? null,
+          contractRevision: current.stages?.[index]?.contractRevision ?? current.plan?.contract?.revision ?? null,
           planRevision: current.planRevision ?? 1,
           scope: {
             packageIndex: targets.indexOf(target),

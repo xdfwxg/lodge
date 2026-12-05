@@ -25,6 +25,24 @@ export const captureWorkerResult = async (deps) => {
 
     const stage = stageIndex
 
+    // 证据卡的事实进房间事件；items 从这里读摘要、证明和改动文件。
+    const recordEvidenceFact = (stored, assignmentId = null) => {
+      if (stored === null || stored === undefined || typeof stored.id !== 'string') return
+      const targetStage = room?.stages?.[stageIndex] ?? null
+      store.appendEvent?.(roomId, 'evidence.recorded', {
+        id: stored.id,
+        stage: stageIndex,
+        memberId,
+        turnId,
+        assignmentId,
+        summary: typeof stored.text === 'string' ? stored.text : '',
+        proof: stored.meta?.proof ?? null,
+        changedFiles: Array.isArray(stored.meta?.changedFiles) ? stored.meta.changedFiles : [],
+        contractRevision: targetStage?.contractRevision ?? room?.plan?.contract?.revision ?? null,
+        kind: stored.meta?.kind ?? 'result',
+      })
+    }
+
     // 同一个回合可能从群聊和成员线程各重放一次：和这位成员在这一步的最后一条证据比，
     // 不看时间窗——事实是“同一段话已经记过”，不是“两分钟内”。
     // 交回只认结构性提交：submit_work 的摘要就是这一步的结果，回复里的文字不是。
@@ -151,6 +169,7 @@ export const captureWorkerResult = async (deps) => {
             ...(outOfBounds === null ? {} : { outOfBounds }),
           },
         })
+        recordEvidenceFact(stored, assignment?.id ?? null)
         if (assignment !== null) {
           markSubmitted(store, assignment.id, { evidenceIds: [stored.id] })
         }
@@ -193,6 +212,7 @@ export const captureWorkerResult = async (deps) => {
     }
 
     const storedEvidence = store.appendMessage(roomId, evidence)
+    recordEvidenceFact(storedEvidence, assignment?.id ?? null)
     if (assignment !== null) {
       markSubmitted(store, assignment.id, { evidenceIds: [storedEvidence.id] })
       writeTurn('evidence', {

@@ -2,12 +2,15 @@ import { randomUUID } from 'node:crypto'
 import { ROUND_FIELDS } from '../../../shared/work-round.js'
 import { ROOM_STATE, ROUND_STATUS } from '../../../shared/states.js'
 import { DEFAULT_ROUND_BUDGET_MICRO_USD, DEFAULT_ROUND_TOKEN_BUDGET } from '../../../shared/usage.js'
+import { withStepIdentity } from './step-identity.js'
 
 export const newRoundId = () => `round-${randomUUID().slice(0, 8)}`
+export const newGoalId = () => `goal-${randomUUID().slice(0, 8)}`
 
 // 列表只带回答问题需要的字段；完整轮次只在当前视图或只读详情里给。
 export const roundSummaryOf = round => ({
   id: round.id,
+  goalId: round.goalId ?? null,
   roomId: round.roomId,
   projectId: round.projectId ?? null,
   ordinal: round.ordinal,
@@ -55,8 +58,10 @@ export const buildRoundFromRoom = ({
   ordinal = 1,
   status = ROUND_STATUS.active,
   inputs = null,
+  goalId = newGoalId(),
 }) => ({
   id,
+  goalId,
   roomId: room.id,
   projectId,
   ordinal,
@@ -103,49 +108,59 @@ export const buildRound = ({
   budgetTokens = null,
   origin = null,
   inputs = null,
-}) => ({
-  id: newRoundId(),
-  roomId: room.id,
-  projectId,
-  ordinal,
-  status,
-  name: name || goal,
-  goal,
-  ...(inputs === null ? {} : { inputs }),
-  plan,
-  boundary,
-  stages,
-  gate,
-  ...(autoDeliver ? { autoDeliver: true } : {}),
-  orchestration,
-  constraints,
-  decisions,
-  usage: undefined,
-  budgetMicroUsd: Number.isFinite(budgetMicroUsd) && budgetMicroUsd > 0 ? budgetMicroUsd : DEFAULT_ROUND_BUDGET_MICRO_USD,
-  budgetTokens: Number.isFinite(budgetTokens) && budgetTokens > 0 ? budgetTokens : DEFAULT_ROUND_TOKEN_BUDGET,
-  openQuestion: null,
-  planBlock: null,
-  // 上一次停在等人的原因：同一句再来时不装第一次，卡片会提示可能需要改目标。
-  lastPlanBlock: null,
-  lastPlannerDecision: null,
-  pendingDecision: null,
-  blocked: null,
-  mergeConflict: null,
-  mergeResolved: null,
-  previews: [],
-  reviewRetriedAt: null,
-  stageDiagnostics: {},
-  stageBases: {},
-  stageBaseManifests: {},
-  startHead: room.workspaceHead ?? room.startHead ?? null,
-  workspaceHead: null,
-  completedAt: null,
-  completedCommit: null,
-  completion: null,
-  origin: origin ?? { sourceRoomId: room.sourceRoomId ?? null, sourceName: room.sourceName ?? null },
-  previousRoundId: room.lastRoundId ?? null,
-  startedAt: Date.now(),
-})
+  goalId = null,
+}) => {
+  const resolvedGoalId = goalId ?? newGoalId()
+  const resolvedStages = withStepIdentity({
+    goalId: resolvedGoalId,
+    stages,
+    contractRevision: plan?.contract?.revision ?? 1,
+  })
+  return {
+    id: newRoundId(),
+    goalId: resolvedGoalId,
+    roomId: room.id,
+    projectId,
+    ordinal,
+    status,
+    name: name || goal,
+    goal,
+    ...(inputs === null ? {} : { inputs }),
+    plan,
+    boundary,
+    stages: resolvedStages,
+    gate,
+    ...(autoDeliver ? { autoDeliver: true } : {}),
+    orchestration,
+    constraints,
+    decisions,
+    usage: undefined,
+    budgetMicroUsd: Number.isFinite(budgetMicroUsd) && budgetMicroUsd > 0 ? budgetMicroUsd : DEFAULT_ROUND_BUDGET_MICRO_USD,
+    budgetTokens: Number.isFinite(budgetTokens) && budgetTokens > 0 ? budgetTokens : DEFAULT_ROUND_TOKEN_BUDGET,
+    openQuestion: null,
+    planBlock: null,
+    // 上一次停在等人的原因：同一句再来时不装第一次，卡片会提示可能需要改目标。
+    lastPlanBlock: null,
+    lastPlannerDecision: null,
+    pendingDecision: null,
+    blocked: null,
+    mergeConflict: null,
+    mergeResolved: null,
+    previews: [],
+    reviewRetriedAt: null,
+    stageDiagnostics: {},
+    stageBases: {},
+    stageBaseManifests: {},
+    startHead: room.workspaceHead ?? room.startHead ?? null,
+    workspaceHead: null,
+    completedAt: null,
+    completedCommit: null,
+    completion: null,
+    origin: origin ?? { sourceRoomId: room.sourceRoomId ?? null, sourceName: room.sourceName ?? null },
+    previousRoundId: room.lastRoundId ?? null,
+    startedAt: Date.now(),
+  }
+}
 
 export const studioFromRoom = (room, round) => {
   const studio = {

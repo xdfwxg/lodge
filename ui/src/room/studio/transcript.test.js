@@ -304,6 +304,42 @@ test('a system handoff is the sender speaking to the next member', async () => {
   assert.equal(hasClass(tree, 'crew-system'), false)
 })
 
+test('the item chain drives the timeline and drops a message without an item', async () => {
+  const { StudioTranscript } = await load()
+  const room = {
+    ...finishedRoom(),
+    state: 'active',
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active', stepId: 'goal-1:step-0' }],
+    members: [
+      { id: 'lead', name: '规划师', role: 'lead', roleKind: 'planner' },
+      { id: 'worker', name: '执行官', role: 'worker', roleKind: 'executor' },
+      { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier' },
+    ],
+    items: [
+      { id: 'h1', kind: 'handoff', actor: 'lead', from: 'lead', to: ['worker'], summary: '@执行官 第 1 步「实现」交给你。', at: 2, seq: 2, status: 'done', stepId: 'goal-1:step-0' },
+      { id: 'e1', kind: 'work', actor: 'worker', detailRef: { kind: 'message', id: 'e1' }, at: 3, seq: 3, status: 'done' },
+      { id: 'v1', kind: 'review', actor: 'verifier', detailRef: { kind: 'message', id: 'v1' }, at: 5, seq: 5, status: 'done' },
+    ],
+    messages: [
+      { id: 'h1', kind: 'system', authorId: 'lead', text: '@执行官 第 1 步「实现」交给你。', ts: 2, seq: 2, meta: { kind: 'handoff', from: 'lead', to: ['worker'], authorKind: 'system' } },
+      { id: 'a1', kind: 'activity', authorId: 'worker', text: 'bash', ts: 3, seq: 3, ok: true, tool: { name: 'bash' } },
+      { id: 'e1', kind: 'evidence', authorId: 'worker', text: '交回 hello.txt', ts: 3, seq: 3, meta: { stage: 0, kind: 'result' } },
+      { id: 'v1', kind: 'verdict', authorId: 'verifier', text: 'PASS', ts: 5, seq: 5, meta: { stage: 0, pass: true } },
+      { id: 'x1', kind: 'chat', authorId: 'executor', text: 'file-write-create /tmp/x', ts: 6, seq: 6 },
+    ],
+  }
+  const roster = [
+    ...members,
+    { id: 'worker', name: '执行官', role: 'worker', roleKind: 'executor' },
+    { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier' },
+  ]
+  const tree = render(StudioTranscript({ room, members: roster, delivery: null }))
+  assert.ok(countClass(tree, 'crew-msg-wrap') > 0)
+  assert.match(text(tree), /规划师/)
+  assert.doesNotMatch(text(tree), /file-write-create/)
+  assert.match(text(tree), /这一步做过的操作|执行官 · bash/)
+})
+
 test('a late activity stays after the handoff that called it', async () => {
   const { StudioTranscript } = await load()
   const room = {

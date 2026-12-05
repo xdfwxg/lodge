@@ -7,6 +7,32 @@ import { stripAttachmentTags } from '../../shared/attachments.js'
 import { prDraftOf } from '../../shared/pr-draft.js'
 import { workStateOf } from './work-state.js'
 import { currentWaitOf } from './waits.js'
+import { roomItemsOf } from './items.js'
+import { ROUND_STATUS } from '../../shared/states.js'
+
+// 轮次状态是执行事实，goal 状态是它的读模型；界面只读这一份。
+const GOAL_STATUS_BY_ROUND = {
+  [ROUND_STATUS.planning]: 'open',
+  [ROUND_STATUS.active]: 'open',
+  [ROUND_STATUS.completed]: 'done',
+  [ROUND_STATUS.rejected]: 'blocked',
+  [ROUND_STATUS.failed]: 'blocked',
+  [ROUND_STATUS.stopped]: 'blocked',
+  [ROUND_STATUS.superseded]: 'cancelled',
+}
+
+const goalStateOf = room => {
+  const round = room?.workRound ?? null
+  if (round === null) return null
+  return {
+    id: round.goalId ?? round.id,
+    roomId: room.id,
+    title: stripAttachmentTags(round.goal ?? room.goal ?? ''),
+    status: GOAL_STATUS_BY_ROUND[round.status] ?? 'open',
+    startedAt: round.startedAt ?? null,
+    completedAt: round.completedAt ?? null,
+  }
+}
 
 // 房间事件与状态查询共用同一份投影，UI 不再自己重算业务状态和独立性文案。
 const publicBody = body => {
@@ -16,7 +42,7 @@ const publicBody = body => {
 }
 
 // 外层只看到房间、成员和交付；基座房间、身体地址和隐藏消息留在适配层。
-export const presentRoom = (room, messages = [], assignments = []) => {
+export const presentRoom = (room, messages = [], assignments = [], events = []) => {
   const {
     chatRoom,
     chatHost,
@@ -50,6 +76,7 @@ export const presentRoom = (room, messages = [], assignments = []) => {
   const baseDelivery = presentation?.deliveryOf?.(view, messages) ?? null
   const prDraft = baseDelivery === null ? null : prDraftOf(view, messages, baseDelivery)
   const delivery = baseDelivery === null ? null : { ...baseDelivery, prDraft }
+  const goalState = goalStateOf(view)
   return {
     ...view,
     // 令牌是凭证，只留在库里；界面和事件流只看到“开没开”，路径由 webhook 动作当场给。
@@ -60,6 +87,8 @@ export const presentRoom = (room, messages = [], assignments = []) => {
     workState,
     wait,
     modeCapabilities: capabilitiesFor(room.roomType),
+    goalState,
+    items: roomItemsOf({ room: { ...view, goalState }, messages, events, delivery }),
     independenceLabel: independenceLabel(room),
     delivery,
     prDraft,

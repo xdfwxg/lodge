@@ -25,10 +25,22 @@ export const appendHandoffProjection = ({
   }
   const text = typeof message === 'function' ? message(to) : String(message ?? '')
   if (text.trim() === '') return null
-  return store.appendMessage(roomId, {
+  const stored = store.appendMessage(roomId, {
     kind: 'system',
     authorId: from,
     text,
     meta: { ...meta, kind: 'handoff', from, to, authorKind: 'system', ...(dedupeKey === '' ? {} : { dedupeKey }) },
   })
+  if (stored !== null && stored !== undefined) {
+    // 交接卡的事实进房间事件：items 从这里读，不再把消息当第二真相。
+    store.appendEvent?.(roomId, 'handoff.message', {
+      messageId: stored.id,
+      from,
+      to,
+      stage: Number.isInteger(meta.stage) ? meta.stage : null,
+      reason: typeof meta.reason === 'string' ? meta.reason : '',
+      text,
+    })
+  }
+  return stored
 }
