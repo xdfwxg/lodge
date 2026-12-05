@@ -518,6 +518,6 @@ export const gateResultOf = judgment => {
   }
 }
 
-export const VERDICT_JSON_HINT = '第二行起附一段 ```json 代码块：{"reason":"一句话结论","coverage":[{"item":"目标或交付物里的要求原文","evidence":"你实际读了哪个文件、跑了什么、看到什么"}],"judgments":[{"clauseId":"契约 id","decision":"pass 或 fail","evidence":"依据"}],"coverageGaps":[{"clauseId":"契约 id","why":"现有检查为什么盯不住这条要求"}],"falsify":[{"clause":"契约 id","command":"能在复核副本里跑的反例检查","note":"想打穿什么"}],"findings":[{"title":"缺口","severity":"blocker","evidence":"具体证据","check":"你实际跑的哪条检查或目标哪一行会因它失败"}],"outsideDiff":"diff 之外最值得担心的一条风险；没有就写「无」"}；最多 3 条 findings/falsify，没有就写空数组。通过时必须带覆盖表和至少一次反例尝试；只能人判断的要求逐条写进 judgments 且全部 pass；有 coverageGaps 不能判通过；不通过要落在 judgments 的 fail、coverageGaps，或至少一条带 check 的 blocker/major 上。'
+export const VERDICT_JSON_HINT = '结论之后附一段 ```json 代码块：{"reason":"一句话结论","coverage":[{"item":"目标或交付物里的要求原文","evidence":"你实际读了哪个文件、跑了什么、看到什么"}],"judgments":[{"clauseId":"契约 id","decision":"pass 或 fail","evidence":"依据"}],"coverageGaps":[{"clauseId":"契约 id","why":"现有检查为什么盯不住这条要求"}],"falsify":[{"clause":"契约 id","command":"能在复核副本里跑的反例检查","note":"想打穿什么"}],"findings":[{"title":"缺口","severity":"blocker","evidence":"具体证据","check":"你实际跑的哪条检查或目标哪一行会因它失败"}],"outsideDiff":"diff 之外最值得担心的一条风险；没有就写「无」"}；最多 3 条 findings/falsify，没有就写空数组。通过时必须带覆盖表和至少一次反例尝试；只能人判断的要求逐条写进 judgments 且全部 pass；有 coverageGaps 不能判通过；不通过要落在 judgments 的 fail、coverageGaps，或至少一条带 check 的 blocker/major 上。'
 
 export const DECISION_JSON_HINT = '第二行起附一段 ```json 代码块：{"reason":"怎么改 / 要人拍板什么","actionRequired":"要人做什么"}；“交给人”时 actionRequired 必填，缺失时用 reason 兜底。'

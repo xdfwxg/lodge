@@ -21,7 +21,7 @@ const studioRoom = {
   name: '发布',
   goal: '把发布检查做出来',
   plan: { done: ['有发布检查清单'] },
-  stages: [{ title: '写清单', state: STAGE_STATUS.active }],
+  stages: [{ title: '写清单', kind: 'deliverable', state: STAGE_STATUS.active }],
   worktrees: { 'executor-1': '/tmp/worktree' },
 }
 

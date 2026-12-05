@@ -3,6 +3,7 @@ import test from 'node:test'
 import { chatTurnLimitFor, turnLimitOf as chatTurnLimitOf } from '../../room-types/chat.js'
 import { createChatScheduler, pickChatSpeaker } from './scheduler.js'
 import { createChatTransport } from './transport.js'
+import { CHAT_HOST_SOUL } from '../../../../shared/chat-voice.js'
 
 
 test('a chat round defaults to people plus two and keeps a lower stored cap', () => {
@@ -401,8 +402,8 @@ test('the default chat summary asks for a short conclusion, not three sections',
   const summary = ctx.history.find(message => message.role === 'user' && /请总结/.test(message.text))
   assert.ok(summary)
   assert.doesNotMatch(summary.text, /## 主题/)
-  assert.match(summary.text, /先一句话给结论/)
-  assert.match(summary.text, /不超过 100 字/)
+  assert.match(CHAT_HOST_SOUL, /先一句话给结论/)
+  assert.match(CHAT_HOST_SOUL, /不超过 100 字/)
   assert.doesNotMatch(summary.text, /固定写三段/)
 })
 

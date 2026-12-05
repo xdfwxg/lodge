@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { LODGE_HOST_SOUL } from '../../../../shared/lodge-host.js'
 import { exchangesSinceRoom, hostIntentPrompt, parseHostIntent } from './host-intent.js'
 import { setCurrentHumanName } from '../../human-name.js'
 
@@ -67,9 +68,8 @@ test('a truncated JSON envelope is recovered instead of shown raw', () => {
   assert.match(intent.reply, /…$/)
 })
 
-test('the host prompt caps reply length', () => {
-  const prompt = hostIntentPrompt({ room: { lodge: true, members: [] }, text: '继续', turnLimit: 6 })
-  assert.match(prompt, /reply 不超过 200 字/)
+test('the host soul caps reply length', () => {
+  assert.match(LODGE_HOST_SOUL, /reply 不超过 200 字/)
 })
 
 test('Lodge decides to open a room in the same turn', () => {
@@ -98,19 +98,19 @@ test('the Lodge prompt carries linked room status and conclusions', () => {
   })
   assert.match(prompt, /从这里开出去的房/)
   assert.match(prompt, /评价故事：已有结论；最后结论：开头好，结尾太急。/)
-  assert.match(prompt, /直接接着结论说/)
+  assert.match(LODGE_HOST_SOUL, /直接接着结论说/)
 })
 
-test('the Lodge prompt asks for a room decision instead of a round', () => {
+test('the Lodge soul carries routing; the turn prompt only asks for the room decision', () => {
   const prompt = hostIntentPrompt({ room: { lodge: true, members: [] }, text: '喊上大伙看看', turnLimit: 6 })
   assert.match(prompt, /"action":"open"/)
   assert.match(prompt, /"goal":"要完成的事"/)
-  assert.match(prompt, /不要把“找人一起评/)
   assert.doesNotMatch(prompt, /"action":"round"/)
-  assert.match(prompt, /open studio/)
-  assert.match(prompt, /open chat/)
   // 身份和判断规则在主持人的 soul 里，判断提示不重复。
-  assert.doesNotMatch(prompt, /听清楚|自动追问|分流|收束/)
+  assert.match(LODGE_HOST_SOUL, /能开工就开/)
+  assert.match(LODGE_HOST_SOUL, /分流/)
+  assert.match(LODGE_HOST_SOUL, /不要把“找人一起评/)
+  assert.doesNotMatch(prompt, /能开工就开|分流|收束|自动追问/)
 })
 
 test('the per-turn prompt carries this turn, not the host identity', () => {
@@ -155,7 +155,7 @@ test('the Lodge prompt lists other rooms as platform facts', () => {
   assert.match(prompt, /全部房间（平台事实/)
   assert.match(prompt, /- room-1｜改结尾｜工作室｜还在做｜等你决定｜最后结论：改到一半/)
   assert.match(prompt, /"action":"focus"/)
-  assert.match(prompt, /roomId 只能从清单里选/)
+  assert.match(LODGE_HOST_SOUL, /roomId 只能从清单里选/)
 })
 
 test('focus is accepted only for a room that was listed', () => {

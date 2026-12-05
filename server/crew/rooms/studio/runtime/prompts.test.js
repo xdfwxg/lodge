@@ -24,6 +24,7 @@ const room = {
   },
   stages: [{
     title: '实现',
+    kind: 'deliverable',
     deliverable: '导出按钮能用',
     clauseIds: ['export'],
     packages: [{ title: '导出', files: ['src/export.js'], clauseIds: ['export'] }],
@@ -43,7 +44,8 @@ test('a worker is told which clauses its package owns and where the proof submis
     workspace: {},
   })
   assert.match(prompt, /你这个包负责的契约要求：\[export\]/)
-  assert.match(prompt, /lodge_gate_submit_work 的 proof 字段|submit_work，在 proof 字段里写证明/)
+  assert.match(prompt, /lodge_gate_submit_work/)
+  assert.match(prompt, /proof 只放进 submit_work/)
   assert.match(prompt, /\.crew\/gate-context\.json/)
   assert.match(prompt, /哪条假设不成立就停下来说明/)
   assert.doesNotMatch(prompt, /"entry"/)
@@ -172,7 +174,7 @@ test('a stage without package clauses still points at the gate context', () => {
     room,
     messages: [],
     memberId: 'executor',
-    stage: { title: '实现', deliverable: '写完' },
+    stage: { title: '实现', kind: 'deliverable', deliverable: '写完' },
     workPackage: { title: '实现', files: ['src/a.js'] },
     index: 0,
     workspace: {},
@@ -186,9 +188,9 @@ test('the worker sees the whole round and where this step sits', () => {
   const twoStage = {
     ...room,
     stages: [
-      { title: '对齐', spine: true, state: 'passed' },
+      { title: '对齐', kind: 'decision', spine: true, state: 'passed' },
       { ...room.stages[0], state: 'active', dependsOn: [0] },
-      { title: '收尾', spine: true, state: 'pending' },
+      { title: '收尾', kind: 'decision', spine: true, state: 'pending' },
     ],
   }
   const prompt = studioWorkerPrompt({
@@ -198,7 +200,7 @@ test('the worker sees the whole round and where this step sits', () => {
     stage: twoStage.stages[1],
     index: 1,
   })
-  assert.match(prompt, /整轮步骤：1\.对齐（已过）；2\.实现；3\.收尾/)
-  assert.match(prompt, /依赖第 1 步/)
-  assert.match(prompt, /后面还有 0 步/)
+  assert.match(prompt, /整轮阶段：对齐（已过）；第 1 步「实现」；收尾/)
+  assert.match(prompt, /依赖：阶段 1/)
+  assert.match(prompt, /后面还有 0 个交付步骤/)
 })

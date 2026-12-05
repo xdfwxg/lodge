@@ -830,7 +830,7 @@ test('a single worker stage sends the prompt and posts the handoff projection', 
   assert.equal(prompts.length, 1)
   assert.equal(prompts[0].memberId, room.workers[0])
   assert.match(prompts[0].prompt, /这一步要交付：ship it/)
-  assert.match(prompts[0].prompt, /阶段 1/)
+  assert.match(prompts[0].prompt, /当前步骤：第 1 步「impl」/)
   assert.match(prompts[0].prompt, /\[run\]/)
   const handoff = store.messages.find(message => message.meta?.kind === 'handoff')
   assert.match(handoff.text, /@执行官 第 1 步「impl」交给你/)

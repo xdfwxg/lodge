@@ -61,8 +61,8 @@ test('planner → executor carries contract revision, plan position, baseline an
     index: 1,
   })
   assert.match(prompt, /合同：第 3 版/)
-  assert.match(prompt, /整轮步骤：1\.目标对齐（已过）；2\.实现；3\.收尾/)
-  assert.match(prompt, /依赖第 1 步/)
+  assert.match(prompt, /整轮阶段：目标对齐（已过）；第 1 步「实现」；收尾/)
+  assert.match(prompt, /依赖：阶段 1/)
   assert.match(prompt, /起点：abc123，开工前已有 1 个改动/)
   assert.match(prompt, /src\/export\.js/)
   assert.match(prompt, /gate-context\.json/)
@@ -85,7 +85,7 @@ test('executor → verifier carries contract revision, position, evidence and pr
     messages: [{ id: 'r1', kind: 'rework', meta: { stage: 1, note: '下划线被当成连接符' } }],
   })
   assert.match(prompt, /合同版本：第 3 版/)
-  assert.match(prompt, /整轮步骤：1\.目标对齐（已过）；2\.实现；3\.收尾/)
+  assert.match(prompt, /整轮阶段：目标对齐（已过）；第 1 步「实现」；收尾/)
   assert.match(prompt, /交付起点：abc123/)
   assert.match(prompt, /src\/export\.js/)
   assert.match(prompt, /之前的退回（事实，不含执行对话）/)
@@ -105,7 +105,7 @@ test('verifier → executor carries the full executor view plus the NCR', () => 
     note: '不合格报告（第 1 次）：\n- [c1] 导出失败',
   })
   assert.match(prompt, /合同：第 3 版/)
-  assert.match(prompt, /整轮步骤：/)
+  assert.match(prompt, /整轮阶段：/)
   assert.match(prompt, /不合格报告（第 1 次）/)
   assert.match(prompt, /导出失败/)
 })

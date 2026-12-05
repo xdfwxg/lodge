@@ -20,11 +20,6 @@ export const speakerPrompt = ({ room, memberId, round, turn, turnLimit, note, br
     previous === null
       ? '这是本轮第一句：直接说自己的判断，不用回答谁。'
       : `上一位：${sanitizeUntrusted(previous.name, 40)}说“${sanitizeUntrusted(truncate(previous.text, 160), 160)}”`,
-    '像群聊一样，一条消息只说一个想法；多数 15–35 字，可以只说“同意”或问一句。要展开时最多 2 个短点，总长不超过 80 字。',
-    '可以接话、反驳，但保留自己的判断，不要为了合群改口；改变立场时说明是哪条依据说服了你。',
-    '可只读查文件或联网查资料，引用路径或链接；不写文件、不跑命令，外部动作先问人。',
-    '先说结论再展开；多点用短列表或加粗小标题；**加粗**一条消息最多一处，只给数字、时间或风险；不贴表格。',
-    '不要写报告或工作日志；不要 @ 别人，也不要评论轮次和流程。',
     INTERNAL_PROMPT_MARKER,
   ].filter(Boolean).join('\n')
 }
@@ -50,16 +45,9 @@ export const hostPrompt = ({ room, round, note, turnLimit, structured = false })
     `今晚在座：${cast.map(member => `${member.id}（${member.name}）`).join('、') || '无'}；本轮上限 ${turnLimit} 次发言。`,
     note === '' || note === undefined || note === null ? '' : `${humanLabelOf()}这轮的要求：${note}`,
     '只写本轮结论，不要寒暄，不要逐条复述发言，不要调用工具。',
-    '不要写“第 N 轮”、轮次或发言次数；直接写结论。',
   ]
   if (!structured) {
-    return [...common,
-      '先一句话给结论：这轮聊出了什么；需要展开时用不超过 3 个短点（编号或加粗小标题），每点只讲一个意思。',
-      '**加粗**只给结论、数字、金额、时间和风险点；不要整段加粗。并列用列表，不放进表格；段落之间空一行。',
-      '不逐条复述，不写“共识/分歧/未定”三栏。',
-      '总长不超过 100 字，目标 60–80 字。',
-      INTERNAL_PROMPT_MARKER,
-    ].filter(Boolean).join('\n')
+    return [...common, INTERNAL_PROMPT_MARKER].filter(Boolean).join('\n')
   }
   return [...common,
     '用户明确要清单/分点/待办；严格按下面六段输出，标题固定：',

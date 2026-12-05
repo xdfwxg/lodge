@@ -240,7 +240,7 @@ test('the verifier sees the round position and earlier rejections without the ex
     meta: {},
     messages: [{ id: 'r1', kind: 'rework', meta: { stage: 1, note: '下划线被当成连接符' } }],
   })
-  assert.match(prompt, /整轮步骤：1\.对齐（已过）；2\.实现；3\.收尾/)
+  assert.match(prompt, /整轮阶段：对齐（已过）；第 1 步「实现」；收尾/)
   assert.match(prompt, /之前的退回（事实，不含执行对话）/)
   assert.match(prompt, /下划线被当成连接符/)
 })

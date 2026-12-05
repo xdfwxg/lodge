@@ -3,6 +3,7 @@ import { STAGE_STATE } from '../../../../../shared/states.js'
 import { stageGuidance } from '../../../prompt-modes.js'
 import { contractLimitsOf, taskPackageOf } from '../../../task-package.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
+import { stepHeadingAt, stepNumberAt } from '../../../../../shared/step-label.js'
 import { humanLabelOf } from '../../../human-name.js'
 
 // 平台已经量过的事，别让执行官再猜：同一阶段上一次复核在这份交付上跑出来的结果，
@@ -69,14 +70,23 @@ export const studioWorkerPrompt = ({
   const contract = pkg.contract
   const hasContract = contractLimitsOf(contract) !== null
   // 整轮位置是事实：执行官要知道“为什么是这一步、前后还有什么”，而不是只看眼前一包。
+  const stepNumber = stepNumberAt(room.stages, index) ?? index + 1
+  const stepHeading = stepHeadingAt(room.stages, index, { title: sanitizeUntrusted(pkg.stage?.title, 120), maxTitle: 120 }) || `第 ${stepNumber} 步`
   const stageMap = (room.stages ?? [])
-    .map((item, at) => `${at + 1}.${sanitizeUntrusted(item?.title ?? '', 40)}${item?.state === STAGE_STATE.passed ? '（已过）' : ''}`)
+    .map((item, at) => {
+      const label = stepHeadingAt(room.stages, at, { title: sanitizeUntrusted(item?.title, 40), maxTitle: 40 }) || `阶段 ${at + 1}`
+      return `${label}${item?.state === STAGE_STATE.passed ? '（已过）' : ''}`
+    })
     .join('；')
-  const remaining = (room.stages ?? []).filter((item, at) => at > index && item?.spine !== true).length
+  const remaining = (room.stages ?? []).filter((item, at) => at > index && item?.kind === 'deliverable').length
   const dependsOn = Array.isArray(pkg.stage?.dependsOn) ? pkg.stage.dependsOn : []
+  const dependencyLabels = dependsOn.map(at => {
+    const number = stepNumberAt(room.stages, at)
+    return number === null ? `阶段 ${at + 1}` : `第 ${number} 步`
+  })
   return [
-    `阶段 ${index + 1}「${sanitizeUntrusted(pkg.stage?.title ?? '', 120)}」。这一步要交付：${sanitizeUntrusted(pkg.stage?.deliverable ?? pkg.goal ?? '', 500)}`,
-    ...(stageMap === '' ? [] : [`整轮步骤：${stageMap}。这一步是第 ${index + 1} 步${dependsOn.length === 0 ? '' : `，依赖第 ${dependsOn.map(at => at + 1).join('、')} 步`}，后面还有 ${remaining} 步。`]),
+    `当前步骤：${stepHeading}。这一步要交付：${sanitizeUntrusted(pkg.stage?.deliverable ?? pkg.goal ?? '', 500)}`,
+    ...(stageMap === '' ? [] : [`整轮阶段：${stageMap}。${dependencyLabels.length === 0 ? '' : `依赖：${dependencyLabels.join('、')}；`}后面还有 ${remaining} 个交付步骤。`]),
     ...(Number.isInteger(contract?.revision)
       ? [`合同：第 ${contract.revision} 版${typeof contract.hash === 'string' && contract.hash !== '' ? `（${contract.hash.slice(0, 15)}…）` : ''}。`]
       : []),
@@ -90,7 +100,7 @@ export const studioWorkerPrompt = ({
         ...clauses.map(outcome => [
           `- [${sanitizeUntrusted(outcome.id, 40)}] ${sanitizeUntrusted(outcome.statement, 300)}（看到什么算做到：${sanitizeUntrusted(outcome.observable, 300)}）`,
           ...(outcome.acceptance?.kind === 'evidence'
-            ? ['  交回时给这条要求一条检查命令（checks）：在改动前会失败、在交付上通过；平台两边各跑一次，起点也绿的不算。']
+            ? ['  交回时在 proof 里给这条要求一条检查命令：在改动前会失败、在交付上通过；平台两边各跑一次，起点也绿的不算。']
             : []),
           ...(outcome.acceptance?.kind === 'judgment'
             ? [`  人怎么判：${sanitizeUntrusted(outcome.acceptance.why, 300)}`]
@@ -101,16 +111,16 @@ export const studioWorkerPrompt = ({
     ...(packageClauses.length === 0
       ? []
       : [`你这个包负责的契约要求：${packageClauses.map(id => `[${sanitizeUntrusted(id, 40)}]`).join('、')}。这些要求由验收员逐条核，你只需要把东西做出来、并给出能重跑的检查。`]),
-    // 验收例子、边界和 proof 形状只写进先读文件，prompt 不再抄第二份。
-    '开工前先读工作区里的 .crew/gate-context.json：验收例子、边界、proof 格式和 claim 都在这里，claim.dispatchId 就是这一拍的 claimId。调用 lodge_gate_claim_task 时带上 claimId，next 写你打算做的下一步，files 写打算改的文件（只能在派的包里）；交回时 lodge_gate_submit_work 也带上同一个 claimId。没有认领或 claimId 对不上，submit_work 会被拒。',
+    // 验收例子、边界、proof 形状和 claim 都只写在先读文件里，prompt 不再抄第二份。
+    '开工前读工作区里的 .crew/gate-context.json：验收例子、边界、proof 格式和 claim 都在这里。按其中的 claim 调用 lodge_gate_claim_task 认领，做完用 lodge_gate_submit_work 交回，字段按工具说明；没有认领或 claimId 对不上会被拒。',
     ...(hasContract ? ['边界、非目标和假设在 gate-context 的 contract 里；哪条假设不成立就停下来说明。'] : []),
-    '交回时调用 lodge_gate_submit_work，在 proof 字段里写证明：kind 用 "command"，entry 写一条能重跑的命令，steps 里每条写 run 并用 outcomes 标出契约要求 id；格式也写在 .crew/gate-context.json 里。平台会在干净副本里原样执行；跑绿算可重跑，跑红不算。proof 不是工作区文件，不要把它写进交付；辅助脚本要作为工作包文件随交付走，不要用 .lodge/、临时目录或工作区外的文件。',
+    'proof 只放进 submit_work，不是工作区文件；辅助脚本要作为工作包文件随交付走，不要用 .lodge/、临时目录或工作区外的文件。',
     preserve
       ? '这一步要保持原有行为：证明在改动前后都应该通过，不能为了让它变红而改坏旧行为。'
       : '这一步要改变行为：证明必须在改动前的版本上失败、在交付上通过；在旧版本上也绿的检查证明不了这次改动。',
     '写不出可执行证明就如实说明，不要伪造。',
     // 实现和测试一起犯错时测试会跟着绿：期望值只能来自目标原话，不能从自己的实现倒推。
-    '先把目标或契约的每句话翻成具体的「输入 → 期望输出」，再把它们写成测试；测试写目标，不写实现。目标说“去掉/删除 X”，就是结果里不出现 X，也不要拿别的字符顶替；验收会按这句话亲手跑。',
+    '命令验收的阶段，改动里必须有测试改动。先把目标或契约的每句话翻成具体的「输入 → 期望输出」，再把它们写成测试；测试写目标，不写实现。目标说“去掉/删除 X”，就是结果里不出现 X，也不要拿别的字符顶替；验收会按这句话亲手跑。',
     // note 不只是“上轮做错了”：平台重派时的补充（比如上一回合被写边界停下、改了哪些文件）
     // 也要原样交到这一回合，否则它只会照着同样的做法再撞一次。
     rework
@@ -135,8 +145,6 @@ export const studioWorkerPrompt = ({
       ? 'node_modules 已软链为只读依赖，不要修改它。'
       : '',
     workspace.candidate === true ? '系统会提交候选。' : '不要改房间记录。',
-    '回复时像对同事说话：先说做了什么、结果怎样；有多条结果或问题时用短列表，单条一两句说完，不复述目标。',
-    '做完直接汇报结果，不要写过程；交接和投递由系统安排，不写交接句、名字或 @。',
     INTERNAL_PROMPT_MARKER,
   ].filter(Boolean).join('\n')
 }

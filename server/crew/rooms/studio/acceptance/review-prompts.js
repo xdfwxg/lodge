@@ -2,12 +2,13 @@ import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { VERDICT_JSON_HINT } from '../../../../../shared/judgment.js'
 import { fenceUntrusted, sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
+import { stepHeadingAt, stepNumberAt } from '../../../../../shared/step-label.js'
 import { historyForTurnOf } from '../../../history-contract.js'
 import { coverageNeedsOf } from './coverage.js'
 import { hasLaterWorkStage } from './review-policy.js'
 import { tail } from '../text.js'
 
-export const VERDICT_FORMAT = `如果工具列表里有 submit_verdict，直接调用它提交判定；工具不可用时才按文本回复。第一行写 通过 或 不通过，紧接着一句结论（不超过 50 字，说清结果是否达标）。${VERDICT_JSON_HINT}题面没写到的边界，挑一两个最能打穿规则的输入复核（例如 Unicode 标点、空串、连续符号）；发现问题直接判不通过并给证据。判词里写清你实际验了什么（跑了哪条命令、看了哪些文件、用了哪些输入），包括你亲手复跑的那一条。coverage 的 evidence 要写清“哪个输入、看到什么输出”或“读了哪个文件的哪一行”；只写“跑了 npm test”“测试全绿”不算证据。`
+export const VERDICT_FORMAT = `如果工具列表里有 submit_verdict，直接调用它提交判定；工具不可用时才按文本回复。文本回复第一行只写 通过 或 不通过，单独一行；第二行一句结论（不超过 50 字，说清结果是否达标）。${VERDICT_JSON_HINT}题面没写到的边界，挑一两个最能打穿规则的输入复核（例如 Unicode 标点、空串、连续符号）；发现问题直接判不通过并给证据。判词里写清你实际验了什么（跑了哪条命令、看了哪些文件、用了哪些输入），包括你亲手复跑的那一条。coverage 的 evidence 要写清“哪个输入、看到什么输出”或“读了哪个文件的哪一行”；只写“跑了 npm test”“测试全绿”不算证据。`
 
 
 // 没交判定、或判定工具拒收了提交时的重试：把工具原话、参数形状和这一步要覆盖的要求一次写全，别让模型自己拼。
@@ -166,9 +167,14 @@ export const verifierPromptOf = ({
     : ''
   // 盲评藏执行对话，不藏事实：位置、剩余步骤和之前退回的理由都要给验收员。
   const stageMap = (room.stages ?? [])
-    .map((item, at) => `${at + 1}.${sanitizeUntrusted(item?.title ?? '', 40)}${item?.state === STAGE_STATE.passed ? '（已过）' : ''}`)
+    .map((item, at) => {
+      const label = stepHeadingAt(room.stages, at, { title: sanitizeUntrusted(item?.title, 40), maxTitle: 40 }) || `阶段 ${at + 1}`
+      return `${label}${item?.state === STAGE_STATE.passed ? '（已过）' : ''}`
+    })
     .join('；')
-  const remaining = (room.stages ?? []).filter((item, at) => at > stageIndex && item?.spine !== true).length
+  const remaining = (room.stages ?? []).filter((item, at) => at > stageIndex && item?.kind === 'deliverable').length
+  const stepNumber = stepNumberAt(room.stages, stageIndex) ?? stageIndex + 1
+  const stepHeading = stepHeadingAt(room.stages, stageIndex, { title: sanitizeUntrusted(stage.title, 120), maxTitle: 120 }) || `第 ${stepNumber} 步`
   const priorReworks = (Array.isArray(messages) ? messages : [])
     .filter(message => message?.kind === 'rework' && (message.meta?.stage ?? 0) === stageIndex)
     .slice(-3)
@@ -191,8 +197,8 @@ export const verifierPromptOf = ({
     `房间目标（整轮方向）：${room.goal}`,
     ...(decidedText === '' ? [] : [`用户已经拍板：${sanitizeUntrusted(decidedText, 300)}`]),
     ...(mergeNote === '' ? [] : [mergeNote]),
-    `当前阶段：第 ${stageIndex + 1} 步「${stage.title}」`,
-    ...(stageMap === '' ? [] : [`整轮步骤：${stageMap}。这一步是第 ${stageIndex + 1} 步，后面还有 ${remaining} 步。`]),
+    `当前步骤：${stepHeading}`,
+    ...(stageMap === '' ? [] : [`整轮阶段：${stageMap}。后面还有 ${remaining} 个交付步骤。`]),
     ...(Number.isInteger(contract?.revision) ? [`合同版本：第 ${contract.revision} 版`] : []),
     ...(typeof meta?.baseline?.head !== 'string' || meta.baseline.head === ''
       ? []
@@ -239,12 +245,11 @@ export const verifierPromptOf = ({
         '先核对契约自己：期望能不能从要求原话推出来；说不清是契约问题，写进 coverageGaps。',
       ]),
     '执行官交回的检查只验过绑定，没验过它盯没盯住那句要求；它另外写的测试是被审对象，全绿不能当通过理由——测试和实现犯同一个错时两边都绿。目标说“去掉 X”，就要看到既不出现 X、也没拿别的字符顶替。',
-    '通过之前必须亲手验过：至少读一个改动文件，或跑一条检查。检查覆盖不到的要求写进 coverageGaps：有缺口不能判通过。',
+    '通过之前必须亲手验过：至少读一个改动文件，或跑一条检查；只依据平台摘要判通过会被退回重问。检查覆盖不到的要求写进 coverageGaps：有缺口不能判通过。',
     stage.behavior === 'preserve'
       ? '这一步要保持原有行为：通过还要带至少一条 falsify，用检查去撞被保留的行为；平台会在复核副本和改动前的版本上各跑一次，两次结果都记进证据。交付上跑红是反例，两边都绿才是这一步要的结果；改动前就红时你自己判断是行为变了还是命令写错了，并在结论里说清。'
       : '通过还要带至少一条 falsify：一条能撞这次交付行为的检查命令（新文件、新输出、退出码）。平台会在复核副本和改动前的版本上各跑一次，两次结果都记进证据；在交付上跑红就是找到反例，应该判不通过。命令可以自己构造两边状态（比如先 git archive 旧版本再补上新检查），那样两边都绿是对的，在 note 里写清你看到了什么就行；恒过命令（true、echo）没有信息，换成能撞这次行为的检查。',
     '交付自带的证明由平台在复核副本里重跑一次，结果就在上面；你核对它和这份交付是否一致，不用把命令再抄一遍。',
-    '通过之前必须亲手验过：至少读一个改动文件，或跑一条检查；只依据平台摘要判通过会被退回重问。',
     '先核对结果是否成立：结果缺失或对不上这一步的交付物就判不通过；逐行看代码放在结果成立之后。',
     hasLaterWorkStage(room, stageIndex)
       ? '只判这一步：要求清单和交付物是这一步的；整轮目标里属于后面步骤的东西（还没轮到这一步交的）不作为退回理由。'
@@ -318,7 +323,7 @@ export const verifierPromptOf = ({
     ...(ids.length > 1 ? [`本阶段共有 ${ids.length} 个验收员；全部通过才能确认，任一不通过都会退回。`] : []),
     ...(reviewGuidance === '' ? [] : [reviewGuidance]),
     ...protectedLine,
-    '第一行只写 通过 或 不通过，单独一行。不通过时只写具体缺口；系统会把判定交给执行官重做，通过则交给规划师收尾。结论只写判定；系统按判定投递，不写交接句、名字或 @。',
+    '系统会把判定交给执行官重做，通过则交给规划师收尾。结论只写判定；系统按判定投递，不写交接句、名字或 @。',
     VERDICT_FORMAT,
     '判定不清就判不通过。',
     INTERNAL_PROMPT_MARKER,

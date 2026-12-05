@@ -3,6 +3,7 @@ import { humanNameOf } from '../../../human-name.js'
 import { judgmentOf, verdictPassed } from '../../../../../shared/judgment.js'
 import { progressOf } from '../../../../../shared/progress.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
+import { stepLabelAt } from '../../../../../shared/step-label.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 
 // 成员交接包：永久素材优先，transcript 只给引用，不重发整场对话。
@@ -32,11 +33,14 @@ const doneOf = room => (
   room.plan?.done ?? room.stages.map(stage => `${stage.title}（${stage.state === STAGE_STATE.passed ? '已过' : '未过'}）`)
 )
 
-const feedbackOf = messages => {
+const feedbackOf = (messages, room) => {
   const verdicts = messages.filter(message => message.kind === 'verdict').slice(-FEEDBACK_LIMIT)
   return verdicts.map(message => {
     const mark = verdictPassed(message) ? '通过' : '不通过'
-    const stage = message.meta?.stage === undefined ? '' : `阶段 ${message.meta.stage + 1} · `
+    const stageIndex = message.meta?.stage
+    const stage = Number.isInteger(stageIndex)
+      ? `${stepLabelAt(room?.stages, stageIndex) || `阶段 ${stageIndex + 1}`} · `
+      : ''
     const text = String(judgmentOf(message)?.reason || message.text || '')
       .replace(/^\s*(?:(?:PASS|REJECT)\b|不通过|通过)[：:\s-]*/i, '')
     return `${stage}${mark}：${sanitizeUntrusted(text.replace(/\s+/g, ' '), 240)}`
@@ -44,7 +48,7 @@ const feedbackOf = messages => {
 }
 
 // 成员自己的房间经历：只从房间里已经发生的事实回看，不另存一份私有现实。
-const experienceOf = (messages, memberId) => {
+const experienceOf = (messages, memberId, room) => {
   if (typeof memberId !== 'string' || memberId === '') return []
   const ordered = Array.isArray(messages) ? messages : []
   const mine = ordered.filter(message => message.authorId === memberId)
@@ -52,7 +56,7 @@ const experienceOf = (messages, memberId) => {
   const lastEvidence = [...mine].reverse().find(message => message.kind === 'evidence')
   if (lastEvidence !== undefined) {
     const stage = Number.isInteger(lastEvidence.meta?.stage) ? lastEvidence.meta.stage : null
-    const label = stage === null ? '上次你交付' : `第 ${stage + 1} 步你交付`
+    const label = stage === null ? '上次你交付' : `${stepLabelAt(room?.stages, stage) || `第 ${stage + 1} 步`}你交付`
     // 并行时同一阶段可能有多条证据；只认指向这条证据的判定。
     const verdicts = ordered.filter(message => (
       message.kind === 'verdict' &&
@@ -78,7 +82,9 @@ const experienceOf = (messages, memberId) => {
   }
   const ownVerdict = [...mine].reverse().find(message => message.kind === 'verdict')
   if (ownVerdict !== undefined) {
-    const stage = Number.isInteger(ownVerdict.meta?.stage) ? `第 ${ownVerdict.meta.stage + 1} 步` : '上次'
+    const stage = Number.isInteger(ownVerdict.meta?.stage)
+      ? (stepLabelAt(room?.stages, ownVerdict.meta.stage) || `第 ${ownVerdict.meta.stage + 1} 步`)
+      : '上次'
     lines.push(`${stage}你给的判定：${verdictPassed(ownVerdict) ? '通过' : '不通过'}。`)
   }
   return lines.slice(0, 2)
@@ -107,9 +113,9 @@ export const buildMemberHandoff = ({ room, messages = [], memberId = '' } = {}) 
   )
   const stages = stageDigest(room, messages)
   if (stages.length > 0) lines.push('阶段进展：', ...stages.map(item => `- ${item}`))
-  const experience = experienceOf(messages, memberId)
+  const experience = experienceOf(messages, memberId, room)
   if (experience.length > 0) lines.push('你在这个房间的经历：', ...experience.map(item => `- ${item}`))
-  const feedback = feedbackOf(messages)
+  const feedback = feedbackOf(messages, room)
   if (feedback.length > 0) lines.push('最近复核：', ...feedback.map(item => `- ${item}`))
   const evidence = evidenceDigest(messages, { budget: 800 })
   if (evidence.length > 0) lines.push('证据摘要：', ...evidence.map(item => `- ${item}`))

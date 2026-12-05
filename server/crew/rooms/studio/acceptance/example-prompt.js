@@ -1,18 +1,19 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
+import { stepHeadingAt } from '../../../../../shared/step-label.js'
 
 // 检查全绿、契约例子没对上：两份证明在打架，平台不判谁错。
 // 契约的主人是规划师：要么退回执行官（实现没做到），要么改掉例子（契约写错）。
 export const exampleMismatchPrompt = ({ stageIndex, stageTitle, examples = [], reason = '', room = null }) => [
-  `第 ${stageIndex + 1} 步「${sanitizeUntrusted(stageTitle, 120)}」：平台把执行官交回的检查都跑绿了，但契约自己的例子没对上。`,
+  `${stepHeadingAt(room?.stages, stageIndex, { title: sanitizeUntrusted(stageTitle, 120), maxTitle: 120 }) || `第 ${stageIndex + 1} 步`}：平台把执行官交回的检查都跑绿了，但契约自己的例子没对上。`,
   ...(room === null
     ? []
     : [
       '当前契约：',
       ...(room.plan?.contract?.outcomes ?? []).map(outcome => `- [${sanitizeUntrusted(outcome.id, 40)}] ${sanitizeUntrusted(outcome.statement, 300)}`),
       '当前计划：',
-      ...(room.stages ?? []).map((stage, at) => `- ${at + 1}. ${sanitizeUntrusted(stage?.title ?? '', 80)}${stage?.state === STAGE_STATE.passed ? '（已过）' : ''}`),
+      ...(room.stages ?? []).map((stage, at) => `- ${stepHeadingAt(room.stages, at, { title: sanitizeUntrusted(stage?.title, 80), maxTitle: 80 }) || `阶段 ${at + 1}`}${stage?.state === STAGE_STATE.passed ? '（已过）' : ''}`),
     ]),
   ...(examples.length === 0
     ? []

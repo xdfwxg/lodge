@@ -129,7 +129,7 @@ Agent 平台的目标只有三条：
 **二、给事实**
 
 - 结构化交回（`shared/gate.js`、`gate/mcp-server.js`）：只认 `submit_work` 的摘要、文件、认领项和证明；文字不是结果。证明随 `proof` 字段提交，平台在**这份交付**的干净副本上跑支持的类型，红就当场退回。
-- 契约例子原样跑（`runtime/gate-context.js`）：派发时把要求与例子写进副本；交回时回显期望、实际、命令，不拦交回。
+- 契约例子写进上下文（`runtime/gate-context.js`）：派发时把要求与例子写进副本；交回时回显期望、实际、命令，不拦交回。例子是期望，平台不执行它；验收员对照执行官交回的实际输出判。
 - 证据与回执（`runtime/turn-capture.js`）：谁、跑了什么、退出码、改了哪些文件。判定时平台结论留在判定上，不要求交付自证。
 - 越界可见：包外改动退回并写进时间线；回合中改到包外已跟踪文件即停（`runtime/boundary-watch.js`），要改先申请（`request_scope`），放行只记一处。
 - **回响只给能改变下一步的那一条**（2026-12-02）：判据只有一句——引擎能不能因此做出不同且正确的下一步？能、而且就是这次动作 → 回在同一次工具结果里；能、但要下一回合 → 注入那位成员下一回合的提示词；不能 → 只进房间事实，不进上下文。回响必须同时满足：归属（关于它刚做的动作）、及时（下一次决策之前）、可执行（说清能改什么）、一致（同一种动作永远同一条规则）。停因表（`crew/blocked.js`）一张表、两个读者：人看的文案和引擎能执行的备注；每个停因必须显式归到“告诉引擎”或“故意不告诉”，由测试守住。不把平台的所有动作都塞进提示词——过程话会占满上下文，也会训练引擎围着检查器优化。
@@ -139,7 +139,7 @@ Agent 平台的目标只有三条：
 
 - 停的判定只有一处（`server/crew/stop.js`、`runtime/stop.js`）：从审批、问题、交接、复核、越界这些事实推；**基座 idle/tool 判停已关，房间也不再按时间判活，存活只归监督面**。
 - 失败收口（`runtime/review/session.js`、`delivery/handoff.js`）：拒绝逐条说缺什么；重试有界；同一检查两次同样跑红就停，交回契约的主人。
-- 判定分层：机器能验的不交给模型（检查绑住改动、例子原样跑、覆盖与越界按事实核对）；模型只判判不了的（judgment、diff 外的代价）。
+- 判定分层：机器能验的不交给模型（检查绑住改动、例子对照实际输出、覆盖与越界按事实核对）；模型只判判不了的（judgment、diff 外的代价）。
 - 验收员带可复跑 `check` 的 blocker/major finding 是交付事实，直接交执行官返工；只有 `coverageGaps` 是契约缺口，交规划师改验收方式。两者同时出现时先修交付，不把“实现已经不对”当成“补一条检查就好”。
 - 决定的粒度按步：平台按事实能判的不出卡；分工与证据交给角色，留痕；只有不可逆、朝外的事到人手里。
 - 完成只事后否决：验收通过即完成；人拿到的是能看、能退回的交付卡。
@@ -205,6 +205,17 @@ Agent 平台的目标只有三条：
 
 任务包比“目标 / 边界 / 验收”三样多：阶段、工作包、输入、环境和历史都在里面。多出来的是“这次交接是谁、在哪、凭什么算做到”的事实，不是思考路径；平台仍不规定先调哪个工具、按什么顺序想。
 
+### 提示词分层
+
+提示词按四层装配，同一件事只留一份：
+
+- **角色 soul**（`shared/role-definitions.js`）：身份、立场、说话习惯；不写工具协议、交接和输出格式。
+- **模式契约**（`server/crew/prompt-modes.js`、各房型 `memberSoul`）：交接、工具动作、房型纪律；一个房型注入一次。
+- **回合 prompt**（`alignmentPrompt`、`studioWorkerPrompt`、`verifierPromptOf`、`speakerPrompt`、`hostIntentPrompt`）：只放这一拍的事实和读取指针；schema 形状交给工具参数和 gate-context。
+- **格式与 schema**：`CHAT_FORMAT` / `SUMMARY_FORMAT` / `STUDIO_FORMAT` / `VERDICT_FORMAT` 和 gate 工具描述；别处只引用，不抄第二份。
+
+门禁：`prompt-layering.test.js` 锁住角色不拿工具协议、回合不抄角色/格式、隐藏主持的路由只放 soul；`prompt-golden` 固定模型实际看到的样本。
+
 ### 任务链完整性
 
 **产品负责把链装齐，agent 负责把这一棒做完。** 缺事实是产品缺陷，不用提示词补；agent 没做完是 agent 的能力问题，不靠加提示词掩盖。每一棒都必须带够下一棒能独立判断和动手的事实：
@@ -212,8 +223,8 @@ Agent 平台的目标只有三条：
 | 一棒 | 必须带的事实 | 装配 / 测试 |
 | --- | --- | --- |
 | 用户 → 规划师 | 目标原文、交接简报/历史、可用引擎、项目已验证的检查、人的决定 | `alignmentPrompt`；`handoff-matrix.test.js` |
-| 规划师 → 执行官 | 合同版本、整轮步骤/依赖/剩余、交付物、工作包与 clauseIds、起点基线、gate-context（验收例子/边界/proof 形状/claim）、返工 NCR 或上一拍补充 | `studioWorkerPrompt` + `writeGateContext`；`handoff-matrix.test.js` |
-| 执行官 → 验收员 | 合同版本、步骤位置/剩余、结果证据（diff/文件/结果说明）、平台 proof 与检查、交付起点、之前的退回（不含执行对话）、只能人判的要求及例子、判定格式 | `verifierPromptOf`；`handoff-matrix.test.js` |
+| 规划师 → 执行官 | 合同版本、整轮阶段/依赖/剩余交付步骤、交付物、工作包与 clauseIds、起点基线、gate-context（验收例子/边界/proof 形状/claim）、返工 NCR 或上一拍补充 | `studioWorkerPrompt` + `writeGateContext`；`handoff-matrix.test.js` |
+| 执行官 → 验收员 | 合同版本、步骤位置/剩余交付步骤、结果证据（diff/文件/结果说明）、平台 proof 与检查、交付起点、之前的退回（不含执行对话）、只能人判的要求及例子、判定格式 | `verifierPromptOf`；`handoff-matrix.test.js` |
 | 验收员 → 执行官（返工） | 完整执行官视图 + NCR | `studioWorkerPrompt({rework})`；`handoff-matrix.test.js` |
 | 验收员 → 规划师（缺口/例子） | 合同全文、当前计划、缺口/例子与实际输出 | `amendAcceptancePrompt` / `exampleMismatchPrompt` |
 | 验收通过 → 交付 | 合同版本、每条要求的证据/判定、追溯快照 | `traceOfDelivery`；`handoff-matrix.test.js` |
@@ -874,7 +885,7 @@ npm run eval:rooms       # 真实房间评测（需要 8787 + 8799）
 | 看得见 | 回合取证、例子上下文、时间线事件 | 是 |
 | 停得下 | `stop.js` 一处推导；存活由监督面按心跳回答，房间不持有存活时钟 | 是 |
 | 交得回 | `submit_work`、写边界、判定分层 | 是 |
-| 判得了的不靠自觉 | 检查在交付上重跑、例子原样跑、文案与依赖门禁 | 是 |
+| 判得了的不靠自觉 | 检查在交付上重跑、例子对照实际输出、文案与依赖门禁 | 是 |
 | 规矩落在动作前 | 回合中越界即停；`request_scope` 当场申请 | 是 |
 | 不对身体下判断 | 身体只带 engine；模型由引擎画像决定；同源只写进交付卡 | 是 |
 | 不占用户的时间 | 一屏一个决定、能默认就默认、过程收进详情、卡只在挡住时出现 | 是 |

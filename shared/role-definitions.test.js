@@ -18,17 +18,17 @@ test('each role definition carries the full reusable role contract', () => {
 })
 
 test('each role prompt carries its own speech habit', () => {
-  assert.match(roleDefinitionOf('lead').prompt, /下一步做什么/)
+  assert.match(roleDefinitionOf('lead').prompt, /本回合说明和工具参数/)
   assert.match(roleDefinitionOf('lead').prompt, /一次只问一个/)
-  assert.match(roleDefinitionOf('lead').prompt, /lodge_gate_ask_question/)
-  assert.match(roleDefinitionOf('lead').prompt, /lodge_gate_submit_plan/)
   assert.match(roleDefinitionOf('lead').prompt, /不编造证据/)
-  // 平台自己的组队规则不是问用户的事：包里怎么拆、要几位执行官，自己改到合规。
-  assert.match(roleDefinitionOf('lead').prompt, /平台校验退回的问题.*不要拿这些问用户/)
-  assert.match(roleDefinitionOf('worker').prompt, /完成状态 \+ 证据/)
+  assert.match(roleDefinitionOf('worker').prompt, /完成状态和证据/)
   assert.match(roleDefinitionOf('worker').prompt, /不自评“合格”/)
-  assert.match(roleDefinitionOf('verifier').prompt, /第一行只写 通过 或 不通过/)
+  assert.match(roleDefinitionOf('verifier').prompt, /判定格式按本回合的验收说明/)
   assert.match(roleDefinitionOf('verifier').prompt, /只给结论/)
+  // 工具协议、交接和格式不在角色定义里，交给模式和回合说明各说一次。
+  for (const role of ['lead', 'worker', 'verifier']) {
+    assert.doesNotMatch(roleDefinitionOf(role).prompt, /lodge_gate_|第一行只写|不写 @|系统按判定投递/)
+  }
 })
 
 test('each role has a complete stance that can argue with the other two', () => {

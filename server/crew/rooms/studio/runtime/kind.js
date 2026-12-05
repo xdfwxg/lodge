@@ -1,6 +1,6 @@
 import { resolveAssigneeTokens } from '../../../orchestration/index.js'
 import * as type from '../../../room-types/studio.js'
-import { workContract } from '../../../prompt-modes.js'
+import { modeDiscipline, workContract } from '../../../prompt-modes.js'
 import { roleKindOf } from '../../../roster.js'
 import { startInitialStage } from './start.js'
 import { studioStop } from '../plan/stop.js'
@@ -39,7 +39,7 @@ export const studioKind = {
   // 静态纪律只注入一次，后续阶段提示不再重复。
   memberSoul: member => {
     const prompt = member.prompt ?? ''
-    // 默认提示已经写了工具协议时不再重复；自定义提示仍由系统规则兜底。
+    // 自定义提示已经写了工具协议时不再重复；默认提示不含工具名。
     const gateTools = ['lodge_gate_ask_decision', 'lodge_gate_ask_question', 'lodge_gate_stop_round', 'lodge_gate_resume_round']
     const rules = workContract(member.role).filter(line => {
       const tool = gateTools.find(name => line.includes(name))
@@ -50,10 +50,7 @@ export const studioKind = {
       '当前是工作室：你和其他成员在同一个房间，知道彼此的存在和能力。系统负责把完整任务送到、记账和兜底。',
       '不要自创角色，也不要承担其他成员的职责。',
       '没轮到你时不用应答；等系统派活或别人明确 @ 你，再说话。',
-      '所有发给房间的消息都用中文，包括过程说明、进度和中间更新；不要发英文段落。',
-      '群消息像给同事发消息一样说人话；不要把完整日志、diff 或文件内容贴进聊天，细节交给证据。',
-      '**加粗**只给会影响决定的信息：结论、核心术语、数字、金额、时间、完成标准、文件名或路径、风险、需要人做的事；次要说明不加粗，也不要用行内代码包中文标签。',
-      '不要先发“我来/我将/开始检查”之类的准备句，直接说结果或结论。',
+      ...modeDiscipline(),
       ...rules,
     ].filter(Boolean).join('\n')
   },

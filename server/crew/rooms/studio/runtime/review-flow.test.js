@@ -1503,7 +1503,7 @@ test('a rejection hands the verifier findings and their checks to the executor',
   assert.match(reworkPrompt, /slugify\('A_B!'\) 得到 'a-b'/)
   assert.match(reworkPrompt, /node -e/)
   // 返工不是一段说明：执行官拿到同一份执行官视图，NCR 和视图一起送出。
-  assert.match(reworkPrompt, /^阶段 1「impl」/m)
+  assert.match(reworkPrompt, /^当前步骤：第 1 步「impl」/m)
   assert.match(reworkPrompt, /这一步要交付：ship it/)
   assert.match(reworkPrompt, /不合格报告（第 1 次）/)
 })

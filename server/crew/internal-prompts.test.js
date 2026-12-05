@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { INTERNAL_PROMPT_MARKER, isInternalPrompt } from './internal-prompts.js'
+import { modeDiscipline } from './prompt-modes.js'
 import { studioWorkerPrompt } from './rooms/studio/runtime/prompts.js'
 
 test('the studio worker handoff is marked internal', () => {
@@ -29,8 +30,8 @@ test('the studio worker handoff is marked internal', () => {
   })
   assert.equal(prompt.includes(INTERNAL_PROMPT_MARKER), true)
   assert.equal(isInternalPrompt(prompt), true)
-  // 同伴只写名字，不写 @；群里那条 @ 由系统投影。
-  assert.match(prompt, /交接和投递由系统安排/)
+  // 同伴只写名字，不写 @；这条稳定规则只放在模式纪律里。
+  assert.match(modeDiscipline().join('\n'), /不写交给谁、不写 @/)
   assert.doesNotMatch(prompt, /交接那句 @ 按你的角色规则/)
 })
 
