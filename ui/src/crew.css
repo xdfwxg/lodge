@@ -1165,3 +1165,29 @@ body[data-side=rail] .crew-side-me{justify-content:center;padding:8px 0}
 .crew-sandbox-check-row b{font-weight:600;color:var(--bt-ink-3)}
 .crew-sandbox-check-row b[data-state=degraded]{color:var(--bt-warning-text)}
 .crew-sandbox-check-row b[data-state=unsupported]{color:var(--bt-danger-text)}
+
+/* Studio transcript: read like a working document, not a stack of chat bubbles.
+   Member speech is plain text; only decisions and the result keep a surface. */
+.crew-room-studio .crew-scroll{padding:10px 20px 28px}
+.crew-room-studio .crew-flow{max-width:680px;gap:0}
+.crew-room-studio .crew-msg{padding:8px 0}
+.crew-room-studio .crew-msg-chat .crew-speaker{margin:0 0 4px;gap:6px}
+.crew-room-studio .crew-msg-chat .crew-speaker-name{font-size:12px;line-height:18px;font-weight:600;color:var(--bt-ink)}
+.crew-room-studio .crew-msg-chat .crew-speaker-station{display:none}
+.crew-room-studio .crew-msg-chat .bt-bubble{padding:12px 16px;border:1px solid transparent;border-radius:12px;background:var(--bt-bubble);box-shadow:none;font-size:14px;line-height:22px;letter-spacing:0}
+.crew-room-studio .crew-msg-chat .bt-bubble .md_markdown{font-size:14px;line-height:22px}
+.crew-room-studio .crew-msg-chat .bt-bubble .md_markdown li+li{margin-top:3px}
+.crew-room-studio .crew-msg-chat .bt-bubble .md_markdown p+p{margin-top:8px}
+.crew-room-studio .crew-msg-chat .bt-bubble .md_markdown ul,
+.crew-room-studio .crew-msg-chat .bt-bubble .md_markdown ol{margin:4px 0;padding-left:18px}
+.crew-room-studio .crew-msg-chat .bt-bubble strong{font-weight:600}
+.crew-room-studio .crew-verdict-card{padding:12px 16px;border:1px solid transparent;border-radius:12px;background:var(--bt-bubble);font-size:14px;line-height:22px}
+.crew-room-studio .crew-verdict-tag{font-size:14px}
+.crew-room-studio .crew-msg-conclusion[data-outcome=delivery] .crew-card-body{padding:16px;gap:10px;font-size:14px;line-height:22px}
+.crew-room-studio .crew-msg-conclusion[data-outcome=delivery] .crew-card-body .md_markdown{font-size:14px;line-height:22px}
+.crew-room-studio .crew-msg-conclusion[data-outcome=delivery] .crew-conclusion{border-radius:12px}
+.crew-room-studio .crew-msg-conclusion[data-outcome=delivery] .studio-delivery-name{font-size:15px;line-height:22px}
+.crew-room-studio .crew-msg-conclusion[data-outcome=delivery] .studio-delivery-goal{font-size:13px;line-height:20px;color:var(--bt-ink-3)}
+.crew-room-studio .crew-msg-conclusion[data-outcome=delivery] .studio-delivery-goal>summary{cursor:pointer;font-size:var(--bt-text-helper);color:var(--bt-ink-3)}
+.crew-room-studio .crew-msg-conclusion[data-outcome=delivery] .studio-delivery-goal .crew-field-hint{margin:6px 0 0}
+.crew-room-studio .crew-msg-conclusion[data-outcome=delivery] .studio-delivery-proof{padding-top:12px}

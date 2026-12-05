@@ -77,6 +77,24 @@ test('a pass with no action does not leave an empty reason fold', () => {
   assert.doesNotMatch(html, /理由/)
 })
 
+test('a long verdict summary is clipped with the full reason folded', () => {
+  const reason = '读了 tools/check.mjs 全文并亲手跑通过和失败两组，正例退出 0，多一个换行、缺文件、无结尾换行三种反例都退出 1，hello.txt 未动。'
+  const html = render({
+    id: 'v4',
+    kind: 'verdict',
+    authorId: 'v1',
+    ts: 1,
+    text: reason,
+    meta: {
+      pass: true,
+      judgment: { decision: 'pass', reason, findings: [], actionRequired: '无' },
+    },
+  })
+  assert.match(html, /…/)
+  assert.match(html, /理由/)
+  assert.match(html, /无结尾换行/)
+})
+
 test('a handoff is the sender speaking to the next member', () => {
   const room = {
     id: 'room-1',

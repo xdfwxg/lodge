@@ -10,6 +10,16 @@ import { homeRelative } from '../../home-path.js'
 import { DenialAllow } from './denial-allow.js'
 
 const SEVERITY_LABEL = { blocker: '阻断', major: '重要', minor: '次要' }
+const VERDICT_SUMMARY_LIMIT = 72
+
+// 判定首句可能是一整段解释；卡片先给一眼能读完的一句，完整理由折在下面。
+const clipVerdictSummary = value => {
+  const text = String(value ?? '').trim()
+  const chars = [...text]
+  return chars.length > VERDICT_SUMMARY_LIMIT
+    ? `${chars.slice(0, VERDICT_SUMMARY_LIMIT).join('')}…`
+    : text
+}
 
 // 工作室就是聊天：成员说什么就是一条消息，细节（命令、输出、改动）折在消息下面。
 const fold = (label, text) => (
@@ -84,7 +94,9 @@ export const renderStudioMessage = ({
     const source = judgment === null ? message.text : (judgment.reason || message.text)
     const verdict = splitVerdictText(source)
     const passed = judgment !== null ? judgment.decision === 'pass' : message.meta?.pass === true
-    const text = verdict.summary || (passed ? '符合这一步的要求。' : '这一步还不行，需要重做。')
+    const summary = verdict.summary || (passed ? '符合这一步的要求。' : '这一步还不行，需要重做。')
+    const text = clipVerdictSummary(summary)
+    const reason = text === summary ? '' : summary
     const findings = judgment?.findings ?? []
     const action = String(judgment?.actionRequired ?? '').trim()
     const protectedFiles = Array.isArray(judgment?.protectedFiles) ? judgment.protectedFiles : []
@@ -108,7 +120,7 @@ export const renderStudioMessage = ({
                 : h('span', { className: 'crew-verdict-protected' }, `关键文件已确认：${protectedFiles.join('、')}`))),
           // 检查结果是这一票的正文，不再只藏在提示词里。
           h(ChecksLine, { checks: message.meta?.acceptanceChecks ?? [] })),
-        fold('理由', verdict.detail || (needsAction ? `要你做：${action}` : ''))))
+        fold('理由', [reason, verdict.detail].filter(Boolean).join('\n\n') || (needsAction ? `要你做：${action}` : ''))))
   }
 
   // 工厂日志不进房间：需要看过程时去交付详情或诊断里找。

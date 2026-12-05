@@ -168,10 +168,14 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
     }
   }
   const goalText = typeof delivery.goal === 'string' ? stripAttachmentTags(delivery.goal).replace(/\*\*/g, '').trim() : ''
-  const goalFirst = goalText.split('\n').map(line => line.trim()).find(line => line !== '') ?? ''
-  const nameText = typeof delivery.name === 'string' ? delivery.name.trim() : ''
+  const artifacts = delivery.artifacts ?? []
+  const primaryArtifactPath = artifacts[0]?.relativePath ?? artifacts[0]?.path ?? ''
+  const artifactLabel = typeof primaryArtifactPath === 'string' && primaryArtifactPath !== ''
+    ? `${primaryArtifactPath.split('/').pop()}${artifacts.length > 1 ? ` 等 ${artifacts.length} 个文件` : ''}`
+    : ''
+  const nameText = artifactLabel || (typeof delivery.name === 'string' ? delivery.name.trim() : '')
   const kindOf = artifact => artifact?.kind ?? artifactKindOf(artifact?.path)
-  const artifactPaths = new Set((delivery.artifacts ?? []).map(artifact => artifact.relativePath ?? artifact.path))
+  const artifactPaths = new Set(artifacts.map(artifact => artifact.relativePath ?? artifact.path))
   const changedFiles = delivery.changedFiles ?? []
   const otherChangedFiles = changedFiles.filter(file => !artifactPaths.has(file))
   const fileCount = new Set([...artifactPaths, ...changedFiles]).size
@@ -186,7 +190,6 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
       : usage.costStatus === 'partial' ? `至少 ${money}` : money
   const metrics = fileCount > 0 ? `${fileCount} 个文件` : ''
   const signoff = delivery.independenceLabel ?? ''
-  const artifacts = delivery.artifacts ?? []
   // 平台截的渲染图优先上桌：先看结果，再看文件和规格。
   const primaryArtifact = artifacts.find(artifact => artifact.role === 'render') ??
     artifacts.find(artifact => kindOf(artifact) !== 'file') ?? artifacts[0] ?? null
@@ -260,12 +263,11 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
             : null,
           delivery.sample === true ? h('span', { className: 'studio-delivery-sample' }, '示例') : null),
         h('h3', { className: 'studio-delivery-name' }, nameText === '' ? '这次做出来的' : nameText),
-        goalFirst === '' || goalFirst === nameText ? null : h('p', { className: 'studio-delivery-goal' }, goalFirst),
-        goalText !== goalFirst
-          ? h('details', { className: 'crew-fold' },
-            h('summary', null, '完整目标'),
-            h('p', { className: 'crew-field-hint' }, goalText))
-          : null,
+        goalText === ''
+          ? null
+          : h('details', { className: 'crew-fold studio-delivery-goal' },
+            h('summary', null, '目标'),
+            h('p', { className: 'crew-field-hint' }, goalText)),
         showProof
           ? h('div', { className: 'studio-delivery-proof', role: 'group', 'aria-label': '验收' },
             verdicts.length > 0
@@ -347,7 +349,9 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
               onClick: () => void open(delivery.workspacePath),
             }, '在文件夹打开'))
           : null,
-        firstVerdict === null ? null : h('p', { className: 'crew-field-hint' }, `验收：${firstVerdict.text}`),
+        firstVerdict === null ? null : h('details', { className: 'crew-fold studio-delivery-verdict-note' },
+          h('summary', null, '验收理由'),
+          h('p', { className: 'crew-field-hint' }, `验收：${firstVerdict.text}`)),
         openNotice === null ? null : h('p', { className: 'crew-field-hint', role: 'status' }, openNotice),
         openError === null ? null : h('p', { className: 'crew-field-hint', role: 'alert' }, openError),
         onKeepPromise === null
