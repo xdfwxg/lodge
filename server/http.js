@@ -172,6 +172,14 @@ const HANDLERS = {
     return respond(res, await service.checkEngines(body?.kinds))
   },
 
+  'POST /api/engines/register': async ({ req, res, service }) => {
+    const body = await readJson(req)
+    return respond(res, await service.registerEngine({
+      id: body?.id,
+      path: body?.path,
+    }))
+  },
+
   'GET /api/health': async ({ res, service }) => respond(res, await service.health()),
 
   // 监听自检只问“这个端口后面是不是 Lodge 自己”，不碰基座：基座慢不等于监听没了，
@@ -183,6 +191,13 @@ const HANDLERS = {
       return json(res, 501, { error: '当前系统还不支持从 web 选择目录；请粘贴目录路径' })
     }
     return json(res, 200, await chooseDirectory())
+  },
+
+  'POST /api/system/choose-file': async ({ res, chooseFile }) => {
+    if (process.platform !== 'darwin') {
+      return json(res, 501, { error: '当前系统还不支持从 web 选择程序；请粘贴程序路径' })
+    }
+    return json(res, 200, await chooseFile())
   },
 
   'POST /api/system/open-path': async ({ req, res, openPath }) => {
@@ -357,6 +372,7 @@ export const createHttpHandler = ({
   clients,
   send,
   chooseDirectory,
+  chooseFile,
   openPath,
   actionToken = null,
 }) => async (req, res) => {
@@ -373,7 +389,7 @@ export const createHttpHandler = ({
       if (params === null) continue
       // auth 目前只是协议上的声明：桌面令牌由 requestGuard 统一拦，房间动作由房间自己判。
       return await HANDLERS[routeKey(route)]({
-        req, res, url, params, service, store, clients, send, chooseDirectory, openPath,
+        req, res, url, params, service, store, clients, send, chooseDirectory, chooseFile, openPath,
       })
     }
 

@@ -116,7 +116,9 @@ try {
         if (digest) {
           terminal = {
             digest,
-            message: messages.find(message => ['text', 'notice', 'stopped'].includes(message.kind)),
+            // 先要成员自己的正文：出口拒绝等通知也会排在它前面。
+            message: messages.find(message => message.kind === 'text')
+              ?? messages.find(message => ['notice', 'stopped'].includes(message.kind)),
           }
           break
         }
@@ -135,6 +137,32 @@ try {
         assert.ok(Number(usage.input) > 0, 'input tokens are reported')
         assert.ok(Number(usage.output) > 0, 'output tokens are reported')
         console.log(`real codex reply: ${text.slice(0, 120)} (in=${usage.input} out=${usage.output} cache=${usage.cacheRead})`)
+        assert.equal(terminal.digest.digest.session?.resumed, false, '第一回合没有会话可续')
+
+        // 续跑：同一成员的第二回合应该接着上一回合的会话，而不是每轮重建。
+        const resumedBefore = (await client.threadMessages(group.threadId)).messages.length
+        await client.sendGroupMessage(group.id, 'What did I ask you in the previous message? Reply in one short sentence.')
+        let resumedTerminal = null
+        for (let i = 0; i < 1800; i += 1) {
+          const messages = (await client.threadMessages(group.threadId)).messages.slice(resumedBefore)
+          await denyEgressCards(client, group.threadId, messages)
+          const digest = messages.find(message => message.kind === 'digest')
+          if (digest) {
+            resumedTerminal = {
+              digest,
+              message: messages.find(message => message.kind === 'text')
+                ?? messages.find(message => ['notice', 'stopped'].includes(message.kind)),
+            }
+            break
+          }
+          await sleep(100)
+        }
+        assert.ok(resumedTerminal !== null, '续跑回合要在 180 秒内给出终态')
+        assert.equal(resumedTerminal.digest.digest.stopReason, 'completed', '续跑回合要跑完')
+        assert.equal(resumedTerminal.digest.digest.session?.resumed, true, '第二回合接着同一会话说')
+        const recalled = String(resumedTerminal.message?.text ?? '')
+        assert.match(recalled, /ok|reply/i, `续跑回合记得上一句：${recalled.slice(0, 200)}`)
+        console.log(`real codex resume: ok（${recalled.slice(0, 120)}）`)
 
         // 工具面：租约给了读写和 shell，真实 codex 要能在沙箱里写下一个文件。
         const workDir = mkdtempSync(join(tmpdir(), 'lodge-codex-tools-'))

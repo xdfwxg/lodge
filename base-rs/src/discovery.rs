@@ -147,6 +147,13 @@ pub fn list(store: &Store) -> Vec<Discovered> {
     let profiles = profile_specs();
     let mut list: Vec<Discovered> = profiles.iter().map(|spec| describe(spec, store)).collect();
     let dirs = search_dirs();
+    // 旧格式的用户画像不在注册表里，但也不能静默消失：列出来，让人重新接入一次。
+    for stale in crate::drivers::profiles::stale_user_profiles() {
+        if profiles.iter().any(|spec| spec.kind == stale.id) {
+            continue;
+        }
+        list.push(stale_discovered(&stale, &dirs));
+    }
     for (kind, display, binary) in KNOWN_AGENTS {
         // 有驱动或画像的同名 Agent 以它为准，不重复列。
         if profiles.iter().any(|spec| spec.kind == *kind) {
@@ -499,6 +506,51 @@ pub fn fingerprint_of(binary: &Path) -> Option<String> {
     Some(format!("{}:{}:{}", binary.display(), modified, meta.len()))
 }
 
+/// 旧画像在列表里只出现一次：不能驱动，但有名字、入口和一句“重新接入”。
+fn stale_discovered(stale: &crate::drivers::profiles::StaleProfile, dirs: &[PathBuf]) -> Discovered {
+    let binary = stale_binary(stale, dirs);
+    Discovered {
+        kind: stale.id.clone(),
+        name: stale.display.clone(),
+        model_source: "",
+        model_label: "",
+        default_model: "",
+        binary: binary.clone(),
+        version: None,
+        authenticated: None,
+        state: STATE_UNSUPPORTED.to_string(),
+        reason: Some(if binary.is_some() {
+            "附带的设置是旧版本，重新接入一次就能用。".to_string()
+        } else {
+            "附带的设置是旧版本；找到这台程序后重新接入一次。".to_string()
+        }),
+        capabilities: None,
+        images_checked: false,
+        checked_at: None,
+        last_turn: None,
+    }
+}
+
+fn stale_binary(stale: &crate::drivers::profiles::StaleProfile, dirs: &[PathBuf]) -> Option<PathBuf> {
+    if !stale.binary_path.is_empty() {
+        let path = PathBuf::from(&stale.binary_path);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    if !stale.binary_env.is_empty() {
+        if let Ok(configured) = std::env::var(&stale.binary_env) {
+            if !configured.trim().is_empty() {
+                let path = PathBuf::from(configured);
+                if path.is_file() {
+                    return Some(path);
+                }
+            }
+        }
+    }
+    stale.binaries.iter().find_map(|name| find_in(dirs, name))
+}
+
 fn locate(spec: &DriverSpec) -> Option<PathBuf> {
     if !spec.binary_path.is_empty() {
         let path = PathBuf::from(spec.binary_path);
@@ -699,6 +751,24 @@ mod tests {
         let second = fingerprint_of(&file).expect("指纹");
         assert_ne!(first, second, "内容与大小变了，旧结论不能再信");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_old_profile_is_listed_as_unsupported_instead_of_vanishing() {
+        let stale = crate::drivers::profiles::StaleProfile {
+            id: "demo".to_string(),
+            display: "Demo".to_string(),
+            binary_env: String::new(),
+            binary_path: "/no/such/demo".to_string(),
+            binaries: Vec::new(),
+            schema_version: 0,
+        };
+        let discovered = stale_discovered(&stale, &[]);
+        assert_eq!(discovered.kind, "demo");
+        assert_eq!(discovered.name, "Demo");
+        assert_eq!(discovered.state, STATE_UNSUPPORTED);
+        assert_eq!(discovered.binary, None);
+        assert!(discovered.reason.as_deref().unwrap().contains("重新接入"));
     }
 }
 

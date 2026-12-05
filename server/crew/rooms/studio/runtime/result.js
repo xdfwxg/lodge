@@ -16,6 +16,8 @@ import { BLOCKED_REASON } from '../../../../../shared/states.js'
 import { decideResultReview, decideSelfCheckRetry } from '../plan/result-decision.js'
 import { roundGateOf } from '../round-gate.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
+import { WAIT_KIND, closeWait, closeWaitsOfKind } from '../../../waits.js'
+import { applyRoundChange } from '../../../rounds/command.js'
 
 // 执行官交回一步的结果：平台只负责把候选提交、diff 和文件清单固定下来，
 // 再把结果交给验收员。怎么验证、验什么，由验收员按房间目标自己决定。
@@ -51,8 +53,8 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
     } catch {}
     if (dirty?.unread === true) {
       // 读不到改动就无法判断有没有越界：不猜、不放行，这一步先不算完成。
-      store.appendMessage(roomId, { kind: 'system', text: '读不到工作副本里的改动；这一步先不算完成，稍后再试。' })
-      const blocked = store.updateRound(roomId, current => {
+      systemNotice({ store, roomId, text: '读不到工作副本里的改动；这一步先不算完成，稍后再试。', show: true })
+      const blocked = applyRoundChange(store, roomId, current => {
         current.blocked = { stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'unread', at: Date.now() }
         return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: 'boundary', source: 'unread' } }] }
       })
@@ -146,6 +148,12 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     const key = `${stageIndex}:${turnId}`
     if (seen.has(key)) return
     seen.add(key)
+    // 执行官交回了结果：派活等待结束（之后是写边界、候选和复核，不再等这个回合）。
+    if (memberId !== '') {
+      closeWait({ store, roomId, kind: WAIT_KIND.dispatch, stage: stageIndex, owner: memberId, reason: 'submitted' })
+    } else {
+      closeWaitsOfKind({ store, roomId, kind: WAIT_KIND.dispatch, stage: stageIndex, reason: 'submitted' })
+    }
     const provider = workspaceOf(room)
     const repoPath = repoPathOf(room, memberId)
     const stage = room.stages?.[stageIndex] ?? null
@@ -155,7 +163,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     if (outOfBounds?.unread === true) return
     if (Array.isArray(outOfBounds) && outOfBounds.length > 0) {
       // 写边界也被记进摩擦账本：谁、哪一步、改了哪些包外的文件。
-      store.updateRound?.(roomId, current => {
+      applyRoundChange(store, roomId, current => {
         current.frictions = appendFriction(current.frictions, frictionEntry({
           stage: stageIndex,
           memberId: memberId ?? '',
@@ -175,7 +183,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
       systemNotice({ store, roomId, text: '这一步的结果没能固定下来；待处理。', error })
       // 结果没固定住就没有可复核的那一份：送审只会让验收员看到空副本，再白退一轮。
       // 停在可读的原因上，等重试或退回；这一步不记录结果、也不发起复核。
-      store.updateRound?.(roomId, current => {
+      applyRoundChange(store, roomId, current => {
         if (!Array.isArray(current.stages) || current.stages[stageIndex] === undefined) return null
         current.blocked = { stage: stageIndex, reason: BLOCKED_REASON.unfixed, memberId, at: Date.now() }
         return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON.unfixed } }] }
@@ -270,7 +278,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
       retryAvailable: typeof retryStage === 'function',
     })
     if (selfCheck.action === 'retry') {
-      store.updateRound?.(roomId, current => {
+      applyRoundChange(store, roomId, current => {
         current.selfCheckRetries = {
           ...(current.selfCheckRetries ?? {}),
           [selfCheck.key]: (current.selfCheckRetries?.[selfCheck.key] ?? 0) + 1,
@@ -373,7 +381,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
       await review.request(stageIndex, resend.recheck ? { recheck: true } : {})
     } catch (error) {
       // 平台自己没把复核发出去：当场把这一步标成等人，别让房间继续显示“进行中”。
-      store.updateRound(roomId, current => {
+      applyRoundChange(store, roomId, current => {
         if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON['review-start']) return null
         current.blocked = { stage: stageIndex, reason: BLOCKED_REASON['review-start'], at: Date.now() }
         return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON['review-start'] } }] }

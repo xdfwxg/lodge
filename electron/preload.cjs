@@ -8,6 +8,7 @@ const subscribe = (channel, callback) => {
 
 contextBridge.exposeInMainWorld('lodge', {
   chooseDirectory: () => ipcRenderer.invoke('lodge:choose-directory'),
+  chooseFile: () => ipcRenderer.invoke('lodge:choose-file'),
   openPath: target => ipcRenderer.invoke('lodge:open-path', target),
   request: (path, body) => ipcRenderer.invoke('lodge:request', path, body),
   loginRuntime: id => ipcRenderer.invoke('lodge:runtime-login', id),

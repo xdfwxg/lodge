@@ -16,9 +16,13 @@ export const API_ROUTES = Object.freeze([
   { method: 'GET', path: '/api/health', kind: 'json', auth: 'none' },
   // 检查本机引擎会执行用户机器上的命令：只在真实需要（建房、换身体、点检查）时调。
   { method: 'POST', path: '/api/engines/check', kind: 'json', auth: 'token' },
+  // 接入一台没接的引擎：跑一次冒烟并写画像；只有用户主动点“接入”时才走这里。
+  { method: 'POST', path: '/api/engines/register', kind: 'json', auth: 'token' },
   // 监听自检只问“这个端口后面是不是 Lodge 自己”，不碰基座。
   { method: 'GET', path: '/api/ping', kind: 'json', auth: 'none' },
   { method: 'POST', path: '/api/system/choose-directory', kind: 'json', auth: 'token' },
+  // 选择本机的一个程序文件：接入引擎时用，不让用户手抄路径。
+  { method: 'POST', path: '/api/system/choose-file', kind: 'json', auth: 'token' },
   { method: 'POST', path: '/api/system/open-path', kind: 'json', auth: 'token' },
   { method: 'GET', path: '/api/events', kind: 'events', auth: 'none' },
   { method: 'POST', path: '/api/profile', kind: 'json', auth: 'token' },

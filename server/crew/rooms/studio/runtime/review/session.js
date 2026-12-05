@@ -1,11 +1,26 @@
 import { closeAssignment, isOpenAssignment } from '../../../../assignments.js'
+import { WAIT_KIND, closeWait } from '../../../../waits.js'
+import { applyRoundEvents } from '../../../../rounds/command.js'
 
 // 一轮复核的生命周期：谁在看、什么时候算停、超时怎么收尾。
 // 发起（request.js）、一票算不算数（verdict.js）、一轮结束后去哪（settle.js）都只通过这一份状态说话；
 // 房间的复核状态只有这里可写，别处只读。
-export const createReviewSession = ({ store, roomId, deliver }) => {
-  let round = null
-  const stale = new Set()
+export const createReviewSession = ({ store, roomId, deliver, initial = null }) => {
+  // 重启后内存里什么都没有：复核的检查点在 workRound.review，从这里把谁在看、哪份证据恢复回来。
+  let round = initial?.active === true && initial.round !== null && initial.round !== undefined
+    ? { ...initial.round, requests: new Map(Object.entries(initial.round.requests ?? {})) }
+    : null
+  const stale = new Set(Array.isArray(initial?.stale) ? initial.stale : [])
+
+  // 复核状态只活在这里，所以每次变化都写一份检查点事实；重启后由 reducer 投影回来。
+  const snapshot = () => ({
+    active: round !== null,
+    round: round === null ? null : { ...round, requests: Object.fromEntries(round.requests ?? []) },
+    stale: [...stale],
+  })
+  const sync = () => {
+    applyRoundEvents({ store, roomId, events: [{ type: 'review.synced', payload: { review: snapshot() } }] })
+  }
 
   const waiting = () => [...(round?.requests.values() ?? [])].filter(request => request.expired !== true)
   const isCurrent = target => round !== null && round === target
@@ -23,6 +38,8 @@ export const createReviewSession = ({ store, roomId, deliver }) => {
       closeAssignment(store, request.assignment.id, 'failed')
     }
     store.appendEvent(roomId, 'review.timeout', { stage: request.stage, verifier: request.verifier })
+    // 这一拍复核收口了：等待事实跟着清掉，别让房间继续“等一个不会来的判定”。
+    closeWait({ store, roomId, kind: WAIT_KIND.review, stage: request.stage, owner: request.verifier, reason })
     // 一次停下只留一张收据：每位验收员的经过先记在轮次里，等整轮收口时随收据一起交；
     // 不再一人一条系统消息。
     round.attempts = [...(round.attempts ?? []), { verifier: request.verifier, text, reason, at: Date.now() }]
@@ -55,11 +72,14 @@ export const createReviewSession = ({ store, roomId, deliver }) => {
         },
       })
     }
+    sync()
     return true
   }
 
   return {
     current: () => round,
+    // 检查点：session 自己的变化会自动写；外部直接改了 pending（催问计数、判定计数）后要显式调一次。
+    sync,
     isCurrent,
     requestOf,
     waiting,
@@ -69,21 +89,32 @@ export const createReviewSession = ({ store, roomId, deliver }) => {
     begin: next => {
       round = next
       for (const memberId of round.requests.keys()) stale.delete(memberId)
+      sync()
     },
-    end: () => { round = null },
+    end: () => {
+      round = null
+      sync()
+    },
     expire,
-    deliver: (request, text) => deliver(request, text),
+    // 催问送不到（基座忙、连接断）不能悄悄吞掉：复核会挂在那里没人知道。
+    // 送不到就按平台原因收口，房间至少能看到“再叫一次复核”的卡。
+    deliver: (request, text) => Promise.resolve(deliver(request, text)).catch(() =>
+      expire(request, '复核没能继续：消息没有送到验收员；可以再叫一次复核。', 'platform')),
     // 证据换了、或房间重新发起：旧回合的结论不再算数，连交接一起放下。
     dropRound: () => {
       if (round === null) return
-      for (const memberId of round.requests.keys()) {
+      for (const [memberId, request] of round.requests) {
         stale.add(memberId)
+        // 这一拍复核被放下了：等待事实也要跟着收，别让房间继续等一个已经作废的判定。
+        closeWait({ store, roomId, kind: WAIT_KIND.review, stage: request.stage, owner: request.verifier ?? memberId, reason: 'dropped' })
       }
       round = null
+      sync()
     },
     takeStale: memberId => {
       if (!stale.has(memberId)) return false
       stale.delete(memberId)
+      sync()
       return true
     },
   }

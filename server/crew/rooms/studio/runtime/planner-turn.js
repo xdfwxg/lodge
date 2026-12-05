@@ -1,3 +1,4 @@
+import { applyRoundChange } from '../../../rounds/command.js'
 // 规划师（lead）这一侧的房间动作：停下/接回/退回、提交方案、换模型、提出问题、
 // 首次组队的催问、目标对齐自动通过、验收通过后的系统收口。
 // 只回答一件事：这个回合被它处理掉了吗？其余情况交回编排继续。
@@ -8,6 +9,7 @@ import { memberDisplayName } from '../../../members/labels.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { isOpenAssignment, markSubmitted } from '../../../assignments.js'
 import { systemNotice } from '../../../notices.js'
+import { deliverSystem } from '../../../system-delivery.js'
 import { deliverableStageIndex } from './turn-utils.js'
 import { leadMemberOf } from '../../../room-members.js'
 import {
@@ -52,7 +54,16 @@ const askedForExampleOutput = ({ store, roomId, stageIndex, sendToMember, lead }
     INTERNAL_PROMPT_MARKER,
   ].join('\n')
   if (typeof sendToMember === 'function' && typeof lead === 'string' && lead !== '') {
-    void Promise.resolve(sendToMember(lead, prompt)).catch(() => {})
+    void deliverSystem({
+      store,
+      roomId,
+      memberId: lead,
+      text: prompt,
+      label: '验收要求提醒',
+      send: (memberId, text, options) => sendToMember(memberId, text, options),
+    }).catch(error => {
+      systemNotice({ store, roomId, text: '提醒没有送到规划师；待处理。', error })
+    })
   }
   return true
 }
@@ -152,13 +163,13 @@ export const handlePlannerTurn = async (deps) => {
       if (result?.ok === false) {
         const stageIndex = room === null ? 0 : deliverableStageIndex(room)
         const alreadyTried = store.readMessages(roomId).some(message => (
-          message.meta?.kind === 'amend_failed' && (message.meta?.stage ?? 0) === stageIndex
+          message.meta?.amendFailed === true && (message.meta?.stage ?? 0) === stageIndex
         ))
         systemNotice({
           store,
           roomId,
           text: `验收要求没改成：${result.error ?? '再试一次'}`,
-          meta: { kind: 'amend_failed', stage: stageIndex },
+          meta: { amendFailed: true, stage: stageIndex },
         })
         // 契约没改成时这一回合已经用掉了；只为同一阶段重试一次，别让房间停在“已退回、没人接手”，
         // 也别让一个确定失败（错误的 outcomeId）无限重开——重试一次后交给人/下一次事件。
@@ -169,11 +180,21 @@ export const handlePlannerTurn = async (deps) => {
           typeof memberId === 'string' &&
           memberId !== ''
         ) {
-          void Promise.resolve(sendToMember(memberId, [
-            `验收要求没改成：${result.error ?? '再试一次'}。`,
-            '用契约里现有的 outcomeId 重新提交 lodge_gate_amend_acceptance；改不了就 lodge_gate_submit_decision 说清为什么。',
-            INTERNAL_PROMPT_MARKER,
-          ].join('\n'), { intent: 'decision', from: '验收流程' })).catch(() => {})
+          void deliverSystem({
+            store,
+            roomId,
+            memberId,
+            text: [
+              `验收要求没改成：${result.error ?? '再试一次'}。`,
+              '用契约里现有的 outcomeId 重新提交 lodge_gate_amend_acceptance；改不了就 lodge_gate_submit_decision 说清为什么。',
+              INTERNAL_PROMPT_MARKER,
+            ].join('\n'),
+            options: { intent: 'decision', from: '验收流程' },
+            label: '验收要求修改提醒',
+            send: (target, text, options) => sendToMember(target, text, options),
+          }).catch(error => {
+            systemNotice({ store, roomId, text: '修改提醒没有送到规划师；待处理。', error })
+          })
         }
       }
     }).catch(error => {
@@ -187,7 +208,7 @@ export const handlePlannerTurn = async (deps) => {
     state.recordTurn(true)
     // 补交上方案：上一次“没提交队伍 / 组队没开始”停下的标记到此为止。
     if (['plan', 'setup'].includes(store.readRoom(roomId)?.blocked?.reason)) {
-      const cleared = store.updateRound(roomId, current => {
+      const cleared = applyRoundChange(store, roomId, current => {
         if (!['plan', 'setup'].includes(current.blocked?.reason)) return null
         current.blocked = null
         return { events: [] }
@@ -201,7 +222,7 @@ export const handlePlannerTurn = async (deps) => {
       // 写轮次会被守卫拒绝。这是竞态，不是编程错误；收尾写失败不能让整个服务退出。
       let stuck = null
       try {
-        stuck = store.updateRound(roomId, current => {
+        stuck = applyRoundChange(store, roomId, current => {
           const index = Array.isArray(current.stages)
             ? current.stages.findIndex(stage => stage.state === STAGE_STATE.active)
             : -1
@@ -228,7 +249,7 @@ export const handlePlannerTurn = async (deps) => {
       const first = room.stages?.[0]
       const alreadyAlone = first?.title === '目标对齐' && first.state !== STAGE_STATE.passed
       if (!alreadyAlone && typeof setMembers === 'function') void setMembers(roomId, [memberId])
-      const updated = store.updateRound(roomId, current => {
+      const updated = applyRoundChange(store, roomId, current => {
         current.pendingDecision = ask
         return { events: [{ type: 'decision.asked', payload: { id: ask.id, stage: ask.stage, question: ask.question } }] }
       })
@@ -251,7 +272,7 @@ export const handlePlannerTurn = async (deps) => {
     if (asked) return
     const canAsk = roundGateOf({ room, action: 'question.ask', by: COMMAND_BY.LEAD }).ok === true
     if (canAsk) {
-      const updated = store.updateRound(roomId, current => {
+      const updated = applyRoundChange(store, roomId, current => {
         current.openQuestion = intent.question.text
         return { events: [{ type: 'question.asked', payload: { text: intent.question.text } }] }
       })
@@ -275,7 +296,7 @@ export const handlePlannerTurn = async (deps) => {
         text: '规划师还没有提交队伍；这一轮先停在这里。回一句“继续”再试一次。',
       })
       // 说了停就要真的停：房间仍在“进行中”时，界面和评测都以为有人正在做。
-      const updated = store.updateRound(roomId, current => {
+      const updated = applyRoundChange(store, roomId, current => {
         const index = Array.isArray(current.stages)
           ? current.stages.findIndex(stage => stage.state === STAGE_STATE.active)
           : -1
@@ -288,14 +309,22 @@ export const handlePlannerTurn = async (deps) => {
     }
     planNudges?.add(planKey)
     if (typeof sendToMember === 'function') {
-      void sendToMember(memberId, [
-        '你这一回合没有提交方案和队伍。现在只做一件事：调用 lodge_gate_submit_plan 提交阶段、工作包（含 clauseIds）、执行官和验收员；',
-        '不要继续分析，不要再问用户。工具确实不可用时只回复一行“组队失败”和原因。',
-        INTERNAL_PROMPT_MARKER,
-      ].join('\n'), {
-        intent: 'align',
-        from: '组队流程',
-        sendId: `plan-${turnId}`,
+      void deliverSystem({
+        store,
+        roomId,
+        memberId,
+        text: [
+          '你这一回合没有提交方案和队伍。现在只做一件事：调用 lodge_gate_submit_plan 提交阶段、工作包（含 clauseIds）、执行官和验收员；',
+          '不要继续分析，不要再问用户。工具确实不可用时只回复一行“组队失败”和原因。',
+          INTERNAL_PROMPT_MARKER,
+        ].join('\n'),
+        options: {
+          intent: 'align',
+          from: '组队流程',
+          sendId: `plan-${turnId}`,
+        },
+        label: '提交方案提醒',
+        send: (memberId, text, options) => sendToMember(memberId, text, options),
       }).catch(error => {
         systemNotice({ store, roomId, text: '没能再叫规划师提交队伍；待处理。', error })
       })

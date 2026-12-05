@@ -603,3 +603,19 @@ test('pi members carry the sandbox declarations from the product layer', async (
   assert.deepEqual(captured.patch.lease.limits, { fileBytes: 2048, processes: 16 })
   assert.equal(captured.patch.lease.network, 'none')
 })
+
+test('created bots and groups carry this instance ownership', async () => {
+  const client = fakeClient()
+  const engine = createEngine({ client, instanceId: 'lodge-test-instance' })
+  await engine.createMemberBot({ name: 'Owner member' })
+  assert.deepEqual(client.captured.bot.lodge, { instance: 'lodge-test-instance' })
+  await engine.createRoom({ name: 'Owner room', members: ['member-1'], cwd: '/tmp/owner' })
+  assert.deepEqual(client.captured.group.lodge, { instance: 'lodge-test-instance' })
+})
+
+test('without an instance id no ownership is claimed', async () => {
+  const client = fakeClient()
+  const engine = createEngine({ client })
+  await engine.createMemberBot({ name: 'No owner' })
+  assert.equal(client.captured.bot.lodge, undefined)
+})

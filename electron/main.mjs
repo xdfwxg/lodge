@@ -574,6 +574,17 @@ const boot = async () => {
       : await dialog.showOpenDialog(window, options)
     return picked.canceled ? null : picked.filePaths?.[0] ?? null
   })
+  // 接入引擎时选本机程序：可执行文件没有扩展名，不设过滤器，选到文件即可。
+  ipcMain.handle('lodge:choose-file', async () => {
+    const options = {
+      title: '选择要接入的 Agent 程序',
+      properties: ['openFile'],
+    }
+    const picked = window === null
+      ? await dialog.showOpenDialog(options)
+      : await dialog.showOpenDialog(window, options)
+    return picked.canceled ? null : picked.filePaths?.[0] ?? null
+  })
   // 渲染层只报“有几个房间需要你”；菜单和角标由主进程统一维护。
   ipcMain.on('lodge:rooms', (_event, rooms) => {
     menuRooms = roomsPayload(rooms)

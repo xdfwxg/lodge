@@ -105,12 +105,16 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
         12,
     );
     let prompt = prompt_text(profile, &system, &context, &ctx.prompt);
+    // 续跑有两种形状：一个旗标加 id（claude），或一整条子命令模板（codex 的 `exec resume <id>`）。
+    // 后者不能和新建会话共用参数：codex 的 resume 子命令不接受 `--sandbox`。
+    let uses_resume_args = resumed_id.is_some() && !profile.resume_args.is_empty();
     let resume_args: Vec<String> = match &resumed_id {
         Some(session_id) if !profile.resume_flag.is_empty() => {
             vec![profile.resume_flag.to_string(), session_id.clone()]
         }
         _ => Vec::new(),
     };
+    let args_template = if uses_resume_args { profile.resume_args } else { profile.args };
     let mcp = mcp_args(ctx, profile, sandbox);
     let tool_args = tools_args(profile, ctx);
     let images = image_args(profile, ctx);
@@ -128,7 +132,7 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     };
     let scratch = sandbox.scratch().display().to_string();
     for arg in expand_args(
-        profile,
+        args_template,
         &model,
         sandbox_mode,
         &scratch,
@@ -138,12 +142,17 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
         &tool_args,
         &images,
         &resume_args,
+        resumed_id.as_deref().unwrap_or(""),
         sandbox.session_home(),
     ) {
         command.arg(arg);
     }
     if profile.skills == SkillsMode::CodexSkills && !ctx.skills.is_empty() {
-        let codex_home = sandbox.scratch().join("codex");
+        // 和 CODEX_HOME 同一份目录：技能每回合覆盖写，但会话文件要跨回合活着，不能放进一次性 scratch。
+        let codex_home = sandbox
+            .session_home()
+            .map(|home| home.join("codex"))
+            .unwrap_or_else(|| sandbox.scratch().join("codex"));
         let _ = std::fs::create_dir_all(&codex_home);
         let _ = crate::drivers::write_skill_dirs(&codex_home.join("skills"), &ctx.skills);
     }
@@ -167,6 +176,7 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
             &scratch,
             &prompt,
             &system,
+            resumed_id.as_deref().unwrap_or(""),
             sandbox.session_home(),
         );
         // 画像里声明的目录（CODEX_HOME、CLAUDE_CONFIG_DIR 之类）先建出来：CLI 不会替我们建。
@@ -294,7 +304,20 @@ async fn turn_inner(app: &Arc<App>, ctx: &DriverContext, profile: &'static Profi
     };
     match profile.dialect {
         Dialect::CodexExecJson => {
-            read_codex_stream(app, ctx, profile, stdout, stderr_tail, watch.processes.clone(), watch.memory.clone(), watch.disk.clone(), watch.limit.clone()).await;
+            read_codex_stream(
+                app,
+                ctx,
+                profile,
+                stdout,
+                stderr_tail,
+                watermark,
+                resumed_id,
+                resumed.is_some(),
+                watch.processes.clone(),
+                watch.memory.clone(),
+                watch.disk.clone(),
+                watch.limit.clone(),
+            ).await;
         }
         Dialect::ClaudeStreamJson => {
             read_claude_stream(
@@ -327,7 +350,7 @@ fn resume_of(
     profile: &Profile,
     sandbox: &crate::sandbox::TurnSandbox,
 ) -> (Option<crate::store::SessionRow>, &'static str) {
-    if profile.resume_flag.is_empty() {
+    if !profile.supports_resume() {
         return (None, "unsupported");
     }
     let Some(dir) = sandbox.session_home() else {
@@ -395,24 +418,39 @@ fn drop_session(app: &App, ctx: &DriverContext, profile: &Profile, session_id: O
 }
 
 fn delete_session_file(dir: &std::path::Path, session_id: &str) {
-    let Ok(entries) = std::fs::read_dir(dir.join("projects")) else { return };
+    for path in session_files(dir, session_id) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// 各引擎把会话落在自己的一份布局里，只用“文件名以会话 id 结尾”这一条认：
+/// claude 是 `<CLAUDE_CONFIG_DIR>/projects/<工作目录的编码>/<会话>.jsonl`，
+/// codex 是 `<CODEX_HOME>/sessions/<年>/<月>/<日>/rollout-<时间>-<会话>.jsonl`。
+/// 路径编码和目录层级都不归我们定，只找这个名字，不自己拼。
+fn session_files(dir: &std::path::Path, session_id: &str) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    collect_session_files(dir, &format!("{session_id}.jsonl"), &mut found);
+    found
+}
+
+fn collect_session_files(dir: &std::path::Path, suffix: &str, found: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
-        let path = entry.path().join(format!("{session_id}.jsonl"));
-        if path.is_file() {
-            let _ = std::fs::remove_file(path);
+        let path = entry.path();
+        if path.is_dir() {
+            collect_session_files(&path, suffix, found);
+        } else if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.ends_with(suffix))
+        {
+            found.push(path);
         }
     }
 }
 
-/// 引擎把会话写在 `<配置目录>/projects/<工作目录的编码>/<会话>.jsonl`；
-/// 编码规则不归我们定，只找这个名字，不自己拼路径。
 fn session_file_exists(dir: &std::path::Path, session_id: &str) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir.join("projects")) else {
-        return false;
-    };
-    entries
-        .flatten()
-        .any(|entry| entry.path().join(format!("{session_id}.jsonl")).is_file())
+    !session_files(dir, session_id).is_empty()
 }
 
 /// 第一次用会话目录时，把用户自己的设置和凭据带进来：CLI 从配置目录读端点和令牌。
@@ -472,7 +510,7 @@ fn prompt_text(profile: &Profile, system: &str, context: &str, turn: &str) -> St
 
 #[allow(clippy::too_many_arguments)]
 fn expand_args(
-    profile: &Profile,
+    template: &[&str],
     model: &str,
     sandbox_mode: &str,
     scratch: &str,
@@ -482,10 +520,11 @@ fn expand_args(
     tools: &[String],
     images: &[String],
     resume: &[String],
+    session_id: &str,
     session_home: Option<&std::path::Path>,
 ) -> Vec<String> {
     let mut args = Vec::new();
-    for template in profile.args {
+    for template in template {
         match *template {
             "{mcp}" => args.extend(mcp.iter().cloned()),
             "{tools}" => args.extend(tools.iter().cloned()),
@@ -500,7 +539,7 @@ fn expand_args(
                     }
                     continue;
                 }
-                args.push(replace_all(other, model, sandbox_mode, scratch, prompt, system, session_home));
+                args.push(replace_all(other, model, sandbox_mode, scratch, prompt, system, session_id, session_home));
             }
         }
     }
@@ -514,6 +553,7 @@ fn replace_all(
     scratch: &str,
     prompt: &str,
     system: &str,
+    session_id: &str,
     session_home: Option<&std::path::Path>,
 ) -> String {
     template
@@ -522,6 +562,7 @@ fn replace_all(
         .replace("{scratch}", scratch)
         .replace("{prompt}", prompt)
         .replace("{system}", system)
+        .replace("{session}", session_id)
         .replace(
             "{session_home}",
             &session_home.map(|dir| dir.display().to_string()).unwrap_or_default(),
@@ -767,6 +808,9 @@ async fn read_codex_stream(
     profile: &Profile,
     stdout: tokio::process::ChildStdout,
     stderr_tail: Arc<std::sync::Mutex<String>>,
+    watermark: Option<String>,
+    session_id: Option<String>,
+    resumed: bool,
     over: Arc<std::sync::atomic::AtomicBool>,
     over_mem: Arc<std::sync::atomic::AtomicBool>,
     over_disk: Arc<std::sync::atomic::AtomicBool>,
@@ -780,6 +824,9 @@ async fn read_codex_stream(
     let mut tool_items: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut usage = TurnUsage::default();
     let mut clock = TurnClock::start(&ctx.budget);
+    // 和 claude 一样：会话句柄随回合落盘，续跑时才有一个可靠的 id 可用。
+    let mut active_session = session_id;
+    let mut swapped = false;
     // 引擎连不上网络时会一直重连；等空闲窗口会白等两分钟。连续几次、一次工具都没动，
     // 就按“这一回合起不来”收口，并如实说原因（真房：出口代理被拒/TLS 不可用）。
     let mut network_waits: Option<(u32, std::time::Instant)> = None;
@@ -797,6 +844,9 @@ async fn read_codex_stream(
             Ok(Ok(None)) => break,
             Ok(Err(error)) => {
                 let reason = format!("{} 输出中断：{error}", profile.display);
+                if resumed {
+                    drop_session(app, ctx, profile, active_session.as_deref());
+                }
                 settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &TurnUsage::default());
                 return;
             }
@@ -804,6 +854,8 @@ async fn read_codex_stream(
                 let expiry = clock.expired(&ctx.budget);
                 app.turns.note_stop_detail(&ctx.turn_id, expiry.detail(&ctx.budget));
                 let ClockExpiry::Wall(reason) = expiry;
+                // 停下不是失败：句柄留着，但水位清空，下一回合把上下文重发一遍再接着做。
+                mark_session_pending(app, ctx, profile, active_session.as_deref());
                 settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, &TurnUsage::default());
                 return;
             }
@@ -812,8 +864,29 @@ async fn read_codex_stream(
         let Ok(frame) = serde_json::from_str::<Value>(&line) else { continue };
         match frame.get("type").and_then(Value::as_str).unwrap_or("") {
             "thread.started" => {
-                if let Some(thread) = frame.get("thread_id").and_then(Value::as_str) {
-                    eprintln!("lodge-base-slice: {} thread {thread}", profile.id);
+                // codex 在开跑时告诉我们会话 id；记下来，下一回合才能用 `exec resume` 接着讲。
+                if let Some(thread) = frame
+                    .get("thread_id")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty())
+                {
+                    if should_log_session(active_session.as_deref(), thread) {
+                        eprintln!("lodge-base-slice: {} thread {thread}", profile.id);
+                    }
+                    // 引擎没按旧句柄走、自己开了新会话：旧文件不再被引用，顺手删掉。
+                    if let Some(previous) = active_session.as_deref().filter(|id| *id != thread) {
+                        if let Some(dir) = ctx.sandbox.as_ref().and_then(|sandbox| sandbox.session_home()) {
+                            delete_session_file(dir, previous);
+                        }
+                        swapped = true;
+                        ctx.turns.record_session(
+                            &ctx.turn_id,
+                            json!({ "resumed": true, "reason": "session-swapped" }),
+                        );
+                    }
+                    active_session = Some(thread.to_string());
+                    // 句柄先落盘、水位留空：回合中途失败或崩溃时，下一回合会把上下文重发一遍。
+                    mark_session_pending(app, ctx, profile, active_session.as_deref());
                 }
             }
             "item.started" => {
@@ -865,6 +938,12 @@ async fn read_codex_stream(
             "turn.completed" => {
                 let mut usage = usage_of(&frame);
                 usage.tool_calls = tool_calls;
+                // 结束在中途换了会话：不回传水位，下一回合发完整上下文把缺口补上。
+                if swapped {
+                    mark_session_pending(app, ctx, profile, active_session.as_deref());
+                } else {
+                    commit_session(app, ctx, profile, active_session.as_deref(), watermark.as_deref());
+                }
                 settle_turn(app, ctx, profile, TurnOutcome::Completed, &text, &usage);
                 return;
             }
@@ -884,6 +963,10 @@ async fn read_codex_stream(
                             stderr_reason(&stderr_tail, "没有给出原因")
                         }
                     });
+                // 续跑的会话没能接上（CLI 说找不到会话）：丢掉句柄和文件，下一回合从完整上下文重来。
+                if resumed {
+                    drop_session(app, ctx, profile, active_session.as_deref());
+                }
                 settle_turn(app, ctx, profile, TurnOutcome::Failed, &failure_reason(profile, &detail), &TurnUsage::default());
                 return;
             }
@@ -920,6 +1003,7 @@ async fn read_codex_stream(
     }
     if limit_reached(&over, &over_mem, &over_disk) {
         note_limit(app, ctx, &limit);
+        mark_session_pending(app, ctx, profile, active_session.as_deref());
         settle_turn(app, ctx, profile, TurnOutcome::Stopped, "", &TurnUsage::default());
         return;
     }
@@ -930,6 +1014,9 @@ async fn read_codex_stream(
     } else {
         stderr_reason(&stderr_tail, &format!("{} 没有给出终态就退出了", profile.id))
     };
+    if resumed {
+        drop_session(app, ctx, profile, active_session.as_deref());
+    }
     settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &TurnUsage::default());
 }
 
@@ -1395,6 +1482,53 @@ mod tests {
             ..image
         };
         assert!(image_args_for("-i", &[text]).is_empty());
+    }
+
+    #[test]
+    fn a_resume_template_replaces_the_fresh_args() {
+        // codex 的 resume 子命令不接受 `--sandbox`：续跑用整条模板，`{session}` 换成会话 id。
+        let template = ["exec", "resume", "{session}", "--json", "--", "{prompt}"];
+        let args = expand_args(
+            &template, "", "danger-full-access", "/tmp", "hi", "", &[], &[], &[], &[], "s-1", None,
+        );
+        assert_eq!(args, vec!["exec", "resume", "s-1", "--json", "--", "hi"]);
+    }
+
+    #[test]
+    fn a_resume_flag_still_expands_to_flag_and_id() {
+        // claude 的形状不变：`{resume}` 展开成旗标加 id，没有会话就整条丢掉。
+        let template = ["exec", "{resume}", "{prompt}"];
+        let resumed = expand_args(
+            &template, "", "read-only", "/tmp", "hi", "", &[], &[], &[],
+            &["--resume".to_string(), "s-1".to_string()], "", None,
+        );
+        assert_eq!(resumed, vec!["exec", "--resume", "s-1", "hi"]);
+        let fresh = expand_args(&template, "", "read-only", "/tmp", "hi", "", &[], &[], &[], &[], "", None);
+        assert_eq!(fresh, vec!["exec", "hi"]);
+    }
+
+    #[test]
+    fn a_codex_session_file_is_found_by_its_id_in_the_rollout_name() {
+        let dir = std::env::temp_dir().join(format!("lodge-session-files-{}", std::process::id()));
+        // 真实布局：CODEX_HOME 在成员会话目录下的 `codex/`，rollout 再按年月日分层。
+        let nested = dir.join("codex").join("sessions").join("2026").join("12").join("05");
+        std::fs::create_dir_all(&nested).unwrap();
+        let rollout = nested.join("rollout-2026-12-05T10-00-00-abc-123.jsonl");
+        std::fs::write(&rollout, "{}\n").unwrap();
+        // claude 的布局也仍然认。
+        let projects = dir.join("projects").join("-tmp-work");
+        std::fs::create_dir_all(&projects).unwrap();
+        let claude = projects.join("claude-1.jsonl");
+        std::fs::write(&claude, "{}\n").unwrap();
+        assert!(session_file_exists(&dir, "abc-123"));
+        assert!(session_file_exists(&dir, "claude-1"));
+        assert!(!session_file_exists(&dir, "abc"), "前缀不算同一个会话");
+        assert!(!session_file_exists(&dir, "not-there"));
+        delete_session_file(&dir, "abc-123");
+        delete_session_file(&dir, "claude-1");
+        assert!(!rollout.exists());
+        assert!(!claude.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

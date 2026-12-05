@@ -1,6 +1,6 @@
 import { createElement as h, useEffect, useRef, useState } from 'react'
 import { engineBlockLabel, engineBlockReason } from '../../shared/engine-readiness.js'
-import { checkEngines } from './system.js'
+import { checkEngines, chooseFile, registerEngine } from './system.js'
 import { useEngineLogin } from './engine-login.js'
 
 // 一台 Agent 在人眼里只有三种状态：能用、不能用、还没检查过。
@@ -38,8 +38,9 @@ export const agentRowOf = engine => {
   const state = agentStateLabel(engine)
   const name = engine.name ?? engine.id
   // 原因只从这一份规则来：能用的不给原因，不能用的说清楚为什么。
+  // 旧画像也有自己的原因（重新接入一次）；没有原因才退回那句通用说明。
   const reason = engine?.state === 'unsupported'
-    ? '装了，但还没接入；第一次派活时会自动检查/登记。'
+    ? (typeof engine.reason === 'string' && engine.reason !== '' ? engine.reason : '装了，但还没接入。')
     : engineBlockReason(engine)
   return {
     id: engine.id,
@@ -48,8 +49,10 @@ export const agentRowOf = engine => {
     usable: state === '可用',
     version: versionLabelOf(engine.version, name),
     detail: [engine.version, engine.binary].filter(value => typeof value === 'string' && value !== '').join(' · '),
+    binary: typeof engine.binary === 'string' ? engine.binary : '',
     reason: reason === '' ? '' : reason,
     canLogin: Array.isArray(engine.login?.args) && engine.login.args.length > 0,
+    canRegister: state === '还不能用',
   }
 }
 
@@ -66,9 +69,40 @@ export const agentEmptyTextOf = issue => (typeof issue === 'string' && issue !==
 // 「本机的 Agent」：只看和修，不在这里挑谁干活。选人仍然由建房和房间决定。
 export function EngineSettings({ open = false, engines = [], issue = '', onRefresh = null }) {
   const [checking, setChecking] = useState(false)
+  const [registering, setRegistering] = useState('')
+  const [registerError, setRegisterError] = useState('')
   const checkedOnOpen = useRef(false)
   const { busyId, note, login, reset } = useEngineLogin(onRefresh)
   const list = Array.isArray(engines) ? engines : []
+
+  // 接入是用户主动触发的真实动作：会给这台程序跑一次冒烟，必须说清楚在做什么。
+  const register = async ({ id = '', path = '' } = {}) => {
+    if (registering !== '') return
+    setRegistering(id !== '' ? id : 'file')
+    setRegisterError('')
+    try {
+      await registerEngine({ id, path })
+      await onRefresh?.()
+    } catch (error) {
+      setRegisterError(String(error?.message ?? error))
+    } finally {
+      setRegistering('')
+    }
+  }
+
+  const chooseAndRegister = async () => {
+    if (registering !== '') return
+    setRegisterError('')
+    let picked = null
+    try {
+      picked = await chooseFile()
+    } catch (error) {
+      setRegisterError(String(error?.message ?? error))
+      return
+    }
+    if (picked === null) return
+    await register({ path: picked })
+  }
 
   const runCheck = async kinds => {
     const wanted = kinds.filter(kind => typeof kind === 'string' && kind !== '')
@@ -128,14 +162,34 @@ export function EngineSettings({ open = false, engines = [], issue = '', onRefre
               'data-state': row.usable ? 'ok' : row.state === '没检查过' ? 'wait' : 'bad',
             }, row.state)),
           row.reason === '' ? null : h('p', { className: 'crew-agent-reason' }, row.reason),
-          row.canLogin
+          row.canLogin || row.canRegister
             ? h('div', { className: 'crew-agent-actions' },
-              h('button', {
-                type: 'button',
-                className: 'crew-agent-action',
-                disabled: busyId !== '',
-                onClick: () => void login(list.find(engine => engine.id === row.id)),
-              }, '登录'))
+              row.canRegister
+                ? h('button', {
+                  type: 'button',
+                  className: 'crew-agent-action',
+                  disabled: registering !== '',
+                  // 带上已知入口：旧画像的 id 不在接入名单里，靠路径才能重新探一次。
+                  onClick: () => void register({ id: row.id, path: row.binary }),
+                }, registering === row.id ? '正在接入…' : '接入')
+                : null,
+              row.canLogin
+                ? h('button', {
+                  type: 'button',
+                  className: 'crew-agent-action',
+                  disabled: busyId !== '',
+                  onClick: () => void login(list.find(engine => engine.id === row.id)),
+                }, '登录')
+                : null)
             : null))),
+    // 名单之外的程序也能接：用户不必等我们发一份画像。
+    h('div', { className: 'crew-agent-actions' },
+      h('button', {
+        type: 'button',
+        className: 'crew-agent-action',
+        disabled: registering !== '',
+        onClick: () => void chooseAndRegister(),
+      }, registering === 'file' ? '正在接入…' : '接入其他程序…')),
+    registerError === '' ? null : h('p', { className: 'crew-field-hint', role: 'alert' }, registerError),
     note === '' ? null : h('p', { className: 'crew-field-hint', role: 'status' }, note))
 }

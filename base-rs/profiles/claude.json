@@ -1,5 +1,6 @@
 {
   "id": "claude",
+  "schemaVersion": 1,
   "display": "Claude Code",
   "binary": {
     "env": "LODGE_CLAUDE_BIN",

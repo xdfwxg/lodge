@@ -12,6 +12,7 @@ import { workspaceOf } from './workspace.js'
 import { systemNotice } from '../../../notices.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { decideResume } from '../plan/resume-decision.js'
+import { applyRoundChange } from '../../../rounds/command.js'
 
 // 续接不是“再喊一声继续”：引擎不一定会话续跑，交回的必须是完整任务包。
 // 已做过动作的成员也带上原任务包，避免换会话后只剩一句“继续”而没有目标、契约和证据。
@@ -109,7 +110,7 @@ export const createResume = ({
             from,
             sendId: `resume-${item.id}`,
           })
-          const cleared = store.updateRound(roomId, current => {
+          const cleared = applyRoundChange(store, roomId, current => {
             if (current.blocked?.stage !== stageIndex) return null
             current.blocked = null
             return { events: [] }

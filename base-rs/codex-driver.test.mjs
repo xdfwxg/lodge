@@ -165,6 +165,9 @@ try {
   await waitSince(from, list => list.some(message => message.kind === 'digest'), 'codex digest')
   const completed = await digestSince(from)
   assert.equal(completed.digest.stopReason, 'completed')
+  // 第一次没有会话：如实记“新建”，不是假装续上。
+  assert.equal(completed.digest.session?.resumed, false)
+  assert.equal(completed.digest.session?.reason, 'new')
 
   // 工具往返：MCP 与本地命令都落成活动；gate 的提交号进回执，闭环才算交回。
   from = (await messages()).length
@@ -205,7 +208,10 @@ try {
   assert.equal(args.providerBaseUrl, 'https://api.deepseek.com/v1')
   assert.equal(args.providerEnvKey, 'DEEPSEEK_API_KEY')
   assert.equal(args.providerWireApi, 'responses', 'this codex version only accepts responses')
-  assert.match(String(args.codexHome), /codex$/, 'every turn gets its own CODEX_HOME')
+  // 这一回合是 echoBot 的第二回合：rollout 还在，驱动用 `exec resume <id>` 接着讲。
+  assert.equal(args.resumed, true, 'a later turn resumes the same codex thread')
+  assert.equal(args.session, 'fake-codex-thread', 'resume carries the thread id')
+  assert.match(String(args.codexHome), /engines[\\/][^\\/]+[\\/]codex$/, 'each member keeps one persistent CODEX_HOME')
   assert.equal(args.skillFile, false, 'no skills means no skill directory')
 
   // 2a. MCP：exec 里没人能批工具调用，交给 codex 的服务器必须声明自动批准。
@@ -215,12 +221,12 @@ try {
   const mcpArgs = JSON.parse(String((await messages()).slice(from).find(message => String(message.text ?? '').startsWith('args:')).text).slice(5))
   assert.equal(mcpArgs.mcpApprovalApprove, 'approve', 'exec 里没人能批 MCP；交给 codex 的服务器要声明自动批准')
 
-  // 2b. 有技能时：每回合一个隔离的 CODEX_HOME，技能按目录放进去，清单和正文都由 codex 自己管。
+  // 2b. 有技能时：技能按目录放进这个成员自己的 CODEX_HOME，清单和正文都由 codex 自己管。
   from = (await messages()).length
   await send('参数', skillBot)
   await waitSince(from, list => list.some(message => message.kind === 'text' && String(message.text).startsWith('args:')), 'skill home')
   const skillArgs = JSON.parse(String((await messages()).slice(from).find(message => String(message.text ?? '').startsWith('args:')).text).slice(5))
-  assert.equal(skillArgs.skillFile, true, 'the skill lands in the per-turn CODEX_HOME')
+  assert.equal(skillArgs.skillFile, true, 'the skill lands in the member CODEX_HOME')
 
   from = (await messages()).length
   await send('系统', skillBot)
@@ -236,11 +242,13 @@ try {
     && String(message.text).includes('system:')
     && String(message.text).includes('你是小陈，说话简短。')), 'soul reaches codex')
 
+  // 续跑只补会话没见过的那一段：自己的上一句已经在引擎会话里，不再重放。
   from = (await messages()).length
   await send('上下文', echoBot)
-  await waitSince(from, list => list.some(message => message.kind === 'text'
-    && String(message.text).includes('【上下文】')
-    && String(message.text).includes('codex: hello')), 'thread context reaches codex')
+  await waitSince(from, list => list.some(message => message.kind === 'text' && String(message.text).startsWith('context:')), 'resumed prompt')
+  const resumedPrompt = String((await messages()).slice(from).find(message => String(message.text ?? '').startsWith('context:')).text).slice(8)
+  assert.ok(resumedPrompt.includes('【这一轮】'))
+  assert.ok(!resumedPrompt.includes('codex: hello'), 'a resumed turn does not replay its own earlier reply')
 
   // 4. 凭据：从 0600 文件读出、去掉尾换行，只注入给 codex 子进程。
   from = (await messages()).length
@@ -252,6 +260,15 @@ try {
   await send('错误结果', errorBot)
   await waitSince(from, list => list.some(message => message.kind === 'notice' && String(message.text).includes('codex 报告失败：fake codex: model request failed')), 'error result surfaces')
   assert.equal((await digestSince(from)).digest.stopReason, 'failed')
+
+  // 上一回合没结算（水位是空的）：仍用同一会话续跑，但把完整上下文重发一遍——重复几条比丢几条安全。
+  from = (await messages()).length
+  await send('系统', errorBot)
+  await waitSince(from, list => list.some(message => message.kind === 'digest'), 'failed session turn digest')
+  const errorSystem = (await messages()).slice(from).find(message => message.kind === 'text' && String(message.text).startsWith('system:'))
+  // 正常的续跑只带增量（没有【上下文】）；水位为空时必须把线程上下文重发一遍。
+  assert.ok(String(errorSystem?.text ?? '').includes('【上下文】'), 'a session without a watermark re-sends the thread context')
+  assert.equal((await digestSince(from)).digest.session?.resumed, true)
 
   // 6. 只有 error item、没有 turn.completed 就退出 → failed，原因用 item 的 message。
   from = (await messages()).length

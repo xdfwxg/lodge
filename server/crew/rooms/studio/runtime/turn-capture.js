@@ -21,6 +21,7 @@ import { limitCopyOf } from '../../../../../shared/limit-copy.js'
 import { memberIdOfRef } from '../../../room-members.js'
 import { vcsOf, workspaceOf } from './workspace.js'
 import { systemNotice } from '../../../notices.js'
+import { deliverSystem } from '../../../system-delivery.js'
 import { handlePlannerTurn } from './planner-turn.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { hasLaterWorkStage } from '../acceptance/review-policy.js'
@@ -29,6 +30,7 @@ import { beginWriteGuard, guardTurn, unreturnedReadOnlyViolations } from '../../
 import { foreignReadsOf } from '../acceptance/read-boundary.js'
 import { enforceWriteBoundary } from './result.js'
 import { decideEmptyTurn, decideStaleTurn, decideStoppedTurn } from '../plan/turn-capture-decision.js'
+import { applyRoundChange } from '../../../rounds/command.js'
 
 export const createTurnCapture = ({
   store,
@@ -71,7 +73,7 @@ export const createTurnCapture = ({
     }
     // 已结束的轮次不能再记用量；否则晚到的回合会先撞上“终态轮不能写”，连忽略都做不到。
     if (turn?.usage !== undefined && turn?.usage !== null) {
-      store.updateRound(roomId, current => {
+      applyRoundChange(store, roomId, current => {
         const usage = addTurnUsage(current.usage, turn.usage)
         if (usage === null) return null
         current.usage = usage
@@ -114,7 +116,7 @@ export const createTurnCapture = ({
           kind: 'system',
           text: '这一轮先停下：越界改动没能退回，等人处理。',
         })
-        const updated = store.updateRound(roomId, current => {
+        const updated = applyRoundChange(store, roomId, current => {
           current.blocked = {
             stage: stageIndex,
             reason: 'boundary',
@@ -136,7 +138,7 @@ export const createTurnCapture = ({
           kind: 'system',
           text: `${memberDisplayName(room, memberId)} 读了别人的工作副本：${foreign.slice(0, 3).map(item => `${item.path}（${item.root}）`).join('、')}；这一回合不算数，继续用其余人的结果。`,
         })
-        const updated = store.updateRound(roomId, current => {
+        const updated = applyRoundChange(store, roomId, current => {
           if (current.blocked?.reason === 'read-boundary') return null
           current.blocked = {
             stage: stageIndex,
@@ -203,7 +205,7 @@ export const createTurnCapture = ({
       const at = Number.isFinite(turn?.at) ? turn.at : Date.now()
       // 记时间只是复盘用的事实；轮次已经收了（迟到的回合）就记不上，也不该因此弄坏这一拍。
       try {
-        store.updateRound(roomId, current => {
+        applyRoundChange(store, roomId, current => {
           const times = Array.isArray(current.stageTimes) ? current.stageTimes : []
           current.stageTimes = [...times, { stage: stageIndex, memberId, roleKind, ms: turn.durationMs, at }].slice(-60)
           return {}
@@ -305,7 +307,16 @@ export const createTurnCapture = ({
           text: stop.noticeText,
           meta: { kind: 'turn_incomplete', turnId, assignmentId: assignment.id },
         })
-        void Promise.resolve(sendToMember(memberId, stop.nudge.join('\n'))).catch(() => {})
+        void deliverSystem({
+          store,
+          roomId,
+          memberId,
+          text: stop.nudge.join('\n'),
+          label: '补交提醒',
+          send: (memberId, text, options) => sendToMember(memberId, text, options),
+        }).catch(error => {
+          systemNotice({ store, roomId, text: '补交提醒没有送到；待处理。', error })
+        })
         emit?.('room', store.readRoom(roomId))
         return
       }

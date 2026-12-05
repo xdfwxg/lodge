@@ -3,19 +3,21 @@ import * as log from './log.js'
 // 需要人处理的错误要看得见；自动重试、后台噪音不进时间线，避免让人操心。
 import { redactSecrets } from '../../shared/secrets.js'
 
-const NEEDS_USER = /待处理|待你决定|待确认|由你确认|需要时点继续|还没开始|下一步还没安排|你停下了|先停在这里|结果还在房间里|检查没有执行|稍后再试|可以验收了|连接|连上|重试|稍后/
-
-export const systemNotice = ({ store, roomId, text, error, meta = {} }) => {
+// show：这条消息要不要占主时间线、算作“等你”。由调用方声明，不再从文案里猜——
+// 文案一改，可见性就跟着悄悄变。默认给人看；只有明确的后台账本消息才传 false。
+export const systemNotice = ({ store, roomId, text, error, meta = {}, show = true }) => {
   const detail = error === undefined || error === null ? '' : redactSecrets(error?.message ?? error).trim()
   if (detail !== '') log.warn(`[lodge] ${text}：${detail}`)
   return store.appendMessage(roomId, {
     kind: 'system',
     text,
     meta: {
-      kind: 'notice',
-      show: NEEDS_USER.test(text),
-      ...(detail === '' ? {} : { detail: detail.slice(0, 500) }),
+      // 可见性由这个入口负责：调用方传进来的 meta 不能把 kind/show 改回去，
+      // 否则 helper 又会静默造出一条谁都看不见的“通知”。
       ...meta,
+      kind: 'notice',
+      show: show === true,
+      ...(detail === '' ? {} : { detail: detail.slice(0, 500) }),
     },
   })
 }

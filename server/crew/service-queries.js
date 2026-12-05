@@ -173,6 +173,28 @@ export const createServiceQueries = ({
     }
   }
 
+  // 用户主动接入：给一台没接的引擎一次冒烟，画像写进用户目录。
+  // 只在这一步执行用户机器上的命令；列表和检查都不会替它登记。
+  const registerEngine = async ({ id = '', path = null } = {}) => {
+    const wanted = typeof id === 'string' ? id.trim() : ''
+    const target = typeof path === 'string' ? path.trim() : ''
+    if (wanted === '' && target === '') {
+      return fail('invalid', '要选一台本机的程序，或者给出引擎名字')
+    }
+    if (typeof engine.register !== 'function') {
+      return fail('upstream', '这台基座还没有接入入口；升级基座后再试')
+    }
+    try {
+      const engines = await engine.register({
+        ...(wanted === '' ? {} : { id: wanted }),
+        ...(target === '' ? {} : { path: target }),
+      })
+      return ok({ engines })
+    } catch (error) {
+      return fail('upstream', String(error?.message ?? error))
+    }
+  }
+
   const messagesSince = since => readMessagesSince(since).map(publicMessage)
 
   const evidence = (roomId, messageId) => {
@@ -183,5 +205,5 @@ export const createServiceQueries = ({
     return { ok: true, bytes: files.read(file) }
   }
 
-  return { health, state, roomState, checkEngines, roundDetail, messagesSince, evidence }
+  return { health, state, roomState, checkEngines, registerEngine, roundDetail, messagesSince, evidence }
 }

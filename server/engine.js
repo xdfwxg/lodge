@@ -174,7 +174,7 @@ export const normalizeMessage = (raw, responderName) => {
 
 // 游标从外面给：引擎不读工作目录里的文件，默认不留游标。
 // 只有真实的组合根（server/app.js）把 .data/base-cursor 接进来；测试和私有基座都不碰它。
-export const createEngine = ({ client = createBaseClient(), cursor = null } = {}) => {
+export const createEngine = ({ client = createBaseClient(), cursor = null, instanceId = '' } = {}) => {
   const responderNames = new Map()
   const responderNameFor = sessionRef => responderNames.get(sessionRef) ?? ''
 
@@ -336,8 +336,9 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
     }
   }
 
+  // 能力事实只从基座快照读；这里只放适配层自己的东西。
+  // 续跑是每台引擎的画像事实（`resume` / `resumeArgs`），不再在这张表里写一份。
   const capabilities = () => ({
-    resume: false,
     streaming: true,
     approvals: true,
     structuredOutput: true,
@@ -554,7 +555,13 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
       ...(typeof cwd === 'string' && cwd !== '' ? { cwd } : {}),
     })
     // 只点名引擎（实例 id）：模型是基座的内部事实，由它从这台引擎的画像里补。
-    const created = await client.createBot({ name, engine: selection.instanceId, settings })
+    // 归属跟着成员走：基座回收只删本实例确认死亡的资源，不靠名字和路径猜。
+    const created = await client.createBot({
+      name,
+      engine: selection.instanceId,
+      settings,
+      ...(instanceId === '' ? {} : { lodge: { instance: instanceId } }),
+    })
     const bot = created?.bot ?? created
     if (typeof bot?.id !== 'string') throw new Error('基座没有返回 bot')
     return {
@@ -614,7 +621,11 @@ export const createEngine = ({ client = createBaseClient(), cursor = null } = {}
 
   // 两种房型都由系统点名；成员回复里的 @ 不决定下一棒。
   const createRoom = async ({ name, goal, bulletin, members, cwd, leadId, autoRoute = false, responder, followMentions = false }) => {
-    const created = await client.createGroup({ name, memberIds: members })
+    const created = await client.createGroup({
+      name,
+      memberIds: members,
+      ...(instanceId === '' ? {} : { lodge: { instance: instanceId } }),
+    })
     const group = created?.group ?? created
     if (typeof group?.id !== 'string' || typeof group?.threadId !== 'string') throw new Error('基座没有返回群')
     try {

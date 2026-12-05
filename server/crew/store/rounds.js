@@ -28,19 +28,19 @@ export const createRoundStore = ({ db }) => {
 
   const readWorkRound = (id, roomId = null) => {
     const row = roomId === null
-      ? db.prepare('SELECT payload, version FROM work_round WHERE id = ?').get(id)
-      : db.prepare('SELECT payload, version FROM work_round WHERE id = ? AND room_id = ?').get(id, roomId)
+      ? db.prepare('SELECT payload, version, applied_seq FROM work_round WHERE id = ?').get(id)
+      : db.prepare('SELECT payload, version, applied_seq FROM work_round WHERE id = ? AND room_id = ?').get(id, roomId)
     if (row === undefined) return null
-    return { ...JSON.parse(row.payload), version: row.version }
+    return { ...JSON.parse(row.payload), version: row.version, appliedSeq: Number(row.applied_seq) || 0 }
   }
 
   const readWorkRounds = roomId => db.prepare(
-    'SELECT payload, version FROM work_round WHERE room_id = ? ORDER BY ordinal',
-  ).all(roomId).map(row => ({ ...JSON.parse(row.payload), version: row.version }))
+    'SELECT payload, version, applied_seq FROM work_round WHERE room_id = ? ORDER BY ordinal',
+  ).all(roomId).map(row => ({ ...JSON.parse(row.payload), version: row.version, appliedSeq: Number(row.applied_seq) || 0 }))
 
   const readWorkRoundsByProject = projectId => db.prepare(
-    'SELECT payload, version FROM work_round WHERE project_id = ? ORDER BY updated_at DESC',
-  ).all(projectId).map(row => ({ ...JSON.parse(row.payload), version: row.version }))
+    'SELECT payload, version, applied_seq FROM work_round WHERE project_id = ? ORDER BY updated_at DESC',
+  ).all(projectId).map(row => ({ ...JSON.parse(row.payload), version: row.version, appliedSeq: Number(row.applied_seq) || 0 }))
 
   const updateWorkRound = (id, mutate) => {
     db.exec('BEGIN IMMEDIATE')
@@ -253,6 +253,11 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
           payload: { ...eventPayload, roundId, status },
           idempotencyKey,
         })
+      // 终态快照和这条事件同一个事务：快照水位推进到它，重放不会回头再应用一遍。
+      if (event !== null && Number.isInteger(event.seq) && event.seq > 0) {
+        db.prepare('UPDATE work_round SET applied_seq = ? WHERE id = ? AND applied_seq < ?')
+          .run(event.seq, roundId, event.seq)
+      }
       // 结论和轮次完成同一个事务：不会留下“有结论、轮次还没结束”的半状态。
       const storedMessage = message === null || persistMessage === null
         ? null

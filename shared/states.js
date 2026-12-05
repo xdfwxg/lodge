@@ -76,6 +76,14 @@ export const STAGE_STATE = Object.freeze({
   passed: 'passed',
 })
 
+// 阶段状态的合法转移：reducer 用它拒绝非法写入；server 的 stage-transitions 是执行者。
+// pending → passed 是收尾阶段与最后一道结论一起签掉的特例。
+export const STAGE_TRANSITIONS = Object.freeze({
+  [STAGE_STATE.pending]: Object.freeze([STAGE_STATE.active, STAGE_STATE.passed]),
+  [STAGE_STATE.active]: Object.freeze([STAGE_STATE.passed, STAGE_STATE.pending]),
+  [STAGE_STATE.passed]: Object.freeze([STAGE_STATE.active, STAGE_STATE.pending]),
+})
+
 export const STAGE_STATUS = Object.freeze({
   ...STAGE_STATE,
   blocked: 'blocked',

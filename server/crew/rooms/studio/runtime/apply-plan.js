@@ -4,6 +4,7 @@ import { STAGE_STATE } from '../../../../../shared/states.js'
 import { buildStages } from '../../../room-types/studio.js'
 import { workspaceOf } from '../runtime/workspace.js'
 import { systemNotice } from '../../../notices.js'
+import { deliverSystem } from '../../../system-delivery.js'
 import { leadMemberOf } from '../../../room-members.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { activateStage } from '../plan/stage-transitions.js'
@@ -14,6 +15,7 @@ import { isAbsolutePath } from '../../../../../shared/crew-proposal.js'
 import { decidePlan, preparePlan } from '../plan/plan-decision.js'
 import { nextContractRevision } from '../../../contract-revision.js'
 import { queueStudioEffect } from '../effects/queue.js'
+import { applyRoundChange } from '../../../rounds/command.js'
 
 // 退回是平台在教规划师改：给三次机会再停下来问人。三次都改不对，说明不是措辞问题。
 const rejectionLimit = 3
@@ -36,12 +38,15 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     let toldLead = false
     if (lead !== null && typeof sendToMember === 'function') {
       try {
-        await sendToMember(
+        const sent = await deliverSystem({
+          store,
           roomId,
-          lead.id,
-          '这一轮的方案已经定过，新方案没有生效。要改这一步就调用 rewind 退回，或交给人决定重做；不要再用 submit_plan。',
-        )
-        toldLead = true
+          memberId: lead.id,
+          text: '这一轮的方案已经定过，新方案没有生效。要改这一步就调用 rewind 退回，或交给人决定重做；不要再用 submit_plan。',
+          label: '方案重复提交提醒',
+          send: (memberId, text, options) => sendToMember(roomId, memberId, text, options),
+        })
+        toldLead = sent.delivered === true || sent.queued === true
       } catch {}
     }
     store.appendMessage(roomId, {
@@ -72,7 +77,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     const plain = typeof message === 'object' && message !== null && typeof message.plain === 'string' && message.plain.trim() !== ''
       ? message.plain.trim()
       : '方案没有通过检查'
-    store.updateRound(roomId, now => {
+    applyRoundChange(store, roomId, now => {
       now.planRejections = count
       return { events: [{ type: 'plan.rejected', payload: { count, message: detail } }] }
     })
@@ -80,7 +85,23 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     const clean = detail.replace(/[。．.]+$/u, '')
     if (count < rejectionLimit && lead !== null && typeof sendToMember === 'function') {
       // 退回的时候把事实再给一遍：重试那一回合看不到开场的引擎清单，只写“不合规”它会再猜一次。
-      void sendToMember(roomId, lead.id, `队伍或方案还不合规：${clean}。这台机器上能用的是 ${offered()}。engine 只填引擎名，模型不用写。${workspaceFact()}改一版，再用 submit_plan 提交。`).catch(() => {})
+      // 这条必须送到：忙就排队，彻底送不到时留在房间里。
+      // 这是给规划师的内部提示，不是房间文案：先拼好再交，避免被文案门禁当成用户可见的 text。
+      const planReminder = [
+        `队伍或方案还不合规：${clean}。`,
+        `这台机器上能用的是 ${offered()}。engine 只填引擎名，模型不用写。`,
+        `${workspaceFact()}改一版，再用 submit_plan 提交。`,
+      ].join('')
+      void deliverSystem({
+        store,
+        roomId,
+        memberId: lead.id,
+        text: planReminder,
+        label: '方案修改提醒',
+        send: (memberId, text, options) => sendToMember(roomId, memberId, text, options),
+      }).catch(error => {
+        systemNotice({ store, roomId, text: '方案修改提醒没有送到规划师；待处理。', error })
+      })
       return
     }
     // 卡片要带上“谁能改”：规划师能改的给重试按钮，目标或机器的问题交给用户。
@@ -95,7 +116,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     // 话说“等你看”，就要有一个看得见、回得了的入口：问题卡会拦住规划师再提交，
     // 用户回复时解除它并把话送到规划师手里，等于重新给一次组队机会。
     // openQuestion 和 planBlock 是轮次字段，只能走 updateRound（用 updateRoom 写会被守卫拒绝）。
-    const waiting = store.updateRound(roomId, current => {
+    const waiting = applyRoundChange(store, roomId, current => {
       if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
       current.openQuestion = '方案还没通过：告诉规划师怎么改。'
       // 同一句原因又回来了：说明再交一版未必有用，卡片上要说出来。
@@ -125,7 +146,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       roomId,
       text: `这台机器缺少 ${gaps.length} 项硬保证：${labels}。工作室不能在没有这些保证的情况下开跑；这一轮先停在这里，修好沙箱后再继续。`,
     })
-    const waiting = store.updateRound(roomId, current => {
+    const waiting = applyRoundChange(store, roomId, current => {
       if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
       current.openQuestion = '这台机器的沙箱保护不完整：修好后再继续。'
       current.planBlock = {
@@ -145,7 +166,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       roomId,
       text: '这台机器的保护还没检查过：工作室不在没有检查的机器上开跑；这一轮先停在这里，检查完成后再继续。',
     })
-    const waiting = store.updateRound(roomId, current => {
+    const waiting = applyRoundChange(store, roomId, current => {
       if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
       current.openQuestion = '这台机器的保护还没检查过：检查完成后在这里回复继续。'
       current.planBlock = {
@@ -268,7 +289,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   }
 
   // 风险等级随队伍一起落库：开几位验收员由它决定。
-  store.updateRound(roomId, current => {
+  applyRoundChange(store, roomId, current => {
     current.highRisk = highRisk === true
     return { events: [] }
   })
@@ -332,7 +353,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     index === 0 ? { ...stage, state: STAGE_STATE.passed, passedAt: Date.now() } : stage
   ))
   const workIndex = stages.findIndex((stage, index) => index > 0 && stage.spine !== true)
-  store.updateRound(roomId, round => {
+  applyRoundChange(store, roomId, round => {
     round.plan = planForStages
     round.stages = stages
     // 方案落地：上一次停在等人的原因不再成立，卡片收掉。
@@ -374,12 +395,12 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
           ],
         })
       } catch (error) {
-        systemNotice({ store, roomId, text: '合同的版本没能落账；这一步仍按方案继续。', error })
+        systemNotice({ store, roomId, text: '合同的版本没能落账；这一步仍按方案继续。', error, show: false })
       }
     }
   }
   // 有独立工作包时，这一轮按并行派发；单个包仍按流水线。orchestration 属于轮次。
-  store.updateRound(roomId, current => {
+  applyRoundChange(store, roomId, current => {
     current.orchestration = needed > 1 ? 'parallel' : current.orchestration
     return { events: [] }
   })

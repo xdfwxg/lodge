@@ -10,6 +10,47 @@ export const chooseDirectory = async () => {
   return typeof data.path === 'string' && data.path.trim() !== '' ? data.path : null
 }
 
+export const chooseFile = async () => {
+  const picker = globalThis.lodge?.chooseFile
+  if (typeof picker === 'function') {
+    const picked = await picker()
+    return typeof picked === 'string' && picked.trim() !== '' ? picked : null
+  }
+  const response = await fetch('/api/system/choose-file', { method: 'POST' })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(data.error ?? '程序没能选上')
+  return typeof data.path === 'string' && data.path.trim() !== '' ? data.path : null
+}
+
+// 接入一台没接的引擎：跑一次冒烟、把画像写进用户目录。只由用户主动触发。
+export const registerEngine = async ({ id = '', path = '' } = {}) => {
+  const target = '/api/engines/register'
+  const payload = {
+    ...(typeof id === 'string' && id.trim() !== '' ? { id: id.trim() } : {}),
+    ...(typeof path === 'string' && path.trim() !== '' ? { path: path.trim() } : {}),
+  }
+  const bridge = globalThis.lodge?.request
+  const response = typeof bridge === 'function'
+    ? await bridge(target, payload).then(result => ({
+      ok: result?.ok === true,
+      status: Number(result?.status ?? 0),
+      body: result?.body ?? {},
+    }))
+    : await fetch(target, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then(async raw => ({
+      ok: raw.ok,
+      status: raw.status,
+      body: await raw.json().catch(() => ({})),
+    }))
+  if (!response.ok) {
+    throw new Error(response.body?.error ?? `没能接入这台程序（HTTP ${response.status}）`)
+  }
+  return Array.isArray(response.body.engines) ? response.body.engines : []
+}
+
 // 检查本机引擎：会执行用户机器上的命令，所以只在真实需要时调（打开建房流程、登录后）。
 // 桌面版的写操作必须走主进程桥：动作令牌只在主进程里，渲染层直接 fetch 会被拒绝。
 export const checkEngines = async (kinds = []) => {

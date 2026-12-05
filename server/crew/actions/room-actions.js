@@ -1,3 +1,4 @@
+import { applyRoundChange } from '../rounds/command.js'
 import { fail } from '../result.js'
 import { createRunActions } from './room/run.js'
 import { createAdminActions } from './room/admin.js'
@@ -34,7 +35,15 @@ export const createRoomActions = (ctx) => {
         }),
       }),
   }
-  const deps = { ...ctx, ...ctx.store, messageHandlers }
+  // 轮次写入只有一条路：动作层拿到的 updateRound 也走命令层，不直接写快照。
+  const deps = {
+    ...ctx,
+    ...ctx.store,
+    updateRound: typeof ctx.updateRound === 'function'
+      ? ctx.updateRound
+      : (roomId, mutate, options) => applyRoundChange(ctx.store, roomId, mutate, options),
+    messageHandlers,
+  }
   const actions = {
     ...createRunActions(deps),
     ...createAdminActions(deps),

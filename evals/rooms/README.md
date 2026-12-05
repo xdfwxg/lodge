@@ -10,6 +10,7 @@
 npm run eval:rooms -- --validate              # 只检查题库：原样必须不通过，且自带验收不能原样就绿
 npm run eval:rooms                           # 全部 case，各跑一次
 npm run eval:rooms -- --case slice-sheet --runs 3
+npm run eval:rooms -- --case hello-proof,revise-tone --runs 2   # 逗号分隔多个 case
 npm run eval:rooms -- --engine pi
 npm run eval:rooms -- --engine claude,pi --runs 2   # 交叉对照
 npm run eval:rooms -- --memory off,seeded --runs 3  # 记忆 A/B

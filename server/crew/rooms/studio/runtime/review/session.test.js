@@ -29,3 +29,63 @@ test('a verifier dropped without a new request still counts as a late reply', ()
   assert.equal(session.takeStale('verifier'), true)
   assert.equal(session.takeStale('other'), false)
 })
+
+test('a nudge that cannot be delivered expires the review instead of hanging it', async () => {
+  const messages = []
+  const store = { appendEvent: () => {}, appendMessage: (_roomId, message) => { messages.push(message); return message } }
+  const session = createReviewSession({
+    store,
+    roomId: 'room-1',
+    deliver: async () => { throw new Error('base 409 这一轮还在跑') },
+  })
+  const request = { verifier: 'verifier', stage: 0 }
+  session.begin({
+    stage: 0,
+    total: 1,
+    required: 1,
+    passed: 0,
+    requests: new Map([['verifier', request]]),
+  })
+  await session.deliver(request, '再交一次判定')
+  assert.equal(session.isBusy(), false)
+  const receipt = messages.find(message => message.meta?.kind === 'review_timeout')
+  assert.ok(receipt)
+  assert.equal(receipt.meta.reason, 'platform')
+  assert.match(receipt.text, /再叫一次复核/)
+})
+
+test('the session writes a checkpoint and a new session restores it', () => {
+  const events = []
+  const store = {
+    appendEvent: () => {},
+    updateRound: (_roomId, mutate) => {
+      const change = mutate({})
+      for (const event of change?.events ?? []) events.push(event)
+      return {}
+    },
+  }
+  const session = createReviewSession({ store, roomId: 'room-1', deliver: () => {} })
+  const request = { verifier: 'verifier', stage: 0, evidenceId: 'e-1', assignment: { id: 'a-1' } }
+  session.begin({
+    stage: 0,
+    evidenceId: 'e-1',
+    total: 1,
+    required: 1,
+    requests: new Map([['verifier', request]]),
+  })
+  const checkpoint = events.find(event => event.type === 'review.synced')
+  assert.ok(checkpoint)
+  assert.equal(checkpoint.payload.review.active, true)
+  assert.equal(checkpoint.payload.review.round.requests.verifier.evidenceId, 'e-1')
+
+  const restored = createReviewSession({ store, roomId: 'room-1', deliver: () => {}, initial: checkpoint.payload.review })
+  assert.equal(restored.isBusy(), true)
+  assert.equal(restored.requestOf('verifier').evidenceId, 'e-1')
+  assert.equal(restored.requestOf('verifier').assignment.id, 'a-1')
+})
+
+test('a session with no checkpoint starts empty', () => {
+  const session = createReviewSession({ store: { appendEvent: () => {} }, roomId: 'room-1', deliver: () => {} })
+  assert.equal(session.current(), null)
+  assert.equal(session.isBusy(), false)
+})

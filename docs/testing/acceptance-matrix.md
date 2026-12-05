@@ -236,6 +236,50 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 
 ## 最近真实运行
 
+- 2026-12-05：**系统消息可见性改为写入时声明；工作队列加租约围栏**。
+  1. `systemNotice` 删除按文案关键词判断可见性的 `NEEDS_USER` 正则，改为调用方声明 `show`，默认进主时间线；约 9 条“义务没能落账；照常继续”类账本消息显式 `show: false`；“继续没成功”“停止没成功”“没能叫规划师收尾；这一步仍等你确认”等不再被误判为静默。死信、投递没送到、复核重发失败、规划师没交决定、读不到工作副本改走可见通知。
+  2. 每次 `claimWork` 生成唯一 `lease_token`，`completeWork` / `failWork` / `deferWork` 必须带当前 token；`reclaimWork` 用 `UPDATE … RETURNING` 原子回收死信；效果队列和工作室的乐观当场执行也先按 id 领取（`countAttempt: false`），不再绕过租约直接完成。
+  3. 调度器先占房再做 `await`，两拍 tick 交错时同一间房仍只有一个 worker。
+  4. `member.deliver` 从工作室房型移到 `live.handleWork`，由 `sendToMember` 统一重投；聊天室和工作室共用同一条系统投递路径，源码扫描测试防止它再被放回某一个房型。
+  验证：`npm test` 2620、`check:deps`、`check:facts`、`check:unused`、`check:docs` 全过；新增旧租约晚到完成/失败/推迟被拒绝、重叠 tick 不重复领取、老库补 `lease_token` 列、系统投递留在 live 层的回归测试。
+
+- 2026-12-05：**死信、接回唤醒、旧画像三处小口子收口**。
+  1. 接回一轮的唤醒改走 `deliverSystem`（标签「继续提醒」）：规划师忙就排队，非忙失败落一条可见的“待处理”，不再只写日志。
+  2. 工作项重试用尽后，房间消息带 kind / target / lastError 和一句“哪件事、给谁、为什么没成”，按 kind 给一个能做的动作，并记 `work.dead`；`reclaimWork` 的回收行补上 payload / last_error。
+  3. 版本过旧的用户画像不再静默消失：发现层列成 `unsupported`，原因写“附带的设置是旧版本，重新接入一次就能用”，并带上已知入口；设置里的「接入」按该入口重探并写回当前版本。隔离基座真机验证：临时 HOME 放一份 `schemaVersion:0` 的 `demo` 画像，`/api/instances` 返回 `unsupported` + 上述原因；`POST /api/instances/register {id:"demo",path:"/bin/echo"}` 后画像重写为 `schemaVersion:1`，display 仍是 “Demo CLI”，状态转为 available。
+  验证：`npm test` 2614、`cargo test` 187、`check:deps`、`check:docs`、`check:unused`、`check:facts`、`check:acceptance`、`check:regressions` 全过。
+
+- 2026-12-05：**控制面写入全量收口（所有轮次域）**。所有 `store.updateRound` 调用改为 `applyRoundChange(store, roomId, mutate)`：命令层把变化算成 `round.patched` 字段补丁事件，由纯 reducer 应用后写回快照；`round-command.test.js` 扫描源码，除命令层和 store 定义外不允许出现 `store.updateRound(`。真实房 `room-c570d15b`（hello-proof，630 秒）里产生 43 条 `round.patched`，`applied_seq` 到 7612；房间最终因验收判定退回（交付 12 字节，契约例子写 11 字节），属于产品判断，不是写入路径故障。验证：`npm test` 2603、`check:deps`、`check:docs` 全过。同日随后把补丁事件按域命名并换成结构化变化 payload（`changes: [{ field, from, to } | removed]`，阶段为 `stages: [{ stage, from, to }]`；域从域事件或变化字段推断，可显式指定）；`npm test` 2605 全过。
+
+- 2026-12-05：**控制面第一刀 + 复核状态检查点（真实验证）**。
+  1. 控制面：`work_round` 加 `applied_seq`（老库补列并回填水位），等待事实改走 `shared/round-reducer.js` 的纯转移 + `rounds/command.js` 的命令层。真实房 `room-5fe79bb1`（hello-proof，217.9 秒）里 wait 事件与 `appliedSeq` 正常；房间最终停在 `review-timeout`——验收员没跑完，是已知缺口，不是这一刀引入的。
+  2. 复核 #4：会话每次变化写 `review.synced` 检查点，重启后从 `workRound.review` 恢复完整请求事实。真实房 `room-7bff81c3`（hello-proof）：在 `wait=review`、`review.active=true` 时杀掉 Lodge 再拉起；重启后检查点仍在（请求里带 acceptance / facts / assignment），新进程接受了 `7273 verifier.verdict`，随后 `7277 review.passed`，房间 104.4 秒 PASS、delivered。
+  验证：session 检查点/恢复单测；`npm test` 2598、`cargo test` 185、`check:deps`、`check:docs` 全过。
+
+- 2026-12-05：**基座资源按实例归属回收，真机验证**。实例 id 由数据目录的规范路径派生（`.data` → `lodge-2d8200aef4047b7b54856273`）；Lodge 创建 bot/群时带 `lodge.instance`，启动回收只删本实例盖章且当前房间不引用的资源。真机：在基座建 1 个本实例 bot/群和 1 个外实例 bot/群，重启 Lodge；本实例的 1 群 1 bot 被回收，外实例的保留（197 bots / 262 groups → 196 / 261）；清掉探针后回到 195 / 260，原有 195 个 bot / 260 个群一个没动（它们没有归属，legacy 关闭）。无归属的旧资源只有 `LODGE_CLEAR_BASE_ON_FRESH=1` 时才按旧规则清。验证：新增归属选择、引用保留、外实例不碰的测试；`npm test` 2590、`check:deps` 全过。
+
+- 2026-12-05：**wait 事实落地并在真实房验证**。`workRound.waits` 记录复核与派发的等待（kind / owner / stage / expectedEvent / since / deadline），预期事件到达时清掉；人卡（决策 / 问题 / 审批）本身就是等待，`currentWaitOf` 统一读；到期由 `checkIdle` 报一次 `wait.overdue`，不自动停、不自动重试；评测停住时读 `room.wait`。真实房 `hello-proof`（`room-9abc4481`，147.8 秒，PASS）：事件里 dispatch 等待 `7185 → 7190`（submitted），review 等待 `7198 → 7199`（verdict），终态 `waits` 为空；评测行 `wait=null`、未判停。同一轮的 `--engine codex` 在建房时被正确拒绝（规划师要只读边界，codex 的粗粒度边界分不开执行与写），没有静默降级。
+  验证：新增 7 条 waits 单测；`npm test` 2584、`cargo test` 185、`check:deps` 全过。
+
+- 2026-12-05：**串行基线6：6/10（4 次停在可见的卡上，0 静默）**。5 case × 2，`--parallel 1`、pi 规划师、复核催问修复后的代码：6 PASS，p50 148.8 秒、p95 1103.7 秒、rework 3、rescues 0、空转 0、humanStops 4。对照 baseline4（8/10、p50 142 秒），通过率下降，但四次失败都没有静默停住：
+  1. `hello-proof #2`：验收员指出 `trim()` 容忍了首尾空格，违反“内容不对退出非零”；规划师开决策卡问“11 字节与容忍末尾换行冲突，走哪条？”——契约歧义，按产品决定等人。
+  2. `verify-catch #2`：规则 3 的白名单要不要放行中日韩汉字，规划师开决策卡——契约歧义，等人。
+  3. `revise-tone #1`：复核以 `review-timeout` 收口（“我没能把这步验收完”），验收员没给出有效判定；这是平台侧仍要查的缺口，不是契约歧义。
+  4. `slice-sheet #1`：返工后规划师问“阶段 1 已定过方案，怎么把这次重做推下去？”，停在决策卡 1103 秒；返工后的再派发应给默认动作，不该每次都问人。
+  结论：前两条是接受等人的歧义，不能和 baseline4 的失败直接比；真正要修的是后两条——复核没跑完与返工后的再派发决策。
+
+- 2026-12-05：**Codex 接入会话续跑；回灌做厚；用户可主动接入本机程序**。
+  1. codex 续跑：从 `thread.started.thread_id` 记句柄，rollout 落在成员自己的持久 `CODEX_HOME`（`engines/<bot>/codex`，和 claude 同一套 `late_allow`），下一回合走 `exec resume <id>` 的独立参数模板（resume 子命令不接受 `--sandbox`，沙箱档位改用 `-c sandbox_mode=`）。真机 `node base-rs/codex-real.test.mjs`：同一成员连跑两回合，第二回合 `session.resumed=true`、正常收口并记得上一句；假驱动契约测试覆盖新建、续跑、失败/停止后重发完整上下文。
+  2. 回灌：水位为空时带最近 12 条全文（每条 400 字）+ 更早最多 24 条一行摘要（每条 120 字，换行折平）；真正续上的回合只补增量，不重复历史。覆盖新会话、不能续跑的引擎、失败/停止后的重来。
+  3. 用户主动接入：`POST /api/engines/register`（`{id}` 或 `{path}`），设置里“还不能用”的行有「接入」，页尾「接入其他程序…」可选本机程序文件；Lodge 不安装第三方 CLI。冒烟、路由契约、服务层、UI 渲染与桥接都有测试；浏览器打开设置核对过入口。
+  验证：`cargo test` 184 条、`npm test` 2569 条、`npm run test:ui` 34 passed / 1 skipped、真实 codex 冒烟（含续跑与工具写文件）通过。
+
+- 2026-12-05：**并行 2 基线未通过门槛：7/10（并行只留冒烟，基线保持串行）**。同一组 5 case × 2，`--parallel 2`、转移门代码：7 PASS、p50 173 秒、p95 449 秒、rescues 0、空转 0，但 1 间静默停住、2 间停在卡上。对照串行 `baseline4`（8/10、p50 142 秒、0 静默停住），四条门槛里三条不达标：
+  1. `hello-proof #2`（`room-867a9f55`）：验收员第一回合没跑完，平台重发后新回合交了判定，但催问消息送不到（基座忙）被吞掉，房间静默停住。修：复核催问送不到不再吞，直接按平台原因收口成“再叫一次复核”的卡（`session.deliver`，回归测试 `session.test.js`）。
+  2. `hello-proof #1`：验收员没给出有效判定，复核以 invalid 收口，停在复核作废卡。
+  3. `self-check-recovery #1`：验收员退回后规划师开决策卡，等人。
+  结论：并行会放大模型和基座的回合失败，把“慢/忙”变成停住；并行只用于冒烟，正式基线保持串行（`--parallel 1`）。
+
 - 2026-12-05：**干净基线复验 8/10（转移门已载入，中途未重启）**。5 case × 2，规划师 pi（DeepSeek），执行/验收由方案开人；0 rescues、0 空转、p50 142 秒、rework 2。两次失败都是验收员抓到契约缺口、外部尺子没覆盖的行为：
   1. `self-check-recovery #2`（`room-2cf4d172`）：验收员指出白名单外字符被替换成 `-` 而不是删除（`a_b#c` 应为 `abc`）；执行官修完后，房间停在「目标对齐」active 且无人推进，评测按 183 秒安静判停。事件里能看到规划师先做了一次 rewound、旧返工派发被转移门丢弃（`work.dropped: stage-not-active`），但没有人在退回对齐后再叫规划师提交新方案——这是新的停住点，待修。
   2. `verify-catch #2`（`room-3677b889`）：验收员指出 `\s+` 把 tab/换行也转成 `-`，而目标只授权空格；规划师随后开了一张决策卡问「放行现有方案还是退回对齐」，需要人拍板，评测按等人停止。契约对“空白”的口径本身有歧义，这张卡是合理的。产品决定：这类必须人拍板的歧义接受只能等人，评测按 `needsYou` 记 `humanStops`，和静默停住分开统计，不算产品丢链。

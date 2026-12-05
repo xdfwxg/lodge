@@ -105,3 +105,44 @@ test('a summary room still projects against enough history to see the verdict', 
   assert.equal(summary.rooms[0].messages.length, 3, '界面只拿到 3 条摘要')
   assert.equal(summary.rooms[0].workState.because, 'review-finished', '投影仍然看得到更早的判定')
 })
+
+test('an explicit 接入 registers one engine, or says what is missing', async () => {
+  const calls = []
+  const queries = createServiceQueries({
+    store: {},
+    engine: {
+      instances: async () => [],
+      register: async payload => {
+        calls.push(payload)
+        return [{ id: 'gemini', state: 'available' }]
+      },
+    },
+    roles: null,
+    roomFiles: null,
+    files: null,
+  })
+  const missing = await queries.registerEngine({})
+  assert.equal(missing.ok, false)
+  assert.equal(missing.reason, 'invalid')
+  assert.equal(calls.length, 0, 'missing input never runs anything')
+  const byId = await queries.registerEngine({ id: ' gemini ' })
+  assert.equal(byId.ok, true)
+  assert.deepEqual(calls, [{ id: 'gemini' }])
+  await queries.registerEngine({ path: ' /usr/local/bin/gemini ' })
+  assert.deepEqual(calls[1], { path: '/usr/local/bin/gemini' })
+  assert.equal(byId.body.engines[0].id, 'gemini')
+})
+
+test('a base without the register endpoint says to upgrade instead of pretending', async () => {
+  const queries = createServiceQueries({
+    store: {},
+    engine: { instances: async () => [] },
+    roles: null,
+    roomFiles: null,
+    files: null,
+  })
+  const result = await queries.registerEngine({ id: 'gemini' })
+  assert.equal(result.ok, false)
+  assert.equal(result.reason, 'upstream')
+  assert.match(result.error, /升级基座/)
+})

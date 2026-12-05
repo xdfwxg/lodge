@@ -26,7 +26,8 @@ import { ensureDesktopMcp } from './desktop-mcp.js'
 import { clearLodgeBaseResources, shouldClearBaseOnFresh } from './base-gc.js'
 import { createEngine } from './engine.js'
 import { readBaseCursor, rememberBaseCursor } from './crew/base-cursor.js'
-import { chooseDirectory } from './system-dialog.js'
+import { chooseDirectory, chooseFile } from './system-dialog.js'
+import { instanceIdOf } from './crew/instance-id.js'
 import { recoverMessages } from './crew/recovery.js'
 import { pruneBackups, snapshotDatabase, snapshotMemory } from './crew/data-recovery.js'
 import { createStudioAutoAcceptor } from './crew/rooms/studio/runtime/auto-accept.js'
@@ -59,6 +60,8 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   // 基座地址也走这一份 env：测试用临时实例时不能悄悄连到开发者正在跑的基座，
   // 更不能在空数据目录启动时去清那台基座上的成员和群。
   const baseClient = createBaseClient({ baseUrl: env.CREW_BASE_URL })
+  // 实例身份只由数据目录决定：同一个目录重启、清空数据后才认得出哪些基座资源是自己的。
+  const instanceId = instanceIdOf(dataDir)
   const clients = new Set()
   let service = null
   let progressWriter = null
@@ -134,20 +137,22 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     }
   }
   compactHistory()
-  // 清掉 Lodge 数据库后，基座里旧房间的 bot/群不会自己消失；但这不能靠“数据目录是空的”去猜：
-  // 第二个实例或临时目录也长这样，会误删别人正在用的成员。确认没有别的实例后，用
-  // LODGE_CLEAR_BASE_ON_FRESH=1 启动一次，或直接 npm run gc:base -- --apply --force。
-  if (shouldClearBaseOnFresh({ fresh: store.fresh, rooms: store.readRooms(), env })) {
+  // 基座资源按实例归属回收：本实例盖过章、且当前房间没有引用的 bot/群才删。
+  // 没有归属的旧资源不猜；确认没有别的实例后，用 LODGE_CLEAR_BASE_ON_FRESH=1 启动一次
+  // （或 npm run gc:base -- --apply --force）按旧规则清一次。
+  if (instanceId !== '') {
     try {
-      const cleared = await clearLodgeBaseResources(baseClient)
+      const rooms = store.readRooms()
+      const legacy = shouldClearBaseOnFresh({ fresh: store.fresh, rooms, env })
+      const cleared = await clearLodgeBaseResources(baseClient, { env, instanceId, rooms, legacy })
       if (cleared.bots > 0 || cleared.groups > 0) {
-        console.log(`base cleared after data reset: ${cleared.groups} groups, ${cleared.bots} bots`)
+        console.log(`base cleared: ${cleared.groups} groups, ${cleared.bots} bots（本实例${legacy ? '，含无归属旧资源' : ''}）`)
       }
       if (cleared.failures.length > 0) {
         console.warn(`base clear left ${cleared.failures.length} items: ${cleared.failures.slice(0, 3).join('；')}`)
       }
     } catch (error) {
-      console.warn(`base clear after data reset failed: ${error?.message ?? error}`)
+      console.warn(`base clear failed: ${error?.message ?? error}`)
     }
   }
   snapshotTimer = setInterval(() => snapshotNow('periodic'), 6 * 60 * 60 * 1000)
@@ -177,6 +182,7 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   const engine = assertRuntimePort(createEngine({
     client: baseClient,
     cursor: { read: readBaseCursor, remember: rememberBaseCursor },
+    instanceId,
   }))
 
   reconcileRounds({ store, emit })
@@ -293,6 +299,7 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     clients,
     send,
     chooseDirectory,
+    chooseFile,
     openPath,
     actionToken,
   })

@@ -1,3 +1,4 @@
+import { applyRoundChange } from './rounds/command.js'
 import * as log from './log.js'
 import { resolve } from 'node:path'
 import { CHAT_PHASE, ROOM_STATE, STAGE_STATE } from '../../shared/states.js'
@@ -43,6 +44,7 @@ import {
 } from './rooms/sample.js'
 import { artifactKindOf, imageMimeOf } from '../../shared/artifact.js'
 import { systemNotice } from './notices.js'
+import { deliverSystem } from './system-delivery.js'
 import { alreadyReceived, normalizeWebhookEvent, verifyWebhookToken, webhookPathOf } from './webhook.js'
 import { plainRuntimeError } from './base-error.js'
 import { INTERNAL_PROMPT_MARKER } from './internal-prompts.js'
@@ -60,7 +62,7 @@ import {
 
 // 业务层：只见 store / live / 事件出口，不碰 HTTP，也不碰基座字段。
 export const createCrewService = ({ store, engine, live, emit, roles, ports, attachments = null }) => {
-  const { readRoom, readMessages, writeRoom, appendMessage, updateRoom, updateRound, deleteRoom } = store
+  const { readRoom, readMessages, writeRoom, appendMessage, updateRoom, deleteRoom } = store
   const { roomFiles, workspace, files } = ports
   const readStoredProfile = () => (
     typeof store.readProfile === 'function'
@@ -197,14 +199,25 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
     const stages = Array.isArray(resumed.stages) ? resumed.stages : []
     const index = stages.findIndex(stage => stage.state === STAGE_STATE.active)
     if (typeof lead === 'string' && lead !== '') {
-      void live.sendToMember(roomId, lead, [
+      const text = [
         '这一轮已经接回来，接着做，不要重复已经说过的计划。',
         `目标：${resumed.goal ?? ''}`,
         index >= 0 ? `从第 ${index + 1} 步「${stages[index].title}」继续。` : '',
         '说清下一步和交给谁。',
         INTERNAL_PROMPT_MARKER,
-      ].filter(Boolean).join('\n'), { intent: 'resume' }).catch(error => {
-        log.warn(`resume wake failed: ${roomId} ${error?.message ?? error}`)
+      ].filter(Boolean).join('\n')
+      // 接回一轮的提醒和别的系统消息走同一条投递：规划师还在忙就排队，而不是只留一条日志。
+      void deliverSystem({
+        store,
+        roomId,
+        roundId: resumed.workRound?.roundId ?? resumed.workRound?.id ?? null,
+        memberId: lead,
+        text,
+        options: { intent: 'resume' },
+        label: '继续提醒',
+        send: (memberId, body, options) => live.sendToMember(roomId, memberId, body, options),
+      }).catch(error => {
+        systemNotice({ store, roomId, text: '这一轮已经接回来，但没能叫醒规划师；待处理。', error })
       })
     }
     return result
@@ -231,7 +244,7 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
     if (/^(UU|AA|DD|AU|UA|DU|UD) /m.test(status)) return fail('conflict', '还有没解决的冲突文件')
     if (status !== '') return fail('conflict', '解决结果还没有提交；先提交再继续')
     if (diff.includes('<<<<<<<')) return fail('conflict', '文件里还留着冲突标记')
-    const updated = updateRound(room.id, current => {
+    const updated = applyRoundChange(store, room.id, current => {
       current.mergeConflict = null
       current.mergeResolved = { stage: conflict.stage, at: Date.now() }
       return { events: [{ type: 'room.merge_resolved', payload: { stage: conflict.stage } }] }

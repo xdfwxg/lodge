@@ -30,6 +30,10 @@ export const ROUND_FIELDS = Object.freeze([
   'pendingDecision',
   'planRejections',
   'stopAdvice',
+  // 房间在等什么、等谁、等到什么时候：复核与派发的等待事实；人卡本身已经是等待事实。
+  'waits',
+  // 复核会话的持久检查点：重启后从这里恢复谁在看、看的是哪份证据。
+  'review',
   'blocked',
   'mergeConflict',
   'mergeResolved',

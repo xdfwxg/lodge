@@ -13,6 +13,7 @@ import { settleReview } from './settle.js'
 import { decideVerdict, decideVerdictCheck } from '../../plan/verdict-decision.js'
 import { roundGateOf } from '../../round-gate.js'
 import { COMMAND_BY } from '../../../../../../shared/studio-commands.js'
+import { WAIT_KIND, closeWait } from '../../../../waits.js'
 
 const nearNumber = (value, expected, tolerance = 2) => (
   Number.isInteger(value) && Number.isInteger(expected) && Math.abs(value - expected) <= tolerance
@@ -91,12 +92,14 @@ export const consumeVerdict = async ({
   const decision = decideVerdict({ room, pending, memberId, gate, textAnchor, refusals, reply: turn.reply })
   if (decision.action === 'nudge-refused') {
     pending.gateRefusedNudges = decision.count
+    session.sync?.()
     const clauses = coverageNeedsOf({ room, stageIndex: pending.stage, acceptance: pending.acceptance })
     void session.deliver(pending, verdictRetryPrompt({ clauses, refusals: decision.refusals })).catch(() => {})
     return true
   }
   if (decision.action === 'nudge-missing') {
     pending.verdictNudges = decision.count
+    session.sync?.()
     const clauses = coverageNeedsOf({ room, stageIndex: pending.stage, acceptance: pending.acceptance })
     void session.deliver(pending, verdictRetryPrompt({ clauses })).catch(() => {})
     return true
@@ -121,6 +124,7 @@ export const consumeVerdict = async ({
     if (next.action === 'nudge') {
       pending[`${next.flag}Attempts`] = next.attempts
       pending[next.flag] = true
+      session.sync?.()
       void session.deliver(pending, next.nudge).catch(() => {})
       return true
     }
@@ -134,6 +138,8 @@ export const consumeVerdict = async ({
   }
   const round = session.current()
   round.requests.delete(memberId)
+  // 判定到了（哪怕是退回）：这位验收员的等待结束。
+  closeWait({ store, roomId, kind: WAIT_KIND.review, stage: pending.stage, owner: pending.verifier ?? memberId })
   // 平台给过渲染图，就必须引用像素检查；看不到可以写 seen:false，但不能装作没这回事。
   const current = store.readRoom(roomId)
   const expected = (current?.previews ?? [])
@@ -222,6 +228,8 @@ export const consumeVerdict = async ({
   }
   if (pass) round.passed = (round.passed ?? 0) + 1
   else round.rejects = (round.rejects ?? 0) + 1
+  // 判定计数和“这一位已经交过”一起落检查点；重启后不会重复算票。
+  session.sync?.()
 
   return settleReview({
     store,

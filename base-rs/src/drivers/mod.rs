@@ -587,7 +587,7 @@ pub(crate) fn thread_context(app: &App, thread_id: &str) -> String {
 
 /// 接着上一回合说时只补它没见过的消息：`after` 是上一回合提示词里最后带上的一条消息 id。
 /// 返回（正文, 水位）：水位是这次看到的最后一条消息，下次接着往前推。
-/// `self_id` 是正在说话的成员：续跑时它自己的话不再重复带给它；`limit` 是带几条成员文本。
+/// `self_id` 是正在说话的成员：续跑时它自己的话不再重复带给它；`limit` 是全文带几条成员文本。
 pub(crate) fn thread_context_since(
     app: &App,
     thread_id: &str,
@@ -595,8 +595,8 @@ pub(crate) fn thread_context_since(
     self_id: Option<&str>,
     limit: usize,
 ) -> (String, Option<String>) {
-    // 活动与 digest 也占行数，所以多取一些，再只留最近 12 条成员文本。
-    let Ok(messages) = app.store.thread_messages(thread_id, 60) else {
+    // 活动与 digest 也占行数，所以多取一些：全文之后还要给更早的对话留摘要的余量。
+    let Ok(messages) = app.store.thread_messages(thread_id, 200) else {
         return (String::new(), None);
     };
     // 水位：这一回合提示词里最后带上的一条消息；下一回合只补它之后的。
@@ -644,11 +644,63 @@ pub(crate) fn thread_context_since(
             continue;
         }
         let name = names.get(bot_id).map(String::as_str).unwrap_or("成员");
-        let text: String = text.chars().take(400).collect();
-        lines.push(format!("{name}：{text}"));
+        let full: String = text.chars().take(FULL_CHARS).collect();
+        lines.push((format!("{name}：{full}"), format!("{name}：{}", digest_of(text))));
     }
-    let text = lines.into_iter().rev().take(limit).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
-    (text, watermark)
+    (compose_context(&lines, limit), watermark)
+}
+
+/// 前面几条全文、更早的压成一行一条的摘要。
+/// 引擎没有续跑会话时，这是它认识房间的唯一通道：只带最近 12 条会让长讨论失忆，
+/// 全带又会把窗口撑爆；摘要只给“谁说过什么”的轮廓，细节仍从最近几条里读。
+const FULL_CHARS: usize = 400;
+const DIGEST_CHARS: usize = 120;
+const DIGEST_LINES: usize = 24;
+
+/// 一条摘要压成一行：换行会让“一行一条”的边界消失，读起来也像原文。
+fn digest_of(text: &str) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() > DIGEST_CHARS {
+        format!("{}…", flat.chars().take(DIGEST_CHARS).collect::<String>())
+    } else {
+        flat
+    }
+}
+
+fn compose_context(lines: &[(String, String)], limit: usize) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    if lines.len() <= limit {
+        return lines
+            .iter()
+            .map(|(full, _)| full.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    let split = lines.len() - limit;
+    let (older, recent) = lines.split_at(split);
+    let digest: Vec<&str> = older
+        .iter()
+        .rev()
+        .take(DIGEST_LINES)
+        .rev()
+        .map(|(_, short)| short.as_str())
+        .collect();
+    let mut text = String::new();
+    if digest.len() == older.len() {
+        text.push_str(&format!("更早的 {} 条（摘要）：\n", older.len()));
+    } else {
+        text.push_str(&format!(
+            "更早的 {} 条（这里只放最近 {} 条摘要）：\n",
+            older.len(),
+            digest.len()
+        ));
+    }
+    text.push_str(&digest.join("\n"));
+    text.push_str("\n\n最近：\n");
+    text.push_str(&recent.iter().map(|(full, _)| full.as_str()).collect::<Vec<_>>().join("\n"));
+    text
 }
 
 /// 引擎自己会说“在重试”（网关没回、限流、超时）：把它变成一条事实给房间看。
@@ -1057,4 +1109,52 @@ mod clock_tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::{compose_context, digest_of, DIGEST_CHARS, DIGEST_LINES};
+
+    fn entry(name: &str, text: &str) -> (String, String) {
+        (format!("{name}：{text}"), format!("{name}：{}", digest_of(text)))
+    }
+
+    #[test]
+    fn a_short_thread_is_sent_whole() {
+        let lines = vec![entry("小明", "第一句"), entry("小陈", "第二句")];
+        assert_eq!(compose_context(&lines, 12), "小明：第一句\n小陈：第二句");
+    }
+
+    #[test]
+    fn older_lines_become_one_line_digests() {
+        let lines: Vec<_> = (0..15).map(|index| entry("成员", &format!("第{index}句"))).collect();
+        let text = compose_context(&lines, 12);
+        assert!(text.starts_with("更早的 3 条（摘要）："), "{text}");
+        assert!(text.contains("成员：第0句"), "the oldest line survives as a digest: {text}");
+        assert!(text.contains("\n\n最近：\n成员：第3句"));
+        assert!(text.ends_with("成员：第14句"));
+        // 最近 12 条仍是全文，不重复进摘要。
+        assert_eq!(text.matches("成员：第3句").count(), 1);
+    }
+
+    #[test]
+    fn the_digest_is_bounded() {
+        let lines: Vec<_> = (0..60).map(|index| entry("成员", &format!("第{index}句"))).collect();
+        let text = compose_context(&lines, 12);
+        assert!(text.starts_with(&format!("更早的 48 条（这里只放最近 {DIGEST_LINES} 条摘要）：")), "{text}");
+        // 只留最近的 24 条摘要：最早的 24 条（0..23）不再出现。
+        assert!(!text.contains("成员：第23句"));
+        assert!(text.contains("成员：第24句"));
+        assert!(text.contains("成员：第47句"));
+    }
+
+    #[test]
+    fn a_digest_is_one_flat_line() {
+        let text = digest_of("第一行\n第二行\t第三行");
+        assert_eq!(text, "第一行 第二行 第三行");
+        let long = "字".repeat(DIGEST_CHARS + 10);
+        let digest = digest_of(&long);
+        assert_eq!(digest.chars().count(), DIGEST_CHARS + 1);
+        assert!(digest.ends_with('…'));
+    }
 }

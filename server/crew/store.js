@@ -73,6 +73,7 @@ const SCHEMA_SQL = `
     status TEXT NOT NULL,
     payload TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,
+    applied_seq INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
@@ -161,6 +162,7 @@ const SCHEMA_SQL = `
     max_attempts INTEGER NOT NULL DEFAULT 3,
     available_at INTEGER NOT NULL,
     lease_until INTEGER,
+    lease_token TEXT,
     dedupe_key TEXT,
     last_error TEXT,
     created_at INTEGER NOT NULL,
@@ -191,6 +193,20 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     }
   }
   db.exec(SCHEMA_SQL)
+  // 快照水位：老库补一列，不重建数据。快照本身就是当前真相，把已有事件的水位记上，
+  // 之后的增量从 `applied_seq` 之后接；新轮次从 0 开始。
+  const roundColumns = db.prepare('PRAGMA table_info(work_round)').all().map(column => column.name)
+  if (!roundColumns.includes('applied_seq')) {
+    db.exec('ALTER TABLE work_round ADD COLUMN applied_seq INTEGER NOT NULL DEFAULT 0')
+  }
+  db.exec(`UPDATE work_round
+    SET applied_seq = COALESCE((SELECT MAX(seq) FROM room_event WHERE room_id = work_round.room_id), 0)
+    WHERE applied_seq = 0`)
+  // 租约围栏：老库补一列。每次领取一个 token，旧处理器晚到的完成/失败/推迟改不动新一次尝试。
+  const workColumns = db.prepare('PRAGMA table_info(work_item)').all().map(column => column.name)
+  if (!workColumns.includes('lease_token')) {
+    db.exec('ALTER TABLE work_item ADD COLUMN lease_token TEXT')
+  }
   const integrity = db.prepare('PRAGMA integrity_check').get()?.integrity_check
   if (integrity !== 'ok') throw new Error(`数据库损坏：${integrity ?? '未知错误'}`)
 
@@ -272,10 +288,11 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
   }
 
   // touch=false：这次写不算“房间有活动”（空转标记），不刷新 updatedAt。
-  function applyRoundPatch(roundId, patch, { touch = true } = {}) {
+  function applyRoundPatch(roundId, patch, { touch = true, remove = [] } = {}) {
     const row = db.prepare('SELECT payload, version FROM work_round WHERE id = ?').get(roundId)
     if (row === undefined) return null
     const round = JSON.parse(row.payload)
+    for (const key of remove) delete round[key]
     for (const [key, value] of Object.entries(patch)) {
       if (value !== undefined) round[key] = value
     }
@@ -318,7 +335,7 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     }
     db.prepare('INSERT INTO room_event (id, room_id, round_id, actor, type, payload, idempotency_key, v, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(row.id, row.roomId, row.roundId, row.actor, row.type, row.payload, row.idempotencyKey, row.v, row.at)
-    return row
+    return { ...row, seq: Number(db.prepare('SELECT seq FROM room_event WHERE id = ?').get(row.id)?.seq ?? 0) }
   }
 
   const mirrorEvent = (roomId, row) => {
@@ -440,14 +457,19 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
 
       if (view.workRound !== undefined) {
         const roundPatch = {}
+        const roundRemove = []
         for (const field of ROUND_FIELDS) {
+          if (view[field] === undefined && before[field] !== undefined) {
+            roundRemove.push(field)
+            continue
+          }
           if (JSON.stringify(view[field]) !== JSON.stringify(before[field])) roundPatch[field] = view[field]
         }
-        if (Object.keys(roundPatch).length > 0) {
+        if (Object.keys(roundPatch).length > 0 || roundRemove.length > 0) {
           if (raw.activeRoundId === undefined || raw.activeRoundId === null) {
             throw new Error('已结束的轮次不能再改')
           }
-          const updatedRound = applyRoundPatch(view.workRound.id, roundPatch, { touch })
+          const updatedRound = applyRoundPatch(view.workRound.id, roundPatch, { touch, remove: roundRemove })
           if (updatedRound === null) {
             db.exec('ROLLBACK')
             return null
@@ -467,6 +489,13 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
         .run(JSON.stringify(storedRoom), version, id, row.version)
       const events = []
       for (const event of [...(change.events ?? []), ...guardEvents]) events.push(insertEvent(id, event))
+      if (view.workRound !== undefined && view.workRound !== null && events.length > 0) {
+        const last = events[events.length - 1].seq
+        if (Number.isInteger(last) && last > 0) {
+          db.prepare('UPDATE work_round SET applied_seq = ? WHERE id = ? AND applied_seq < ?')
+            .run(last, view.workRound.id, last)
+        }
+      }
       db.exec('COMMIT')
       for (const event of events) mirrorEvent(id, event)
       return composeRoomView(storedRoom)

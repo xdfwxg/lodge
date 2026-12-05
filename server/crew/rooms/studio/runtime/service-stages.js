@@ -12,9 +12,10 @@ import { ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 import { passStage, rewindTo } from '../plan/stage-transitions.js'
 import { decideAccept, decideRetry, decideRework, decideRewind } from '../plan/stage-commands.js'
 import { queueStudioEffect } from '../effects/queue.js'
+import { applyRoundChange } from '../../../rounds/command.js'
 
 export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles, workspace = null }) => {
-  const { readMessages, readEvidence, updateRound, appendMessage } = store
+  const { readMessages, readEvidence, appendMessage } = store
 
   // 阶段推进或重做后，旧尝试的确认卡不再等人；拒绝基座卡并把记录标成过期。
   const expireCards = (roomId, reason) => {
@@ -39,7 +40,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     try {
       store.appendFacts?.({ roomId, roundId, actor: 'you', facts })
     } catch (error) {
-      systemNotice({ store, roomId, text: '旧义务没能收口；这一步照常继续。', error })
+      systemNotice({ store, roomId, text: '旧义务没能收口；这一步照常继续。', error, show: false })
     }
   }
 
@@ -58,7 +59,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       const manifestStored = !Array.isArray(manifest) || Array.isArray(room.stageBaseManifests?.[index])
       if ((typeof base !== 'string' || base === '') && !Array.isArray(manifest)) return room
       if (baseStored && manifestStored) return room
-      const saved = updateRound(room.id, current => {
+      const saved = applyRoundChange(store, room.id, current => {
         let changed = false
         if (typeof base === 'string' && base !== '' && current.stageBases?.[index] !== base) {
           current.stageBases = { ...(current.stageBases ?? {}), [index]: base }
@@ -126,7 +127,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     let next = -1
     let mergedFinal = -1
     let transitionError = null
-    const updated = updateRound(room.id, current => {
+    const updated = applyRoundChange(store, room.id, current => {
       // 阶段怎么往前走只有 stage-transitions.js 一处说了算。
       const moved = passStage(current, index, { by })
       if (moved === null) {
@@ -209,7 +210,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     const { index, note } = decision
     const message = appendMessage(room.id, decision.message)
     appendHumanContext({ store, roomId: room.id, ...decision.context })
-    const updated = updateRound(room.id, current => {
+    const updated = applyRoundChange(store, room.id, current => {
       const target = current.stages?.[index]
       if (target === undefined || target.state !== STAGE_STATE.active) return null
       // 人的补充已经进入这次重跑；旧的“交给人”收口不能再拦住下一次输入。
@@ -254,7 +255,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       if (reopened === null) return fail('conflict', '这一轮状态变了，再试一次')
       room = reopened.room ?? store.readRoom?.(room.id) ?? room
     }
-    const updated = updateRound(room.id, current => {
+    const updated = applyRoundChange(store, room.id, current => {
       // 退回也是阶段转移：状态怎么走只有 stage-transitions.js 一处。
       const moved = rewindTo(current, index)
       if (moved === null) return null

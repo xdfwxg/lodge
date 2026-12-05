@@ -51,7 +51,7 @@ test('a failed immediate send leaves the effect in the queue for the scheduler',
   assert.equal(await live.handleWork(claimed).catch(() => false), false)
   const ok = { handleWork: async () => true }
   assert.equal(await ok.handleWork(claimed), true)
-  store.completeWork(claimed.id)
+  store.completeWork(claimed.id, { leaseToken: claimed.leaseToken })
   assert.equal(store.db.prepare('SELECT status FROM work_item WHERE room_id = ?').get('room-1').status, 'done')
 }))
 

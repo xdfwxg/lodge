@@ -1,6 +1,8 @@
 import { DatabaseSync } from 'node:sqlite'
+import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { selectOrphanResources } from '../server/base-gc.js'
+import { instanceIdOf } from '../server/crew/instance-id.js'
 import { DEFAULT_BASE_URL } from '../shared/ports.js'
 
 const dbPath = process.env.CREW_DB ?? fileURLToPath(new URL('../.data/crew.db', import.meta.url))
@@ -18,8 +20,9 @@ const usage = `Lodge 基座回收
   npm run gc:base -- --apply --force
                               当前 Lodge 没有任何房间时也清理整座基座的 Lodge 资源
 
-只回收当前房间记录没有引用、且工作目录属于 Lodge 工作区的旧房间资源；
-其他应用的 bot 和群不会碰。`
+只回收当前房间记录没有引用、且属于本实例或没有归属的旧 Lodge 资源；
+其他实例盖过章的资源、其他应用的 bot 和群不会碰。
+没有归属的旧资源按旧规则识别，确认没有别的实例在用这台基座再执行。`
 
 if (help) {
   console.log(usage)
@@ -47,7 +50,14 @@ try {
 
 const bots = bootstrap.bots ?? []
 const groups = bootstrap.groups ?? []
-const selected = selectOrphanResources({ rooms, bots, groups })
+const selected = selectOrphanResources({
+  rooms,
+  bots,
+  groups,
+  instanceId: instanceIdOf(dirname(dbPath)),
+  // 手动工具：允许按旧规则清没有归属的旧资源；外实例盖过章的资源仍被排除。
+  legacy: true,
+})
 const { bots: deleteBots, groups: deleteGroups } = selected
 const list = (items, nameOf) => (all ? items : items.slice(0, 20)).map(nameOf).filter(Boolean)
 const more = items => (all || items.length <= 20 ? '' : `\n  …还有 ${items.length - 20} 个`)

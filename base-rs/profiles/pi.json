@@ -1,5 +1,6 @@
 {
   "id": "pi",
+  "schemaVersion": 1,
   "display": "Pi",
   "driver": "pi-rpc",
   "binary": {

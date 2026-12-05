@@ -28,7 +28,8 @@ const lodge = option('--lodge', process.env.LODGE_URL ?? 'http://127.0.0.1:8787'
 const runs = Math.max(1, Number(option('--runs', '1')) || 1)
 // 同时跑几间房：默认 1（串行基线）。并行会互相争模型和基座，墙钟和成本不能和串行直接比。
 const parallel = Math.max(1, Number(option('--parallel', '1')) || 1)
-const only = option('--case', '')
+// 可以逗号分隔多个 case；--repo 仍然只接受单个。
+const only = list(option('--case', ''))
 const timeoutMs = Math.max(60, Number(option('--timeout', '1200')) || 1200) * 1000
 // 房间安静多久算停住：默认 3 分钟。有人在跑时不计时，长命令不会误判。
 const quietLimitMs = Math.max(30, Number(option('--quiet', '180')) || 180) * 1000
@@ -81,9 +82,9 @@ const json = async (url, options = {}) => {
 const cases = readdirSync(join(root, 'cases'))
   .filter(name => name.endsWith('.json'))
   .map(name => ({ ...JSON.parse(readFileSync(join(root, 'cases', name), 'utf8')), file: name }))
-  .filter(item => only === '' || item.id === only)
+  .filter(item => only.length === 0 || only.includes(item.id))
 if (cases.length === 0) {
-  console.error(only === '' ? '没有评测 case' : `没有 case: ${only}`)
+  console.error(only.length === 0 ? '没有评测 case' : `没有 case: ${only.join(',')}`)
   process.exit(2)
 }
 // 固定仓库只有一个起点：同时跑多题或多轮会互相覆盖交付，比较也就没有意义。
@@ -547,7 +548,13 @@ const runOne = async ({ testCase, variant, run }) => {
           state: room.state ?? null,
           timedOut: waited.timedOut,
           stalled: waited.stalled === true,
-          ...(waited.stalled === true ? { stallReason: `房间 ${Math.round((waited.quietMs ?? 0) / 1000)} 秒没有任何变化：没人在跑，也没有新证据或新阶段` } : {}),
+          // 房间自己说在等什么：停住原因不再只能写“安静了”。
+          wait: room.wait ?? null,
+          ...(waited.stalled === true ? {
+            stallReason: room.wait === null || room.wait === undefined
+              ? `房间 ${Math.round((waited.quietMs ?? 0) / 1000)} 秒没有任何变化：没人在跑，也没有新证据或新阶段`
+              : `房间在等${room.wait.label ?? room.wait.kind}，${Math.round((waited.quietMs ?? 0) / 1000)} 秒没有变化${room.wait.overdue === true ? '（等待已超时）' : ''}`,
+          } : {}),
           delivered,
           // 房间停在哪张卡上：人工停住不等于静默停住，报告要分开。
           needs: room.needsYou?.kind ?? null,

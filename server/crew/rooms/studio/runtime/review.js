@@ -3,6 +3,8 @@ import { closeAssignment, isOpenAssignment } from '../../../assignments.js'
 import { createReviewSession } from './review/session.js'
 import { startReview } from './review/request.js'
 import { consumeVerdict } from './review/verdict.js'
+import { deliverSystem } from '../../../system-delivery.js'
+import { systemNotice } from '../../../notices.js'
 
 export { visualMatchesAudit, proofRejectionOf } from './review/verdict.js'
 export { resumePausedForReviewPass } from './review/settle.js'
@@ -30,9 +32,21 @@ export const createReviewCoordinator = ({
   const session = createReviewSession({
     store,
     roomId,
-    deliver: (request, text) => sendToMember(request.verifier, text, {
-      intent: 'review',
-      ...(request.privateRoom === true ? { privateRoom: true } : {}),
+    // 重启后从轮次的检查点恢复复核；没有检查点就是全新的一拍。
+    initial: store.readRoom?.(roomId)?.workRound?.review ?? null,
+    // 复核催问必须送到：成员忙就排队，不再“送不到就把复核作废”；
+    // 非 busy 的错误仍交给 session 收口，房间至少能看到“再叫一次复核”的卡。
+    deliver: (request, text) => deliverSystem({
+      store,
+      roomId,
+      memberId: request.verifier,
+      text,
+      options: {
+        intent: 'review',
+        ...(request.privateRoom === true ? { privateRoom: true } : {}),
+      },
+      label: '复核催问',
+      send: (memberId, text, options) => sendToMember(memberId, text, options),
     }),
   })
 
@@ -73,7 +87,7 @@ export const createReviewCoordinator = ({
           sendToMember,
           emit,
         }).catch(() => {
-          store.appendMessage(roomId, { kind: 'system', text: '平台重发复核也没成功；这一步等你处理。' })
+          systemNotice({ store, roomId, text: '平台重发复核也没成功；这一步等你处理。', show: true })
         })
         return true
       }

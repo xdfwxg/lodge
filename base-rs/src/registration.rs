@@ -405,11 +405,22 @@ fn candidate(id: &str, path: Option<&str>) -> Result<(String, String, PathBuf), 
         if !binary.exists() {
             return Err(format!("找不到这个文件：{path}"));
         }
-        let display = binary
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(id)
-            .to_string();
+        // 已知 Agent 或旧画像已经说明了它叫什么；只有真正陌生的程序才退回文件名。
+        let display = crate::discovery::known_agent_display(id)
+            .map(str::to_string)
+            .or_else(|| {
+                crate::drivers::profiles::stale_user_profiles()
+                    .into_iter()
+                    .find(|profile| profile.id == id)
+                    .map(|profile| profile.display)
+            })
+            .unwrap_or_else(|| {
+                binary
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(id)
+                    .to_string()
+            });
         return Ok((id.to_string(), display, binary));
     }
     if let Some(found) = crate::discovery::known_agent_binary(id) {

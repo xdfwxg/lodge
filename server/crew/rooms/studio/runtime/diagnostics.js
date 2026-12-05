@@ -1,4 +1,5 @@
 import { assessTurn } from '../../../turn-assessment.js'
+import { applyRoundChange } from '../../../rounds/command.js'
 
 // 一回合的诊断只属于这一回合：记录事实、算评估、落盘并更新阶段摘要。
 // 采集流程只决定“结果是什么”，不在这里拼字段。
@@ -34,7 +35,7 @@ export const createTurnDiagnostics = ({ store, roomId, writeDiagnostic }) => ({
       ...extra,
     }
     void Promise.resolve(writeDiagnostic(room, turnId, diagnostic)).catch(() => {})
-    store.updateRound(roomId, current => {
+    applyRoundChange(store, roomId, current => {
       current.stageDiagnostics = {
         ...(current.stageDiagnostics ?? {}),
         [stageIndex]: {

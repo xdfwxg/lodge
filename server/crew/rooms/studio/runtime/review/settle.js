@@ -23,6 +23,8 @@ import { taskPackageOf } from '../../../../task-package.js'
 import { workspaceOf } from '../workspace.js'
 import { allowedFilesFor } from '../../delivery/write-boundary.js'
 import { nextObligationAttempt } from '../../../../work-obligations.js'
+import { WAIT_KIND, closeWait } from '../../../../waits.js'
+import { applyRoundChange } from '../../../../rounds/command.js'
 
 // 同一份检查、同样的输出再次跑红，说明再退一次也不会变：这一步该交给人。
 // 只认平台亲手跑出来的红（平台拒收），验收员的判定不参与这条。
@@ -80,6 +82,8 @@ export const settleReview = ({
       verifier: remainingMember,
       reason: reachedQuorum ? '验收意见已经够了' : '验收意见不可能凑齐了',
     })
+    // 这一拍已经收口，剩下的人不用再等：等待事实一起清掉。
+    closeWait({ store, roomId, kind: WAIT_KIND.review, stage: pending.stage, owner: remainingMember, reason: 'settled' })
   }
   const verifyObligationIds = [...new Set([...round.requests.values()]
     .map(item => item?.assignment?.context?.obligationId)
@@ -104,7 +108,7 @@ export const settleReview = ({
         })
       }
     } catch (error) {
-      systemNotice({ store, roomId, text: '复核义务没能收口；判定照常生效。', error })
+      systemNotice({ store, roomId, text: '复核义务没能收口；判定照常生效。', error, show: false })
     }
   }
 
@@ -134,7 +138,7 @@ export const settleReview = ({
       // 弱证明挡住签收、房间里又没有人接手时，把这一步标成“停下等人”：
       // 否则验收已过的房间会安静地停在原地（真房：停 180 秒没人知道）。
       const markWeakBlocked = () => {
-        store.updateRound(roomId, current => {
+        applyRoundChange(store, roomId, current => {
           if (current.blocked?.stage === pending.stage && current.blocked?.reason === 'proof-weak') return null
           current.blocked = { stage: pending.stage, reason: 'proof-weak', at: Date.now() }
           return { events: [{ type: 'stage.blocked', payload: { stage: pending.stage, reason: 'proof-weak' } }] }
@@ -169,7 +173,7 @@ export const settleReview = ({
             store.appendMessage(roomId, { kind: 'system', text: `验收通过了，但${failText}：${result.error ?? '待处理'}。` })
             return result
           }
-          store.updateRound(roomId, current => {
+          applyRoundChange(store, roomId, current => {
             const target = current.stages?.[pending.stage]
             if (target === undefined || target.behavior === 'preserve') return null
             target.behavior = 'preserve'
@@ -493,7 +497,7 @@ export const settleReview = ({
             text: '同一条检查两次都没过；这一步交给你定：改验收要求、换一条检查，或者退回重做。',
             meta: { kind: 'check_stuck', stage: pending.stage },
           })
-          store.updateRound(roomId, current => {
+          applyRoundChange(store, roomId, current => {
             current.blocked = { stage: pending.stage, reason: 'check-stuck', at: Date.now() }
             return { events: [{ type: 'stage.blocked', payload: { stage: pending.stage, reason: 'check-stuck' } }] }
           })
@@ -546,7 +550,7 @@ export const settleReview = ({
           })
         }
       } catch (error) {
-        systemNotice({ store, roomId, text: '不合格报告没能落账；重做照常继续。', error })
+        systemNotice({ store, roomId, text: '不合格报告没能落账；重做照常继续。', error, show: false })
       }
       // 返工也走持久队列：先收口旧交接/义务，再把这一拍作为 studio.dispatch 效果写进队列。
       // 队列当场跑一次；失败留在队列，监督面和调度器会重试，不再靠一条内存里的 Promise。
@@ -570,7 +574,7 @@ export const settleReview = ({
           try {
             store.appendFacts?.({ roomId, roundId, actor: pending.verifier, facts: failedObligations })
           } catch (error) {
-            systemNotice({ store, roomId, text: '重做义务没能落账；这一步照常继续。', error })
+            systemNotice({ store, roomId, text: '重做义务没能落账；这一步照常继续。', error, show: false })
           }
         }
         void Promise.resolve(queueWork({
@@ -627,7 +631,7 @@ export const settleReview = ({
               })
             }
           } catch (error) {
-            systemNotice({ store, roomId, text: '重做义务没能落账；这一步照常继续。', error })
+            systemNotice({ store, roomId, text: '重做义务没能落账；这一步照常继续。', error, show: false })
           }
         }
         const obligationId = nextObligation?.id ?? parentObligationId ?? null

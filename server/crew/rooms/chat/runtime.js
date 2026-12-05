@@ -9,6 +9,7 @@ import { memberOf, chatPartyOfRef } from '../../room-members.js'
 import { systemNotice } from '../../notices.js'
 import { isReadOnlyResearchTool } from '../../../../shared/room-access.js'
 import { ROOM_STATE } from '../../../../shared/states.js'
+import { applyRoundChange } from '../../rounds/command.js'
 
 // 聊天室上下文运行时：只有随机发言、主持总结和拍板，没有阶段、验收或交付回合。
 export const createChatRuntime = ({ store, engine, emit, refreshRoom, onSendTurn = null }) => {
@@ -81,7 +82,7 @@ export const createChatRuntime = ({ store, engine, emit, refreshRoom, onSendTurn
       const usage = message?.turn?.usage
       if (usage === undefined || usage === null) return
       // usage 是轮次字段：必须走 updateRound，updateRoom 会拒绝，事件回调里抛错会把 SSE 打断。
-      store.updateRound(entry.roomId, current => {
+      applyRoundChange(store, entry.roomId, current => {
         const next = addTurnUsage(current.usage, usage)
         if (next === null) return null
         current.usage = next

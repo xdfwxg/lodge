@@ -19,11 +19,14 @@ import { roomModeOfRoom } from '../kinds.js'
 import { sessionContractOf } from '../session-scope.js'
 import { resolveRoomType } from '../kinds.js'
 import { idleRoundOf } from '../../round-idle.js'
+import { sweepOverdueWaits } from '../../waits.js'
 import { supportsRuntime } from '../../runtime-port.js'
 import { createChatRuntime } from '../chat/runtime.js'
 import { createStudioRuntime } from '../studio/runtime/runtime.js'
 import { retireRoomResources } from './retire.js'
 import { inputGroupsOf } from '../../inputs.js'
+import { applyRoundChange } from '../../rounds/command.js'
+import { handleMemberDelivery } from '../../system-delivery.js'
 
 // 一句没赶上的人话最多等多久：超过就摆成没发出去，不再无限重投。
 const RESEND_MAX_MS = 2 * 60 * 60 * 1000
@@ -126,10 +129,12 @@ export const createLiveRooms = ({
     const name = fact.memberId === 'host'
       ? (room.chatHost?.name ?? '主持人')
       : memberDisplayName(room, fact.memberId)
-    store.appendMessage?.(fact.roomId, {
-      kind: 'system',
+    systemNotice({
+      store,
+      roomId: fact.roomId,
       text: `这一步派出去以后，${name}一直没有开工；先把房间停在这里，接回会重新叫它。`,
-      meta: { kind: 'dispatch_missing', memberId: fact.memberId },
+      show: true,
+      meta: { dispatchMissing: true, memberId: fact.memberId },
     })
     await pauseForSupervisor(fact.roomId)
   }
@@ -592,7 +597,7 @@ export const createLiveRooms = ({
     const pending = message?.meta?.pendingSend
     if (message === null || message === undefined || message.meta?.pending !== true || pending === undefined) return true
     const defer = (ms, reason) => {
-      store.deferWork?.(event.id, { availableAt: Date.now() + ms })
+      store.deferWork?.(event.id, { availableAt: Date.now() + ms, leaseToken: event.leaseToken })
       // 等待不是失败：不算一次尝试，只是换个到点时间。
       throw Object.assign(new Error(reason), { deferred: true })
     }
@@ -640,7 +645,7 @@ export const createLiveRooms = ({
     const pending = message?.meta?.pendingSend
     if (message === null || message === undefined || message.meta?.pending !== true || pending === undefined) return true
     const defer = (ms, reason) => {
-      store.deferWork?.(event.id, { availableAt: Date.now() + ms })
+      store.deferWork?.(event.id, { availableAt: Date.now() + ms, leaseToken: event.leaseToken })
       throw Object.assign(new Error(reason), { deferred: true })
     }
     if (Number.isFinite(event.createdAt) && Date.now() - event.createdAt > RESEND_MAX_MS) {
@@ -683,7 +688,22 @@ export const createLiveRooms = ({
     if (event.kind === 'member.resend') return await resendToMember(event)
     const entry = entries.get(event.roomId)
     // 房间还没连上时，租约和聊天轮次都不算失败；attach 会接着续跑。
-    if (entry === undefined) return event.kind === 'chat.round'
+    if (entry === undefined) {
+      // 系统投递要等房间接上再送；别在 attach 之前把消息重试成死信。
+      if (event.kind === 'member.deliver') {
+        store.deferWork?.(event.id, { availableAt: Date.now() + 5_000, leaseToken: event.leaseToken })
+        throw Object.assign(new Error('房间还没连上；等它接上再送'), { deferred: true })
+      }
+      return event.kind === 'chat.round'
+    }
+    // 系统投递是跨房型的：工作室、聊天室都从这一条路重投，不能只在一个房型里实现。
+    if (event.kind === 'member.deliver') {
+      return await handleMemberDelivery({
+        store,
+        event,
+        send: (memberId, text, options) => sendToMember(event.roomId, memberId, text, options),
+      })
+    }
     const handled = await entry.strategy?.handleWork?.(entry, event)
     return handled === true
   }
@@ -718,13 +738,15 @@ export const createLiveRooms = ({
   // 只报不改：业务结论仍归房间，下一步由人或重派决定。
   const checkIdle = async room => {
     const current = store.readRoom(room.id) ?? room
+    // 等待到期只说一次：写一条事实和一句人话，不自动停、不自动重试。
+    sweepOverdueWaits({ store, roomId: room.id, room: current })
     const idle = idleRoundOf({ room: current })
     if (idle === null) return false
     store.appendMessage(room.id, { kind: 'system', text: '这一步没有在跑，也没有人在等；已记下，稍后处理。' })
     // 报告本身不算活动：touch=false 保留轮次的 updatedAt，idleReportedAt 才能和它相等，
     // 同一份状态只报一次；下一次业务写入刷新 updatedAt，再空转才会再报。
     // 组合视图上的 updatedAt 是房间级字段，轮次的在 workRound 上。
-    store.updateRound?.(room.id, value => {
+    applyRoundChange(store, room.id, value => {
       value.idleReportedAt = value.workRound?.updatedAt ?? value.idleReportedAt
       return { events: [{ type: 'round.idle_surfaced', payload: idle }] }
     }, { touch: false })

@@ -59,10 +59,25 @@ test('an unreachable base says so instead of "no agent"', () => {
   assert.equal(agentEmptyTextOf(undefined), '没有找到 Agent。')
 })
 
-test('an installed but undriven agent says it will register on first use', () => {
+test('an installed but undriven agent offers an explicit 接入 action', () => {
   const row = agentRowOf({ id: 'gemini', name: 'Gemini CLI', state: 'unsupported', available: false })
   assert.equal(row.canLogin, false)
-  assert.match(row.reason, /第一次派活/)
+  assert.equal(row.canRegister, true)
+  assert.match(row.reason, /还没接入/)
+})
+
+test('an engine with an old profile says it needs one more 接入', () => {
+  const row = agentRowOf({
+    id: 'my-agent',
+    name: 'My Agent',
+    state: 'unsupported',
+    reason: '附带的设置是旧版本，重新接入一次就能用。',
+    binary: '/usr/local/bin/my-agent',
+  })
+  assert.equal(row.state, '还不能用')
+  assert.equal(row.canRegister, true)
+  assert.equal(row.reason, '附带的设置是旧版本，重新接入一次就能用。')
+  assert.equal(row.binary, '/usr/local/bin/my-agent', '重新接入时带上已知入口')
 })
 
 test('an installed but undriven agent is listed as “还不能用”, not hidden', () => {
@@ -72,7 +87,8 @@ test('an installed but undriven agent is listed as “还不能用”, not hidde
   ])
   assert.deepEqual(rows.map(row => row.id), ['pi', 'gemini'], '能用的排前面')
   assert.equal(rows[1].state, '还不能用')
-  assert.match(rows[1].reason, /第一次派活/)
+  assert.equal(rows[1].canRegister, true)
+  assert.match(rows[1].reason, /还没接入/)
 })
 
 test('not-installed agents are not in the engine list at all', () => {
@@ -87,4 +103,17 @@ test('not-installed agents are not in the engine list at all', () => {
   ] }))
   assert.match(html, /Pi/)
   assert.doesNotMatch(html, /Claude Code/)
+})
+
+test('the settings list offers 接入 for an undriven agent and a picker for anything else', () => {
+  const html = renderToStaticMarkup(h(EngineSettings, { open: false, engines: [
+    { id: 'gemini', name: 'Gemini CLI', state: 'unsupported', available: false },
+  ] }))
+  assert.match(html, /接入/)
+  assert.match(html, /接入其他程序…/)
+})
+
+test('a usable agent gets no 接入 action', () => {
+  const row = agentRowOf({ id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true })
+  assert.equal(row.canRegister, false)
 })

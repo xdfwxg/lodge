@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 测试用 codex：说同一套 `codex exec --json` 事件，用来确定性地验证驱动映射（不调模型）。
 // 模式按提示词关键字分支，也可以用 CODEX_FAKE_MODE 直接指定。
-import { readdirSync } from 'node:fs'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 // 技能按目录发现：这里只回答“这个回合的 CODEX_HOME 里有没有 lodge-build 技能”。
@@ -41,8 +41,22 @@ const prompt = argv[argv.length - 1] ?? ''
 // 驱动会在前面加角色与房间上下文；这一轮真正的内容在【这一轮】之后。
 const body = prompt.includes('【这一轮】') ? prompt.split('【这一轮】').pop().trim() : prompt
 
+const THREAD = 'fake-codex-thread'
+// 真实 codex 把会话写成 rollout 文件；驱动靠它确认“上一回合的会话还在”，才敢续跑。
+const writeRollout = () => {
+  const home = process.env.CODEX_HOME ?? ''
+  if (home === '') return
+  const day = new Date().toISOString().slice(0, 10).split('-')
+  const dir = join(home, 'sessions', ...day)
+  try {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, `rollout-${Date.now()}-${THREAD}.jsonl`), '{"type":"session_meta"}\n')
+  } catch {}
+}
+
 const started = () => {
-  write({ type: 'thread.started', thread_id: 'fake-codex-thread' })
+  writeRollout()
+  write({ type: 'thread.started', thread_id: THREAD })
   write({ type: 'turn.started' })
 }
 const usage = {
@@ -174,7 +188,10 @@ const run = () => {
   } else if (body.includes('参数')) {
     reply(`args:${JSON.stringify({
       model: argValue('-m') ?? null,
-      sandbox: argValue('--sandbox') ?? null,
+      // 续跑走 `exec resume`，不接受 `--sandbox`；沙箱档位只能从配置覆盖里看。
+      sandbox: argValue('--sandbox') ?? configValue('sandbox_mode') ?? null,
+      resumed: argv[1] === 'resume',
+      session: argv[1] === 'resume' ? argv[2] ?? null : null,
       json: argv.includes('--json'),
       skipGitRepoCheck: argv.includes('--skip-git-repo-check'),
       provider: configValue('model_provider') ?? null,

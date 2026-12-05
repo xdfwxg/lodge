@@ -20,6 +20,7 @@ mkdirSync(join(homeDir, '.lodge', 'agents'), { recursive: true })
 writeFileSync(join(homeDir, '.lodge', 'agents', 'fake-acp.json'), JSON.stringify({
   id: 'fake-acp',
   display: 'Fake ACP',
+  schemaVersion: 1,
   driver: 'acp',
   binary: { path: fakeAcp, names: ['fake-acp-agent.mjs'] },
   helpArgs: ['--help'],

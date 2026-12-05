@@ -40,7 +40,7 @@ test('current room references cover members, host and chat group', () => {
 })
 
 test('only old Lodge groups and bots are selected', () => {
-  const result = selectOrphanResources({ rooms: [currentRoom], bots, groups, env })
+  const result = selectOrphanResources({ rooms: [currentRoom], bots, groups, env, legacy: true })
   assert.deepEqual(result.groups.map(group => group.id), ['grp-old'])
   assert.deepEqual(result.bots.map(bot => bot.id).sort(), ['bot-old'])
   assert.equal(result.bots.some(bot => bot.id === 'bot-other'), false)
@@ -53,6 +53,7 @@ test('a group that still holds a referenced bot is kept', () => {
     bots,
     groups: groups.filter(group => group.id !== 'grp-current'),
     env,
+    legacy: true,
   })
   assert.equal(result.groups.some(group => group.id === 'grp-old-shared'), false)
   assert.equal(result.bots.some(bot => bot.id === 'bot-current'), false)
@@ -65,7 +66,7 @@ test('a room worktree adds both the worktree and its workspace root', () => {
 })
 
 test('an empty Lodge store selects every old Lodge resource, not other apps', () => {
-  const result = selectOrphanResources({ rooms: [], bots, groups, env })
+  const result = selectOrphanResources({ rooms: [], bots, groups, env, legacy: true })
   assert.ok(result.groups.some(group => group.id === 'grp-old'))
   assert.ok(result.bots.some(bot => bot.id === 'bot-old'))
   assert.equal(result.bots.some(bot => bot.id === 'bot-other'), false)
@@ -79,7 +80,7 @@ test('clearing a fresh Lodge store deletes its base resources and keeps other ap
     deleteGroup: async id => { deleted.push(`group:${id}`) },
     deleteBot: async id => { deleted.push(`bot:${id}`) },
   }
-  const result = await clearLodgeBaseResources(client, { env })
+  const result = await clearLodgeBaseResources(client, { env, legacy: true })
   assert.equal(result.failures.length, 0)
   assert.ok(result.groups > 0)
   assert.ok(result.bots > 0)
@@ -96,4 +97,33 @@ test('an empty data dir alone never clears the base', () => {
   assert.equal(shouldClearBaseOnFresh({ fresh: true, rooms: [currentRoom], env: { LODGE_CLEAR_BASE_ON_FRESH: '1' } }), false)
   // 人明确要求、且确实是空库空房间，才清。
   assert.equal(shouldClearBaseOnFresh({ fresh: true, rooms: [], env: { LODGE_CLEAR_BASE_ON_FRESH: '1' } }), true)
+})
+
+test('this instance only deletes resources it stamped, without the legacy escape hatch', () => {
+  const ownBots = [
+    { id: 'bot-own', name: '执行官', description: '', lodge: { instance: 'inst-1' } },
+    { id: 'bot-foreign', name: '执行官', description: '', lodge: { instance: 'inst-2' } },
+    { id: 'bot-legacy', name: '执行官', description: '独立副本写 · 改代码跑测试' },
+  ]
+  const ownGroups = [
+    { id: 'grp-own', name: '旧房 · 执行官', cwd: '/tmp/lodge/worktrees/old/worker', memberIds: ['bot-own'], lodge: { instance: 'inst-1' } },
+    { id: 'grp-foreign', name: '旧房 · 执行官', cwd: '/tmp/lodge/worktrees/old/worker', memberIds: ['bot-foreign'], lodge: { instance: 'inst-2' } },
+    { id: 'grp-legacy', name: '旧房 · 执行官', cwd: '/tmp/lodge/worktrees/old/worker', memberIds: ['bot-legacy'] },
+  ]
+  const result = selectOrphanResources({
+    rooms: [], bots: ownBots, groups: ownGroups, env, instanceId: 'inst-1',
+  })
+  assert.deepEqual(result.groups.map(group => group.id), ['grp-own'])
+  assert.deepEqual(result.bots.map(bot => bot.id), ['bot-own'])
+})
+
+test('a resource referenced by a current room is kept even when it belongs to this instance', () => {
+  const taggedBots = bots.map(bot => ({ ...bot, lodge: { instance: 'inst-1' } }))
+  const taggedGroups = groups.map(group => ({ ...group, lodge: { instance: 'inst-1' } }))
+  const result = selectOrphanResources({
+    rooms: [currentRoom], bots: taggedBots, groups: taggedGroups, env, instanceId: 'inst-1',
+  })
+  assert.equal(result.bots.some(bot => bot.id === 'bot-current'), false)
+  assert.equal(result.groups.some(group => group.id === 'grp-current'), false)
+  assert.ok(result.groups.some(group => group.id === 'grp-old'))
 })

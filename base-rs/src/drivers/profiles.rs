@@ -60,9 +60,13 @@ pub enum SystemMode {
     AppendFlag,
 }
 
+/// 用户画像的格式版本。旧版本的画像不做兼容猜测：跳过，下一次接入重新探。
+pub const PROFILE_SCHEMA_VERSION: u32 = 1;
+
 #[derive(Debug)]
 pub struct Profile {
     pub id: &'static str,
+    pub schema_version: u32,
     pub display: &'static str,
     pub driver: ProfileDriver,
     pub binary_env: &'static str,
@@ -99,8 +103,18 @@ pub struct Profile {
     pub credentials: &'static [(&'static str, &'static str, &'static str)],
     /// 失败原因的前缀，例如“codex 报告失败”。
     pub failure_prefix: &'static str,
-    /// 会话续跑的旗标（claude 的 `--resume`）；空就是这台引擎不支持接着上一回合说。
+    /// 会话续跑的旗标（claude 的 `--resume`）；空就用 `resume_args`，两样都空就是这台引擎不支持接着上一回合说。
     pub resume_flag: &'static str,
+    /// 续跑时的完整参数模板（codex 的 `exec resume <id>` 与新建会话的旗标不同，不能共用一份）。
+    /// 模板里用 `{session}` 放会话 id；空就沿用 `args` 里的 `{resume}`。
+    pub resume_args: &'static [&'static str],
+}
+
+impl Profile {
+    /// 这台引擎能不能接着上一回合说。旗标和完整模板是两种形状，支持任意一种即可。
+    pub fn supports_resume(&self) -> bool {
+        !self.resume_flag.is_empty() || !self.resume_args.is_empty()
+    }
 }
 
 static PROFILES: OnceLock<std::sync::RwLock<Vec<&'static Profile>>> = OnceLock::new();
@@ -141,6 +155,16 @@ fn load() -> Vec<&'static Profile> {
                     eprintln!("lodge-base-slice: 画像读不了：{}", path.display());
                     continue;
                 };
+                // 旧格式的画像不做兼容猜测：跳过它，下一次接入重新探一遍。
+                if profile.schema_version != PROFILE_SCHEMA_VERSION {
+                    eprintln!(
+                        "lodge-base-slice: 画像版本过旧，已跳过：{}（{} != {}）",
+                        path.display(),
+                        profile.schema_version,
+                        PROFILE_SCHEMA_VERSION
+                    );
+                    continue;
+                }
                 if let Some(slot) = profiles.iter_mut().find(|item| item.id == profile.id) {
                     *slot = profile;
                 } else {
@@ -154,6 +178,70 @@ fn load() -> Vec<&'static Profile> {
 /// 每次读都拿当前注册表的一份快照：注册新引擎后，发现层下一次就能看到它。
 pub fn all() -> Vec<&'static Profile> {
     registry().read().map(|list| list.clone()).unwrap_or_default()
+}
+
+/// 版本对不上的用户画像：不能拿来跑，但发现层要列出来——
+/// 用户看见的是“还不能用，重新接入一次”，而不是这台程序从列表里静默消失。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StaleProfile {
+    pub id: String,
+    pub display: String,
+    pub binary_env: String,
+    pub binary_path: String,
+    pub binaries: Vec<String>,
+    pub schema_version: u32,
+}
+
+fn stale_of(value: &Value) -> Option<StaleProfile> {
+    let id = value.get("id")?.as_str()?.to_string();
+    let schema_version = value
+        .get("schemaVersion")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as u32;
+    if schema_version == PROFILE_SCHEMA_VERSION {
+        return None;
+    }
+    let binary = value.get("binary");
+    Some(StaleProfile {
+        display: value
+            .get("display")
+            .and_then(Value::as_str)
+            .unwrap_or(&id)
+            .to_string(),
+        id,
+        binary_env: binary
+            .and_then(|binary| binary.get("env"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        binary_path: binary
+            .and_then(|binary| binary.get("path"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        binaries: strings(binary.and_then(|binary| binary.get("names"))),
+        schema_version,
+    })
+}
+
+/// 读用户画像目录，只返回版本过旧、不能直接用的那些。能读的画像已经进了注册表。
+pub fn stale_user_profiles() -> Vec<StaleProfile> {
+    let Ok(entries) = std::fs::read_dir(user_profile_dir()) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json"))
+        .collect();
+    paths.sort();
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(&path).ok()?;
+            let value: Value = serde_json::from_str(&text).ok()?;
+            stale_of(&value)
+        })
+        .collect()
 }
 
 pub fn find(id: &str) -> Option<&'static Profile> {
@@ -178,7 +266,15 @@ pub fn register(profile: &Value) -> Result<(), String> {
     let dir = user_profile_dir();
     std::fs::create_dir_all(&dir).map_err(|error| format!("画像目录建不起来：{error}"))?;
     let path = dir.join(format!("{id}.json"));
-    let text = serde_json::to_string_pretty(profile).map_err(|error| format!("画像写不出来：{error}"))?;
+    // 写画像时盖上格式版本：升级后旧画像会被跳过、重新探一次，不按默认值猜能力。
+    let mut stamped = profile.clone();
+    if let Some(object) = stamped.as_object_mut() {
+        object.insert(
+            "schemaVersion".to_string(),
+            Value::from(PROFILE_SCHEMA_VERSION),
+        );
+    }
+    let text = serde_json::to_string_pretty(&stamped).map_err(|error| format!("画像写不出来：{error}"))?;
     std::fs::write(&path, text).map_err(|error| format!("画像写不进去：{error}"))?;
     reload();
     Ok(())
@@ -332,6 +428,10 @@ fn parse(text: &str) -> Option<&'static Profile> {
         .unwrap_or_default();
     Some(Box::leak(Box::new(Profile {
         id: leak(id),
+        schema_version: value
+            .get("schemaVersion")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32,
         display: leak(display),
         driver,
         binary_env: leak(
@@ -417,6 +517,7 @@ fn parse(text: &str) -> Option<&'static Profile> {
                 .unwrap_or("")
                 .to_string(),
         ),
+        resume_args: leak_list(strings(value.get("resumeArgs"))),
     })))
 }
 
@@ -438,7 +539,7 @@ fn leak_credentials(
 
 #[cfg(test)]
 mod control_plane_tests {
-    use super::find;
+    use super::{find, parse, stale_of, PROFILE_SCHEMA_VERSION};
 
     #[test]
     fn an_engine_declares_whether_it_needs_its_own_control_plane() {
@@ -450,5 +551,51 @@ mod control_plane_tests {
         let pi = find("pi").expect("pi 画像");
         assert!(pi.capabilities.control_hosts_declared);
         assert!(pi.capabilities.control_hosts.is_empty());
+    }
+
+    #[test]
+    fn a_profile_carries_its_schema_version() {
+        let current = parse(include_str!("../../profiles/codex.json")).expect("codex 画像");
+        assert_eq!(current.schema_version, PROFILE_SCHEMA_VERSION);
+        // 旧画像没有这个字段：读成 0，加载时按“过旧”跳过，不按默认值猜能力。
+        let old = parse(r#"{"id":"x","display":"X","binary":{"names":["x"]},"args":[]}"#).expect("最小画像");
+        assert_eq!(old.schema_version, 0);
+    }
+
+    #[test]
+    fn an_old_user_profile_is_reported_as_stale_instead_of_vanishing() {
+        // 旧画像不能拿来跑，但发现层要拿到它的 id、入口和版本，才能说“重新接入一次”。
+        let old: serde_json::Value = serde_json::from_str(
+            r#"{"id":"demo","display":"Demo","schemaVersion":0,"binary":{"env":"DEMO_BIN","path":"/opt/demo","names":["demo","demo-alt"]}}"#,
+        )
+        .expect("旧画像 JSON");
+        let stale = stale_of(&old).expect("旧画像");
+        assert_eq!(stale.id, "demo");
+        assert_eq!(stale.display, "Demo");
+        assert_eq!(stale.schema_version, 0);
+        assert_eq!(stale.binary_env, "DEMO_BIN");
+        assert_eq!(stale.binary_path, "/opt/demo");
+        assert_eq!(stale.binaries, vec!["demo".to_string(), "demo-alt".to_string()]);
+        // 当前版本的画像不进 stale 列表：它已经在注册表里。
+        let current: serde_json::Value = serde_json::from_str(
+            r#"{"id":"demo","schemaVersion":1,"binary":{"names":["demo"]}}"#,
+        )
+        .expect("当前画像 JSON");
+        assert!(stale_of(&current).is_none());
+    }
+
+    #[test]
+    fn an_engine_that_resumes_declares_how() {
+        // 续跑有两种形状：一个旗标（claude）或一整条子命令模板（codex）。
+        // 没有任一种就是“不支持”，不能靠猜。
+        let claude = find("claude").expect("claude 画像");
+        assert_eq!(claude.resume_flag, "--resume");
+        assert!(claude.resume_args.is_empty());
+        let codex = find("codex").expect("codex 画像");
+        assert!(codex.resume_flag.is_empty());
+        assert_eq!(&codex.resume_args[..3], &["exec", "resume", "{session}"]);
+        assert!(codex.supports_resume());
+        let pi = find("pi").expect("pi 画像");
+        assert!(!pi.supports_resume());
     }
 }

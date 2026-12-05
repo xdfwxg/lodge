@@ -12,8 +12,10 @@ import {
 import { leadMemberOf, workerIds } from '../../../room-members.js'
 import { closeDecisionHandoff } from './planner-turn.js'
 import { systemNotice } from '../../../notices.js'
+import { deliverSystem } from '../../../system-delivery.js'
 import { PLANNER_DECISION_KIND } from '../../../../../shared/states.js'
 import { decidePlannerTurn, missingPlannerDecision } from '../plan/planner-decision.js'
+import { applyRoundChange } from '../../../rounds/command.js'
 
 export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, plannerNudges, expireCards = null }) => {
   // 退回后规划师的第一行是决定；转交由系统投递，模型写不写 @ 都不影响下一棒。
@@ -28,7 +30,7 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
       const current = store.readRoom(roomId)
       if (current === null || current.lastPlannerDecision?.verdictId === verdictId) return
       const missing = missingPlannerDecision({ stageIndex, lead, verdictId })
-      store.updateRound(roomId, roomState => {
+      applyRoundChange(store, roomId, roomState => {
         roomState.lastPlannerDecision = {
           stage: stageIndex,
           verdictId,
@@ -47,7 +49,7 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
         reason: 'planner-missing',
         actionRequired: missing.actionRequired,
       })
-      store.appendMessage(roomId, { kind: 'system', text: '规划师没有提交决定，已把这一步交给你处理。' })
+      systemNotice({ store, roomId, text: '规划师没有提交决定，已把这一步交给你处理。', show: true })
     }
     // 没有工具提交、首行也不是「返工/交给人」：先催它只提交决定，不猜。
     // 催办送出去就记一条派工预期；下一次回合采集仍没有决定就收口给人，
@@ -63,21 +65,29 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
         settleMissing()
         return true
       }
-      void sendToMember(lead, [
-        '你这一回合没有提交决定。现在只做一件事：调用 lodge_gate_submit_decision 提交「返工」或「交给人」；',
-        '工具确实不可用时只回复一行「返工」或「交给人」。不要继续调研，也不要改文件。',
-        INTERNAL_PROMPT_MARKER,
-      ].join('\n'), {
-        intent: 'decision',
-        from: '验收流程',
-        sendId: `n-${createHash('sha1').update(nudgeKey).digest('hex').slice(0, 32)}`,
+      void deliverSystem({
+        store,
+        roomId,
+        memberId: lead,
+        text: [
+          '你这一回合没有提交决定。现在只做一件事：调用 lodge_gate_submit_decision 提交「返工」或「交给人」；',
+          '工具确实不可用时只回复一行「返工」或「交给人」。不要继续调研，也不要改文件。',
+          INTERNAL_PROMPT_MARKER,
+        ].join('\n'),
+        options: {
+          intent: 'decision',
+          from: '验收流程',
+          sendId: `n-${createHash('sha1').update(nudgeKey).digest('hex').slice(0, 32)}`,
+        },
+        label: '提交决定提醒',
+        send: (memberId, text, options) => sendToMember(memberId, text, options),
       }).catch(error => {
         systemNotice({ store, roomId, text: '没能再叫规划师提交决定；稍后会把这一步交给你。', error })
       })
       return true
     }
     const judgment = decision.judgment
-    store.updateRound(roomId, current => {
+    applyRoundChange(store, roomId, current => {
       current.lastPlannerDecision = { stage: stageIndex, verdictId, kind: judgment.decision, judgment, at: Date.now() }
       return { events: [] }
     })

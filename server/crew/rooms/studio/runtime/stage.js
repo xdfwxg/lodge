@@ -7,6 +7,7 @@ import { memberDisplayName } from '../../../members/labels.js'
 import { workspaceOf } from './workspace.js'
 import { studioWorkerPrompt } from './prompts.js'
 import { systemNotice } from '../../../notices.js'
+import { isBaseBusy } from '../../../base-busy.js'
 import { appendHandoffProjection } from './projection.js'
 import { handoffText } from './handoff-text.js'
 import { historyBriefOf } from '../delivery/history-brief.js'
@@ -29,6 +30,8 @@ export const plannerNarrationWanted = ({ rework = false, note = '', room = null 
   !(typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '')
 )
 import { nextDispatchObligation, openObligationOf } from '../../../work-obligations.js'
+import { WAIT_KIND, openWait } from '../../../waits.js'
+import { applyRoundChange } from '../../../rounds/command.js'
 
 // 重做的“这一拍”由最近一条重做消息标识；同一拍重放幂等，新一拍必须重新派发。
 const reworkBeatOf = (store, roomId, stageIndex) => {
@@ -75,7 +78,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       room.blocked?.stage === index ||
       room.mergeConflict?.stage === index
     ) {
-      store.updateRound(roomId, current => {
+      applyRoundChange(store, roomId, current => {
         if (typeof stageBase === 'string' && stageBase !== '' && storedBase === '') {
           current.stageBases = { ...(current.stageBases ?? {}), [index]: stageBase }
         }
@@ -150,7 +153,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         try {
           store.appendFacts?.({ roomId, roundId, actor: 'platform', facts })
         } catch (error) {
-          systemNotice({ store, roomId, text: '派活义务没能落账；这一步照常继续。', error })
+          systemNotice({ store, roomId, text: '派活义务没能落账；这一步照常继续。', error, show: false })
         }
       }
       return ids
@@ -231,8 +234,13 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         history.text,
       ].filter(Boolean).join('\n')
       // 只叫它说一句，不等它开口：交接里已经有这一步做什么和退回理由。
+      // 旁白允许丢：成员忙就记一条事实，不再往房间里塞一条“没开口”的系统消息。
       void Promise.resolve(askPlanner(planPrompt)).catch(error => {
-        systemNotice({ store, roomId, text: '规划师没有开口；这一步先按交接里的说明继续。', error })
+        if (isBaseBusy(error)) {
+          store.appendEvent?.(roomId, 'narration.skipped', { stage: index, reason: 'busy' })
+          return
+        }
+        systemNotice({ store, roomId, text: '规划师没有开口；这一步先按交接里的说明继续。', error, show: false })
       })
     }
 
@@ -291,6 +299,8 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         },
         beforeSend: assignment => writeContext(worker, assignment),
       })
+      // 派活送出即开始等待：预期事件是这位执行官交回的结果。
+      openWait({ store, roomId, kind: WAIT_KIND.dispatch, stage: index, owner: worker })
       appendHandoffProjection({
         store,
         roomId,
@@ -307,7 +317,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       return
     }
 
-    store.updateRound(roomId, current => {
+    applyRoundChange(store, roomId, current => {
       current.mergeConflict = null
       return { events: [{ type: 'stage.dispatch', payload: { stage: index, workers: assignees, orchestration: dispatch.strategy } }] }
     })
@@ -360,6 +370,9 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     })))
     // 只 @ 真正收到任务的人：先送，再投影。
     const delivered = assignees.filter((worker, at) => settled[at].status === 'fulfilled')
+    for (const worker of delivered) {
+      openWait({ store, roomId, kind: WAIT_KIND.dispatch, stage: index, owner: worker })
+    }
     if (delivered.length > 0) {
       appendHandoffProjection({
         store,

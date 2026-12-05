@@ -15,6 +15,7 @@ import { openRoomFromIntent } from './lodge.js'
 import { siteOf } from '../../../../shared/egress-scope.js'
 import { queueStudioEffect, roundGateOf } from '../../rooms/studio/runtime/facade.js'
 import { COMMAND_BY } from '../../../../shared/studio-commands.js'
+import { applyRoundChange } from '../../rounds/command.js'
 
 // 一轮工作的动作：开新一轮、发消息、人拍板、结束和退回。
 export const createRoundActions = deps => {
@@ -339,7 +340,7 @@ export const createRoundActions = deps => {
       )
       if (result.error !== undefined) return fail('invalid', result.error)
       const answered = result.decision
-      const updated = store.updateRound(room.id, current => {
+      const updated = updateRound(room.id, current => {
         current.pendingDecision = answered
         return {
           events: [{

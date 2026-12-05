@@ -7,25 +7,10 @@ import { systemNotice } from '../../../notices.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { foreignReadsOf } from '../acceptance/read-boundary.js'
 import { queueGateOf } from '../round-gate.js'
+import { busyBaseDeferral } from '../../../base-busy.js'
+import { applyRoundChange } from '../../../rounds/command.js'
 
-// 基座群聊回合还在跑时派活会 409；这是暂时状态，不是失败：把到点时间推后，不消耗尝试次数。
-const BASE_BUSY = /这一轮还在跑/
-const BASE_BUSY_MAX_WAIT_MS = 30 * 60_000
-const BASE_BUSY_RETRY_MS = 5_000
-
-export const busyBaseDeferral = ({
-  error,
-  createdAt = null,
-  now = Date.now(),
-  maxWaitMs = BASE_BUSY_MAX_WAIT_MS,
-  retryMs = BASE_BUSY_RETRY_MS,
-}) => {
-  const busy = error?.status === 409 || BASE_BUSY.test(String(error?.message ?? error))
-  if (!busy) return null
-  // 等也有个头：超过一整个回合预算还忙，说明不是“马上就好”，交给失败路径如实报。
-  if (Number.isFinite(createdAt) && now - createdAt >= maxWaitMs) return null
-  return now + retryMs
-}
+export { busyBaseDeferral } from '../../../base-busy.js'
 
 // 工作室上下文运行时：阶段派发、执行、验收、重做和确认都走群聊 @，没有讨论轮次。
 export const createStudioRuntime = ({
@@ -125,14 +110,21 @@ export const createStudioRuntime = ({
           })
           const effect = queued?.effects?.[0]
           if (effect === undefined) return false
+          // 当场执行也先领租约：和调度器、效果队列共用同一个 token 收口。
+          const claimed = store.claimWork?.(room.id, {
+            id: effect.id,
+            countAttempt: false,
+            now: Math.max(Date.now(), Number(effect.availableAt) || 0),
+          })
+          if (claimed === null || claimed === undefined) return false
           try {
             await entry.turns.startStage(store.readRoom(room.id) ?? current, stageIndex, rework
               ? { rework: true, note, ...(Array.isArray(only) && only.length > 0 ? { only } : {}) }
               : {})
-            store.completeWork?.(effect.id)
+            store.completeWork?.(claimed.id, { leaseToken: claimed.leaseToken })
             return true
           } catch (error) {
-            store.failWork?.(effect.id, error?.message ?? error)
+            store.failWork?.(claimed.id, error?.message ?? error, { leaseToken: claimed.leaseToken })
             return false
           }
         },
@@ -183,7 +175,7 @@ export const createStudioRuntime = ({
         text: `${memberDisplayName(room, actor.id)} 读了别人的工作副本：${detail}；已经停下它，这一轮用其余人的结果继续。`,
       })
       // 摩擦账本：被边界拦下的事留一条，放宽要有据可查。
-      store.updateRound?.(entry.roomId, current => {
+      applyRoundChange(store, entry.roomId, current => {
         current.frictions = appendFriction(current.frictions, frictionEntry({
           stage: deliverableStageIndex(room),
           memberId: actor.id,
@@ -232,11 +224,11 @@ export const createStudioRuntime = ({
       if (event.kind === 'studio.dispatch' || event.kind === 'studio.review') {
         const gate = queueGateOf({ room, event })
         if (gate?.defer !== undefined) {
-          store.deferWork?.(event.id, { availableAt: Date.now() + 30_000 })
+          store.deferWork?.(event.id, { availableAt: Date.now() + 30_000, leaseToken: event.leaseToken })
           throw Object.assign(new Error(`房间在等人（${gate.defer}）；稍后再来`), { deferred: true })
         }
         if (gate?.drop !== undefined) {
-          store.completeWork?.(event.id)
+          store.completeWork?.(event.id, { leaseToken: event.leaseToken })
           store.appendEvent?.(room.id, 'work.dropped', { kind: event.kind, reason: gate.drop })
           return true
         }
@@ -249,7 +241,7 @@ export const createStudioRuntime = ({
         } catch (error) {
           const availableAt = busyBaseDeferral({ error, createdAt: event.createdAt })
           if (availableAt === null) throw error
-          store.deferWork?.(event.id, { availableAt })
+          store.deferWork?.(event.id, { availableAt, leaseToken: event.leaseToken })
           throw Object.assign(new Error('基座群聊还在跑；等它空出来再派'), { deferred: true })
         }
       }

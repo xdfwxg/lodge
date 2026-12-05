@@ -80,13 +80,15 @@ export const shouldClearBaseOnFresh = ({ fresh = false, rooms = [], env = proces
   fresh === true && Array.isArray(rooms) && rooms.length === 0 && env.LODGE_CLEAR_BASE_ON_FRESH === '1'
 )
 
-export const clearLodgeBaseResources = async (client, { env = process.env } = {}) => {
+export const clearLodgeBaseResources = async (client, { env = process.env, instanceId = '', rooms = [], legacy = false } = {}) => {
   const bootstrap = await client.bootstrap()
   const selected = selectOrphanResources({
-    rooms: [],
+    rooms,
     bots: bootstrap.bots ?? [],
     groups: bootstrap.groups ?? [],
     env,
+    instanceId,
+    legacy: legacy === true,
   })
   let bots = 0
   let groups = 0
@@ -110,11 +112,17 @@ export const clearLodgeBaseResources = async (client, { env = process.env } = {}
   return { bots, groups, failures }
 }
 
-export const selectOrphanResources = ({ rooms, bots = [], groups = [], env = process.env }) => {
+export const selectOrphanResources = ({ rooms, bots = [], groups = [], env = process.env, instanceId = '', legacy = false }) => {
   const refs = roomResourceRefs(rooms)
   const roots = lodgeRootsOf(rooms, env)
+  const ownerOf = resource => (typeof resource?.lodge?.instance === 'string' ? resource.lodge.instance : '')
+  // 只认本实例盖过章的；其他实例的资源再像也不碰。
+  const own = resource => instanceId !== '' && ownerOf(resource) === instanceId
+  // 没有归属的旧资源只在人明确要求清空时按旧规则处理（LODGE_CLEAR_BASE_ON_FRESH=1）。
+  const legacyCandidate = resource => legacy && ownerOf(resource) === ''
   const candidates = groups.filter(group => (
-    !refs.groups.has(group.id) && isLodgeGroup(group, roots)
+    !refs.groups.has(group.id) &&
+    (own(group) || (legacyCandidate(group) && isLodgeGroup(group, roots)))
   ))
   const deletableGroups = candidates.filter(group => (
     !(group.memberIds ?? []).some(id => refs.bots.has(id))
@@ -122,11 +130,10 @@ export const selectOrphanResources = ({ rooms, bots = [], groups = [], env = pro
   const deletableGroupIds = new Set(deletableGroups.map(group => group.id))
   const survivingGroups = groups.filter(group => !deletableGroupIds.has(group.id))
   const survivingMembers = new Set(survivingGroups.flatMap(group => group.memberIds ?? []))
-  const deletedMembers = new Set(deletableGroups.flatMap(group => group.memberIds ?? []))
   const deleteBots = bots.filter(bot => (
     !refs.bots.has(bot.id) &&
     !survivingMembers.has(bot.id) &&
-    (deletedMembers.has(bot.id) || isLodgeBot(bot))
+    (own(bot) || (legacyCandidate(bot) && isLodgeBot(bot)))
   ))
   return {
     bots: deleteBots,

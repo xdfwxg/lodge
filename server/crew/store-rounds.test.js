@@ -211,11 +211,34 @@ test('expired work leases are reclaimed and failures back off', () => {
     assert.equal(store.readWork('room-1')[0].status, 'pending')
     const second = store.claimWork('room-1', { now: 3_000, leaseMs: 10 })
     assert.equal(second.id, queued.id)
-    store.failWork(queued.id, 'temporary failure')
+    store.failWork(queued.id, 'temporary failure', { leaseToken: second.leaseToken })
     const pending = store.readWork('room-1')[0]
     assert.equal(pending.status, 'pending')
     assert.equal(pending.attempts, 2)
     assert.match(pending.last_error, /temporary failure/)
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a round snapshot records the event watermark it already applied', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({
+      id: 'room-1', name: '工作室', state: 'active', activeRoundId: 'round-1',
+      members: [], roomType: 'studio',
+    })
+    store.writeWorkRound({ id: 'round-1', roomId: 'room-1', goal: '等复核', stages: [] })
+    assert.equal(store.readWorkRound('round-1').appliedSeq, 0)
+    store.updateRound('room-1', current => {
+      current.waits = [{ key: 'review:0:v', kind: 'review', stage: 0, owner: 'v' }]
+      return { events: [{ type: 'wait.opened', payload: { key: 'review:0:v' } }] }
+    })
+    const round = store.readWorkRound('round-1')
+    const latest = store.db.prepare('SELECT MAX(seq) AS seq FROM room_event WHERE room_id = ?').get('room-1').seq
+    assert.ok(round.appliedSeq > 0)
+    assert.equal(round.appliedSeq, latest, '快照水位追上这一事务里最后一条事件')
   } finally {
     store.db.close()
     rmSync(dir, { recursive: true, force: true })

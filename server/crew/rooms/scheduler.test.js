@@ -95,15 +95,21 @@ test('a work item that runs out of attempts leaves one message', async () => {
       readRooms: () => [{ id: 'r1' }],
       claimWork: () => ({ id: 'w-dead', roomId: 'r1', kind: 'approval', payload: {} }),
       completeWork: () => {},
-      failWork: () => ({ dead: true }),
+      failWork: () => ({ dead: true, attempts: 3 }),
       appendMessage: (roomId, message) => { messages.push({ roomId, ...message }) },
     },
-    live: { handleWork: async () => { throw new Error('nope') } },
+    live: { handleWork: async () => { throw new Error('审批卡没能打开') } },
     now: () => 2,
   })
   await scheduler.tick()
   assert.equal(messages.length, 1)
-  assert.match(messages[0].text, /重试多次没成功/)
+  assert.match(messages[0].text, /有件事一直没做成：处理一件等你确认的事/)
+  assert.match(messages[0].text, /审批卡没能打开/)
+  assert.equal(messages[0].meta.kind, 'notice')
+  assert.equal(messages[0].meta.show, true, '死信要进主时间线')
+  assert.equal(messages[0].meta.deadLetter, true)
+  assert.equal(messages[0].meta.workKind, 'approval')
+  assert.equal(messages[0].meta.attempts, 3)
 })
 
 test('a lease reclaimed after max attempts leaves one message', async () => {
@@ -111,7 +117,16 @@ test('a lease reclaimed after max attempts leaves one message', async () => {
   const scheduler = createRoomScheduler({
     store: {
       readRooms: () => [],
-      reclaimWork: () => ({ dead: [{ id: 'w-dead', room_id: 'r1', kind: 'approval', attempts: 3 }] }),
+      reclaimWork: () => ({
+        dead: [{
+          id: 'w-dead',
+          room_id: 'r1',
+          kind: 'member.deliver',
+          payload: JSON.stringify({ memberId: 'm1' }),
+          attempts: 3,
+          last_error: '成员还在忙',
+        }],
+      }),
       claimWork: () => null,
       appendMessage: (roomId, message) => { messages.push({ roomId, ...message }) },
     },
@@ -121,6 +136,42 @@ test('a lease reclaimed after max attempts leaves one message', async () => {
   await scheduler.tick()
   assert.equal(messages.length, 1)
   assert.equal(messages[0].roomId, 'r1')
+  assert.match(messages[0].text, /把一条消息送到m1/)
+  assert.match(messages[0].text, /原因：成员还在忙/)
+  assert.equal(messages[0].meta.target, 'm1')
+})
+
+test('overlapping ticks cannot claim a second item for the same room', async () => {
+  let releaseCheck
+  const gate = new Promise(resolve => { releaseCheck = resolve })
+  let checks = 0
+  let claims = 0
+  const scheduler = createRoomScheduler({
+    store: {
+      readRooms: () => [{ id: 'r1' }],
+      reclaimWork: () => ({ dead: [] }),
+      claimWork: () => {
+        claims += 1
+        return null
+      },
+    },
+    live: {
+      checkIdle: async () => {
+        checks += 1
+        if (checks === 1) await gate
+        return false
+      },
+      handleWork: async () => true,
+    },
+    now: () => 2,
+  })
+  const first = scheduler.tick()
+  const second = scheduler.tick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(checks, 1, 'the room is reserved before the first await')
+  releaseCheck()
+  await Promise.all([first, second])
+  assert.equal(claims, 1, 'the overlapping tick never claims for the held room')
 })
 
 test('one slow room does not block another room', async () => {

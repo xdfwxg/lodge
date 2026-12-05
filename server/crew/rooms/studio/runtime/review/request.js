@@ -34,6 +34,8 @@ import { systemNotice } from '../../../../notices.js'
 import { claimsOf } from '../../acceptance/claims.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
 import { decideAcceptanceOutcome, decideClaimNudge, decideReviewRequest, decideReviewRound } from '../../plan/review-request-decision.js'
+import { WAIT_KIND, WAIT_TTL_MS, openWait } from '../../../../waits.js'
+import { applyRoundChange } from '../../../../rounds/command.js'
 
 // 发起一轮复核：算清谁该看、把结果渲染成图、给每位验收员刷新复核副本并送出请求。
 // 这里只负责“把请求送到”；收到之后怎么算、算完去哪，是 verdict.js 和 settle.js 的事。
@@ -78,7 +80,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       ...(uncheckedIds.length === 0 ? [] : [`这几条要求还没有检查：${uncheckedIds.join('、')}；`]),
     ].join('')
     // 先把账记上，再真的送出去；送没送到决定这条系统消息怎么说。
-    store.updateRound(roomId, current => {
+    applyRoundChange(store, roomId, current => {
       current.claimNudges = { ...(current.claimNudges ?? {}), [stageIndex]: nudge.count }
       return { events: [{ type: 'review.claims_missing', payload: { stage: stageIndex, unclaimed: missed, unchecked: uncheckedIds } }] }
     })
@@ -336,7 +338,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     evidence,
     capture: previews?.capture,
     attachments,
-    updateRound: store.updateRound,
+    updateRound: (roomId, mutate, options) => applyRoundChange(store, roomId, mutate, options),
   })
   const reviewGuidance = reviewGuidanceFor(room)
   // 自动重发的上限跟着这一份证据走，并且要能扛过重启：以前它只在内存里，
@@ -354,7 +356,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   })
   const { alreadyRetried, nextRound } = roundDecision
   session.begin(nextRound)
-  store.updateRound(roomId, current => {
+  applyRoundChange(store, roomId, current => {
     current.reviewRetriedAt = Date.now()
     current.reviewRetried = { evidenceId: evidence.id, retried: alreadyRetried, at: Date.now() }
     // 本轮复核的验收员在发起时固定；之后加成员只影响下一轮，不回头改这一轮的结论。
@@ -420,7 +422,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       }
       task.identity.obligationId = verifyObligationId
     } catch (error) {
-      systemNotice({ store, roomId, text: '复核义务没能落账；这次复核照常继续。', error })
+      systemNotice({ store, roomId, text: '复核义务没能落账；这次复核照常继续。', error, show: false })
     }
     if (room.worktrees?.[verifier] !== undefined && canRefreshCopy) {
       try {
@@ -578,6 +580,15 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         // 真的自动重发一次时 retried 变了，那是一拍新的，照常开新的交接。
         beat: reviewBeatOf({ evidenceId: evidence.id, verifier, retried: alreadyRetried, amendedAt: Number(room?.contractAmendedAt ?? 0) }),
       })
+      // 复核请求送出即开始等待：预期事件是这位验收员的判定，不是“安静了”。
+      openWait({
+        store,
+        roomId,
+        kind: WAIT_KIND.review,
+        stage: stageIndex,
+        owner: verifier,
+        ttlMs: WAIT_TTL_MS.review,
+      })
     } catch (error) {
       nextRound.requests.delete(verifier)
       failures.push(`${verifierName}: ${error?.message ?? error}`)
@@ -592,6 +603,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   if (nextRound.requests.size > 0) beginWriteGuard(store.readRoom(roomId) ?? room)
   // 只 @ 真正收到复核请求的验收员：先送，再投影。
   const requested = [...nextRound.requests.keys()]
+  // 有验收员没送到时，从这一拍里删掉；检查点跟着更新，重启后不会把它当成还在看。
+  session.sync?.()
   if (requested.length > 0) {
     appendHandoffProjection({
       store,

@@ -3,7 +3,51 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { createStore } from './store.js'
+import { DatabaseSync } from 'node:sqlite'
+import { createStore, SCHEMA_VERSION } from './store.js'
+
+test('an old work_item table gains the lease token column on open', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'crew-store-migrate-'))
+  try {
+    const old = new DatabaseSync(join(dataDir, 'crew.db'))
+    old.exec(`
+      CREATE TABLE work_item (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        room_id TEXT NOT NULL,
+        round_id TEXT,
+        kind TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 3,
+        available_at INTEGER NOT NULL,
+        lease_until INTEGER,
+        dedupe_key TEXT,
+        last_error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      PRAGMA user_version = ${SCHEMA_VERSION};
+    `)
+    old.close()
+    const store = createStore({ dataDir })
+    try {
+      const columns = store.db.prepare('PRAGMA table_info(work_item)').all().map(column => column.name)
+      assert.ok(columns.includes('lease_token'))
+      const queued = store.enqueueWork({ roomId: 'r1', kind: 'approval', availableAt: 0 })
+      const claimed = store.claimWork('r1')
+      assert.ok(claimed.leaseToken)
+      assert.equal(store.completeWork(claimed.id, { leaseToken: claimed.leaseToken }).changes, 1)
+      assert.equal(store.readWork('r1')[0].status, 'done')
+      assert.ok(queued)
+    } finally {
+      store.db.close()
+    }
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
 
 test('a store opened without a database reports a fresh start', () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'crew-store-fresh-'))
@@ -289,9 +333,37 @@ test('a completed work item is not replayed by a repeated enqueue', () => {
     store.enqueueWork({ id: 'done-1', roomId: 'r1', kind: 'approval', availableAt: 0 })
     const claimed = store.claimWork('r1')
     assert.equal(claimed.id, 'done-1')
-    store.completeWork('done-1')
+    assert.equal(store.completeWork('done-1').changes, 0, 'without the lease token nothing is completed')
+    store.completeWork('done-1', { leaseToken: claimed.leaseToken })
     assert.equal(store.enqueueWork({ id: 'done-1', roomId: 'r1', kind: 'approval', availableAt: 0 }), null)
     assert.equal(store.claimWork('r1'), null)
+  } finally {
+    store.db.close()
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('a late worker from an old lease cannot finish or fail the retried item', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'crew-work-fence-'))
+  const store = createStore({ dataDir })
+  try {
+    store.enqueueWork({ id: 'w', roomId: 'r1', kind: 'chat.round', availableAt: 0, maxAttempts: 3 })
+    const first = store.claimWork('r1', { now: 1_000, leaseMs: 10 })
+    assert.equal(store.reclaimWork({ now: 2_000 }).changes, 1)
+    const second = store.claimWork('r1', { now: 3_000, leaseMs: 10 })
+    assert.notEqual(first.leaseToken, second.leaseToken)
+
+    const lateComplete = store.completeWork('w', { leaseToken: first.leaseToken })
+    assert.equal(lateComplete.changes, 0)
+    const lateFail = store.failWork('w', 'old attempt', { leaseToken: first.leaseToken })
+    assert.equal(lateFail.fenced, true)
+    const lateDefer = store.deferWork('w', { availableAt: 4_000, leaseToken: first.leaseToken })
+    assert.equal(lateDefer.changes, 0)
+    assert.equal(store.readWork('r1')[0].status, 'leased', 'the current attempt still owns the lease')
+
+    assert.equal(store.completeWork('w').changes, 0, 'no token, no completion')
+    assert.equal(store.completeWork('w', { leaseToken: second.leaseToken }).changes, 1)
+    assert.equal(store.readWork('r1')[0].status, 'done')
   } finally {
     store.db.close()
     rmSync(dataDir, { recursive: true, force: true })
@@ -308,7 +380,7 @@ test('work items dedupe and timers survive a reopen', () => {
     const claimed = store.claimWork('r1')
     assert.equal(claimed.id, first.id)
     assert.equal(store.claimWork('r1'), null)
-    store.completeWork(claimed.id)
+    store.completeWork(claimed.id, { leaseToken: claimed.leaseToken })
 
     store.enqueueWork({ id: 'timer-1', roomId: 'r1', kind: 'approval', availableAt: Date.now() - 1, payload: { approvalId: 'a1' } })
     store.cancelWork('timer-1')
@@ -318,7 +390,7 @@ test('work items dedupe and timers survive a reopen', () => {
     const timer = store.claimWork('r1')
     assert.equal(timer.id, 'timer-1')
     assert.equal(timer.kind, 'approval')
-    store.completeWork(timer.id)
+    store.completeWork(timer.id, { leaseToken: timer.leaseToken })
     assert.equal(store.claimWork('r1'), null)
   } finally {
     store.db.close()

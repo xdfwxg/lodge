@@ -36,6 +36,8 @@ const settle = async ({
       ...patch,
       // 这一轮结束了：规划师的问题不再挂在这间房上，界面不该继续问人。
       openQuestion: null,
+      // 等待事实跟着轮次收口：不要让“还在等”活过这一轮。
+      waits: [],
     },
     roomPatch,
     eventType,

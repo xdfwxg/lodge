@@ -1,3 +1,4 @@
+import { applyRoundChange } from '../../../rounds/command.js'
 import { evidenceView } from '../../../evidence.js'
 import { verifierIds } from '../../../room-members.js'
 import { isWorkStage } from '../runtime/turn-utils.js'
@@ -46,7 +47,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
   }
 
   const clearBlocked = stageIndex => {
-    const updated = store.updateRound(roomId, current => {
+    const updated = applyRoundChange(store, roomId, current => {
       if (current.blocked?.stage !== stageIndex) return null
       current.blocked = null
       return { events: [] }
@@ -154,7 +155,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
       await requestReview(stageIndex)
     } catch (error) {
       // 平台自己没把复核发出去：当场把这一步标成等人，别让房间继续显示“进行中”。
-      const updated = store.updateRound(roomId, current => {
+      const updated = applyRoundChange(store, roomId, current => {
         if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON['review-start']) return null
         current.blocked = { stage: stageIndex, reason: BLOCKED_REASON['review-start'], at: Date.now() }
         return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON['review-start'] } }] }
@@ -216,7 +217,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
         store.appendEvent(roomId, 'stage.merge_conflict', { stage: stageIndex, worker, branch: branch ?? '', files: filesList, attempts: outcome.attempt })
         // 还有次数：派给负责这一包的执行官自己修，平台把集成分支交给他，冲突现场不落回人手里。
         if (outcome.action === 'repair') {
-          const updated = store.updateRound(roomId, current => {
+          const updated = applyRoundChange(store, roomId, current => {
             current.stageRepairs = {
               ...(current.stageRepairs ?? {}),
               [stageIndex]: { attempts: outcome.attempt, at: Date.now(), worker, files: filesList },
@@ -250,7 +251,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
           kind: 'system',
           text: `${name} 的 ${label} 和房间里的文件冲突（${files}），自动解决没有成功。可以再试一次，或先停下这一步。`,
         })
-        const updated = store.updateRound(roomId, current => {
+        const updated = applyRoundChange(store, roomId, current => {
           const conflict = {
             stage: stageIndex,
             worker,
@@ -271,7 +272,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
     }
 
     if (room.stageRepairs?.[stageIndex] !== undefined) {
-      const cleared = store.updateRound(roomId, current => {
+      const cleared = applyRoundChange(store, roomId, current => {
         if (current.stageRepairs === undefined) return null
         delete current.stageRepairs[stageIndex]
         return { events: [] }

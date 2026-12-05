@@ -27,16 +27,27 @@ export const queueStudioEffect = async ({
     if (typeof fallback === 'function') await fallback()
     return { queued: true, handled: typeof fallback === 'function' }
   }
+  // 乐观路径也要有租约：和调度器一样按 token 收口，崩溃后租约到期由队列接回。
+  // 当场失败不算一次重试预算。
+  const claimed = typeof store.claimWork === 'function'
+    ? store.claimWork(roomId, {
+      id: effect.id,
+      countAttempt: false,
+      now: Math.max(Date.now(), Number(effect.availableAt) || 0),
+    })
+    : null
+  if (claimed === null || claimed === undefined) return { queued: true, handled: false }
   try {
-    const handled = await live.handleWork(effect)
+    const handled = await live.handleWork(claimed)
     if (handled === true) {
-      store.completeWork?.(effect.id)
+      store.completeWork?.(claimed.id, { leaseToken: claimed.leaseToken })
       return { queued: true, handled: true }
     }
+    store.deferWork?.(claimed.id, { availableAt: Date.now(), leaseToken: claimed.leaseToken })
     return { queued: true, handled: false }
   } catch (error) {
     // 当场失败就记一次失败；队列里还有它，调度器会重试。
-    store.failWork?.(effect.id, error?.message ?? error)
+    store.failWork?.(claimed.id, error?.message ?? error, { leaseToken: claimed.leaseToken })
     return { queued: true, handled: false, error }
   }
 }
