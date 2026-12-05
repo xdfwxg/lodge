@@ -1,5 +1,5 @@
 // 把仓库内的 .githooks 接到当前 checkout；npm install 后自动执行，也可手动 npm run setup:hooks。
-// 接上的是两道门：提交前跑快速单测，推送前按本次推送的改动裁剪门禁。
+// 接上的是两道门：提交前跑快速单测；推送前小改动只跑单测，其余按改动裁剪门禁。
 import { chmodSync, existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, resolve } from 'node:path'

@@ -1,4 +1,4 @@
-// 推送前的门禁：只看这次要推的提交改了什么，交给 check:done --changed 裁剪步骤。
+// 推送前的门禁：小改动只跑 npm test；其余交给 check:done --changed 裁剪步骤。
 // 标签推送不在这里跑（发版工作流自己跑完整清单）；读不到范围时按空路径处理，也就是全跑。
 import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
@@ -52,6 +52,45 @@ export const changedPathsFor = (ranges, git) => {
   return [...paths]
 }
 
+// 小改动：不超过 3 个文件、50 行增删，且没有二进制。二进制按大改动处理。
+export const SMALL_CHANGE = Object.freeze({ files: 3, lines: 50 })
+
+export const changedStatsFor = (ranges, git) => {
+  if (ranges?.incomplete === true) return null
+  let files = 0
+  let lines = 0
+  let binary = false
+  for (const { from, to } of ranges?.ranges ?? []) {
+    const out = git(['diff', '--numstat', from, to])
+    if (typeof out !== 'string') return null
+    for (const row of out.split('\n')) {
+      if (row.trim() === '') continue
+      const [added, removed] = row.split('\t')
+      files += 1
+      if (added === '-' || removed === '-') {
+        binary = true
+        continue
+      }
+      const addedCount = Number(added)
+      const removedCount = Number(removed)
+      if (!Number.isFinite(addedCount) || !Number.isFinite(removedCount)) {
+        binary = true
+        continue
+      }
+      lines += addedCount + removedCount
+    }
+  }
+  return { files, lines, binary }
+}
+
+export const isSmallChange = stats => (
+  stats !== null &&
+  stats.files > 0 &&
+  stats.files <= SMALL_CHANGE.files &&
+  stats.lines <= SMALL_CHANGE.lines &&
+  stats.binary !== true
+)
+
 const run = () => {
   const lines = parsePushLines(readFileSync(0, 'utf8'))
   if (lines.length === 0) return 0
@@ -60,11 +99,19 @@ const run = () => {
     const result = spawnSync('git', args, { encoding: 'utf8' })
     return result.status === 0 ? String(result.stdout ?? '').trim() : null
   }
-  const paths = changedPathsFor(pushRanges(lines, git), git)
+  const ranges = pushRanges(lines, git)
+  const paths = changedPathsFor(ranges, git)
+  const stats = changedStatsFor(ranges, git)
+  const small = isSmallChange(stats)
   const env = { ...process.env, LODGE_GATE_PATHS: (paths ?? []).join('\n') }
   // 钩子继承 Git 的仓库环境；门禁里的测试要操作临时仓库，不能带着它跑。
   for (const key of Object.keys(env)) if (key.startsWith('GIT_')) delete env[key]
-  const result = spawnSync('npm', ['run', 'check:done', '--', '--changed'], { stdio: 'inherit', env })
+  if (small) {
+    console.log(`小改动（${stats.files} 个文件，${stats.lines} 行）：只跑 npm test`)
+  }
+  const result = small
+    ? spawnSync('npm', ['test'], { stdio: 'inherit', env })
+    : spawnSync('npm', ['run', 'check:done', '--', '--changed'], { stdio: 'inherit', env })
   return result.status ?? 1
 }
 
