@@ -44,7 +44,7 @@ curl -s -X POST http://127.0.0.1:8787/api/workspace/memory/review \
 npm run eval:rooms -- --case slice-sheet --repo "$TMPDIR/reuse-repo" --keep-memory --out results/reuse-2
 ```
 
-第二次规划师的提示里会带上一条已批准的上一版合同；对照 `results/reuse-1` 和 `results/reuse-2` 的 `rework` 与 `byCase`，记进验收矩阵。记忆未批准时不会进入 `shared()`，第二次等同从零开始。
+第二次规划师的提示里会带上一条已批准的上一版合同；对照 `results/reuse-1` 和 `results/reuse-2` 的 `rework` 与 `byCase`，记进 `docs/bots.md` 的「验收与真实运行」。记忆未批准时不会进入 `shared()`，第二次等同从零开始。
 
 ## Case
 
