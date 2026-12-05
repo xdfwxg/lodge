@@ -22,8 +22,6 @@ test-results/
 playwright-report/
 
 # 运行现场、内部草稿和个人策略只留本地
-docs/testing/validation*.md
-docs/testing/**/runs/
 docs/**/dogfood*.md
 docs/**/*-log.md
 **/*-PLAN.md

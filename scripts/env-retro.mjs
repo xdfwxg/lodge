@@ -34,7 +34,7 @@ export const retroOf = ({
     items.push({
       severity: 'medium',
       title: '服务端或共享契约改动没有同步文档',
-      fix: '把通用判断写进 Lodge.md，把行为、接口或边界的变化写进 docs/architecture.md；不另起文档。',
+      fix: '把通用判断写进 Lodge.md，把行为、接口或边界的变化写进 docs/bots.md；不另起文档。',
     })
   }
   if (packageChanged) {

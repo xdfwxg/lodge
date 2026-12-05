@@ -11,7 +11,7 @@ test('a source change without tests is the first environment warning', () => {
 
 test('a clean change has no warnings', () => {
   const items = retroOf({
-    changedFiles: ['server/crew/body.js', 'server/crew/body.test.js', 'docs/architecture.md'],
+    changedFiles: ['server/crew/body.js', 'server/crew/body.test.js', 'docs/bots.md'],
   })
   assert.deepEqual(items, [])
   assert.match(renderRetro(items), /没有明显缺口/)

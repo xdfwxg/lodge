@@ -4,7 +4,7 @@ import test from 'node:test'
 import { createEngine } from './engine.js'
 import { RUNTIME_METHODS, RUNTIME_NAMESPACES } from './crew/runtime-port.js'
 
-// The base may serve more products, but Lodge may only call this slice (docs/architecture.md「基座切片」).
+// The base may serve more products, but Lodge may only call this slice (docs/bots.md「实现结构」).
 // Adding a new endpoint or port method is a contract decision, not a convenience.
 const SLICE = [
   /^\/api\/attachments(\/|$)/,

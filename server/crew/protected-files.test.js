@@ -21,7 +21,7 @@ test('dependency, CI and environment files are protected', () => {
 })
 
 test('ordinary source and test files are not protected', () => {
-  for (const file of ['src/initials.js', 'test/initials.test.js', 'README.md', 'docs/design.md']) {
+  for (const file of ['src/initials.js', 'test/initials.test.js', 'README.md', 'docs/bots.md']) {
     assert.equal(isProtectedPath(file), false, file)
   }
 })

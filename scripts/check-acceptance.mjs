@@ -8,19 +8,22 @@ import { gateScripts } from './gates.mjs'
 import { bareTestNames, linkedTests } from './acceptance-links.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const matrix = readFileSync(resolve(root, 'docs/testing/acceptance-matrix.md'), 'utf8')
+const doc = readFileSync(resolve(root, 'docs/bots.md'), 'utf8')
+const start = doc.indexOf('## 验收与真实运行')
+const end = start < 0 ? -1 : doc.indexOf('\n## ', start + 1)
+const matrix = start < 0 ? '' : doc.slice(start, end < 0 ? undefined : end)
 const tests = linkedTests(matrix)
 const bare = bareTestNames(tests)
 
-// 和 npm test / playwright.config.mjs / base:rs:test 的入口保持一致：矩阵里的用例必须真的会被某个门禁跑到。
+// 和 npm test / playwright.config.mjs / base:rs:test 的入口保持一致：验收表里的用例必须真的会被某个门禁跑到。
 // 基座那套是独立脚本（自带 assert、需要先构建二进制），不算 node:test 文件，由 base:rs:test 跑。
 const scripts = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).scripts ?? {}
 // “被门禁跑到”按 check:done 的真实闭包算：出现在某个没人引用的 npm 脚本里不算。
-// 以前就是按“任何 base:rs:* 脚本”算的，于是矩阵把 23 条基座测试记成已覆盖，而门禁根本没跑它们。
+// 以前就是按“任何 base:rs:* 脚本”算的，于是验收表把 23 条基座测试记成已覆盖，而门禁根本没跑它们。
 const gateClosure = [...gateScripts(scripts)].map(name => scripts[name] ?? '').join(' && ')
 const isBaseTest = file => /^base-rs\/[^/]+\.test\.mjs$/.test(file) && gateClosure.includes(file)
-// 真实模型 / 浸泡型用例按需跑，不进 check:done（要密钥、要几十分钟）。它们可以出现在矩阵里，
-// 但必须在这里点名：新增一条只写进矩阵而不登记，门禁仍然红——不会再有“记成已覆盖却没人跑”。
+// 真实模型 / 浸泡型用例按需跑，不进 check:done（要密钥、要几十分钟）。它们可以出现在验收表里，
+// 但必须在这里点名：新增一条只写进验收表而不登记，门禁仍然红——不会再有“记成已覆盖却没人跑”。
 const REAL_RUN = new Set([
   'base-rs/pi-faults.test.mjs',
   'base-rs/claude-real.test.mjs',
@@ -59,7 +62,7 @@ for (const file of tests) {
   else gateFiles.add(file)
 }
 
-if (tests.length === 0) console.error('FAIL acceptance matrix references no tests')
+if (tests.length === 0) console.error('FAIL acceptance table references no tests')
 if (bare.length > 0) console.error(`FAIL test references must be repo-relative paths:\n${bare.join('\n')}`)
 if (missing.length > 0) console.error(`FAIL missing test files:\n${missing.join('\n')}`)
 if (empty.length > 0) console.error(`FAIL tests with no assertion:\n${empty.join('\n')}`)

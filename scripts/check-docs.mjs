@@ -16,9 +16,6 @@ const must = (label, condition) => {
 const docs = {
   'README.md': read('README.md'),
   'Lodge.md': read('Lodge.md'),
-  'docs/architecture.md': read('docs/architecture.md'),
-  'docs/design.md': read('docs/design.md'),
-  'docs/operations.md': read('docs/operations.md'),
   'docs/bots.md': read('docs/bots.md'),
 }
 
@@ -33,18 +30,16 @@ must(
   JSON.stringify(rootDocs) === JSON.stringify(['CLAUDE.md', 'Lodge.md', 'README.md']),
 )
 const docsDir = readdirSync(resolve(root, 'docs')).filter(name => name.endsWith('.md')).sort()
-must('docs keeps architecture, design, operations and bots', JSON.stringify(docsDir) === JSON.stringify(['architecture.md', 'bots.md', 'design.md', 'operations.md']))
+must('docs keeps only bots.md', JSON.stringify(docsDir) === JSON.stringify(['bots.md']))
 
 for (const [file, text] of Object.entries(docs)) {
   if (file === 'README.md') continue
   must(`${file} says what it answers`, text.includes('本文回答'))
 }
 
-// README 是唯一入口：产品规则、判断内核和四份细则都能从入口点开。
+// README 是唯一入口：产品规则、判断内核和细则都能从入口点开。
 must('README links Lodge.md', docs['README.md'].includes('(Lodge.md)'))
-for (const file of ['architecture', 'design', 'operations', 'bots']) {
-  must(`README links docs/${file}.md`, docs['README.md'].includes(`(docs/${file}.md)`))
-}
+must('README links docs/bots.md', docs['README.md'].includes('(docs/bots.md)'))
 
 // 文档里点名的测试文件必须真的存在：写了一个早就删掉/改名的测试，等于没有证据。
 // 文档常用裸文件名（`copy.test.js`），所以按全仓库测试文件的 basename 一起认。
@@ -97,12 +92,20 @@ must('Lodge.md keeps unknown is not allow', docs['Lodge.md'].includes('**未知�
 must('Lodge.md keeps supervision as control plane', docs['Lodge.md'].includes('监督只决定是否继续或停止'))
 must('Lodge.md keeps the product north star', docs['Lodge.md'].includes('## 产品北极星'))
 must('Lodge.md keeps the improvement order', docs['Lodge.md'].includes('怎么让它更聪明'))
-must('architecture keeps assignment', docs['docs/architecture.md'].includes('## Assignment'))
-must('architecture keeps boundary tests', docs['docs/architecture.md'].includes('## 边界靠测试固定'))
-must('design keeps principles', docs['docs/design.md'].includes('## 原则'))
-must('design keeps the type scale', docs['docs/design.md'].includes('## 字号'))
-must('operations keeps room memory', docs['docs/operations.md'].includes('## 房间记忆'))
-must('operations keeps the eval ruler', docs['docs/operations.md'].includes('## 评测'))
+must('bots keeps the product character', docs['docs/bots.md'].includes('## 产品特色'))
+must('bots keeps the implementation structure', docs['docs/bots.md'].includes('## 实现结构'))
+must('bots keeps the runtime and recovery map', docs['docs/bots.md'].includes('## 运行与恢复'))
+must('bots keeps the interface language', docs['docs/bots.md'].includes('## 界面与文案'))
+must('bots keeps acceptance and real runs', docs['docs/bots.md'].includes('## 验收与真实运行'))
+must('bots keeps the type scale', docs['docs/bots.md'].includes('| 页面 / 对话框标题 | 20 / 26 | 600 |'))
+must('bots defers product rules to Lodge', docs['docs/bots.md'].includes('**文档边界**') && docs['docs/bots.md'].includes('产品判断以 `Lodge.md` 为准'))
+must('bots points product character at Lodge', docs['docs/bots.md'].includes('完整定义在 [Lodge.md'))
+must('bots points UI principles at Lodge', docs['docs/bots.md'].includes('原则见 [Lodge.md 的「界面与语言」]'))
+must('bots does not claim to be the product source', !/本文[^。\n]{0,30}唯一判断源/.test(docs['docs/bots.md']))
+must('Lodge points at bots for implementation', docs['Lodge.md'].includes('见 `docs/bots.md`'))
+must('Lodge states the product/implementation split', docs['Lodge.md'].includes('产品规则以本文为准'))
+must('Lodge keeps implementation mechanics out', !/server\/crew\/|relay\.js|SKILL\.md/.test(docs['Lodge.md']))
+must('Lodge drops retired terms', !/(探针池|模型自查)/.test(docs['Lodge.md']))
 
 // 产品判断是独立人格，不靠回答格式：保留判断权和反对权，不锁模板。
 const textOf = { ...docs, ...judgmentDocs }
@@ -117,9 +120,7 @@ for (const [file, label, snippet] of [
 ]) must(`${file} keeps ${label}`, textOf[file].includes(snippet))
 
 // 原则只有一处索引：领域文档指向总表，不各自另立一套。
-for (const file of ['docs/architecture.md', 'docs/design.md', 'docs/operations.md']) {
-  must(`${file} points at the principle ledger`, docs[file].includes('Lodge.md#原则总表'))
-}
+must('docs/bots.md points at the principle ledger', docs['docs/bots.md'].includes('Lodge.md#原则总表'))
 
 for (const file of [
   '架构升级.md',
@@ -132,6 +133,10 @@ for (const file of [
   '漫漫人生路.md',
   'token上下文.md',
   'docs/lodge-design.md',
+  'docs/architecture.md',
+  'docs/design.md',
+  'docs/operations.md',
+  'docs/testing/acceptance-matrix.md',
   'docs/architecture-layers.md',
   'docs/reuse-map.md',
   'docs/python-fastapi-feasibility.md',
@@ -142,7 +147,7 @@ for (const file of [
   must(`${file} stays merged or deleted`, !existsSync(resolve(root, file)))
 }
 
-const stale = /(?:理念升级|设计语言\.md|架构升级\.md|设计思想\.md|docs\/lodge-design|lodge-design\.md|reuse-map)/
+const stale = /(?:理念升级|设计语言\.md|架构升级\.md|设计思想\.md|docs\/lodge-design|lodge-design\.md|reuse-map|docs\/architecture\.md|docs\/design\.md|docs\/operations\.md|acceptance-matrix\.md)/
 for (const [file, text] of Object.entries(docs)) {
   must(`${file} does not point at retired docs`, !stale.test(text))
 }
@@ -150,8 +155,6 @@ for (const [file, text] of Object.entries(docs)) {
 // 这些文档不进公开仓库：运行现场、内部草稿和个人策略只留本地。
 // 只看 tracked + untracked-not-ignored；.data/ 这类已忽略的本地副本不误伤。
 const FORBIDDEN_DOCS = [
-  [/^docs\/testing\/validation.*\.md$/i, '真实运行记录只留本地'],
-  [/^docs\/testing\/.*\/runs\//, '运行现场只留本地'],
   [/^docs\/.*dogfood.*\.md$/i, 'dogfood 记录只留本地'],
   [/^docs\/.*-log\.md$/i, '运行日志只留本地'],
   [/(^|\/)[^/]*-PLAN\.md$/i, '内部计划只留本地'],

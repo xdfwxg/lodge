@@ -11,7 +11,7 @@ const DELETE_PATTERN = /(?:^|[;&|(\n{]\s*)(?:(?:env|command|xargs)\s+)*(?:rm|rmd
 // 外部动作分类：只认命令语义，不猜模型意图。命中就停下等人，不按成员权限自动放行。
 // 这一份只决定“这一下要不要问人、卡上怎么写”，不承担沙箱边界：
 // 沙箱边界在基座（pi-base-extension.mjs 的 BOUNDARY_CROSSING），新增边界只写那一份；
-// 目标形态见 docs/architecture.md「边界判定的事实归基座（迁移中）」。
+// 目标形态见 docs/bots.md「已知迁移与缺口」。
 export const EXTERNAL_RULES = [
   {
     kind: 'push',

@@ -1,4 +1,4 @@
-//! Lodge 的薄基座：只实现 docs/architecture.md「基座切片」里的端点。
+//! Lodge 的薄基座：只实现 docs/bots.md「实现结构」里的端点。
 //! 组合根在这里装配 store、事件总线、回合注册表和发现器；业务在模块里。
 //!
 //! 还有一个 `--supervise` 模式：驱动进程外面套一层看门人，基座被 SIGKILL 时
