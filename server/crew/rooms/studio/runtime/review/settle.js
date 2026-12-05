@@ -134,6 +134,31 @@ export const settleReview = ({
     // 房间明明验过了却永远落不了地；收口不该成为交付的关口。
     if (typeof advanceStage === 'function') {
       const failText = autoDeliver ? '没能自动交付' : later ? '没能自动进入下一步' : '没能自动收口'
+      // 中间步骤通过后，验收员把结果交给规划师；下一步派工由规划师接着做。
+      // 否则时间线会从验收员直接跳到“规划师派工”，中间少了换人的交接。
+      const passLead = leadMemberOf(current)?.id ?? null
+      const nextStage = (current.stages ?? [])
+        .slice(pending.stage + 1)
+        .find(stage => stage?.kind === 'deliverable')
+      if (pass === true && passLead !== null && nextStage !== undefined) {
+        appendHandoffProjection({
+          store,
+          roomId,
+          room: current,
+          from: pending.verifier,
+          targets: [passLead],
+          message: to => handoffText.passedNext({
+            names: to.map(id => memberDisplayName(current, id)).join('、@'),
+            stage: pending.stage + 1,
+            title: current.stages?.[pending.stage]?.title ?? '',
+          }),
+          meta: {
+            stage: pending.stage,
+            reason: 'review-passed',
+            dedupeKey: `review-passed:${current.workRound?.id ?? current.activeRoundId ?? ''}:${pending.stage}:${verdictMessage.id}`,
+          },
+        })
+      }
       const advance = () => Promise.resolve(advanceStage(roomId, pending.stage, { by: 'system', auto: autoDeliver }))
       // 弱证明挡住签收、房间里又没有人接手时，把这一步标成“停下等人”：
       // 否则验收已过的房间会安静地停在原地（真房：停 180 秒没人知道）。

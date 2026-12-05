@@ -57,6 +57,20 @@ const render = (mode, signal, roomOverride = {}, viewOverride = {}) => renderToS
   pill: h('button', { className: 'bt-pill' }, '打开'),
 }))
 
+test('the island live line comes from the item chain', () => {
+  const html = renderToStaticMarkup(h(GoalIsland, {
+    room: { ...room, working: true, needsYou: null },
+    goal,
+    view,
+    mode: 'closed',
+    signal: null,
+    actions,
+    live: { text: '执行官 在做：写 hello.txt', action: 'view-progress' },
+    pill: h('button', { className: 'bt-pill' }, '打开'),
+  }))
+  assert.match(html, /执行官 在做：写 hello\.txt/)
+})
+
 test('an inactive room shrinks to the initial mini pill with its status', () => {
   const html = render('closed')
   assert.match(html, /data-compact="true"/)

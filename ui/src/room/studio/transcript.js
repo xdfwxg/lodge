@@ -31,15 +31,20 @@ const isProcessMessage = message => (
 )
 
 // items 是主链；消息只补卡片细节和过程组。没有 item 的聊天不进时间线。
-const itemsTimelineOf = ({ items, messages }) => {
+const itemsTimelineOf = ({ items, messages, stages = [] }) => {
   if (!Array.isArray(items)) return messages
   const byId = new Map(messages.map(message => [message.id, message]))
   const selected = []
   const seen = new Set()
-  const add = message => {
+  const stageOf = index => (Number.isInteger(index) ? stages?.[index] ?? null : null)
+  const add = (message, stepId = null, stepTitle = null) => {
     if (message === null || message === undefined || seen.has(message.id)) return
     seen.add(message.id)
-    selected.push(message)
+    selected.push(stepId === null ? message : {
+      ...message,
+      stepId,
+      ...(typeof stepTitle === 'string' && stepTitle !== '' ? { stepTitle } : {}),
+    })
   }
   for (const item of items) {
     if (item === null || item === undefined) continue
@@ -58,21 +63,25 @@ const itemsTimelineOf = ({ items, messages }) => {
         ts: item.at ?? 0,
         seq: item.seq ?? 0,
         meta: { kind: 'handoff', from, to, authorKind: 'system' },
-      })
+      }, item.stepId ?? null, item.stepTitle ?? null)
       continue
     }
     const ref = item.detailRef?.id ?? item.source?.id
     const message = typeof ref === 'string' ? byId.get(ref) : undefined
-    if (message !== undefined) add(message)
+    const stage = stageOf(message?.meta?.stage)
+    if (message !== undefined) add(message, item.stepId ?? stage?.stepId ?? null, item.stepTitle ?? stage?.title ?? null)
   }
   for (const message of messages) {
     if (seen.has(message.id)) continue
+    const stage = stageOf(message.meta?.stage)
     if (message.kind === 'activity' || message.kind === 'rework' || message.kind === 'question') {
-      add(message)
+      add(message, stage?.stepId ?? null, stage?.title ?? null)
       continue
     }
     // 阶段回执和需要人看的系统提示仍进主链；交接由 items 自己生成，避免重复。
-    if (message.kind === 'system' && message.meta?.kind !== 'handoff' && isChainMessage(message)) add(message)
+    if (message.kind === 'system' && message.meta?.kind !== 'handoff' && isChainMessage(message)) {
+      add(message, stage?.stepId ?? null, stage?.title ?? null)
+    }
   }
   const orderOf = message => (
     Number.isFinite(message.ts) ? message.ts : (Number.isFinite(message.seq) ? message.seq : 0)
@@ -140,7 +149,20 @@ export function StudioTranscript({
     [room.messages],
   )
   const roomItems = Array.isArray(room.items) ? room.items : null
-  const messages = useMemo(() => itemsTimelineOf({ items: roomItems, messages: rawMessages }), [roomItems, rawMessages])
+  const currentStepId = useMemo(() => {
+    const stages = Array.isArray(room.stages) ? room.stages : []
+    const active = stages.find(stage => stage?.state === 'active' && typeof stage.stepId === 'string')
+    if (active !== undefined) return active.stepId
+    const last = [...(roomItems ?? [])].reverse().find(item => (
+      typeof item?.stepId === 'string' && item.kind !== 'plan' && item.kind !== 'result'
+    ))
+    return last?.stepId ?? null
+  }, [room.stages, roomItems])
+  const messages = useMemo(() => itemsTimelineOf({
+    items: roomItems,
+    messages: rawMessages,
+    stages: Array.isArray(room.stages) ? room.stages : [],
+  }), [roomItems, rawMessages, room.stages])
   const timeline = useMemo(() => buildTimeline(messages), [messages])
   const hidden = useMemo(() => new Set(hideKinds), [hideKinds])
   const finished = stagesCompletedOf(room)
@@ -210,34 +232,111 @@ export function StudioTranscript({
     onAllowSite,
   })
   // 系统交接和阶段回执留在后台账本，不进房间；房间里只有三个角色和结果卡。
-  const items = []
   const lastActivityId = [...messages].reverse().find(message => message.kind === 'activity')?.id ?? null
-  let pending = []
-  const flush = () => {
-    if (pending.length === 0) return
-    items.push(h(ProcessGroup, {
-      key: `process-${pending[0].id}`,
-      room,
-      activities: pending,
-      member: byId[pending[0].authorId] ?? null,
-      isLatest: pending[pending.length - 1].id === lastActivityId,
-      onForgetMemory,
-    }))
-    pending = []
-  }
-  for (const message of renderable) {
-    if (isProcessMessage(message)) continue
-    if (hidden.has(message.kind)) continue
-    if (message.kind === 'activity') {
-      if (pending.length > 0 && pending[pending.length - 1].authorId !== message.authorId) flush()
-      pending.push(message)
-      continue
+  const renderMessages = list => {
+    const rendered = []
+    let pending = []
+    const flush = () => {
+      if (pending.length === 0) return
+      rendered.push(h(ProcessGroup, {
+        key: `process-${pending[0].id}`,
+        room,
+        activities: pending,
+        member: byId[pending[0].authorId] ?? null,
+        isLatest: pending[pending.length - 1].id === lastActivityId,
+        onForgetMemory,
+      }))
+      pending = []
+    }
+    for (const message of list) {
+      if (isProcessMessage(message)) continue
+      if (hidden.has(message.kind)) continue
+      if (message.kind === 'activity') {
+        if (pending.length > 0 && pending[pending.length - 1].authorId !== message.authorId) flush()
+        pending.push(message)
+        continue
+      }
+      flush()
+      const content = send(message)
+      if (content !== null && content !== undefined) rendered.push(content)
     }
     flush()
-    const content = send(message)
-    if (content !== null && content !== undefined) items.push(content)
+    return rendered
   }
-  flush()
+
+  // 长任务窗口：当前步骤展开；过去步骤折叠成一行，点开仍是完整交接卡；未来只报数量。
+  const stages = Array.isArray(room.stages) ? room.stages : []
+  const stageIndexByStep = new Map(stages
+    .map((stage, index) => [stage?.stepId, { index, title: stage?.title }])
+    .filter(([stepId]) => typeof stepId === 'string'))
+  const stageWindows = stages
+    .filter(stage => typeof stage?.stepId === 'string' && Number.isFinite(stage?.activatedAt))
+    .sort((a, b) => a.activatedAt - b.activatedAt)
+  const stepAt = ts => {
+    if (!Number.isFinite(ts)) return null
+    let stepId = null
+    for (const stage of stageWindows) {
+      if (ts >= stage.activatedAt) stepId = stage.stepId
+    }
+    return stepId
+  }
+  const preludeMessages = []
+  const currentMessages = []
+  const pastGroups = new Map()
+  for (const message of renderable) {
+    // 没有 item stepId 的聊天/过程按发生时间落回当时的步骤；开工前的排在整条历史前面。
+    const stepId = typeof message.stepId === 'string'
+      ? message.stepId
+      : stepAt(message.ts)
+    if (stepId === null) {
+      preludeMessages.push(message)
+      continue
+    }
+    if (currentStepId === null || stepId === currentStepId) {
+      currentMessages.push(message)
+      continue
+    }
+    if (!pastGroups.has(stepId)) pastGroups.set(stepId, [])
+    pastGroups.get(stepId).push(message)
+  }
+  const currentIndex = stages.findIndex(stage => stage?.stepId === currentStepId)
+  const future = currentIndex < 0
+    ? []
+    : stages.slice(currentIndex + 1)
+      .filter(stage => typeof stage?.stepId === 'string' && !pastGroups.has(stage.stepId))
+  const items = []
+  const grouped = pastGroups.size > 0 || future.length > 0
+  if (!grouped) {
+    items.push(...renderMessages([...preludeMessages, ...currentMessages]))
+  } else {
+    items.push(...renderMessages(preludeMessages))
+    let fallbackIndex = 0
+    for (const [stepId, list] of pastGroups) {
+      const step = stageIndexByStep.get(stepId) ?? null
+      const index = step?.index ?? fallbackIndex
+      fallbackIndex += 1
+      const title = step?.title ?? list[0]?.stepTitle ?? '这一步'
+      // 交接卡是链的骨架，任何一步都不折；只收起工作、聊天和过程组。
+      const handoffs = list.filter(message => message.kind === 'system' && message.meta?.kind === 'handoff')
+      const rest = list.filter(message => !(message.kind === 'system' && message.meta?.kind === 'handoff'))
+      if (handoffs.length > 0) items.push(...renderMessages(handoffs))
+      if (rest.length > 0) {
+        items.push(h('details', {
+          key: `step-history:${stepId}`,
+          className: 'crew-fold crew-step-history',
+        },
+        h('summary', null, `第 ${index + 1} 步「${title}」的记录已收起`),
+        ...renderMessages(rest)))
+      }
+    }
+    items.push(...renderMessages(currentMessages))
+    if (future.length > 0) {
+      items.push(h('div', {
+        key: 'step-future',
+        className: 'crew-system crew-step-future',
+      }, `后面还有 ${future.length} 步`))
+    }
+  }
 
   // 开工前的边界卡：这一轮能碰什么、本机保护检查过没有，和回执读同一份轮次事实。
   const boundary = room.workRound?.boundary ?? null

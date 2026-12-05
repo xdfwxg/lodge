@@ -290,6 +290,7 @@ Agent 平台的目标只有三条：
 
 - **没有 `executor` 兜底**：解析不到 `authorRef` 就不编一个成员 id，也不显示“—”；进账本或平台事实。
 - **交接卡必须有 `from / to / step / summary`**：系统投递；`@` 药丸只给真实成员；目标无效时不生成交接，留一条可见事实。
+- 成员不写交接句、不写名字或 `@`；交接卡的文字只由系统生成（`handoff-text.js`），模型只汇报结果和卡点。
 - **运行限制不是聊天**：`file-write-create ...` 这类原文先归一成 `denial`（`operation / target / turnId / actor`），措辞由 `denialTextOf` 生成；主链不显示原文，交付卡说“谁 · 被运行限制挡住：试过写 …”。
 - **去重不丢归属**：同一条 `chat / evidence` 合并时保留 `actor / turnId / source`；合并后的 item 仍有唯一 actor。
 - **每条主链 item 必须有 `actor`**（成员 id、`you` 或 `platform`），可选 `actorName`；没有 actor 的 item 只能进账本 / 交付卡。
@@ -335,7 +336,7 @@ Agent 平台的目标只有三条：
 - **目标给一条链划边界**。`goal` 是独立投影，不拥有写状态：`id / roomId / title / status(open|done|blocked|cancelled) / createdAt / completedAt`；`work_round.goal_id` 指向它。用户开始一件事时建 goal；说“继续”、暂停后恢复、返工都沿用同一个 goal；用户提出新任务才建新 goal。`goal.status` 由 step 终态和目标 result 投影出来，不手写。主链只展示当前 goal，旧 goal 折叠成一行目标 + 它的结果。
 - **步骤用 `stepId`，不用阶段序号**。`stepId` 随阶段 / 工作包持久化；计划改版保留已有阶段的 `stepId`，新增阶段才发新 id；改标题不改 id；拆 / 并阶段必须显式给出旧 → 新映射。分组键是 `goalId + stepId`，`semanticKey` 只服务义务，不承担展示分组。
 - **尝试**：一次 dispatch assignment 是一个 attempt；resume 同一会话不新增 attempt；重新派发才新增。一个 step 下的多个 attempt 折叠，不另起步骤。
-- **交接卡在长任务里的折叠**：当前 step 展开，交接卡完整显示 `@成员` 药丸、步骤标题和文本；过去 step 收成一行摘要，点开后仍是原来的交接卡，不把 `@` 药丸降级成普通文字；未来 step 只给数量。
+- **交接卡始终显性**：当前 step 展开；过去 step 只收起工作、聊天和过程组，交接卡仍直接显示，不折进详情，也不把 `@` 药丸降级；未来 step 只给数量。
 - **并行包**：一个 step 可以有多个 package / assignment。链上它们同属该 step；岛显示主执行者或“N 位在做”，仍只给一个动作；该 step 的 `result` 等所有包和验收结算后才出。
 - **talk 的来源**：`talk` 由聊天投影生成，只有 `talk` 允许读 `messages`；结构化 item 只读 `room_event` / 投影，`messages` 与事件冲突时跟事件。聊天消息仍是聊天室、旧记录和账本的存储，不成为结构化链的第二真相。
 - **窗口**：游标是 `goalId + seq`；默认窗口是“当前 goal + 当前 step 附近 + 所有未处理的 decision / block（包括旧 goal）”。服务端分页，旧 goal 的未处理卡不能被折叠或 500 条上限截掉。
@@ -384,7 +385,7 @@ Agent 平台的目标只有三条：
 - 适配器以 `room_event` 为准；`messages` 与事件冲突时，items 跟事件。
 - 目标：继续 / 暂停保持同一个 goal；新任务开新 goal；goal result 只在目标完成时出现；旧 goal 折叠成一行。
 - 步骤：计划改版保留 `stepId`；同名步骤跨轮不合并；rework 尝试折在同一 step 下。
-- 交接折叠：当前 step 是完整交接卡；过去 step 一行，展开后仍是交接卡和 `@` 药丸；未来 step 只计数。
+- 交接显性：当前和过去 step 的交接卡都直接显示；过去 step 只折叠工作 / 聊天 / 过程；展开不丢 `@` 药丸。
 - 并行包：岛显示主执行者或“N 位在做”，仍一个动作；result 等所有包和验收结算。
 - talk：只有 talk 读 `messages`；结构化 items 与 `messages` 冲突时跟事件。
 - 窗口：旧 goal 的未处理 `decision / block` 也在窗口；不被现有 500 条上限截断。

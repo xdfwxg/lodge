@@ -124,7 +124,7 @@ function GoalClosed({ view, room, actions, live = '', compact = false, plan = fa
     'aria-expanded': false,
     'aria-label': label,
     title: label,
-    onClick: () => actions.toggleGoal(room.id),
+    onClick: () => (typeof actions.liveAction === 'function' ? actions.liveAction() : actions.toggleGoal(room.id)),
   },
   h('span', { className: 'bt-goal-closed-main' },
     mini
@@ -302,11 +302,11 @@ const useNow = active => {
   }, [active])
 }
 
-export function GoalIsland({ room, goal, view, mode, signal, actions, pill, lingchongState = 'rest' }) {
+export function GoalIsland({ room, goal, view, mode, signal, actions, pill, live = null, lingchongState = 'rest' }) {
   const island = useRef(null)
   useNow(room.working === true)
-  // 等人做决定时不冒充“在做”：只有真的有人在跑，才有这一行。
-  const live = room.working === true && !room.needsYou ? studioLiveLine(room, room.members ?? []) : ''
+  // 岛的状态先读 items；没有 items 时才退回回合里的实时行。
+  const liveLine = live?.text || (room.working === true && !room.needsYou ? studioLiveLine(room, room.members ?? []) : '')
   const open = mode === 'open'
   // 收成小药囊；鼠标停一下或键盘聚焦时展开，有事件时一直展开。
   const { peeking, onPointerEnter, onPointerLeave, onFocus, onBlur } = useHoverPeek()
@@ -369,13 +369,13 @@ export function GoalIsland({ room, goal, view, mode, signal, actions, pill, ling
   open ? pill : null,
   h('div', { className: 'bt-goal-pod' },
     open
-      ? (view === null ? null : h(GoalPanel, { goal, view, room, actions, live }))
+      ? (view === null ? null : h(GoalPanel, { goal, view, room, actions, live: liveLine }))
       : h(Fragment, null,
         h(GoalClosed, {
           view,
           room,
           actions,
-          live,
+          live: liveLine,
           compact,
           mini,
           plan: !compact && goal.kind !== 'chat' && (signal === null || signal === undefined),

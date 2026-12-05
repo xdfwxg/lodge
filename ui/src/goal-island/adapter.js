@@ -12,6 +12,7 @@ import { needsAction } from '../needs.js'
 
 import { stripAttachmentTags } from '../../../shared/attachments.js'
 import { chatStartedOf } from '../../../shared/room-status.js'
+import { liveOf } from '../../../shared/room-live.js'
 
 // 房型能力决定岛要不要画步骤；聊天室没有阶段，即使切过一次工作室也不显示残留阶段。
 const stagesOf = room => room.modeCapabilities?.stages === false
@@ -138,6 +139,7 @@ export function GoalIslandHeader({ room, goal: goalOverride = null, status = nul
   const goal = goalOverride ?? toIslandGoal(room)
   const view = goalView(goal)
   const islandRoom = toIslandRoom(room)
+  const live = liveOf(room.items)
   const goalActions = {
     toggleGoal: () => (open ? activity.onClose() : activity.onOpen()),
     closeGoal: activity.onClose,
@@ -192,6 +194,13 @@ export function GoalIslandHeader({ room, goal: goalOverride = null, status = nul
       }
       activity.onClose()
     },
+    liveAction: () => {
+      if (live?.action === 'open-decision') {
+        goalActions.openSignal()
+        return
+      }
+      goalActions.toggleGoal()
+    },
   }
   const statusKey = islandStatusOf(room, kindOfRoom(room)).key
   const finished = statusKey === 'done'
@@ -209,6 +218,7 @@ export function GoalIslandHeader({ room, goal: goalOverride = null, status = nul
         mode: activity.mode,
         signal: activity.signal,
         actions: goalActions,
+        live,
         lingchongState,
         pill: pill({ room, view, open, onToggle: goalActions.toggleGoal }),
       }),

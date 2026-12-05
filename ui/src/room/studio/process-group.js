@@ -67,7 +67,8 @@ export function ProcessGroup({ room, activities, member, isLatest = false, onFor
   if (commands > 0) parts.push(`跑了 ${commands} 条命令`)
   if (writes > 0) parts.push(`改了 ${writes} 个文件`)
   if (commands === 0 && writes === 0 && reads > 0) parts.push(`读了 ${reads} 个文件`)
-  if (commands === 0 && writes === 0 && reads === 0 && gates > 0) parts.push(`提交了 ${gates} 次判定`)
+  // 判定也是这一步做过的操作：有命令或改动时不能把它从摘要里吞掉，否则数字和展开行对不上。
+  if (gates > 0) parts.push(`提交了 ${gates} 次判定`)
   const what = parts.length > 0
     ? parts.join('，')
     : labels.length === 1 ? labels[0] : `${labels.length} 次操作 · ${labels[labels.length - 1]}`

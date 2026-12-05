@@ -1086,6 +1086,56 @@ test('a review the quorum no longer needs is closed instead of left hanging', as
   assert.deepEqual(openReviews(), [])
 })
 
+test('an intermediate pass hands the result from the verifier to the planner', async () => {
+  const room = makeRoom({
+    verifiers: ['verifier'],
+    leadMemberId: 'planner',
+    stages: [
+      { title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it' },
+      { title: 'tests', kind: 'deliverable', state: 'pending', deliverable: 'cover it' },
+    ],
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
+      { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Verifier' } },
+    ],
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    meta: { stage: 0, kind: 'result', resultText: '', diff: '' },
+  })
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => ({ messageId: `${memberId}:${prompt.length}` }),
+    advanceStage: async () => ({ ok: true }),
+  })
+  await review.request(0)
+  await review.consume({
+    turn: { reply: '已提交' },
+    memberId: 'verifier',
+    turnId: 't1',
+    room,
+    calls: [{
+      name: 'mcp__lodge_gate__submit_verdict',
+      input: JSON.stringify({ decision: 'PASS', reason: '达标', outsideDiff: '无', coverage: [{ item: 'ship it', evidence: '读了改动文件' }], falsify: [{ command: 'node --test' }] }),
+    }, proofCall],
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  const handoff = store.readMessages().find(message => (
+    message.meta?.kind === 'handoff'
+    && message.meta?.from === 'verifier'
+    && Array.isArray(message.meta?.to)
+    && message.meta.to.includes('planner')
+  ))
+  assert.ok(handoff)
+  assert.match(handoff.text, /@规划师/)
+  assert.match(handoff.text, /验收通过/)
+})
+
 test('auto delivery closes the round when the verifier passes', async () => {
   const room = makeRoom({
     verifiers: ['verifier'],

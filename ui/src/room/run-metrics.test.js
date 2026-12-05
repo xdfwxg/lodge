@@ -17,7 +17,7 @@ const room = over => ({
 
 test('run metrics read the active stage, usage and interventions', () => {
   const metrics = runMetricsOf(room())
-  assert.equal(metrics.usage, '2 轮 · $0.0042')
+  assert.equal(metrics.usage, '本房 2 个回合 · $0.0042')
   assert.equal(metrics.reworks, 1)
   assert.equal(metrics.human, 1)
   assert.equal(metrics.memoryCount, 0)
@@ -29,7 +29,7 @@ test('a room without an active stage has no run metrics', () => {
 
 test('an unknown cost reads as unknown, not zero', () => {
   const metrics = runMetricsOf(room({ usage: { turns: 1, costMicroUsd: 0, costStatus: 'unknown' } }))
-  assert.equal(metrics.usage, '1 轮 · 费用未知')
+  assert.equal(metrics.usage, '本房 1 个回合 · 费用未知')
 })
 
 test('tool rows read as Chinese actions with what they touched', () => {

@@ -1,5 +1,5 @@
 export const studioConstraints = ({ plan, verifiers, independence }) => [
-  '交接由系统投递：写清下一步做什么、交给谁（写名字，不带 @）',
+  '交接由系统投递：只写下一步做什么，不写交给谁、不写 @',
   '验收由验收员按房间目标决定方法和证据，不依赖规划师预先写好的检查',
   ...(verifiers.length === 0
     ? ['这个房间没有独立验收员，由你凭证据确认']

@@ -340,6 +340,72 @@ test('the item chain drives the timeline and drops a message without an item', a
   assert.match(text(tree), /这一步做过的操作|执行官 · bash/)
 })
 
+test('a long chain folds past steps and counts the future ones', async () => {
+  const { StudioTranscript } = await load()
+  const room = {
+    ...finishedRoom(),
+    state: 'active',
+    stages: [
+      { title: '实现', kind: 'deliverable', state: 'passed', stepId: 'step-0' },
+      { title: '补测试', kind: 'deliverable', state: 'active', stepId: 'step-1' },
+      { title: '收尾', kind: 'deliverable', state: 'pending', stepId: 'step-2' },
+    ],
+    members: [{ id: 'worker', name: '执行官', role: 'worker', roleKind: 'executor' }],
+    items: [
+      { id: 'w0', kind: 'work', actor: 'worker', stepId: 'step-0', detailRef: { kind: 'message', id: 'm0' }, at: 2, seq: 2, status: 'done' },
+      { id: 'w1', kind: 'work', actor: 'worker', stepId: 'step-1', detailRef: { kind: 'message', id: 'm1' }, at: 4, seq: 4, status: 'done' },
+    ],
+    messages: [
+      { id: 'm0', kind: 'chat', authorId: 'worker', text: '过去步骤的话', ts: 2, seq: 2, meta: { stage: 0 } },
+      { id: 'm1', kind: 'chat', authorId: 'worker', text: '当前步骤的话', ts: 4, seq: 4, meta: { stage: 1 } },
+    ],
+  }
+  const tree = render(StudioTranscript({ room, members: room.members, delivery: null }))
+  assert.match(text(tree), /第 1 步「实现」的记录已收起/)
+  assert.match(text(tree), /后面还有 1 步/)
+  assert.equal(hasClass(tree, 'crew-step-history'), true)
+})
+
+test('a past handoff stays visible while its other records fold', async () => {
+  const { StudioTranscript } = await load()
+  const room = {
+    ...finishedRoom(),
+    state: 'active',
+    stages: [
+      { title: '实现', kind: 'deliverable', state: 'passed', stepId: 'step-0' },
+      { title: '补测试', kind: 'deliverable', state: 'active', stepId: 'step-1' },
+    ],
+    members: [{ id: 'worker', name: '执行官', role: 'worker', roleKind: 'executor' }],
+    items: [
+      { id: 'h0', kind: 'handoff', actor: 'worker', from: 'worker', to: ['worker'], stepId: 'step-0', stepTitle: '实现', summary: '@执行官 第 1 步「实现」交给你。', at: 1, seq: 1, status: 'done' },
+      { id: 'w0', kind: 'work', actor: 'worker', stepId: 'step-0', detailRef: { kind: 'message', id: 'm0' }, at: 2, seq: 2, status: 'done' },
+      { id: 'w1', kind: 'work', actor: 'worker', stepId: 'step-1', detailRef: { kind: 'message', id: 'm1' }, at: 4, seq: 4, status: 'done' },
+    ],
+    messages: [
+      { id: 'h0', kind: 'system', authorId: 'worker', text: '@执行官 第 1 步「实现」交给你。', ts: 1, seq: 1, meta: { kind: 'handoff', from: 'worker', to: ['worker'] } },
+      { id: 'm0', kind: 'chat', authorId: 'worker', text: '过去的工作', ts: 2, seq: 2, meta: { stage: 0 } },
+      { id: 'm1', kind: 'chat', authorId: 'worker', text: '当前步骤', ts: 4, seq: 4, meta: { stage: 1 } },
+    ],
+  }
+  const tree = render(StudioTranscript({ room, members: room.members, delivery: null }))
+  function findHistory(node) {
+    if (node === null || node === undefined || typeof node !== 'object') return null
+    if (typeof node.type === 'string' && node.type === 'details'
+      && typeof node.props?.className === 'string'
+      && node.props.className.includes('crew-step-history')) return node
+    for (const child of node.children ?? []) {
+      const hit = findHistory(child)
+      if (hit !== null) return hit
+    }
+    return null
+  }
+  const history = findHistory(tree)
+  assert.ok(history)
+  assert.match(text(history), /第 1 步「实现」的记录已收起/)
+  // 交接卡不在这份折叠记录里：它在外面，始终显性。
+  assert.match(text(tree), /执行官/)
+})
+
 test('a late activity stays after the handoff that called it', async () => {
   const { StudioTranscript } = await load()
   const room = {
@@ -390,6 +456,25 @@ test('tool calls sit in the timeline as one folded row per run', async () => {
   assert.match(flat, /执行官 · 跑了 1 条命令/)
   assert.match(flat, /读了 README.md/)
   assert.match(flat, /跑了 npm test/)
+})
+
+test('the folded summary does not drop a submitted verdict', async () => {
+  const { StudioTranscript } = await load()
+  const room = {
+    id: 'room-process-gate',
+    name: '过程',
+    goal: '把事做完',
+    state: 'active',
+    assignments: [{ id: 'a1', toMemberId: 'worker' }],
+    stages: [{ index: 0, title: '实现', kind: 'deliverable', state: 'active' }],
+    messages: [
+      { id: 't1', kind: 'activity', authorId: 'worker', text: 'Bash', ts: Date.now() - 9_000, seq: 1, meta: { ok: true, action: 'exec', detail: 'node tools/check.mjs' } },
+      { id: 't2', kind: 'activity', authorId: 'worker', text: 'submit_work', ts: Date.now() - 8_000, seq: 2, meta: { ok: true, action: 'gate' } },
+    ],
+    members: [{ id: 'worker', name: '执行官', role: 'worker', roleKind: 'executor' }],
+  }
+  const flat = text(render(StudioTranscript({ room, members: room.members })))
+  assert.match(flat, /执行官 · 跑了 1 条命令，提交了 1 次判定/)
 })
 
 test('a longer run folds into commands, files and a diff summary', async () => {

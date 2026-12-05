@@ -294,6 +294,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         await retryStage(store.readRoom(roomId), stageIndex, {
           only: [memberId],
           rework: false,
+          retry: true,
           note: selfCheck.note,
           beat: { message: notice.id },
         })

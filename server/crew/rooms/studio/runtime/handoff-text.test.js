@@ -10,7 +10,9 @@ const samples = {
   dispatch: { names: '执行官、@验收员', stage: 2, title: '改标题' },
   review: { names: '验收员', stage: 2, title: '改标题' },
   allPassed: { names: '规划师' },
+  passedNext: { names: '规划师', stage: 2, title: '改标题' },
   rework: { names: '执行官', stage: 2 },
+  retry: { names: '执行官', stage: 2, title: '改标题' },
   plannerDecides: { names: '规划师', stage: 2 },
   missingCheck: { names: '规划师' },
   exampleMismatch: { names: '规划师' },
@@ -43,4 +45,15 @@ test('a delivery with no check watching a requirement asks for the check, not a 
   assert.equal(handoffText.missingCheck({ names: '规划师' }), '@规划师 有几条要求没有检查盯着，去补上检查。')
   // 两份说法打架时只提交给能定的人，不替人判谁错。
   assert.equal(handoffText.exampleMismatch({ names: '规划师' }), '@规划师 例子和交付对不上，定一下改哪边。')
+})
+
+test('a self-check retry is not the same dispatch sentence again', () => {
+  assert.equal(
+    handoffText.retry({ names: '执行官', stage: 2, title: '改标题' }),
+    '@执行官 第 2 步「改标题」自检没通过，按提示补一下。',
+  )
+  assert.notEqual(
+    handoffText.retry({ names: '执行官', stage: 2, title: '改标题' }),
+    handoffText.dispatch({ names: '执行官', stage: 2, title: '改标题' }),
+  )
 })

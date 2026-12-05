@@ -7,7 +7,9 @@ export const handoffText = Object.freeze({
     : `@${names} 第 ${stage} 步「${title}」交给你。`),
   review: ({ names, stage, title }) => `@${names} 第 ${stage} 步「${title}」结果好了，请复核。`,
   allPassed: ({ names }) => `全部验收员通过；@${names} 收尾。`,
+  passedNext: ({ names, stage, title }) => `第 ${stage} 步「${title}」验收通过；@${names} 接着安排下一步。`,
   rework: ({ names, stage }) => `@${names} 验收退回，按上面的意见重做第 ${stage} 步。`,
+  retry: ({ names, stage, title }) => `@${names} 第 ${stage} 步「${title}」自检没通过，按提示补一下。`,
   plannerDecides: ({ names, stage }) => `验收退回了第 ${stage} 步；@${names} 接手决定重做还是交给人。`,
   // 缺的是“有没有检查盯着这条要求”，不是实现不对；下一步是补检查，不是重做。
   missingCheck: ({ names }) => `@${names} 有几条要求没有检查盯着，去补上检查。`,

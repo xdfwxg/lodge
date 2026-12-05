@@ -16,19 +16,19 @@ test('the three role prompts are the latest contract', () => {
   assert.match(worker, /你是执行官，交付给验收员/)
   assert.match(worker, /卡住找规划师/)
   assert.match(worker, /不自评“合格”/)
-  assert.match(worker, /完成或卡住，最后一句写清交给谁/)
+  assert.match(worker, /完成或卡住，直接汇报结果和卡点/)
   const verifier = ROLE_DEFINITIONS.verifier.prompt
   assert.match(verifier, /你是验收员，只核验/)
   assert.match(verifier, /第一行只写 通过 或 不通过/)
   assert.match(verifier, /证据不足即为不通过/)
-  assert.match(verifier, /合格说“规划师，可以收尾了”，不合格说“执行官，按上面的意见改一下”/)
-  // 下一棒由系统投递；成员只写名字，不写 @。
-  assert.match(lead, /系统负责把任务送到对方手里/)
-  assert.match(lead, /不带 @|不要写 @/)
-  assert.match(worker, /系统负责投递/)
-  assert.match(worker, /不要写 @/)
-  assert.match(verifier, /系统负责投递/)
-  assert.match(verifier, /不带 @/)
+  assert.match(verifier, /系统按判定投递/)
+  // 下一棒由系统投递；成员不写名字，也不写 @。
+  assert.match(lead, /交接和投递由系统安排/)
+  assert.match(lead, /不写 @|不要写 @/)
+  assert.match(worker, /系统.*安排/)
+  assert.match(worker, /不写.*@/)
+  assert.match(verifier, /系统.*投递/)
+  assert.match(verifier, /不写.*@/)
   for (const prompt of [lead, worker, verifier]) {
     assert.doesNotMatch(prompt, /最后一行必须 @|最后一行只写 @|交接必须 @|@ 下一位/)
   }
@@ -49,7 +49,7 @@ test('work contracts carry only the system mechanics the prompts do not', () => 
   assert.match(workContract('lead').join('\n'), /lodge_gate_ask_decision/)
   assert.match(workContract('lead').join('\n'), /lodge_gate_rewind_stage/)
   for (const role of ['lead', 'worker', 'verifier']) {
-    assert.match(workContract(role).join('\n'), /交给谁（写名字，不带 @）/)
+    assert.match(workContract(role).join('\n'), /只写下一步做什么，不写交给谁/)
     assert.match(workContract(role).join('\n'), /没有下一棒时/)
     assert.match(workContract(role).join('\n'), /系统会把完整任务送到对方手里/)
     assert.doesNotMatch(workContract(role).join('\n'), /最后一行必须 @|最后一行只写 @|交接必须 @/)

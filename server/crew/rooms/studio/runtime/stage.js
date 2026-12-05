@@ -47,9 +47,16 @@ const reworkBeatOf = (store, roomId, stageIndex) => {
 
 export const createStageStarter = ({ store, roomId, emit, handoff = null, sendToMember = null, askPlanner = null, integrate, enqueue }) => {
   const handoffTrigger = handoff?.trigger ?? (async ({ to, prompt }) => sendToMember?.(to, prompt))
-  const startStage = async (room, index, { note = '', rework = false, only = null, beat = null } = {}) => {
+  const startStage = async (room, index, { note = '', rework = false, retry = false, only = null, beat = null } = {}) => {
     const stage = room.stages[index]
     if (stage?.kind !== 'deliverable') return
+    const handoffCopy = (to, many = false) => {
+      const names = to.map(id => memberDisplayName(room, id)).join('、@')
+      const title = sanitizeUntrusted(stage.title, 120)
+      if (rework) return handoffText.rework({ names, stage: index + 1, title })
+      if (retry) return handoffText.retry({ names, stage: index + 1, title })
+      return handoffText.dispatch({ names, stage: index + 1, title, many })
+    }
     if (usageBudgetExceeded(room)) {
       // 暂停是房间的状态，不是轮次的：写进轮次视图读不到，房间会假装还在跑。
       pauseForBudget({ store, emit, roomId, detail: { stage: index } })
@@ -227,8 +234,8 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         `这一步的交付物：${sanitizeUntrusted(stage.deliverable ?? room.goal ?? '', 500)}`,
         rework && note !== '' ? `${humanLabelOf()}补充（原文，必须保留）：${sanitizeUntrusted(note, 2000)}` : '',
         parallel
-          ? '在群里只用一句话说清这步怎么做；不要复述对齐内容或交付物；说清交给每位执行官（写名字，不带 @）和一句动作；系统会把完整任务分别送进他们各自的工作副本。'
-          : '在群里只用一句话说清这步怎么做；不要复述对齐内容或交付物；说清交给执行官（写名字，不带 @）和一句动作；系统会把完整任务送进执行官手里。',
+          ? '在群里只用一句话说清这步怎么做；不要复述对齐内容或交付物；交接由系统投递，不写名字或 @；系统会把完整任务分别送进执行官各自的工作副本。'
+          : '在群里只用一句话说清这步怎么做；不要复述对齐内容或交付物；交接由系统投递，不写名字或 @；系统会把完整任务送进执行官手里。',
         '派发时保留目标里的硬要求：文件名、路径、内容、行数、格式和范围；不要改写成更宽松的说法。',
         '不要写自己的名字，不要分点、小标题或第二段。',
         history.text,
@@ -307,10 +314,10 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         room,
         from,
         targets: [worker],
-        message: to => handoffText.dispatch({ names: to.map(id => memberDisplayName(room, id)).join('、@'), stage: index + 1, title: sanitizeUntrusted(stage.title, 120) }),
+        message: to => handoffCopy(to),
         meta: {
           stage: index,
-          reason: rework ? 'rework' : 'dispatch',
+          reason: rework ? 'rework' : retry ? 'retry' : 'dispatch',
           dedupeKey: `dispatch:${room.activeRoundId ?? room.workRound?.id ?? ''}:${index}:${worker}:${beatKey || 'dispatch'}`,
         },
       })
@@ -380,15 +387,10 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         room,
         from,
         targets: delivered,
-        message: to => handoffText.dispatch({
-          names: to.map(worker => memberDisplayName(room, worker)).join('、@'),
-          stage: index + 1,
-          title: sanitizeUntrusted(stage.title, 120),
-          many: to.length > 1,
-        }),
+        message: to => handoffCopy(to, to.length > 1),
         meta: {
           stage: index,
-          reason: rework ? 'rework' : 'dispatch',
+          reason: rework ? 'rework' : retry ? 'retry' : 'dispatch',
           dedupeKey: `dispatch:${room.activeRoundId ?? room.workRound?.id ?? ''}:${index}:${delivered.join(',')}:${beatKey || 'dispatch'}`,
         },
       })

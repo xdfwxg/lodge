@@ -10,7 +10,7 @@ const usageText = usage => {
   const cost = usage.costStatus === 'unknown'
     ? '费用未知'
     : usage.costStatus === 'partial' ? `至少 ${money(usage.costMicroUsd)}` : money(usage.costMicroUsd)
-  return `${turns} 轮 · ${cost}`
+  return `本房 ${turns} 个回合 · ${cost}`
 }
 
 export const runMetricsOf = room => {
