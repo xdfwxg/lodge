@@ -14,6 +14,7 @@ import { settleReview } from './settle.js'
 import { CHECK_RED, CHECK_UNRUN } from '../../acceptance/proofs.js'
 import { deliveryFactsOf, requiresProofOf } from '../../acceptance/acceptance.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
+import { stepNumberAt } from '../../../../../../shared/step-label.js'
 import { existingTestChangesOf, protectedFilesOf } from '../../../../protected-files.js'
 import { roomStatusOf } from '../../../../../../shared/room-status.js'
 import { workspaceOf } from '../../runtime/workspace.js'
@@ -614,7 +615,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       targets: requested,
       message: to => handoffText.review({
         names: to.map(verifier => memberDisplayName(room, verifier)).join('、@'),
-        stage: stageIndex + 1,
+        stage: stepNumberAt(room.stages, stageIndex) ?? stageIndex + 1,
         title: sanitizeUntrusted(stage.title, 120),
       }),
       meta: {

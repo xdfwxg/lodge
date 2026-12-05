@@ -5,6 +5,7 @@ import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { alignmentPrompt, directPrompt } from '../../create/prompts.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
+import { stepNumberAt } from '../../../../../shared/step-label.js'
 import { appendHandoffProjection } from '../runtime/projection.js'
 import { handoffText } from '../runtime/handoff-text.js'
 import { historyBriefOf } from '../delivery/history-brief.js'
@@ -86,7 +87,7 @@ export const startInitialStage = async ({
         room,
         from: senderId,
         targets: [targetMemberId],
-        message: to => handoffText.dispatch({ names: to.map(id => memberDisplayName(room, id)).join('、@'), stage: stageIndex + 1, title: stageTitle }),
+        message: to => handoffText.dispatch({ names: to.map(id => memberDisplayName(room, id)).join('、@'), stage: stepNumberAt(room.stages, stageIndex) ?? stageIndex + 1, title: stageTitle }),
         meta: {
           stage: stageIndex,
           reason: 'dispatch',

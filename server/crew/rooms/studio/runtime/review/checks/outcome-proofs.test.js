@@ -13,9 +13,9 @@ const room = () => ({
     },
   },
   stages: [
-    { title: '实现 A', clauseIds: ['c1'], state: 'passed' },
-    { title: '实现 B', clauseIds: ['c2'], state: 'active' },
-    { title: FINAL_TITLE, state: 'pending' },
+    { title: '实现 A', kind: 'deliverable', clauseIds: ['c1'], state: 'passed' },
+    { title: '实现 B', kind: 'deliverable', clauseIds: ['c2'], state: 'active' },
+    { title: FINAL_TITLE, kind: 'decision', state: 'pending' },
   ],
 })
 

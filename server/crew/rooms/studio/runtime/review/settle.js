@@ -3,6 +3,7 @@ import { appendHandoffProjection } from '../../runtime/projection.js'
 import { handoffText } from '../../runtime/handoff-text.js'
 import { DECISION_JSON_HINT } from '../../../../../../shared/judgment.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
+import { stepNumberAt, stepTitleOf } from '../../../../../../shared/step-label.js'
 import { leadMemberOf, workerIds } from '../../../../room-members.js'
 import { closeAssignment, latestDispatchAssignment } from '../../../../assignments.js'
 import { memberDisplayName } from '../../../../members/labels.js'
@@ -62,6 +63,8 @@ export const settleReview = ({
   // 收口规则和发起复核用的是同一份（reviewStateOf）：够票就过，退票够多就不可能过。
   const decision = decideSettlement({ round, waiting, room, stage: pending.stage })
   const { passed, rejected, reachedQuorum, impossible, settled } = decision
+  // 步骤号只算可交付步骤；目标对齐和验收不占号，标题里自带的编号不重复。
+  const stepNumber = stepNumberAt(room.stages, pending.stage) ?? pending.stage + 1
 
   if (!settled) {
     store.appendMessage(roomId, {
@@ -149,7 +152,7 @@ export const settleReview = ({
           targets: [passLead],
           message: to => handoffText.passedNext({
             names: to.map(id => memberDisplayName(current, id)).join('、@'),
-            stage: pending.stage + 1,
+            stage: stepNumber,
             title: current.stages?.[pending.stage]?.title ?? '',
           }),
           meta: {
@@ -252,7 +255,7 @@ export const settleReview = ({
         to: lead,
         reason: 'summary',
         prompt: [
-          `第 ${pending.stage + 1} 步「${stageTitle}」验收通过。`,
+          `第 ${stepNumber} 步「${stepTitleOf(stageTitle)}」验收通过。`,
           '请在群里用两三句话总结这一步的结果和下一步；不要改文件，也不要再派活。',
           INTERNAL_PROMPT_MARKER,
         ].join('\n'),
@@ -752,7 +755,7 @@ export const settleReview = ({
           room,
           from: pending.verifier,
           targets,
-          message: to => handoffText.rework({ names: to.map(target => memberDisplayName(room, target)).join('、@'), stage: pending.stage + 1 }),
+          message: to => handoffText.rework({ names: to.map(target => memberDisplayName(room, target)).join('、@'), stage: stepNumber }),
           meta: {
             stage: pending.stage,
             reason: 'rework',
@@ -772,7 +775,7 @@ export const settleReview = ({
           to: lead,
           reason: 'decision',
           prompt: [
-            `验收员退回了第 ${pending.stage + 1} 步「${stageTitle}」。`,
+            `验收员退回了第 ${stepNumber} 步「${stepTitleOf(stageTitle)}」。`,
             `判定：${reason === '' ? '未通过' : sanitizeUntrusted(reason, 300)}`,
             '判定必须先用工具提交，不要在回复里只写结论：',
             '1. 调用 lodge_gate_submit_decision（基座可能显示为 mcp__lodge_gate__submit_decision）。',
@@ -795,7 +798,7 @@ export const settleReview = ({
             room,
             from: pending.verifier,
             targets: [lead],
-            message: to => handoffText.plannerDecides({ names: to.map(id => memberDisplayName(room, id)).join('、@'), stage: pending.stage + 1 }),
+            message: to => handoffText.plannerDecides({ names: to.map(id => memberDisplayName(room, id)).join('、@'), stage: stepNumber }),
             meta: {
               stage: pending.stage,
               reason: 'decision',

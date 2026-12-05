@@ -2,6 +2,7 @@
 // No React, no room-type branching: decisions come from needsYou, milestones
 // from messages and stage transitions. The island shows at most one signal.
 import { needsAction } from '../needs.js'
+import { stepHeadingAt } from '../../../shared/step-label.js'
 
 const DECISION_KINDS = new Set([
   'decision', 'question', 'rework', 'merge', 'parallel',
@@ -25,10 +26,7 @@ const clean = text => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 12
 
 const stageLabel = (room, value) => {
   if (!Number.isInteger(value) || value < 0) return ''
-  const title = room?.stages?.[value]?.title
-  return typeof title === 'string' && title !== ''
-    ? `第 ${value + 1} 步「${title}」`
-    : `第 ${value + 1} 步`
+  return stepHeadingAt(room?.stages, value)
 }
 
 const withStage = (label, text) => (
@@ -116,7 +114,7 @@ const eventForMessage = (room, message) => {
         : room?.stages?.[index]?.title
       const name = index === null
         ? '这一步'
-        : title ? `第 ${index + 1} 步「${title}」` : `第 ${index + 1} 步`
+        : stepHeadingAt(room?.stages, index, { title }) || '这一步'
       return wrap(50, {
         key, kind: 'milestone', tone: 'done', at,
         title: `${name}通过`,

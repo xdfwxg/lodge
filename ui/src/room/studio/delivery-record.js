@@ -3,6 +3,7 @@
 import { judgmentOf } from '../../../../shared/judgment.js'
 import { stripAttachmentTags } from '../../../../shared/attachments.js'
 import { idleDelivered } from '../../../../shared/room-status.js'
+import { stepLabelAt, stepTitleOf } from '../../../../shared/step-label.js'
 
 const line = value => String(value ?? '').replace(/\s+/g, ' ').trim()
 const when = ts => {
@@ -18,7 +19,7 @@ const stageRows = room => (room.stages ?? []).map((stage, index) => {
   const deliverable = typeof stage.deliverable === 'string' && stage.deliverable !== ''
     ? ` · 交付：${line(stage.deliverable)}`
     : ''
-  return `${index + 1}. ${line(stage.title)} — ${status}${deliverable}`
+  return `${index + 1}. ${line(stepTitleOf(stage.title))} — ${status}${deliverable}`
 })
 
 const resultRows = room => (room.messages ?? [])
@@ -26,14 +27,15 @@ const resultRows = room => (room.messages ?? [])
   .map(message => {
     const files = Array.isArray(message.meta?.changedFiles) ? message.meta.changedFiles : []
     const text = line(message.meta?.resultText).slice(0, 200)
-    return `- 第 ${(message.meta?.stage ?? 0) + 1} 步：${files.length === 0 ? '有结果' : files.map(file => `\`${line(file)}\``).join('、')}${text === '' ? '' : ` · ${text}`}`
+    const step = stepLabelAt(room.stages, message.meta?.stage ?? 0) || '这一步'
+    return `- ${step}：${files.length === 0 ? '有结果' : files.map(file => `\`${line(file)}\``).join('、')}${text === '' ? '' : ` · ${text}`}`
   })
 
 const verdictRows = room => (room.messages ?? [])
   .filter(message => message.kind === 'verdict')
   .map(message => {
     const stageIndex = message.meta?.stage ?? 0
-    const stage = `第 ${stageIndex + 1} 步`
+    const stage = stepLabelAt(room.stages, stageIndex) || '这一步'
     const pass = message.meta?.pass === true ? '通过' : '不通过'
     const judgment = judgmentOf(message)
     const text = line(judgment?.reason || String(message.text ?? '').split('\n')[0])
@@ -55,7 +57,7 @@ const boundaryRows = room => (room.messages ?? [])
     parts.push(grant.network === 'none' ? '不出网' : grant.network === 'proxy' ? '只走代理' : '可出网')
     const gaps = Array.isArray(grant.capabilities?.gaps) ? grant.capabilities.gaps : []
     if (gaps.length > 0) parts.push(`${gaps.length} 项保护不完整：${gaps.map(gap => gap.label ?? gap.id).join('、')}`)
-    return [`- 第 ${(message.meta?.stage ?? 0) + 1} 步：${parts.join(' · ')}`]
+    return [`- ${stepLabelAt(room.stages, message.meta?.stage ?? 0) || '这一步'}：${parts.join(' · ')}`]
   })
 
 // 越界事实：平台在回合里报上来的拒绝，原话照抄；没有就不写。

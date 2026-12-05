@@ -6,6 +6,7 @@ import { reworkFloor } from '../acceptance/verifiers.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { systemNotice } from '../../../notices.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
+import { stepHeadingAt } from '../../../../../shared/step-label.js'
 import { isWorkStage } from '../runtime/turn-utils.js'
 import { appendHumanContext } from '../../../human-context.js'
 import { ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
@@ -95,7 +96,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     return {
       kind: 'stage_conclusion',
       authorId: 'system',
-      text: `第 ${index + 1} 步「${stage.title}」已确认通过`,
+      text: `${stepHeadingAt(room.stages, index, { title: stage.title }) || '这一步'}已确认通过`,
       meta: {
         stage: index,
         title: stage.title,

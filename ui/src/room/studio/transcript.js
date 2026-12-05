@@ -19,6 +19,7 @@ import { DownloadIcon } from '../../icons.js'
 import { scopeIsValid } from '../../../../shared/attempt.js'
 import { stagesCompletedOf } from '../../../../shared/room-status.js'
 import { messageOrderOf } from '../../../../shared/message-order.js'
+import { stepHeadingAt } from '../../../../shared/step-label.js'
 
 const isVisibleNotice = message => (
   message?.kind === 'system' && message.meta?.kind === 'notice' && message.meta.show === true
@@ -316,6 +317,7 @@ export function StudioTranscript({
       const index = step?.index ?? fallbackIndex
       fallbackIndex += 1
       const title = step?.title ?? list[0]?.stepTitle ?? '这一步'
+      const heading = stepHeadingAt(stages, index, { title }) || '这一步'
       // 交接卡是链的骨架，任何一步都不折；只收起工作、聊天和过程组。
       const handoffs = list.filter(message => message.kind === 'system' && message.meta?.kind === 'handoff')
       const rest = list.filter(message => !(message.kind === 'system' && message.meta?.kind === 'handoff'))
@@ -325,7 +327,7 @@ export function StudioTranscript({
           key: `step-history:${stepId}`,
           className: 'crew-fold crew-step-history',
         },
-        h('summary', null, `第 ${index + 1} 步「${title}」的记录已收起`),
+        h('summary', null, `${heading}的记录已收起`),
         ...renderMessages(rest)))
       }
     }

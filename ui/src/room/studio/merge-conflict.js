@@ -1,5 +1,6 @@
 import { createElement as h, useState } from 'react'
 import { MERGE_STATE, mergeStateOf } from '../../../../shared/merge-state.js'
+import { stepLabelAt } from '../../../../shared/step-label.js'
 
 export const mergeConflictOf = room => {
   const merge = mergeStateOf(room)
@@ -27,7 +28,7 @@ export function MergeConflictCard({ room, onRework = null }) {
     setBusy(false)
     if (result?.ok === false) setError(result?.error ?? '这一步没能重做')
   }
-  const where = conflict.stage === null ? '这一步' : `第 ${conflict.stage + 1} 步`
+  const where = stepLabelAt(room?.stages, conflict.stage) || '这一步'
   return h('div', {
     className: 'crew-merge-card',
     role: 'group',

@@ -7,9 +7,9 @@ const room = over => ({
   roomType: 'studio',
   state: 'active',
   stages: [
-    { title: '目标对齐', state: 'passed' },
-    { title: '写欢迎语', state: 'active' },
-    { title: '验收与结论', state: 'pending' },
+    { title: '目标对齐', kind: 'decision', state: 'passed' },
+    { title: '写欢迎语', kind: 'deliverable', state: 'active' },
+    { title: '验收与结论', kind: 'decision', state: 'pending' },
   ],
   messages: [],
   delivery: null,
@@ -23,7 +23,7 @@ test('a human decision becomes a sticky signal that opens the panel', () => {
   assert.equal(event.key, 'decision:decision:1')
   assert.equal(event.kind, 'decision')
   assert.equal(event.tone, 'waiting')
-  assert.equal(event.title, '第 2 步「写欢迎语」有一处要你拍板')
+  assert.equal(event.title, '第 1 步「写欢迎语」有一处要你拍板')
   assert.equal(event.action, 'open')
   assert.match(event.detail, /写欢迎语/)
 })
@@ -54,7 +54,7 @@ test('a rejected step reads as one plain sentence', () => {
   }))
   assert.equal(event.kind, 'decision')
   assert.equal(event.tone, 'paused')
-  assert.equal(event.title, '第 2 步「写欢迎语」被验收退回了')
+  assert.equal(event.title, '第 1 步「写欢迎语」被验收退回了')
 })
 
 test('a review timeout puts the fix on the signal', () => {
@@ -89,7 +89,7 @@ test('a new stage conclusion peeks once and never replays', () => {
   })
   const { event, seen } = milestoneOf(previous, next, baselineSeen(previous))
   assert.equal(event.kind, 'milestone')
-  assert.equal(event.title, '第 2 步「写欢迎语」通过')
+  assert.equal(event.title, '第 1 步「写欢迎语」通过')
   assert.equal(event.detail, '下一步：验收与结论')
   assert.equal(milestoneOf(next, next, seen).event, null)
 })
@@ -103,7 +103,7 @@ test('a failure outranks a passing stage in the same snapshot', () => {
     ],
   })
   const { event } = milestoneOf(previous, next, baselineSeen(previous))
-  assert.equal(event.title, '第 2 步「写欢迎语」退回')
+  assert.equal(event.title, '第 1 步「写欢迎语」退回')
   assert.equal(event.tone, 'paused')
 })
 
@@ -130,13 +130,13 @@ test('a passed stage is a fallback when no message arrived', () => {
   const previous = room()
   const next = room({
     stages: [
-      { title: '目标对齐', state: 'passed' },
-      { title: '写欢迎语', state: 'passed' },
-      { title: '验收与结论', state: 'pending' },
+      { title: '目标对齐', kind: 'decision', state: 'passed' },
+      { title: '写欢迎语', kind: 'deliverable', state: 'passed' },
+      { title: '验收与结论', kind: 'decision', state: 'pending' },
     ],
   })
   const { event } = milestoneOf(previous, next, baselineSeen(previous))
-  assert.equal(event.title, '第 2 步「写欢迎语」通过')
+  assert.equal(event.title, '第 1 步「写欢迎语」通过')
   assert.equal(event.detail, '下一步：验收与结论')
 })
 
@@ -158,7 +158,7 @@ test('a child result and a verdict each have their own signal', () => {
     messages: [message('2', 'verdict', { pass: true, stage: 1 }, '通过：结果对上了目标')],
   })
   const { event } = milestoneOf(previous, reviewed, baselineSeen(previous))
-  assert.equal(event.title, '第 2 步「写欢迎语」通过')
+  assert.equal(event.title, '第 1 步「写欢迎语」通过')
   assert.equal(event.detail, '通过：结果对上了目标')
 })
 

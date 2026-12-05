@@ -1,4 +1,5 @@
 import { createElement as h } from 'react'
+import { stepTitleOf } from '../../../../shared/step-label.js'
 
 const networkWord = (network, sites) => (network === 'model'
   ? '只连模型'
@@ -40,7 +41,7 @@ export function BoundaryCard({ boundary }) {
         h('summary', null, '每一步能写什么'),
         h('ul', { className: 'studio-boundary-steps' },
           steps.map(step => h('li', { key: step.index },
-            h('b', null, typeof step.title === 'string' && step.title !== '' ? step.title : `第 ${step.index + 1} 步`),
+            h('b', null, stepTitleOf(step.title) || `第 ${step.index + 1} 步`),
             h('span', null, Array.isArray(step.files) && step.files.length > 0
               ? step.files.join('、')
               : '没有点名的文件'))))),

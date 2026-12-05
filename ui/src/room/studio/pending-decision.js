@@ -1,5 +1,6 @@
 import { Fragment, createElement as h, useState } from 'react'
 import { DecisionCard, DecisionOption } from '../decision-card.js'
+import { stepLabelAt } from '../../../../shared/step-label.js'
 
 // 规划师的分叉：一张卡、2–3 条路、每条写清代价，只有用户能选。
 export function PendingDecisionCard({ room, onAnswer = null }) {
@@ -26,8 +27,9 @@ export function PendingDecisionCard({ room, onAnswer = null }) {
   }
   // 问的人是规划师本人：卡头直接用他的头像和名字，而不是一行灰字。
   const lead = (room?.members ?? []).find(member => member.role === 'lead') ?? null
+  const stepLabel = Number.isInteger(decision.stage) ? stepLabelAt(room?.stages, decision.stage) : ''
   return h(DecisionCard, {
-    kicker: `想请你定${Number.isInteger(decision.stage) ? ` · 第 ${decision.stage + 1} 步` : ''}`,
+    kicker: `想请你定${stepLabel === '' ? '' : ` · ${stepLabel}`}`,
     title: decision.question,
     speaker: lead,
     roomDecision: true,

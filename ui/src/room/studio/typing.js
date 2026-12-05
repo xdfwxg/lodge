@@ -1,3 +1,5 @@
+import { stepHeadingAt } from '../../../../shared/step-label.js'
+
 const ACTIONS = {
   lead: '正在安排',
   planner: '正在安排',
@@ -39,8 +41,7 @@ const doingOf = message => {
 
 const stepOf = stages => {
   const index = stages.findIndex(stage => stage.state === 'active')
-  const stage = index >= 0 ? stages[index] : null
-  return stage === null ? '' : `第 ${index + 1} 步${stage.title ? `「${clip(stage.title)}」` : ''}`
+  return index < 0 ? '' : stepHeadingAt(stages, index, { maxTitle: 28 })
 }
 
 // 谁、在做什么、第几步：一行说清，不把工具细节搬进来。

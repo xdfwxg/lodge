@@ -20,6 +20,7 @@ import { beginWriteGuard } from '../../../workspace/guard.js'
 import { decideStageDispatch } from '../plan/dispatch-decision.js'
 import { taskPackageOf } from '../../../task-package.js'
 import { DECISION_STATUS } from '../../../../../shared/decision.js'
+import { stepNumberAt, stepTitleOf } from '../../../../../shared/step-label.js'
 
 // 规划师只在“重做带着新的决定”时补一句；房间还在等人拍板时不再叫它——
 // 否则每一拍都叫一次，规划师只会反复提交已经定过的方案（真房：复核退回后连续空转）。
@@ -50,12 +51,13 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
   const startStage = async (room, index, { note = '', rework = false, retry = false, only = null, beat = null } = {}) => {
     const stage = room.stages[index]
     if (stage?.kind !== 'deliverable') return
+    const stepNumber = stepNumberAt(room.stages, index) ?? index + 1
     const handoffCopy = (to, many = false) => {
       const names = to.map(id => memberDisplayName(room, id)).join('、@')
       const title = sanitizeUntrusted(stage.title, 120)
-      if (rework) return handoffText.rework({ names, stage: index + 1, title })
-      if (retry) return handoffText.retry({ names, stage: index + 1, title })
-      return handoffText.dispatch({ names, stage: index + 1, title, many })
+      if (rework) return handoffText.rework({ names, stage: stepNumber, title })
+      if (retry) return handoffText.retry({ names, stage: stepNumber, title })
+      return handoffText.dispatch({ names, stage: stepNumber, title, many })
     }
     if (usageBudgetExceeded(room)) {
       // 暂停是房间的状态，不是轮次的：写进轮次视图读不到，房间会假装还在跑。
@@ -229,7 +231,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         store.appendEvent(roomId, 'history.brief', { stage: index, messageIds: history.messageIds })
       }
       const planPrompt = [
-        `第 ${index + 1} 步「${sanitizeUntrusted(stage.title, 120)}」要交给${assigneeNames}。`,
+        `第 ${stepNumber} 步「${stepTitleOf(sanitizeUntrusted(stage.title, 120))}」要交给${assigneeNames}。`,
         `房间目标（原文，不要改写）：${sanitizeUntrusted(room.goal, 2000)}`,
         `这一步的交付物：${sanitizeUntrusted(stage.deliverable ?? room.goal ?? '', 500)}`,
         rework && note !== '' ? `${humanLabelOf()}补充（原文，必须保留）：${sanitizeUntrusted(note, 2000)}` : '',

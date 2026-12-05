@@ -6,6 +6,7 @@ import { errorSuffix } from '../../error-text.js'
 import { artifactKindOf } from '../../../../shared/artifact.js'
 import { ChecksLine, uniqueChecksOf } from './checks-view.js'
 import { stripAttachmentTags } from '../../../../shared/attachments.js'
+import { stepLabelAt, stepNumberAt, stepTitleOf } from '../../../../shared/step-label.js'
 import { IconAction } from '../../primitives.js'
 import { ChatIcon } from '../type-icons.js'
 import { DownloadIcon, MoreIcon } from '../../icons.js'
@@ -448,8 +449,8 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                     const verdictText = verdicts.map(item => item.text).filter(Boolean).join('；')
                     return h('div', { key: owner.index, className: 'crew-delivery-clause-stage' },
                       h('div', { className: 'crew-delivery-fact' },
-                        h('span', null, `第 ${owner.index + 1} 步`),
-                        h('span', null, owner.title ?? stage?.title ?? ''),
+                        h('span', null, stepLabelAt(stages, owner.index) || '这一步'),
+                        h('span', null, stepTitleOf(owner.title ?? stage?.title ?? '')),
                         h('b', { 'data-pass': owner.passed === true }, owner.passed === true ? '已验' : '未验')),
                       result?.resultText
                         ? h('p', { className: 'crew-field-hint' }, result.resultText)
@@ -466,8 +467,8 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
           h('div', { className: 'crew-delivery-stages' },
             ...stages.map(stage => h('div', { key: stage.index, className: 'crew-delivery-stage' },
               h('div', { className: 'crew-delivery-stage-head' },
-                h('span', { className: 'crew-delivery-stage-index' }, stage.index + 1),
-                h('b', null, stage.title),
+                h('span', { className: 'crew-delivery-stage-index' }, stepNumberAt(stages, stage.index) ?? ''),
+                h('b', null, stepTitleOf(stage.title)),
                 h('span', { className: 'crew-delivery-stage-kind' }, '已完成')),
               h('div', { className: 'crew-delivery-stage-body' },
                 stage.deliverable

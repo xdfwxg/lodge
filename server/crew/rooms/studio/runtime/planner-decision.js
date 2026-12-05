@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { memberDisplayName } from '../../../members/labels.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
+import { stepNumberAt } from '../../../../../shared/step-label.js'
 import { appendHandoffProjection } from './projection.js'
 import { handoffText } from './handoff-text.js'
 import {
@@ -173,7 +174,7 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
         room,
         from: leadId,
         targets: delivered,
-        message: to => handoffText.rework({ names: to.map(target => memberDisplayName(room, target)).join('、@'), stage: stageIndex + 1 }),
+        message: to => handoffText.rework({ names: to.map(target => memberDisplayName(room, target)).join('、@'), stage: stepNumberAt(room.stages, stageIndex) ?? stageIndex + 1 }),
         meta: {
           stage: stageIndex,
           reason: 'rework',

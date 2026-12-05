@@ -1,6 +1,7 @@
 import { Fragment, createElement as h, useState } from 'react'
 import { DecisionCard, DecisionOption } from '../decision-card.js'
 import { verdictPassed } from '../../../../shared/judgment.js'
+import { stepLabelAt, stepTitleOf } from '../../../../shared/step-label.js'
 
 // 规划师用结构化 options 交给人的动作；界面不再从自然语言里猜 A/B/C。
 const optionsOf = judgment => (
@@ -35,7 +36,7 @@ export const humanGateOf = room => {
   const rejected = verdictPassed(latest) !== true
   return {
     stage: index,
-    title: stages[index].title ?? '',
+    title: stepTitleOf(stages[index].title),
     reason: typeof judgment.reason === 'string' ? judgment.reason : '',
     actionRequired,
     rejected,
@@ -66,6 +67,7 @@ export function HumanGateCard({ room, onChoose = null, onRework = null }) {
     setNote('')
   }
   const chosen = gate.options.find(option => option.id === selected) ?? null
+  const stepLabel = stepLabelAt(room?.stages, gate.stage)
   const canSubmit = busy === false && (chosen !== null || note.trim() !== '')
   const submit = () => {
     if (!canSubmit) return
@@ -73,7 +75,7 @@ export function HumanGateCard({ room, onChoose = null, onRework = null }) {
   }
   return h(Fragment, null,
     h(DecisionCard, {
-      kicker: `待你决定 · 第 ${gate.stage + 1} 步`,
+      kicker: `待你决定${stepLabel === '' ? '' : ` · ${stepLabel}`}`,
       title: gate.title,
       lead: gate.options.length > 0
         ? ''

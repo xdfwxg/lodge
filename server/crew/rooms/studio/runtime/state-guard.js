@@ -5,6 +5,7 @@ import { deliveryClauseViolations } from '../plan/complete-decision.js'
 // 默认 strict（写坏就拒绝）；排查时 LODGE_STATE_GUARD=shadow 只记诊断、不拦。
 
 import { ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
+import { stepHeadingAt } from '../../../../../shared/step-label.js'
 
 // stopped 不算终态：停下的一轮可以接回来，进行中的阶段就是接回来的位置。
 // 把它当终态会让「停下 → 继续」这条正常路在影子里报一条假告警。
@@ -73,7 +74,7 @@ export const projectionDrift = (room, messages = []) => {
   for (const [index, stage] of stages.entries()) {
     if (stage?.kind !== 'deliverable' || stage?.state !== STAGE_STATE.passed) continue
     if (!hasEvidence(index)) {
-      drift.push(`第 ${index + 1} 步「${stage.title ?? ''}」已通过，但时间线里没有这一步的结果证据`)
+      drift.push(`${stepHeadingAt(stages, index, { title: stage.title }) || '这一步'}已通过，但时间线里没有这一步的结果证据`)
     }
   }
   return drift

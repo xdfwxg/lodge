@@ -47,6 +47,17 @@ test('a delivery with no check watching a requirement asks for the check, not a 
   assert.equal(handoffText.exampleMismatch({ names: '规划师' }), '@规划师 例子和交付对不上，定一下改哪边。')
 })
 
+test('a step number is added once even when the title carries one', () => {
+  assert.equal(
+    handoffText.dispatch({ names: '执行官', stage: 1, title: '第 1 步：新建 hello.txt' }),
+    '@执行官 第 1 步「新建 hello.txt」交给你。',
+  )
+  assert.equal(
+    handoffText.review({ names: '验收员', stage: 2, title: '第 2 步：新建 tools/check.mjs 检查器' }),
+    '@验收员 第 2 步「新建 tools/check.mjs 检查器」结果好了，请复核。',
+  )
+})
+
 test('a self-check retry is not the same dispatch sentence again', () => {
   assert.equal(
     handoffText.retry({ names: '执行官', stage: 2, title: '改标题' }),
