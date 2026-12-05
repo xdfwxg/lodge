@@ -80,8 +80,7 @@ npm run eval:rooms     # 真实房间评测（需要 Lodge 8787 与基座 8799�
 
 ## 文档
 
-- [思想.md](思想.md)：产品、分工、验收、工程和界面的判断总表。
-- [Lodge.md](Lodge.md)：产品规则与房间细节。
+- [Lodge.md](Lodge.md)：产品规则、房间细节、通用原则与判断内核。
 - [docs/architecture.md](docs/architecture.md)：服务端分层、数据真相、交接与门禁。
 - [docs/design.md](docs/design.md)：界面、交互与文案。
 - [docs/bots.md](docs/bots.md)：agent 平台的目标、必须原则、设计思想与架构——不裁剪能力、约束副作用、看得见、停得下、交得回。

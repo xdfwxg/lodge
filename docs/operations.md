@@ -1,7 +1,7 @@
 # Lodge · 运行与运维
 
 > 本文回答：怎么运行、基座和 CLI 怎么接、坏了怎么恢复、怎么发布。
-> 通用判断与**原则总表**见 [思想.md](../思想.md#原则总表)，结构见 [architecture.md](architecture.md)，界面见 [design.md](design.md)。
+> 通用判断与**原则总表**见 [Lodge.md](../Lodge.md#原则总表)，结构见 [architecture.md](architecture.md)，界面见 [design.md](design.md)。
 
 ## 开发运行
 

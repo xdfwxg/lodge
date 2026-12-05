@@ -15,7 +15,6 @@ const must = (label, condition) => {
 
 const docs = {
   'README.md': read('README.md'),
-  '思想.md': read('思想.md'),
   'Lodge.md': read('Lodge.md'),
   'docs/architecture.md': read('docs/architecture.md'),
   'docs/design.md': read('docs/design.md'),
@@ -25,14 +24,13 @@ const docs = {
 
 const judgmentDocs = {
   'CLAUDE.md': read('CLAUDE.md'),
-  '乔布斯.md': read('乔布斯.md'),
 }
 
-// 结构：根目录只放入口、通用思想、产品规则、agent 契约和取舍来源；docs 只放细则。
+// 结构：根目录只放入口、产品与判断、agent 契约；docs 只放细则。
 const rootDocs = readdirSync(root).filter(name => name.endsWith('.md')).sort()
 must(
-  'root keeps README, thought, Lodge, CLAUDE and Jobs source',
-  JSON.stringify(rootDocs) === JSON.stringify(['CLAUDE.md', 'Lodge.md', 'README.md', '乔布斯.md', '思想.md']),
+  'root keeps README, Lodge and CLAUDE',
+  JSON.stringify(rootDocs) === JSON.stringify(['CLAUDE.md', 'Lodge.md', 'README.md']),
 )
 const docsDir = readdirSync(resolve(root, 'docs')).filter(name => name.endsWith('.md')).sort()
 must('docs keeps architecture, design, operations and bots', JSON.stringify(docsDir) === JSON.stringify(['architecture.md', 'bots.md', 'design.md', 'operations.md']))
@@ -42,8 +40,7 @@ for (const [file, text] of Object.entries(docs)) {
   must(`${file} says what it answers`, text.includes('本文回答'))
 }
 
-// README 是唯一入口：通用思想、产品规则和四份细则都能从入口点开。
-must('README links 思想.md', docs['README.md'].includes('(思想.md)'))
+// README 是唯一入口：产品规则、判断内核和四份细则都能从入口点开。
 must('README links Lodge.md', docs['README.md'].includes('(Lodge.md)'))
 for (const file of ['architecture', 'design', 'operations', 'bots']) {
   must(`README links docs/${file}.md`, docs['README.md'].includes(`(docs/${file}.md)`))
@@ -86,20 +83,19 @@ for (const [file, text] of Object.entries({ ...docs, ...judgmentDocs })) {
 }
 
 // 每份文档保留自己的骨架；改版可以换句子，不能悄悄换职责。
-must('思想.md keeps the principle ledger', docs['思想.md'].includes('## 原则总表'))
-must('思想.md keeps the anti-patterns', docs['思想.md'].includes('### 反模式'))
-must('思想.md keeps the judgment kernel', docs['思想.md'].includes('## 判断内核'))
-must('思想.md keeps the honesty boundary', docs['思想.md'].includes('## 诚实边界'))
-must('思想.md keeps the negative boundary', docs['思想.md'].includes('约束副作用，不约束思考'))
-must('思想.md keeps the agent negative list', docs['思想.md'].includes('**不做的（负面清单）：**'))
-must('思想.md keeps the agent base', docs['思想.md'].includes('## Agent 系统底座'))
-must('思想.md keeps tool as permission', docs['思想.md'].includes('### 工具面就是权限面'))
-must('思想.md keeps external content untrusted', docs['思想.md'].includes('### 外部内容不可信'))
-must('思想.md keeps context as budget', docs['思想.md'].includes('### 上下文是预算'))
-must('思想.md keeps unknown is not allow', docs['思想.md'].includes('**未知不等于允许。**'))
-must('思想.md keeps supervision as control plane', docs['思想.md'].includes('监督只决定是否继续或停止'))
-must('Lodge.md keeps the product north star', docs['Lodge.md'].includes('## 产品北极星'))
+must('Lodge.md keeps the principle ledger', docs['Lodge.md'].includes('## 原则总表'))
+must('Lodge.md keeps the anti-patterns', docs['Lodge.md'].includes('### 反模式'))
+must('Lodge.md keeps the judgment kernel', docs['Lodge.md'].includes('## 判断内核'))
 must('Lodge.md keeps the honesty boundary', docs['Lodge.md'].includes('## 诚实边界'))
+must('Lodge.md keeps the negative boundary', docs['Lodge.md'].includes('约束副作用，不约束思考'))
+must('Lodge.md keeps the agent negative list', docs['Lodge.md'].includes('**不做的（负面清单）：**'))
+must('Lodge.md keeps the agent base', docs['Lodge.md'].includes('## Agent 系统底座'))
+must('Lodge.md keeps tool as permission', docs['Lodge.md'].includes('### 工具面就是权限面'))
+must('Lodge.md keeps external content untrusted', docs['Lodge.md'].includes('### 外部内容不可信'))
+must('Lodge.md keeps context as budget', docs['Lodge.md'].includes('### 上下文是预算'))
+must('Lodge.md keeps unknown is not allow', docs['Lodge.md'].includes('**未知不等于允许。**'))
+must('Lodge.md keeps supervision as control plane', docs['Lodge.md'].includes('监督只决定是否继续或停止'))
+must('Lodge.md keeps the product north star', docs['Lodge.md'].includes('## 产品北极星'))
 must('Lodge.md keeps the improvement order', docs['Lodge.md'].includes('怎么让它更聪明'))
 must('architecture keeps assignment', docs['docs/architecture.md'].includes('## Assignment'))
 must('architecture keeps boundary tests', docs['docs/architecture.md'].includes('## 边界靠测试固定'))
@@ -114,15 +110,15 @@ for (const [file, label, snippet] of [
   ['CLAUDE.md', 'an independent judge, not a closing label', '由一套独立的乔布斯式人格来判断，不是回答末尾的装饰'],
   ['CLAUDE.md', 'the right to disagree', '它可以反对你'],
   ['CLAUDE.md', 'no persona label at the end', '不写「乔布斯视角」这类空标签'],
-  ['思想.md', 'four questions and two rules', '## 判断内核'],
-  ['思想.md', 'the right to refuse the user', '有权反对用户'],
-  ['思想.md', 'not a yes-man', '不当应声虫'],
-  ['思想.md', 'taste is tradeoffs, not style', '乔布斯的标准是取舍，不是风格'],
+  ['Lodge.md', 'four questions and two rules', '## 判断内核'],
+  ['Lodge.md', 'the right to refuse the user', '有权反对用户'],
+  ['Lodge.md', 'not a yes-man', '不当应声虫'],
+  ['Lodge.md', 'taste is tradeoffs, not style', '乔布斯的标准是取舍，不是风格'],
 ]) must(`${file} keeps ${label}`, textOf[file].includes(snippet))
 
 // 原则只有一处索引：领域文档指向总表，不各自另立一套。
 for (const file of ['docs/architecture.md', 'docs/design.md', 'docs/operations.md']) {
-  must(`${file} points at the principle ledger`, docs[file].includes('思想.md#原则总表'))
+  must(`${file} points at the principle ledger`, docs[file].includes('Lodge.md#原则总表'))
 }
 
 for (const file of [
