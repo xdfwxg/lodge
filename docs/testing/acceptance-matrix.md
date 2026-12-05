@@ -236,6 +236,13 @@ npm run base:rs:codex:real  # 真实 codex 跑一轮 Reply with exactly: ok（�
 
 ## 最近真实运行
 
+- 2026-12-05：**真实房验证 turn capture Phase 2；Phase 3a 让半途而废可见**。
+  真实房 `hello-proof`（`room-68e2d1b1`）：PASS、delivered、verdict pass、rework 0、wait=null、108.7 秒、无人工救、无空转；验证据说重跑了 `hello.txt` 与 `tools/check.mjs` 的正反例。真实引擎可用：pi / codex / claude；本次成本记账未知，按未知计，不用 0 冒充。
+  Phase 3a：入口先领 `turn:<id>`，全部效果落定后才写 `turn:captured:<id>`；重放只有 attempt、没有 captured 时，只写一次 `turn.capture_incomplete` 事件和一句可见“待处理”，不重放半套效果；usage / receipt / guard / stageTime 的 claim 已落。自动补跑（Phase 3b）要等多步效果都有幂等键后再接。
+  验证：`npm test` 2638、`check:deps`、`check:facts`、`check:unused`、`check:docs`、`check:acceptance` 全过；新增“半途回合只报一次、正常回合写完成标记”的回归测试。
+
+- 2026-12-05：**turn capture 第 1–2 阶段：纯规则表 + 效果执行器**。`plan/turn-capture-reducer.js` 用有序规则表判断迟到 / 暂停 / 补交提醒 / 停止 / 空回合 / 交给结果管线；`runtime/turn-capture.js` 只建上下文，`runtime/turn-capture-effects.js` 按固定顺序执行 diagnose / event / message / close / settle / deliver / progress 等副作用。规划师与复核仍是独立门。新增 9 条纯规则测试（含迟到优先、停止优先于空回合、输入不被修改）和空回合关闭交接的集成测试；现有 56 条回合采集集成测试全过。验证：`npm test` 2636、`check:deps`、`check:unused`、`check:facts`、`check:docs`、`check:acceptance` 全过。per-effect claim 与崩溃补偿（第 3 阶段）尚未做。
+
 - 2026-12-05：**聊天室持久队列项成为“这一轮要跑”的权威**。入队和 `chat.running` 是两笔写，崩溃在中间会让重启后的调度器把这一轮当旧项丢掉；现在 `handleWork` 对同一 round、`phase` 未 concluded、`interrupted` 不为 true 的项直接 `start(resume)`。旧轮次残留项和用户叫停的一轮仍然丢弃。验证：`npm test` 2626（含新增“running 没落库也启动 / 旧轮次与中断项不复活”用例）全过。
 
 - 2026-12-05：**sendId 变成真幂等键；死信释放 dedupe 位；续接不再提前记账**。

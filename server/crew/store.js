@@ -316,6 +316,12 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     return Number(result.changes) > 0
   }
 
+  // 只读查询：重放时用来区分“没开始过”和“开始了但没做完”。
+  const hasFrameClaim = (roomId, key) => {
+    if (typeof roomId !== 'string' || roomId === '' || typeof key !== 'string' || key === '') return false
+    return db.prepare('SELECT 1 FROM frame_claim WHERE room_id = ? AND key = ?').get(roomId, key) !== undefined
+  }
+
   // 每个房间留最近 20000 条凭证：够覆盖任何一次重放，又不让它无限长。
   const pruneFrames = (roomId, { keep = 20_000 } = {}) => Number(db.prepare(
     'DELETE FROM frame_claim WHERE room_id = ? AND key NOT IN (SELECT key FROM frame_claim WHERE room_id = ? ORDER BY at DESC LIMIT ?)',
@@ -552,6 +558,7 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     deleteRoom,
     projectsOfRoom,
     claimFrame,
+    hasFrameClaim,
     pruneFrames,
     appendFacts,
     readFacts: factsStore.readFacts,

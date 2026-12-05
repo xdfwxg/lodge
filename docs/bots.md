@@ -585,6 +585,8 @@ agent 的一天：收到 @ 的目标和 brief → 自己决定怎么做 → clai
 
 - 房间侧只留投影和策略：`work-state` / `obligations` 是纯读法；回合状态、计时器和发送动作在 `runtime/` 适配层。`start / complete / apply-plan / service-stages / stage / reconcile / review / suite / gate-context / auto-accept / turn-state` 都已移入 `runtime/`，`plan/` 与 `acceptance/` 由门禁保证不写库、不发送、不持有计时器或回合状态。
 - 命令判定（2026-12-03）：complete、start、stage 命令、apply-plan、review 全套、handoff、resume、planner、dispatch、结果采集、回合采集，以及规划师意图与合并判定都在 `plan/`；`runtime/` 只执行副作用。`layer-boundaries.test.js` 拒绝 `plan/`、`acceptance/` 里的库写入、发送、文件写入和定时器。
+- 回合命运（2026-12-05）：一回合该被忽略、判迟到、暂停、补交提醒一次、按停止收口、算空回合，还是交给结果管线，由 `plan/turn-capture-reducer.js` 的纯规则表决定；顺序是迟到 → 停止 → 空回合。`runtime/turn-capture.js` 只建上下文，`runtime/turn-capture-effects.js` 按 reducer 给出的顺序执行副作用；入口里不再按命运写 if。规划师与复核仍是独立门，不塞进这张表。
+- 回合处理的半途而废要看得见（2026-12-05，Phase 3a）：入口先领 `turn:<id>`，全部效果落定后才写 `turn:captured:<id>`；重放时只有 attempt 没有 captured，说明上一进程死在半路。此时不把半套效果重放成两套，只写一次 `turn.capture_incomplete` 事件和一句“待处理”，并把 usage / receipt / guard / stageTime 的 claim 先落好。自动补跑（Phase 3b）要等多步效果（settle/integrate、planner、result）都有幂等键后再接。
 - 协议收窄：执行官先 `claim_task` 再 `submit_work`，`submit_verdict` 只在带 `review: true` 的复核上下文里可用；`request_scope` / `ask_decision` / `amend_acceptance` 是边界与合同修订，不进运行序列。
 - `claim_task` 的上下文带 `dispatchId`（就是这一拍 Assignment id）；`submit_work` 必须带同一个 claim id。回合归属只认 claim id，不再用开始时间窗。
 - assignment 表只剩交接事实（谁、哪一步、什么时候发/交/关）；租约、回合时间窗和重派都已删除。表本身之后单独一期再评估删除。

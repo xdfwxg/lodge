@@ -741,6 +741,52 @@ test('a parallel rework decided by the planner goes into the member private work
   assert.ok(sent.every(item => item.options.privateRoom === true))
 })
 
+test('an empty parallel turn closes its assignment and keeps the other worker waiting', async () => {
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+      { id: 'executor-2', name: '执行官二号', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec2', name: 'Exec2' } },
+    ],
+    workers: ['executor', 'executor-2'],
+    stages: [{
+      title: 'impl',
+      kind: 'deliverable',
+      state: 'active',
+      deliverable: 'ship it',
+      assignees: ['executor', 'executor-2'],
+    }],
+  })
+  const store = fakeStore(room)
+  for (const id of ['executor', 'executor-2']) {
+    store.writeAssignment({
+      id: `as-${id}`, roomId: 'room-1', stageIndex: 0, toMemberId: id, reason: 'dispatch',
+      brief: {}, context: { parallel: true },
+    })
+  }
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  turns.trackTool({
+    kind: 'activity',
+    turnId: 't-empty',
+    tool: {
+      id: 'claim-t-empty',
+      name: 'mcp__lodge_gate__claim_task',
+      input: JSON.stringify({ claimId: 'as-executor', next: '下一步', files: ['a.txt'] }),
+    },
+  })
+  await turns.captureTurn({ reply: '', toolCalls: 0, turnId: 't-empty' }, 'bot-exec')
+  assert.ok(store.messages.some(message => /没有产出；继续等其它成员/.test(message.text ?? '')))
+  assert.equal(store.readAssignments('room-1').find(item => item.id === 'as-executor').closeReason, 'failed')
+})
+
 test('a single worker stage sends the prompt and posts the handoff projection', async () => {
   registerWorkspaceProvider('test-live-stage', {
     capabilities: () => ({ candidate: false, isolation: 'worktree' }),

@@ -22,7 +22,7 @@ export const ALLOWED = Object.freeze({
   'server/crew/rooms/studio/runtime/planner-decision.js': '规划师退回决定的投递',
   'server/crew/rooms/studio/runtime/apply-plan.js': 'queueStudioEffect 的测试替身 fallback',
   'server/crew/rooms/studio/runtime/start.js': '启动对齐的回执投递',
-  'server/crew/rooms/studio/runtime/turn-capture.js': '回合回执的补发',
+  'server/crew/rooms/studio/runtime/turn-capture-effects.js': '回合停止/补交提醒的投递；一次性的系统提醒，不新开一拍',
   'server/crew/rooms/studio/runtime/service-stages.js': '阶段动作的现有投递',
   'server/crew/rooms/studio/delivery/handoff.js': '交接账本 + 投递原语',
   'server/crew/rooms/studio/delivery/integration.js': '并行合并后的集成投递',
