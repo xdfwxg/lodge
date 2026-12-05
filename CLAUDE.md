@@ -29,7 +29,7 @@
 
 - 增量改动只跑改动文件对应的定向测试和必要单项门禁。
 - 发版、开 PR 或用户明确要求时跑 `npm run check:done`；门禁清单只有 `scripts/gates.mjs` 一份，`check:ci` 和发版共用；每步 15 分钟上界，失败按失败处理，不降级成提示。
-- 提交与推送钩子默认不启用；需要时 `npm run setup:hooks` 接上（提交前按暂存区、推送前按本次推送的改动跑 `check:done --changed`），`git config --unset core.hooksPath` 关掉。CI 只做推送后的记录，红了先修再继续。
+- 提交与推送钩子由本地 `core.hooksPath` 决定；仓库默认不启用。需要时 `npm run setup:hooks` 接上（提交前按暂存区、推送前按本次推送的改动跑 `check:done --changed`），`git config --unset core.hooksPath` 关掉。CI 只做推送后的记录，红了先修再继续。
 
 数据：房间、消息和回合在 `.data/crew.db`；只读排查 `sqlite3 "file:.data/crew.db?mode=ro" "…"`。
 
@@ -39,6 +39,7 @@
 - 只有两套房型：聊天室（规则）和工作室（Planner/Executor/Verifier）。不新增第四种底层角色，不把完整执行引擎挂进聊天室，不引 CrewAI/LangGraph/AutoGen 这类编排框架；房间、阶段、证据是唯一真相。
 - 验收契约：规划师只拆解（交付物、怎么算做到；能亲眼看到的要求带一个「输入 → 输出」例子，判不了的写清理由），不写验收命令；命令由执行官交回时给，平台验它绑不绑这次改动；验收员每步自验；人只事后否决；完成 = 验收通过，不需要人中间确认。
 - 事实只留一份：一个词、一张表、一个函数。旧数据直接清掉，不留兼容 shim；真 bug 先补回归测试或门禁；能用测试或门禁拒绝的约定，不靠自觉；没有测试缝先修架构，不先改提示词。
+- 不改 `.data/`，不提交密钥或 `.env`；排查数据库只用只读连接。
 - 用户能看到的文案走 `shared/product-copy.js` 和文案门禁；内部词、第二人称状态不进主界面。
 - 远程技能、插件、MCP 源必须 pin 到具体版本：git 源写 40 位 commit，或给内容 sha256；加载前用 `shared/source-pin.js` 校验（技能包带 `source.json` 时自动校验），实际加载的技能正文与 MCP 配置的 sha256 随回合进证据和复现包。本地路径不需要 pin。
 - 不自动 commit / push / 开 PR；外部动作先问人。直接推 `main`，不做分支保护；钩子没接时推前手动跑一次 `check:done`。
