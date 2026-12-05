@@ -1,4 +1,4 @@
-// 完成门禁的唯一清单：check:done、check:ci、提交钩子和发版工作流都从这里派生，不再各写一份。
+// 完成门禁的唯一清单：check:done、check:ci、推送钩子和发版工作流都从这里派生，不再各写一份。
 // 顺序就是这里的顺序；加一步只改这一份。每一步都是 package.json 里的脚本（可带参数）。
 export const GATE_STEPS = Object.freeze([
   'test',
@@ -32,6 +32,22 @@ export const isBlockingStep = step => !isAdvisoryStep(step)
 export const MAC_ONLY = Object.freeze(new Set(['smoke:electron']))
 
 export const gatesFor = ({ ci = false } = {}) => GATE_STEPS.filter(step => !(ci && MAC_ONLY.has(step.split(' ')[0])))
+
+// CI 并行分组：test 和 base 两份合起来仍是 gatesFor({ ci: true }) 的完整清单。
+// 分组只决定在哪台 runner 上跑，不改变“哪些步骤必须跑”。
+const CI_BASE_STEPS = new Set(['check:base', 'check:sandbox'])
+export const GATE_GROUPS = Object.freeze({
+  test: Object.freeze(gatesFor({ ci: true }).filter(step => !CI_BASE_STEPS.has(step.split(' ')[0]))),
+  base: Object.freeze(gatesFor({ ci: true }).filter(step => CI_BASE_STEPS.has(step.split(' ')[0]))),
+})
+
+export const gatesForGroup = ({ ci = false, group = null } = {}) => {
+  const steps = gatesFor({ ci })
+  if (group === null) return steps
+  const selected = GATE_GROUPS[group]
+  if (selected === undefined) throw new Error(`未知的门禁分组：${group}`)
+  return steps.filter(step => selected.includes(step))
+}
 
 // 门禁真正会执行的脚本名（含脚本体里 `npm run X` 引用到的，递归几层足够）。
 // 验收门禁拿它判断“矩阵里引用的测试会不会真的被跑到”，不再看“出现在某个 npm 脚本里”。

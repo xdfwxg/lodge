@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 与本地 check:done 同一份清单；test 和 base 两个 job 合起来覆盖全部 CI 步骤。
   test:
     runs-on: ubuntu-latest
     # 一步挂住不能把整条流水线烧到 6 小时：job 有上界，run-gates 里每步也有。
@@ -24,7 +25,25 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      # 门禁里有基座单测与契约（check:base），CI 也要有 Rust。
+      - run: npm ci
+      - run: npx playwright install-deps chromium
+      - run: npm run check:ci -- --group test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results
+          path: test-results/
+          if-no-files-found: ignore
+
+  base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/cache@v4
         with:
@@ -35,16 +54,7 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('base-rs/Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
       - run: npm ci
-      - run: npx playwright install-deps chromium
-      # 与本地 check:done 同一套（桌面壳冒烟在 macOS job 里跑）。
-      # 清单里的每一步都拦；CI 绿就是全部判定都过了。
-      - run: npm run check:ci
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: test-results
-          path: test-results/
-          if-no-files-found: ignore
+      - run: npm run check:ci -- --group base
 
   desktop:
     runs-on: macos-latest

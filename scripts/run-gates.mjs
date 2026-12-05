@@ -1,13 +1,19 @@
 // 按 scripts/gates.mjs 的清单顺序跑门禁，任何一步失败就停下并说明是哪一步。
 // check:done 和 check:ci 都走这里：清单只有一份，差别只有 macOS 专属步骤。
-// `--changed`（提交和推送钩子用）按本次改动跳过无关的重步骤；读不到改动时照旧跑全套。
+// `--changed`（推送钩子用）按本次改动跳过无关的重步骤；读不到改动时照旧跑全套。
 // 默认每步一行摘要，只有失败时打印该步输出的最后一段；`--verbose` 打全量。
 import { spawnSync } from 'node:child_process'
-import { gatesFor, isBlockingStep } from './gates.mjs'
+import { GATE_GROUPS, gatesFor, gatesForGroup, isBlockingStep } from './gates.mjs'
 import { stepsForChangedPaths } from './gate-scope.mjs'
 
 const ci = process.argv.includes('--ci')
 const changed = process.argv.includes('--changed')
+const groupAt = process.argv.indexOf('--group')
+const group = groupAt >= 0 ? process.argv[groupAt + 1] : null
+if (groupAt >= 0 && (group === undefined || !Object.hasOwn(GATE_GROUPS, group))) {
+  console.error(`未知的门禁分组：${group ?? ''}（可用：${Object.keys(GATE_GROUPS).join('、')}）`)
+  process.exit(2)
+}
 const verbose = process.argv.includes('--verbose')
 const strict = process.argv.includes('--strict')
 const FAILURE_TAIL = 120
@@ -16,7 +22,7 @@ const STEP_TIMEOUT_MS = Number(process.env.GATE_STEP_TIMEOUT_MS ?? 15 * 60 * 100
 const changedPaths = changed
   ? String(process.env.LODGE_GATE_PATHS ?? '').split('\n').map(line => line.trim()).filter(Boolean)
   : []
-const steps = changed ? stepsForChangedPaths(changedPaths, { ci }) : gatesFor({ ci })
+const steps = changed ? stepsForChangedPaths(changedPaths, { ci }) : gatesForGroup({ ci, group })
 if (changed) {
   const skipped = gatesFor({ ci }).filter(step => !steps.includes(step))
   if (skipped.length > 0) console.log(`\n按改动跳过：${skipped.join('、')}`)

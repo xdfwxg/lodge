@@ -29,7 +29,7 @@
 
 - 增量改动只跑改动文件对应的定向测试和必要单项门禁。
 - 发版、开 PR 或用户明确要求时跑 `npm run check:done`；门禁清单只有 `scripts/gates.mjs` 一份，`check:ci` 和发版共用；每步 15 分钟上界，失败按失败处理，不降级成提示。
-- 提交与推送钩子由本地 `core.hooksPath` 决定；仓库默认不启用。需要时 `npm run setup:hooks` 接上（提交前按暂存区、推送前按本次推送的改动跑 `check:done --changed`），`git config --unset core.hooksPath` 关掉。CI 只做推送后的记录，红了先修再继续。
+- 提交与推送钩子由本地 `core.hooksPath` 决定；仓库默认不启用。需要时 `npm run setup:hooks` 接上（提交前跑 `npm test`，推送前按本次推送的改动跑 `check:done --changed`），`git config --unset core.hooksPath` 关掉。CI 只做推送后的记录，红了先修再继续。
 
 数据：房间、消息和回合在 `.data/crew.db`；只读排查 `sqlite3 "file:.data/crew.db?mode=ro" "…"`。
 
