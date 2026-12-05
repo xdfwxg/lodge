@@ -22,6 +22,14 @@ test('new room dialog, sample chat and archive restore', async ({ page, request 
 
   await page.getByRole('button', { name: '新建房间' }).click()
   await expect(page.getByRole('heading', { name: '新房间' })).toBeVisible()
+  // 主路径只留目标和文件夹；房间名、权限和电脑工作区默认收进高级选项。
+  const advanced = page.locator('details.crew-advanced')
+  await expect(advanced).toHaveCount(1)
+  await expect(advanced).not.toHaveAttribute('open', '')
+  await expect(advanced.locator('summary')).toContainText('权限：标准')
+  await advanced.locator('summary').click()
+  await expect(page.getByLabel('房间名')).toBeVisible()
+  await advanced.locator('summary').click()
   await expect(page.getByRole('button', { name: '先聊聊' })).toBeVisible()
   await page.getByRole('button', { name: '先聊聊' }).click()
   await expect(page.getByLabel('想聊什么？')).toBeVisible()
@@ -86,6 +94,10 @@ test('opening a detail keeps the reading position', async ({ page, request }) =>
   // 详情是卡上的普通折叠，不用先 hover 才出现。
   const summary = page.locator('.studio-delivery-details summary')
   await expect(summary).toBeVisible()
+  // 不同平台的字体和行高不同；先把摘要滚到视口中央，再量展开前后的滚动位置，
+  // 否则点击本身会把摘要带进视口，测到的不是“展开改变了阅读位置”。
+  await summary.evaluate(node => node.scrollIntoView({ block: 'center' }))
+  await page.waitForTimeout(50)
   const scrollBefore = await scroller.evaluate(node => node.scrollTop)
   await summary.click()
   const scrollAfter = await scroller.evaluate(node => node.scrollTop)

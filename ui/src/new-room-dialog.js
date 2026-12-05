@@ -4,7 +4,7 @@ import { ChevronDownIcon } from './goal-island/glyphs.js'
 import { checkEngines, chooseDirectory as pickProjectDirectory } from './system.js'
 import { useEngineLogin } from './engine-login.js'
 import { engineBlockReason, engineReadiness } from '../../shared/engine-readiness.js'
-import { DEFAULT_TRUST_LEVEL } from '../../shared/trust-level.js'
+import { DEFAULT_TRUST_LEVEL, trustLevelOf } from '../../shared/trust-level.js'
 import { seedGoalText } from './room-seeds.js'
 import { roomNameFromGoal } from './room/name-from-goal.js'
 import { gateCardState, HandoffBriefReview } from './room/handoff-brief-review.js'
@@ -242,6 +242,8 @@ function NewRoomDialog({
     onInteraction: clearNote,
   }
 
+  const trustLevel = trustLevelOf(trust)
+
   // 一台都不能用时把原因说出来：探针给的理由（没找到、版本缺参数、登录失效）不该只沉在数据里。
   const engineProblems = (engines ?? [])
     .map(engine => ({
@@ -323,6 +325,18 @@ function NewRoomDialog({
       h('span', { className: 'crew-path-chevron', 'aria-hidden': 'true' }, h(ChevronDownIcon))),
       roomKind.workspace.hint === '' ? null : h('p', { className: 'crew-field-hint' }, roomKind.workspace.hint))
 
+  const primaryFields = roomKind.primaryFields(setupProps)
+  // 房间名、权限和电脑工作区都有默认值；主路径只留目标和文件夹，要改再展开。
+  const advancedSummary = isChat
+    ? '高级选项'
+    : `高级选项 · 权限：${trustLevel?.name ?? '标准'}${desktop ? ' · 在这台电脑上干活' : ''}`
+  const advancedField = h('details', { className: 'crew-advanced' },
+    h('summary', null, advancedSummary),
+    h('div', { className: 'crew-advanced-body' },
+      nameField,
+      isChat ? null : desktopField,
+      isChat ? null : primaryFields))
+
   const setupBody = h('div', { className: 'crew-dialog-body' },
     receipt === null ? null : h(ReceiptReview, { receipt }),
     handoffBrief === null
@@ -333,9 +347,8 @@ function NewRoomDialog({
         onReviewed: setHandoffBriefReviewed,
         sourceName: seed?.sourceName ?? '',
       }),
-    nameField,
-    desktopField,
     workspaceField,
+    advancedField,
     repoPath.trim() === '' || desktop
       ? null
       : h(WorkspaceMemory, {
@@ -344,7 +357,7 @@ function NewRoomDialog({
         onLoad: onWorkspaceMemory,
         onReview: onReviewWorkspaceMemory,
       }),
-    roomKind.primaryFields(setupProps),
+    isChat ? primaryFields : null,
     // 只装了一家模型时照样开工，只说清这一轮的复核是模型自查。
     new Set((engines ?? []).filter(item => item.available !== false).map(item => item.engine ?? item.id)).size === 1
       ? h('p', { className: 'crew-field-hint' }, '这台电脑只装了一个 Agent：可以开工，复核会是同一个 Agent 自查。')
