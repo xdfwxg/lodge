@@ -1,9 +1,8 @@
 name: CI
 
+# 默认不自动跑；需要时在 Actions 里手动触发。
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read

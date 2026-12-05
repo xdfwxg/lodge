@@ -28,8 +28,8 @@
 单项门禁：`npm run check:unused`、`check:deps`、`check:facts`、`check:docs`、`check:acceptance`、`check:regressions`。
 
 - 增量改动只跑改动文件对应的定向测试和必要单项门禁。
-- 发版、开 PR 或用户明确要求时跑 `npm run check:done`；门禁清单只有 `scripts/gates.mjs` 一份，`check:ci` 和发版共用；每步 15 分钟上界，失败按失败处理，不降级成提示。
-- 提交与推送钩子由本地 `core.hooksPath` 决定；仓库默认不启用。需要时 `npm run setup:hooks` 接上（提交前跑 `npm test`，推送前小改动（≤3 个文件且 ≤50 行）只跑 `npm test`，其余按本次推送的改动跑 `check:done --changed`），`git config --unset core.hooksPath` 关掉。CI 只做推送后的记录，红了先修再继续。
+- 默认不主动跑 CI 或门禁；只有用户明确说跑时才跑 `npm run check:done`。门禁清单只有 `scripts/gates.mjs` 一份，`check:ci` 和发版共用；每步 15 分钟上界，失败按失败处理，不降级成提示。
+- 本地钩子当前已关闭；不要自动接回。需要时再 `npm run setup:hooks`（提交前跑 `npm test`，推送前小改动（≤3 个文件且 ≤50 行）只跑 `npm test`，其余按本次推送的改动跑 `check:done --changed`），`git config --unset core.hooksPath` 关掉。CI 默认不自动跑，需要时手动触发。
 
 数据：房间、消息和回合在 `.data/crew.db`；只读排查 `sqlite3 "file:.data/crew.db?mode=ro" "…"`。
 

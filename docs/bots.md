@@ -674,7 +674,7 @@ npm run base:rs:test     # 薄基座契约、持久化、驱动、沙箱、杀�
 npm run eval:rooms       # 真实房间评测（需要 8787 + 8799）
 ```
 
-`npm run check:done` 跑完整门禁；`check:ci` 从同一份 `scripts/gates.mjs` 派生，CI 把 `test` 和 `base` 拆成两个并行 job，合起来仍是完整清单。每步有 15 分钟上界，失败按失败处理，不降级成提示。真实模型评测（`eval:rooms` 实跑、浸泡、真实驱动）不进 CI：没有稳定凭据，也没有可接受时限，发版前人工跑。
+`npm run check:done` 跑完整门禁；`check:ci` 从同一份 `scripts/gates.mjs` 派生，CI 把 `test` 和 `base` 拆成两个并行 job，合起来仍是完整清单。默认不自动跑 CI 或门禁，只有明确要求时再跑。每步有 15 分钟上界，失败按失败处理，不降级成提示。真实模型评测（`eval:rooms` 实跑、浸泡、真实驱动）不进 CI：没有稳定凭据，也没有可接受时限，发版前人工跑。
 
 | 能力 | 自动用例 |
 | --- | --- |
