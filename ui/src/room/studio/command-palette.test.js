@@ -70,7 +70,7 @@ test('a delivered demo has no rewind action', () => {
 test('copy falls back to the last member message when there is no delivery result', () => {
   const room = { messages: [{ authorId: 'w1', text: '结果是 hello。' }] }
   const items = commandItemsOf(room)
-  assert.equal(items[0].hint, '结果是 hello。')
+  assert.equal(items.find(item => item.label === '复制结果').hint, '结果是 hello。')
 })
 
 test('copy takes the result sentence, not the explanation after it', () => {
@@ -83,5 +83,31 @@ test('copy takes the result sentence, not the explanation after it', () => {
     },
   }
   const items = commandItemsOf(room)
-  assert.equal(items[0].hint, '新建 hello.txt，内容为 hello。')
+  assert.equal(items.find(item => item.label === '复制结果').hint, '新建 hello.txt，内容为 hello。')
+})
+
+test('a delivered room offers continue and history in the action list', () => {
+  const room = { ...roomOf(), state: 'idle', workRound: { status: 'completed' } }
+  const calls = []
+  const items = commandItemsOf(room, {
+    continue: () => calls.push('continue'),
+    history: () => calls.push('history'),
+  })
+  const labels = items.map(item => item.label)
+  assert.ok(labels.includes('接着做这件事'))
+  assert.ok(labels.includes('历史'))
+  items.find(item => item.label === '接着做这件事').run()
+  items.find(item => item.label === '历史').run()
+  assert.deepEqual(calls, ['continue', 'history'])
+})
+
+test('an active or demo room has history but no continue action', () => {
+  for (const room of [
+    { ...roomOf(), state: 'active', workRound: { status: 'active' } },
+    { ...roomOf(), demo: true, state: 'idle', workRound: { status: 'completed' } },
+  ]) {
+    const labels = commandItemsOf(room).map(item => item.label)
+    assert.ok(labels.includes('历史'))
+    assert.equal(labels.includes('接着做这件事'), false)
+  }
 })

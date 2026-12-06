@@ -213,6 +213,7 @@ export function App() {
             store,
             onStartStudio: seedValue => openDialog(seedValue),
             onStartChat: seedValue => openDialog(seedValue, 'chat'),
+            onOpenHistory: () => setRoundsFor(room.id),
           }),
     liveRegion,
     needsRegion,

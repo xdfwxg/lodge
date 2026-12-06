@@ -81,6 +81,16 @@ const pathsOf = room => {
 // 列表是纯投影：搜索、动作顺序都在这里定，组件只管键盘和打开/收起。
 export const commandItemsOf = (room, handlers = {}) => {
   const items = []
+  // 交付后的“接着做”和“历史”放在同一个动作面板里：目标的又一轮和过去几轮都能从这里找到。
+  if (room?.demo !== true && room?.state === 'idle' && room?.workRound?.status === 'completed') {
+    items.push({
+      id: 'continue-goal',
+      label: '接着做这件事',
+      hint: '沿用当前目标',
+      keywords: 'continue 继续 接着做 同一目标',
+      run: () => handlers.continue?.(),
+    })
+  }
   const copyText = copyTextOf(room)
   if (copyText !== '') {
     items.push({
@@ -111,6 +121,13 @@ export const commandItemsOf = (room, handlers = {}) => {
       run: () => handlers.retry?.(retry),
     })
   }
+  items.push({
+    id: 'history',
+    label: '历史',
+    hint: '所有轮次',
+    keywords: 'history 历史 轮次 记录',
+    run: () => handlers.history?.(),
+  })
   for (const file of pathsOf(room)) {
     items.push({
       id: `file:${file.path}`,
@@ -156,6 +173,14 @@ export function StudioCommandPalette({ room, actions }) {
   const items = useMemo(() => {
     if (!open) return []
     return commandItemsOf(room, {
+      continue: () => {
+        close()
+        void actions?.continueGoal?.()
+      },
+      history: () => {
+        close()
+        actions?.openHistory?.()
+      },
       copy: async text => {
         if (typeof navigator === 'undefined' || navigator.clipboard === undefined) {
           setStatus('没能复制')

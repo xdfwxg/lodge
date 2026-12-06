@@ -12,7 +12,7 @@ import { ArrowDownIcon } from '../icons.js'
 import { MENTION_ALL } from '../../../shared/mentions.js'
 import { stagesCompletedOf } from '../../../shared/room-status.js'
 
-function RoomView({ state, room, store, onStartStudio, onStartChat }) {
+function RoomView({ state, room, store, onStartStudio, onStartChat, onOpenHistory = null }) {
   const [dropped, setDropped] = useState(null)
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
@@ -212,6 +212,7 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
     steerQueue: queueId => void store.steerQueued(queueId),
     continueChat: note => store.continueChat(note),
     selectRoom: id => store.select(id),
+    openHistory: () => onOpenHistory?.(),
     startStudio: onStartStudio,
     execute: conclusionId => store.executeRoom(room.id, conclusionId),
     reviewAndStartStudio: async seed => {
@@ -256,6 +257,8 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
   const finished = stagesCompletedOf(room)
   const canStartRound = mode.canStartRound?.({ room }) === true
   const viewCtx = { state, room, members, locked, actions, store }
+  // 动作面板里的“接着做”和输入框里的“继续”走同一条路：交付后的下一轮沿用同一目标。
+  actions.continueGoal = () => sendText('继续')
   const typing = mode.typing?.(viewCtx) ?? null
   const composerPlaceholder = mode.composerPlaceholder?.(viewCtx) ?? '对房间说话…'
   // 正在跑时，发送位就是这次回复的刹车；聊天和工作室共用同一套停下语义。
