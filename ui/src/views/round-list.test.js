@@ -61,6 +61,24 @@ test('a single current round is marked too', () => {
   assert.match(html, /data-current="true"/)
 })
 
+test('older goals fold into one line while the current goal stays open', () => {
+  const html = renderToStaticMarkup(h(RoundList, {
+    rounds: [
+      round('r1', 1, 'goal-old', { goal: '旧目标' }),
+      round('r2', 2, 'goal-old', { goal: '旧目标' }),
+      round('r3', 3, 'goal-1', { goal: '当前目标' }),
+      round('r4', 4, 'goal-1', { goal: '当前目标' }),
+    ],
+    onOpenRound: () => {},
+    currentGoalId: 'goal-1',
+  }))
+  const details = html.match(/<details[\s\S]*?<\/details>/g) ?? []
+  assert.equal(details.length, 1)
+  assert.match(details[0], /旧目标/)
+  assert.doesNotMatch(details[0], /当前目标/)
+  assert.match(html, /当前 · 2 次/)
+})
+
 test('a multi-run goal renders as one group with its runs', () => {
   const html = renderToStaticMarkup(h(RoundList, {
     rounds: [round('r1', 1, 'goal-1'), round('r2', 2, 'goal-1', { status: 'active' })],

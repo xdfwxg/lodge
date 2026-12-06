@@ -82,24 +82,35 @@ h('span', { className: 'crew-project-phase-copy' },
   })()),
 h('span', { className: 'crew-project-phase-state' }, roundStatusOf(round))))
 
-const goalGroupRow = (group, onOpenRound, currentGoalId = null) => h('li', {
-  key: group.id,
-  className: 'crew-project-goal',
-  'data-state': goalToneOf(group.rounds),
-  ...(currentGoalId !== null && group.goalId === currentGoalId ? { 'data-current': 'true' } : {}),
-},
-h('div', { className: 'crew-project-goal-head' },
-  h('span', { className: 'crew-project-goal-title' }, group.title),
-  h('span', { className: 'crew-project-goal-meta' }, `${currentGoalId !== null && group.goalId === currentGoalId ? '当前 · ' : ''}${group.rounds.length} 次 · ${goalStatusTextOf(group.rounds)}`)),
-h('ol', { className: 'crew-project-goal-runs', 'aria-label': '同一目标的各轮' },
-  group.rounds.map(round => h('li', { key: round.id, className: 'crew-project-goal-run' },
-    h('button', {
-      type: 'button',
-      onClick: () => onOpenRound(round.roomId, isOpen(round) ? null : round.id),
-    },
-    h('span', { className: 'crew-project-goal-run-date' }, dateTimeOf(round.startedAt)),
-    h('span', { className: 'crew-project-goal-run-name' }, `第 ${round.ordinal ?? ''} 轮`),
-    h('span', { className: 'crew-project-goal-run-state' }, roundStatusOf(round)))))))
+const goalGroupRow = (group, onOpenRound, currentGoalId = null) => {
+  const current = currentGoalId !== null && group.goalId === currentGoalId
+  const head = [
+    h('span', { key: 'title', className: 'crew-project-goal-title' }, group.title),
+    h('span', { key: 'meta', className: 'crew-project-goal-meta' }, `${current ? '当前 · ' : ''}${group.rounds.length} 次 · ${goalStatusTextOf(group.rounds)}`),
+  ]
+  const runs = h('ol', { className: 'crew-project-goal-runs', 'aria-label': '同一目标的各轮' },
+    group.rounds.map(round => h('li', { key: round.id, className: 'crew-project-goal-run' },
+      h('button', {
+        type: 'button',
+        onClick: () => onOpenRound(round.roomId, isOpen(round) ? null : round.id),
+      },
+      h('span', { className: 'crew-project-goal-run-date' }, dateTimeOf(round.startedAt)),
+      h('span', { className: 'crew-project-goal-run-name' }, `第 ${round.ordinal ?? ''} 轮`),
+      h('span', { className: 'crew-project-goal-run-state' }, roundStatusOf(round))))))
+  const props = {
+    key: group.id,
+    className: 'crew-project-goal',
+    'data-state': goalToneOf(group.rounds),
+    ...(current ? { 'data-current': 'true' } : {}),
+  }
+  // 当前目标展开；旧目标收成一行，点开再看它的各轮。
+  return current
+    ? h('li', props, h('div', { className: 'crew-project-goal-head' }, ...head), runs)
+    : h('li', props,
+      h('details', { className: 'crew-project-goal-details' },
+        h('summary', { className: 'crew-project-goal-head crew-project-goal-summary' }, ...head),
+        runs))
+}
 
 export const RoundList = ({ rounds = [], onOpenRound, label = '轮次', currentGoalId = null }) => {
   const ordered = orderedRounds(rounds)

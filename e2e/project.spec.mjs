@@ -187,6 +187,54 @@ test('runs of one goal read as one goal in history', async ({ page, request }) =
   await expect(page.getByRole('button', { name: /第 2 轮/ })).toBeVisible()
 })
 
+test('an older goal stays folded in history until opened', async ({ page, request }) => {
+  const base = await (await request.get('/api/state')).json()
+  const oldGoal = '上一件事'
+  const oldFirst = {
+    ...completedRound,
+    id: 'round-old-1',
+    goalId: 'goal-old',
+    ordinal: 1,
+    name: oldGoal,
+    goal: oldGoal,
+  }
+  const oldSecond = {
+    ...oldFirst,
+    id: 'round-old-2',
+    ordinal: 2,
+    startedAt: Date.now() - 40_000,
+    completedAt: Date.now() - 20_000,
+  }
+  const current = {
+    ...completedRound,
+    id: 'round-current',
+    goalId: 'goal-current',
+    ordinal: 3,
+    name: '当前这件事',
+    goal: '当前这件事',
+  }
+  const state = {
+    ...base,
+    rooms: [studio({
+      goal: current.goal,
+      workRound: current,
+      rounds: [oldFirst, oldSecond, current],
+      delivery: null,
+    })],
+    projects: [],
+  }
+  await page.route('**/api/state', route => route.fulfill({ json: state }))
+  await page.goto('/')
+
+  await page.getByRole('button', { name: /长期工作间/ }).first().click()
+  await openHistory(page)
+  const oldGroup = page.locator('.crew-project-goal-details').first()
+  await expect(oldGroup.getByText('上一件事')).toBeVisible()
+  await expect(oldGroup.getByRole('button', { name: /第 1 轮/ })).toBeHidden()
+  await oldGroup.locator('summary').click()
+  await expect(oldGroup.getByRole('button', { name: /第 1 轮/ })).toBeVisible()
+})
+
 test('history opens for a room that is not the currently selected one', async ({ page, request }) => {
   const base = await (await request.get('/api/state')).json()
   const state = {

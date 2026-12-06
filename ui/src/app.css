@@ -113,6 +113,12 @@ details.room-review:not([open])>summary{margin-bottom:0}
 .crew-project-goal[data-current=true]{border-color:var(--bt-line-accent);box-shadow:var(--bt-elev-1)}
 .crew-project-goal[data-state=quiet]{opacity:.72}
 .crew-project-goal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;background:var(--bt-shade-1)}
+.crew-project-goal-details > summary{list-style:none}
+.crew-project-goal-details > summary::-webkit-details-marker{display:none}
+.crew-project-goal-summary{cursor:pointer}
+.crew-project-goal-summary::before{content:'›';flex:none;color:var(--bt-ink-3);font-size:14px;transition:transform .15s ease}
+.crew-project-goal-details[open] .crew-project-goal-summary::before{transform:rotate(90deg)}
+.crew-project-goal-summary:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--bt-accent-wash)}
 .crew-project-goal-title{min-width:0;font-size:var(--bt-text-label);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .crew-project-goal-meta{flex:none;font-size:var(--bt-text-helper);color:var(--bt-ink-3)}
 .crew-project-goal[data-state=done] .crew-project-goal-meta{color:var(--bt-success-text)}
