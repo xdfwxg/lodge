@@ -434,6 +434,7 @@ test('a planner stop request really stops the round', async () => {
       { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
     ],
     workers: ['executor'],
+    workRound: { id: 'round-1', status: 'active' },
     pendingDecision: null,
   })
   const store = fakeStore(room)
@@ -521,6 +522,7 @@ test('a planner resume request reopens the stopped round', async () => {
       { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
     ],
     workers: ['executor'],
+    workRound: { id: 'round-1', status: 'stopped' },
     pendingDecision: null,
   })
   const store = fakeStore(room)

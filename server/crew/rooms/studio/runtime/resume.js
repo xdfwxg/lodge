@@ -38,8 +38,6 @@ export const createResume = ({
   // 续接也是入口：房间在等人/暂停、阶段不在跑时，不把旧回合重新叫起来。
   const can = (action, room, stageIndex) => {
     const current = store.readRoom(roomId) ?? room
-    // 没有轮次快照的旧房间/测试房间交给 decideResume 自己判；生产房间一定带 workRound。
-    if (current?.workRound === undefined || current?.workRound === null) return true
     const gate = roundGateOf({
       room: current,
       action,

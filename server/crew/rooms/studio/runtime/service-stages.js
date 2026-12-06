@@ -177,14 +177,12 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     }
     // 下一步由系统直接派发；规划师不需要在群里 @ 人。最后一步通过就是句号。
     if (next >= 0 && room.live === true && typeof live?.startStage === 'function') {
-      const gate = room?.workRound === undefined || room?.workRound === null
-        ? { ok: true }
-        : roundGateOf({
-          room,
-          action: 'dispatch',
-          by: COMMAND_BY.SYSTEM,
-          stageIndex: next,
-        })
+      const gate = roundGateOf({
+        room,
+        action: 'dispatch',
+        by: COMMAND_BY.SYSTEM,
+        stageIndex: next,
+      })
       if (gate.ok !== true) {
         systemNotice({ store, roomId: room.id, text: `这一步过了，但下一步没有开始：${gate.text}` })
       } else {

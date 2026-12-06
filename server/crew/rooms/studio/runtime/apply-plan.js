@@ -431,7 +431,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
         dedupeKey: `studio.dispatch:${roundId}:${workIndex}:1`,
         fallback: () => {
           const current = store.readRoom(roomId)
-          if (current?.workRound !== undefined && current?.workRound !== null) {
+          if (current !== null && current !== undefined) {
             const gate = roundGateOf({
               room: current,
               action: 'dispatch',

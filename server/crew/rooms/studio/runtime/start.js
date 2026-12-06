@@ -33,18 +33,16 @@ export const startInitialStage = async ({
   room = store.readRoom(room.id) ?? room
   const decision = decideStart({ room, plan, align, workers, lead, worker })
   if (decision.action === 'start-stage') {
-    // 建房后的第一次派发也过门；没有轮次快照的旧房间/测试房间交给 decideStart 自己判。
-    if (room?.workRound !== undefined && room?.workRound !== null) {
-      const gate = roundGateOf({
-        room,
-        action: 'dispatch',
-        by: COMMAND_BY.SYSTEM,
-        stageIndex: decision.stageIndex,
-      })
-      if (gate.ok !== true) {
-        systemNotice({ store, roomId: room.id, text: `第一次派发没有开始：${gate.text}` })
-        return room
-      }
+    // 建房后的第一次派发也过门；没有轮次快照的房间用 room.state 兜底。
+    const gate = roundGateOf({
+      room,
+      action: 'dispatch',
+      by: COMMAND_BY.SYSTEM,
+      stageIndex: decision.stageIndex,
+    })
+    if (gate.ok !== true) {
+      systemNotice({ store, roomId: room.id, text: `第一次派发没有开始：${gate.text}` })
+      return room
     }
     await live.startStage(room, decision.stageIndex)
     return room

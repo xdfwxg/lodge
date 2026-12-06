@@ -28,7 +28,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
     state: ACTIVE,
-    transition: {},
     copy: { missing: '没有这一步', kind: '这个阶段不是交付型', state: '这个阶段不在待验收状态', room: '这一轮已经结束，不能再发起复核', role: '只有人能发起复核' },
   },
   {
@@ -50,7 +49,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: DELIVERABLE,
     state: ACTIVE,
     requires: ['idle-room', 'review-idle'],
-    transition: {},
     copy: { missing: '没有这一步', kind: '这一步不能重做', state: '这一步现在不需要重做', room: '先让房间继续，再重做这一步', role: '只有人能要求重做', busy: '房间还有回合在跑；先等这一回合结束', review: '验收员还在看，等结论出来再继续' },
   },
   {
@@ -61,7 +59,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: DELIVERABLE,
     state: ACTIVE,
     requires: ['idle-room'],
-    transition: {},
     copy: { missing: '没有这一步', kind: '这一步不能重试', state: '这一步现在不需要重试', room: '先让房间继续，再重试这一分支', role: '只有人能要求重试', busy: '房间还有回合在跑；先等这一回合结束' },
   },
   {
@@ -85,7 +82,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: DELIVERABLE,
     state: ACTIVE,
     requires: 'merge-conflict',
-    transition: {},
     copy: { missing: '没有这一步', kind: '这一步不能合并', state: '这一步现在不需要合并', room: '先让房间继续，再合并', role: '只有人能确认合并结果', requires: '这一步没有等你处理的合并冲突' },
   },
   {
@@ -96,7 +92,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: null,
     state: null,
     requires: 'no-active-round',
-    transition: {},
     copy: { missing: '', kind: '', state: '', room: '先让工作室继续，再开新一轮', requires: '这一轮还没结束；先停下或作废这一轮', role: '只有人能开新一轮' },
   },
   {
@@ -108,7 +103,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     event: ROUND_EVENT.stop,
     kind: null,
     state: null,
-    transition: {},
     copy: { missing: '', kind: '', state: '', round: '这一轮已经停了', role: '只有规划师能停这一轮' },
   },
   {
@@ -119,7 +113,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     event: ROUND_EVENT.reject,
     kind: null,
     state: null,
-    transition: {},
     copy: { missing: '', kind: '', state: '', room: '这一轮已经结束', round: '这一轮已经结束', role: '这个身份不能拒绝这一轮' },
   },
   {
@@ -130,7 +123,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     event: ROUND_EVENT.fail,
     kind: null,
     state: null,
-    transition: {},
     copy: { missing: '', kind: '', state: '', room: '这一轮已经结束', round: '这一轮已经结束', role: '只有平台能标记失败' },
   },
   {
@@ -141,7 +133,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     event: ROUND_EVENT.supersede,
     kind: null,
     state: null,
-    transition: {},
     copy: { missing: '', kind: '', state: '', room: '这一轮已经结束', round: '这一轮已经结束', role: '这个身份不能换掉这一轮' },
   },
   {
@@ -151,7 +142,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     event: ROUND_EVENT.resume,
     kind: null,
     state: null,
-    transition: {},
     copy: { missing: '', kind: '', state: '', round: '这一轮没有停着', role: '只有规划师能接着做' },
   },
   // 系统侧动作：和人的命令共用同一张表，入口不再各判一次房间/阶段状态。
@@ -162,7 +152,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
     state: ACTIVE,
-    transition: {},
     copy: { missing: '没有这一步', kind: '这一步不收工作结果', state: '这一步已经不在等结果', room: '这一轮已经结束，不能再交回', role: '只有执行官能交回结果' },
   },
   {
@@ -172,7 +161,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
     state: ACTIVE,
-    transition: {},
     copy: { missing: '没有这一步', kind: '这一步不收判定', state: '这一步已经不在等判定', room: '这一轮已经结束，判定不再生效', role: '只有验收员能交判定' },
   },
   {
@@ -182,7 +170,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
     state: ACTIVE,
-    transition: {},
     wait: ['room-paused'],
     copy: { missing: '没有这一步', kind: '这个阶段不是交付型', state: '这个阶段不在待验收状态', room: '这一轮已经结束，不能再发起复核', role: '这个身份不能发起复核', wait: '房间在暂停中，恢复后再复核' },
   },
@@ -193,7 +180,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     round: [ROUND_STATUS.active],
     kind: DELIVERABLE,
     state: ACTIVE,
-    transition: {},
     // 队列到点执行：房间在等人或暂停时推迟，不跟人抢。
     wait: ['room-paused', 'question', 'decision'],
     copy: { missing: '没有这一步', kind: '这一步不能派活', state: '这一步已经不在等派活', round: '这一轮已经结束', room: '这一轮已经结束', role: '只有平台能派活', wait: '房间在等人，稍后再派' },
@@ -205,7 +191,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: null,
     state: null,
     room: [ROOM_STATE.active],
-    transition: {},
     requires: 'clear-card',
     copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有规划师能开决策卡', requires: '已经有一张卡在等你处理' },
   },
@@ -216,7 +201,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: null,
     state: null,
     room: [ROOM_STATE.active],
-    transition: {},
     requires: 'clear-card',
     copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有规划师能提问', requires: '已经有一张卡在等你处理' },
   },
@@ -227,7 +211,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: null,
     state: null,
     room: [ROOM_STATE.active],
-    transition: {},
     requires: 'open-decision',
     copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有人能回答', requires: '现在没有等你决定的卡' },
   },
@@ -238,7 +221,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: null,
     state: null,
     room: [ROOM_STATE.active],
-    transition: {},
     requires: 'open-question',
     copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有人能回答', requires: '现在没有等你的问题' },
   },
@@ -249,7 +231,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: null,
     state: null,
     room: [ROOM_STATE.active],
-    transition: {},
     requires: 'contract-pending',
     copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有人能批准', requires: '合同不在等你批准' },
   },
@@ -260,7 +241,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: null,
     state: null,
     room: [ROOM_STATE.active],
-    transition: {},
     copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有规划师能改契约' },
   },
   {
@@ -270,7 +250,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: null,
     state: null,
     room: [ROOM_STATE.active],
-    transition: {},
     copy: { missing: '没有这一步', room: '这一轮已经结束', role: '只有规划师能提交决定' },
   },
   {
@@ -280,7 +259,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
     state: ACTIVE,
-    transition: {},
     copy: { missing: '没有这一步', kind: '这一步不能扩包', state: '这一步已经不在跑', room: '这一轮已经结束', role: '这个身份不能扩包' },
   },
   {
@@ -290,7 +268,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: null,
     state: null,
     room: [ROOM_STATE.active],
-    transition: {},
     copy: { missing: '没有这一步', room: '房间没有在跑', role: '只有人能停下' },
   },
 ])
@@ -317,7 +294,10 @@ export const commandRefusal = ({ command, room, by = COMMAND_BY.YOU, stageIndex 
   }
   if (!row.by.includes(by)) return { code: 'conflict', reason: 'role', text: row.copy.role }
   if (row.round !== undefined) {
-    const roundStatus = room?.workRound?.status ?? room?.status ?? null
+    // 显式 workRound:null 就是“没有这一轮”；只有字段缺失的旧/测试房间才用 room.state 兜底。
+    const roundStatus = room?.workRound !== undefined && room?.workRound !== null
+      ? room.workRound.status
+      : (room?.workRound === undefined ? (room?.status ?? room?.state ?? null) : null)
     if (!row.round.includes(roundStatus)) return { code: 'conflict', reason: 'round', text: row.copy.round }
   }
   // 生命周期命令不另抄状态：直接问唯一的轮次转移表。
@@ -388,24 +368,4 @@ export const commandRefusal = ({ command, room, by = COMMAND_BY.YOU, stageIndex 
     }
   }
   return null
-}
-
-// 矩阵与随机序列测试用：把一条被允许的命令落到房间上。
-export const applyTransition = ({ command, room, stageIndex = null }) => {
-  const row = TABLE.get(command)
-  if (row === undefined || room?.stages === undefined) return room
-  const next = structuredClone(room)
-  if (row.transition.stage !== undefined && Number.isInteger(stageIndex)) {
-    next.stages[stageIndex].state = row.transition.stage
-    if (row.transition.after !== undefined) {
-      for (let at = stageIndex + 1; at < next.stages.length; at += 1) {
-        next.stages[at].state = row.transition.after
-      }
-    }
-    if (row.transition.next !== undefined) {
-      const target = next.stages.findIndex(stage => stage.state === STAGE_STATE.pending)
-      if (target >= 0) next.stages[target].state = row.transition.next
-    }
-  }
-  return next
 }

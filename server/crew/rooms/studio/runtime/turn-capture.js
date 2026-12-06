@@ -74,16 +74,22 @@ export const createTurnCapture = ({
       return { incomplete: true }
     }
     const room = store.readRoom(roomId)
+    const memberId = memberIdOfRef(room, authorRef)
+    const role = memberOf(room, memberId)?.role
+    const calls = state.turns.get(turnId) ?? []
     const roundOpen = OPEN_ROUND_STATUSES.has(room?.workRound?.status ?? 'active')
-    // 轮次已经结束：这条回合只可能是基座重放出来的旧回合（重启后同步历史、迟到的终态）。
+    // 停下的一轮里，规划师的 resume_round 是唯一还要处理的回合：它是“继续”这条命令本身。
+    const resumeTurn = role === 'lead' && resumeRequestOf(calls) !== null
+    // 其它结束轮次的回合只可能是基座重放出来的旧回合（重启后同步历史、迟到的终态）。
     // 它不能再改房间，否则整台服务会在 attach 时因为“终态轮不能写”直接退出。
-    if (!roundOpen) {
+    if (!roundOpen && !resumeTurn) {
       state.capturedTurns.add(turnId)
       store.appendEvent?.(roomId, 'turn.after_round_closed', { turnId })
       return
     }
     // 已结束的轮次不能再记用量；否则晚到的回合会先撞上“终态轮不能写”，连忽略都做不到。
-    if (turn?.usage !== undefined && turn?.usage !== null && claimOnce(`turn:usage:${turnId}`)) {
+    // 停下轮次里的 resume 回合例外地会继续，但它的用量也不能写进已经停下的快照。
+    if (!resumeTurn && turn?.usage !== undefined && turn?.usage !== null && claimOnce(`turn:usage:${turnId}`)) {
       applyRoundChange(store, roomId, current => {
         const usage = addTurnUsage(current.usage, turn.usage)
         if (usage === null) return null
@@ -91,7 +97,6 @@ export const createTurnCapture = ({
         return { events: [] }
       })
     }
-    const memberId = memberIdOfRef(room, authorRef)
     // 回执与角色对账：基座说它实际拿到了什么，业务对照自己要求了什么；对不上记一条事实。
     if (room !== null && memberId !== null && turn?.receipt !== undefined
       && !state.receiptChecked.has(turnId) && claimOnce(`turn:receipt:${turnId}`)) {
@@ -141,7 +146,6 @@ export const createTurnCapture = ({
         if (updated !== null) emit?.('room', updated)
       }
       // 读别人的工作副本也当场拦：不等验收判定，留下证据并停住这一轮。
-      const calls = state.turns.get(turnId) ?? []
       const foreign = foreignReadsOf({ calls, room, memberId, membersOnly: true })
       if (foreign.length > 0) {
         const active = (room.stages ?? []).findIndex(stage => stage.state === STAGE_STATE.active)
@@ -164,8 +168,6 @@ export const createTurnCapture = ({
         if (updated !== null) emit?.('room', updated)
       }
     }
-    const role = memberOf(room, memberId)?.role
-    const calls = state.turns.get(turnId) ?? []
     const leadTurn = role === 'lead' && memberId !== null && memberId === leadMemberOf(room)?.id
     // 规划师这一侧的房间动作都在 planner-turn.js：处理掉就结束这个回合。
     if (role === 'lead' || leadTurn) {

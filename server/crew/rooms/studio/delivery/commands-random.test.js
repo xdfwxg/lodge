@@ -1,7 +1,29 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { COMMAND_BY, STUDIO_COMMANDS, applyTransition, commandRefusal } from '../../../../../shared/studio-commands.js'
+import { COMMAND_BY, STUDIO_COMMANDS, commandRefusal } from '../../../../../shared/studio-commands.js'
+import { STAGE_STATE } from '../../../../../shared/states.js'
 import { invariantViolations } from '../runtime/state-guard.js'
+
+// 只给随机序列测试用的模拟器；生产的命令表不带“执行效果”的实现。
+const applyTransition = ({ command, room, stageIndex = null }) => {
+  const row = STUDIO_COMMANDS.find(item => item.id === command)
+  if (row === undefined || room?.stages === undefined) return room
+  const next = structuredClone(room)
+  const transition = row.transition ?? {}
+  if (transition.stage !== undefined && Number.isInteger(stageIndex)) {
+    next.stages[stageIndex].state = transition.stage
+    if (transition.after !== undefined) {
+      for (let at = stageIndex + 1; at < next.stages.length; at += 1) {
+        next.stages[at].state = transition.after
+      }
+    }
+    if (transition.next !== undefined) {
+      const target = next.stages.findIndex(stage => stage.state === STAGE_STATE.pending)
+      if (target >= 0) next.stages[target].state = transition.next
+    }
+  }
+  return next
+}
 
 // 随机序列：按命令目录随机走路，任何一步之后不变量都不能破；
 // 被拒绝的命令必须带原因、且不改状态。固定种子，失败可复现。
