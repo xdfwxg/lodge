@@ -620,3 +620,26 @@ test('a room with earlier messages offers to load them', async () => {
   assert.equal(loaded, 1)
   assert.equal(findClass(render(StudioTranscript({ room: finishedRoom(), members, delivery })), 'crew-history-fold'), null)
 })
+
+test('a new goal still shows the way to older goals', async () => {
+  const { StudioTranscript } = await load()
+  const room = finishedRoom()
+  room.workRound = { id: 'round-3', goalId: 'goal-3', goal: '新目标', status: 'completed' }
+  room.rounds = [
+    { id: 'round-1', goalId: 'goal-1', status: 'completed' },
+    { id: 'round-2', goalId: 'goal-2', status: 'completed' },
+    { id: 'round-3', goalId: 'goal-3', status: 'completed' },
+  ]
+  let opened = 0
+  const tree = render(StudioTranscript({
+    room,
+    members,
+    delivery,
+    onHistory: () => { opened += 1 },
+  }))
+  const fold = findClass(tree, 'crew-history-fold')
+  assert.ok(fold)
+  assert.equal(text(fold), '更早的目标 2 个 · 看历史')
+  fold.props.onClick()
+  assert.equal(opened, 1)
+})

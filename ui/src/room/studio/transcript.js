@@ -201,22 +201,32 @@ export function StudioTranscript({
   const timeline = useMemo(() => buildTimeline(messages), [messages])
   const hidden = useMemo(() => new Set(hideKinds), [hideKinds])
   const finished = stagesCompletedOf(room)
-  // 同一个目标的又一轮：在链的最前面留一行，说明这件事之前做过几次；详情在历史里。
+  // 链的最前面留一行指向历史：同一目标做过几次，或者之前还有别的目标。
   const goalId = room?.workRound?.goalId ?? room?.goalState?.id ?? null
   const currentRoundId = room?.workRound?.id ?? null
+  const rounds = Array.isArray(room?.rounds) ? room.rounds : []
   const earlierRuns = goalId === null
     ? 0
-    : (Array.isArray(room?.rounds) ? room.rounds : [])
-      .filter(round => round?.goalId === goalId && round.id !== currentRoundId)
-      .length
-  const historyFold = typeof onHistory !== 'function' || earlierRuns === 0
+    : rounds.filter(round => round?.goalId === goalId && round.id !== currentRoundId).length
+  const olderGoalKeys = new Set()
+  for (const round of rounds) {
+    if (round?.id === currentRoundId) continue
+    if (goalId !== null && round?.goalId === goalId) continue
+    olderGoalKeys.add(round?.goalId ?? `round:${round?.id ?? ''}`)
+  }
+  const historyLabel = earlierRuns > 0
+    ? `这件事之前做过 ${earlierRuns} 次 · 看历史`
+    : olderGoalKeys.size > 0
+      ? `更早的目标 ${olderGoalKeys.size} 个 · 看历史`
+      : ''
+  const historyFold = typeof onHistory !== 'function' || historyLabel === ''
     ? null
     : h('button', {
       key: 'goal-history-fold',
       type: 'button',
       className: 'crew-history-fold',
       onClick: () => onHistory(),
-    }, `这件事之前做过 ${earlierRuns} 次 · 看历史`)
+    }, historyLabel)
   const earlierMessages = hasEarlier === true && typeof onLoadEarlier === 'function'
     ? h('button', {
       key: 'load-earlier',
