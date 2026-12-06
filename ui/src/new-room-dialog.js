@@ -270,9 +270,7 @@ function NewRoomDialog({
   }
 
   const goalField = h('div', { className: 'crew-field' },
-    h('label', { className: 'crew-field-label', htmlFor: goalId },
-      h(roomKind.goalIcon, { size: 16 }),
-      roomKind.goalLabel),
+    h('label', { className: 'crew-field-label', htmlFor: goalId }, roomKind.goalLabel),
     h('textarea', {
       id: goalId,
       className: 'crew-goal-input crew-goal-lg',
@@ -392,7 +390,7 @@ function NewRoomDialog({
     : null
 
   return h('div', { className: 'crew-overlay', ...overlayProps },
-    h('div', { className: 'crew-dialog', onClick: event => event.stopPropagation() },
+    h('div', { className: 'crew-dialog crew-new-room', onClick: event => event.stopPropagation() },
       h('div', { className: 'crew-dialog-heading' },
         h('h2', null, '新房间')),
       h('div', { className: 'crew-dialog-head' },
