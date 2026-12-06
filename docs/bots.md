@@ -1177,6 +1177,7 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 
 - 一个 `roundGateOf({ room, action, ... })`：动作是封闭集合（开轮、派发、复核、签收、退回、重问、重排、回答、暂停/停止/继续、拒绝、失败、换目标、合并、完成），每个动作声明所需状态（轮次 active、阶段 active、轮次 id 对得上、没有未答决策/开放问题、不在暂停、没有在跑的一轮），返回允许 / 拒绝原因 / 需要等待。
 - 轮次生命周期的状态条件不另列：门直接查 `ROUND_TRANSITIONS`（`roundTransitionOf`），和 `transitionRound` 共用同一张表；门里只写事件名（stop/reject/fail/supersede/resume）。
+- 动作名也是命令行的一部分（每行 `actions`）；`COMMAND_ACTIONS` 由 `STUDIO_COMMANDS` 派生，不再维护第二份 action map。覆盖测试检查每个命令至少有一个动作名、动作名不重复。
 - 四类入口的状态检查都读同一张表：HTTP 动作、gate 工具调用被捕获时的回合采集、持久队列 `handleWork` 与内联执行、规划师回合与重启续接。MCP 工具本身在沙箱里，只做形状校验；真正的房间状态在回合捕获时判，不把过期状态塞进沙箱。命令目录仍是 `shared/studio-commands.js`，入口适配在 `rooms/studio/round-gate.js`；旧的 `work-guard.js` 已收进同一张表。
 - `roundGateOf` 只判**前置条件**，不执行转移；效果仍在入口，投影仍在读模型。`transition` 只是矩阵测试的声明，不能当成“门后状态已经被保证”。
 - `queueGateOf` 返回允许 / 拒绝 / 现在不行等人（`wait`）；队列据此丢弃过期动作或推迟。内联执行也必须过同一个 `queueGateOf`，不能只让调度器过门。入口覆盖由 `round-gate-coverage.test.js` 锁定，新增入口要登记；结构检查之外，每个入口还要有“拒绝时不写”的语义用例。

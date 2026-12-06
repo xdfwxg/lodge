@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { COMMAND_BY, STUDIO_COMMANDS } from '../../../../shared/studio-commands.js'
-import { ROUND_ACTION_COMMAND, queueGateOf, roundGateOf } from './round-gate.js'
+import { COMMAND_ACTIONS, COMMAND_BY, STUDIO_COMMANDS } from '../../../../shared/studio-commands.js'
+import { queueGateOf, roundGateOf } from './round-gate.js'
 
 const room = over => ({
   state: 'active',
@@ -111,10 +111,17 @@ test('an unknown action is refused, not silently allowed', () => {
   assert.equal(roundGateOf({ room: room(), action: 'do-something' }).ok, false)
 })
 
-test('every command row is reachable through an action name', () => {
-  const mapped = new Set(Object.values(ROUND_ACTION_COMMAND))
-  const missing = STUDIO_COMMANDS.map(command => command.id).filter(id => !mapped.has(id))
-  assert.deepEqual(missing, [])
+test('every command row owns its action names; no duplicate action', () => {
+  const seen = new Map()
+  for (const command of STUDIO_COMMANDS) {
+    assert.ok(Array.isArray(command.actions) && command.actions.length > 0, `${command.id} has actions`)
+    for (const action of command.actions) {
+      assert.equal(seen.has(action), false, `duplicate action ${action}`)
+      seen.set(action, command.id)
+      assert.equal(COMMAND_ACTIONS[action], command.id)
+    }
+  }
+  assert.deepEqual(Object.fromEntries(seen), COMMAND_ACTIONS)
 })
 
 test('planner stop and resume use the same round rows as the table', () => {

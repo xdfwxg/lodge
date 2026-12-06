@@ -13,6 +13,7 @@ const DECISION = ['decision']
 export const STUDIO_COMMANDS = Object.freeze([
   {
     id: 'submit_plan',
+    actions: ['plan.submit'],
     by: [COMMAND_BY.LEAD],
     room: [ROOM_STATE.active],
     kind: DECISION,
@@ -22,6 +23,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'verify',
+    actions: ['review.verify'],
     by: [COMMAND_BY.YOU],
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
@@ -31,6 +33,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'accept',
+    actions: ['stage.accept'],
     by: [COMMAND_BY.YOU, COMMAND_BY.SYSTEM],
     room: [ROOM_STATE.active],
     kind: ['deliverable', 'decision'],
@@ -41,6 +44,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'rework',
+    actions: ['stage.rework'],
     by: [COMMAND_BY.YOU],
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
@@ -51,6 +55,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'retry',
+    actions: ['stage.retry'],
     by: [COMMAND_BY.YOU],
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
@@ -61,6 +66,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'rewind',
+    actions: ['stage.rewind'],
     by: [COMMAND_BY.YOU, COMMAND_BY.LEAD],
     // 已交付的房间也能退回：人只事后否决，结果摆出来之后才看得清要不要重做。
     room: [ROOM_STATE.active, ROOM_STATE.idle],
@@ -73,6 +79,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'resolve_merge',
+    actions: ['merge.resolve'],
     by: [COMMAND_BY.YOU],
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
@@ -83,6 +90,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'start_round',
+    actions: ['round.start'],
     by: [COMMAND_BY.YOU],
     room: [ROOM_STATE.active, ROOM_STATE.idle],
     kind: null,
@@ -93,6 +101,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'stop_round',
+    actions: ['round.stop'],
     // 规划师可以建议停；评测/平台也可以真的停同一轮，身份不同、状态条件相同。
     by: [COMMAND_BY.LEAD, COMMAND_BY.SYSTEM],
     // 停/继续看的是轮次状态：状态转移只问 ROUND_TRANSITIONS。
@@ -104,6 +113,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'reject_plan',
+    actions: ['round.reject'],
     by: [COMMAND_BY.YOU, COMMAND_BY.SYSTEM],
     room: [ROOM_STATE.active],
     event: ROUND_EVENT.reject,
@@ -114,6 +124,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'fail_round',
+    actions: ['round.fail'],
     by: [COMMAND_BY.SYSTEM],
     room: [ROOM_STATE.active],
     event: ROUND_EVENT.fail,
@@ -124,6 +135,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'supersede_round',
+    actions: ['round.supersede'],
     by: [COMMAND_BY.YOU, COMMAND_BY.SYSTEM],
     room: [ROOM_STATE.active],
     event: ROUND_EVENT.supersede,
@@ -134,6 +146,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'resume_round',
+    actions: ['round.resume'],
     by: [COMMAND_BY.LEAD],
     event: ROUND_EVENT.resume,
     kind: null,
@@ -144,6 +157,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   // 系统侧动作：和人的命令共用同一张表，入口不再各判一次房间/阶段状态。
   {
     id: 'submit_work',
+    actions: ['work.submit'],
     by: [COMMAND_BY.SYSTEM],
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
@@ -153,6 +167,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'submit_verdict',
+    actions: ['verdict.submit'],
     by: [COMMAND_BY.SYSTEM],
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
@@ -162,6 +177,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'request_review',
+    actions: ['review.request'],
     by: [COMMAND_BY.YOU, COMMAND_BY.SYSTEM],
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
@@ -172,6 +188,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'dispatch',
+    actions: ['dispatch'],
     by: [COMMAND_BY.SYSTEM],
     round: [ROUND_STATUS.active],
     kind: DELIVERABLE,
@@ -183,6 +200,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'ask_decision',
+    actions: ['decision.ask'],
     by: [COMMAND_BY.LEAD],
     kind: null,
     state: null,
@@ -193,6 +211,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'ask_question',
+    actions: ['question.ask'],
     by: [COMMAND_BY.LEAD],
     kind: null,
     state: null,
@@ -203,6 +222,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'answer_decision',
+    actions: ['decision.answer'],
     by: [COMMAND_BY.YOU],
     kind: null,
     state: null,
@@ -213,6 +233,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'answer_question',
+    actions: ['question.answer'],
     by: [COMMAND_BY.YOU],
     kind: null,
     state: null,
@@ -223,6 +244,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'approve_contract',
+    actions: ['contract.approve'],
     by: [COMMAND_BY.YOU],
     kind: null,
     state: null,
@@ -233,6 +255,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'amend_acceptance',
+    actions: ['acceptance.amend'],
     by: [COMMAND_BY.LEAD],
     kind: null,
     state: null,
@@ -242,6 +265,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'submit_decision',
+    actions: ['planner.decide'],
     by: [COMMAND_BY.LEAD],
     kind: null,
     state: null,
@@ -251,6 +275,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'request_scope',
+    actions: ['scope.request'],
     by: [COMMAND_BY.SYSTEM],
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
@@ -260,6 +285,7 @@ export const STUDIO_COMMANDS = Object.freeze([
   },
   {
     id: 'interrupt',
+    actions: ['round.interrupt'],
     by: [COMMAND_BY.YOU],
     kind: null,
     state: null,
@@ -270,6 +296,13 @@ export const STUDIO_COMMANDS = Object.freeze([
 ])
 
 const TABLE = new Map(STUDIO_COMMANDS.map(command => [command.id, command]))
+
+// 动作名只写在命令行里；这张映射由表派生，不再是第二份清单。
+export const COMMAND_ACTIONS = Object.freeze(
+  Object.fromEntries(STUDIO_COMMANDS.flatMap(command => (
+    command.actions.map(action => [action, command.id])
+  ))),
+)
 
 const inList = (list, value) => list === null || list === undefined || list.includes(value)
 
