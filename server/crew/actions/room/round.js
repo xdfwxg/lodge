@@ -17,6 +17,21 @@ import { queueStudioEffect, roundGateOf } from '../../rooms/studio/runtime/facad
 import { COMMAND_BY } from '../../../../shared/studio-commands.js'
 import { applyRoundChange } from '../../rounds/command.js'
 
+export const CONTINUE_TEXT = /^(继续|接着做|continue)[。.!！]?$/i
+
+// 交付后只说一句“继续”，就是同一个目标的又一轮：目标、标题和 goalId 都沿用上一轮。
+// 带了新内容的话仍按新任务处理，避免把“继续，把测试补上”误当成同一件事。
+export const continuationOf = ({ text, lastRound }) => {
+  const goal = typeof lastRound?.goal === 'string' ? lastRound.goal.trim() : ''
+  if (goal === '' || lastRound?.status !== ROUND_STATUS.completed) return null
+  const said = typeof text === 'string' ? text.trim() : ''
+  if (!CONTINUE_TEXT.test(said)) return null
+  return {
+    goal,
+    goalId: typeof lastRound.goalId === 'string' && lastRound.goalId !== '' ? lastRound.goalId : null,
+  }
+}
+
 // 一轮工作的动作：开新一轮、发消息、人拍板、结束和退回。
 export const createRoundActions = deps => {
   const {
@@ -48,13 +63,20 @@ export const createRoundActions = deps => {
         attachments,
       })
       if (prepared.error !== undefined) return fail('upstream', prepared.error)
+      const lastRound = typeof room.lastRoundId === 'string' && room.lastRoundId !== ''
+        ? (store.readWorkRound?.(room.lastRoundId, room.id) ?? null)
+        : null
+      const continuation = continuationOf({ text, lastRound })
       const result = await startRound({
         store,
         live,
         emit,
         room,
         body: {
-          goal: withAttachments(text, prepared.attachments),
+          goal: withAttachments(continuation?.goal ?? text, prepared.attachments),
+          ...(continuation?.goalId === null || continuation?.goalId === undefined
+            ? {}
+            : { goalId: continuation.goalId }),
           ...(prepared.inputs.groups.length === 0 ? {} : { inputs: prepared.inputs }),
           ...(typeof body.projectId === 'string' ? { projectId: body.projectId } : {}),
           ...(body.plan !== null && typeof body.plan === 'object' ? { plan: body.plan } : {}),
@@ -168,7 +190,7 @@ export const createRoundActions = deps => {
         room = readRoom(roomId) ?? resumed
         emit('room', room)
         try { await live.resume?.(room.id) } catch {}
-        if (/^(继续|接着做|continue)[。.!！]?$/i.test(text)) return accepted({ accepted: true })
+        if (CONTINUE_TEXT.test(text)) return accepted({ accepted: true })
       }
       // 停止、成员出错等其它暂停不接受输入：那不是“说句话就能继续”的暂停。
       if (room.state === ROOM_STATE.stopped) return fail('conflict', '房间已停止')
