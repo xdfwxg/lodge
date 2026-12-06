@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { recordProofReceipts } from './proof-receipts.js'
+
+test('a proof run writes one receipt for its entry and one for each step', () => {
+  const events = []
+  const store = { appendEvent: (roomId, type, payload) => events.push({ roomId, type, payload }) }
+  const receipts = recordProofReceipts({
+    store,
+    roomId: 'room-1',
+    taskContentHash: 'sha256:task',
+    deliveryId: 'e-1',
+    deliveryRef: 'candidate-1',
+    grant: { backend: 'seatbelt', capabilities: { version: 2 } },
+    proof: {
+      at: '2026-12-06T01:00:00.000Z',
+      entries: [{
+        entry: 'node verify.mjs',
+        status: 'verified',
+        exit: 0,
+        durationMs: 20,
+        stdoutHash: `sha256:${'a'.repeat(64)}`,
+        output: 'ok',
+        baseline: 'failed',
+      }],
+      steps: [
+        { run: 'npm test', outcomes: ['c1', 'c2'], status: 'verified', exit: 0, durationMs: 30, stdoutHash: `sha256:${'b'.repeat(64)}`, output: 'green' },
+        { run: 'node check.mjs', outcomes: [], status: 'failed', exit: 2, durationMs: 5, output: 'red', timedOut: false },
+      ],
+    },
+  })
+
+  assert.equal(receipts.length, 3)
+  assert.equal(events.filter(event => event.type === 'check.receipt').length, 3)
+  assert.equal(receipts[0].command, 'node verify.mjs')
+  assert.equal(receipts[0].deliveryId, 'e-1')
+  assert.equal(receipts[0].deliveryRef, 'candidate-1')
+  assert.equal(receipts[0].baselineStatus, 'failed')
+  assert.equal(receipts[0].stdoutHash, `sha256:${'a'.repeat(64)}`)
+  assert.equal(receipts[0].runtime.backend, 'seatbelt')
+  assert.deepEqual(receipts[1].clauseIds, ['c1', 'c2'])
+  assert.equal(receipts[1].stdoutHash, `sha256:${'b'.repeat(64)}`)
+  assert.equal(receipts[1].status, 'passed')
+  assert.equal(receipts[2].status, 'failed')
+  assert.equal(receipts[2].exit, 2)
+})
+
+test('a proof without task identity writes no receipts', () => {
+  const events = []
+  const receipts = recordProofReceipts({
+    store: { appendEvent: (...args) => events.push(args) },
+    roomId: 'room-1',
+    taskContentHash: null,
+    proof: { entries: [{ entry: 'true', status: 'verified' }] },
+  })
+  assert.deepEqual(receipts, [])
+  assert.equal(events.length, 0)
+})

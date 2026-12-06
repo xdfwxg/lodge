@@ -176,6 +176,9 @@ export const consumeVerdict = async ({
       // 判定对着哪一版合同、履行的是哪份复核义务：审计链靠这两个 id 接上。
       contractRevision: Number.isInteger(current?.plan?.contract?.revision) ? current.plan.contract.revision : null,
       obligationId: pending.assignment?.context?.obligationId ?? null,
+      ...(Array.isArray(pending.proofReceiptIds) && pending.proofReceiptIds.length > 0
+        ? { proofReceiptIds: pending.proofReceiptIds }
+        : {}),
       simulated: false,
       // 平台跑过的契约检查留在判定上：签收时用它证明这次改动被绑定了，
       // 不再要求交付自带的 proof 单独完成这件事。
@@ -209,6 +212,9 @@ export const consumeVerdict = async ({
     judgment,
     evidenceId: pending.evidenceId ?? null,
     acceptanceChecks: Array.isArray(verdictMessage.meta?.acceptanceChecks) ? verdictMessage.meta.acceptanceChecks : [],
+    ...(Array.isArray(verdictMessage.meta?.proofReceiptIds) && verdictMessage.meta.proofReceiptIds.length > 0
+      ? { proofReceiptIds: verdictMessage.meta.proofReceiptIds }
+      : {}),
     turnId,
     contractRevision: verdictMessage.meta?.contractRevision ?? null,
     independent,

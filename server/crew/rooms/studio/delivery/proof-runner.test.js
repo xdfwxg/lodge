@@ -54,6 +54,7 @@ test('a green command proof becomes a verified run', async () => {
     assert.equal(run.status, 'verified')
     assert.equal(run.exit, 0)
     assert.match(run.output, /all green/)
+    assert.match(run.entries[0].stdoutHash, /^sha256:[0-9a-f]{64}$/)
   } finally {
     rmSync(ctx.source, { recursive: true, force: true })
   }

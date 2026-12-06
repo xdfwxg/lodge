@@ -8,6 +8,7 @@ import { latestDispatchAssignment } from '../../../assignments.js'
 import { repoPathOf } from './turn-utils.js'
 import { workspaceOf } from './workspace.js'
 import { runProof } from '../delivery/proof-runner.js'
+import { recordProofReceipts } from '../checks/proof-receipts.js'
 import { addedFilesOf, allowedFilesFor, filesOutsidePackage, grantsOf, reservedFilesFor, withGrants } from '../delivery/write-boundary.js'
 import { missingSubmittedFilesOf } from '../delivery/missing-files.js'
 import { proofCommandsOf } from '../../../../../shared/proof.js'
@@ -330,7 +331,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
       planRevision: Number.isInteger(room.planRevision) ? room.planRevision : null,
       baseline: room.baseline ?? null,
     }
-    store.appendMessage(roomId, {
+    const evidenceMessage = store.appendMessage(roomId, {
       kind: 'evidence',
       authorId: 'system',
       text: hasVerifier ? '结果已经好了。' : '结果已经好了。',
@@ -376,6 +377,20 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         ...(outputsOmitted === 0 ? {} : { outputsOmitted }),
       },
     })
+    // 证明自检也是平台检查：证据落库后补收据，deliveryId 就是这条结果。
+    try {
+      recordProofReceipts({
+        store,
+        roomId,
+        taskContentHash: assignment?.context?.taskContentHash ?? null,
+        deliveryId: evidenceMessage?.id ?? null,
+        deliveryRef: typeof candidate === 'string' && candidate !== '' ? candidate : acceptedRef,
+        grant,
+        proof: proofRun,
+      })
+    } catch (error) {
+      systemNotice({ store, roomId, text: '检查收据没能落账；结果照常继续。', error, show: false })
+    }
     markProgress()
     // 并行时每个执行官只交自己那一份；等合并后的集成证据再统一复核，避免半成品先送审。
     if (!hasVerifier || parallel) return

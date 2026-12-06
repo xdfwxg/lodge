@@ -2,6 +2,7 @@
 // 证明只回答一件事——「这份交付能不能重跑」：entry 跑绿，额外的 steps 也跑绿。
 // 它不对账契约要求，那是验收员的复核；平台不解析语义，只看退出码。
 // 平台只执行自己支持的类型；不支持的 evidence 原样留给验收员或人。
+import { createHash } from 'node:crypto'
 import { normalizeProof, proofSupported } from '../../../../../shared/proof.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
 import { CHECK_ORIGINS, runCheck } from '../checks/runner.js'
@@ -25,6 +26,8 @@ const execute = async (command, cwd) => {
     timedOut: result.status === 'timeout',
     output: redactSecrets(tail(result.output)),
     durationMs: result.durationMs,
+    // 原始标准输出只留指纹；完整输出在 output 的裁剪尾部里。
+    stdoutHash: `sha256:${createHash('sha256').update(String(result.stdout ?? '')).digest('hex')}`,
   }
 }
 
@@ -92,6 +95,7 @@ export const runProof = async ({ room, ref = null, baseRef = null, behavior = 'c
       timedOut: result.timedOut,
       output: result.output,
       durationMs: result.durationMs,
+      stdoutHash: result.stdoutHash,
       baseline: baselineStatusOf(baseline),
     }]
     const steps = []
@@ -106,6 +110,7 @@ export const runProof = async ({ room, ref = null, baseRef = null, behavior = 'c
         timedOut: run.timedOut,
         output: String(run.output ?? '').slice(-2_000),
         durationMs: run.durationMs,
+        stdoutHash: run.stdoutHash,
       })
     }
     // 平台只把声明了 outcome 的 step 映射成验收检查；没声明的仍跑，只算证明。

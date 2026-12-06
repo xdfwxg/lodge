@@ -57,6 +57,10 @@ test('a missing grant leaves runtime unknown instead of inventing one', () => {
   assert.equal(receipt.exit, null)
   assert.equal(receipt.stdoutHash, null)
   assert.equal(receipt.baselineStatus, 'unknown')
+  assert.match(
+    checkReceiptOf({ task, check: { command: 'true', status: 'passed', stdout: 'ok' } }).stdoutHash,
+    /^sha256:[0-9a-f]{64}$/,
+  )
 })
 
 test('recording writes the receipt once and returns the same id to callers', () => {

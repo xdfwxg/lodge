@@ -145,7 +145,7 @@ test('a counterexample that runs red on the delivery is a reject, even if the ve
   // 真房：验收员自己跑出了反例，却还是提交 PASS。平台亲手跑出来的事实不能被判定改掉。
   const room = makeRoom({ verifiers: ['verifier'] })
   const store = fakeStore(room)
-  store.appendMessage('room-1', {
+  const evidence = store.appendMessage('room-1', {
     authorId: 'executor',
     kind: 'evidence',
     meta: { stage: 0, kind: 'result', diff: '', changedFiles: ['hello.txt'] },
@@ -191,6 +191,15 @@ test('a counterexample that runs red on the delivery is a reject, even if the ve
   assert.equal(verdict?.meta?.pass, false)
   assert.equal(verdict?.meta?.judgment?.platformRejected, 'falsify')
   assert.match(verdict?.text ?? '', /反例在交付上跑红/)
+  // 反例命令也留收据；falsifyRuns 只带 receiptId 和结果，完整输出在收据里。
+  const receipts = store.events.filter(event => (
+    event.type === 'check.receipt' && event.payload.origin === 'verifier'
+  ))
+  assert.ok(receipts.length >= 2)
+  for (const receipt of receipts) assert.equal(receipt.payload.deliveryId, evidence.id)
+  const runs = verdict.meta.judgment.falsifyRuns
+  assert.ok(runs.length > 0)
+  assert.ok(runs.every(item => typeof item.run.receiptId === 'string'))
   assert.equal(store.messages.find(message => message.kind === 'rework')?.meta?.source, 'platform')
   assert.equal(review.isBusy(), false)
 })

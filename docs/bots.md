@@ -238,8 +238,9 @@ Agent 平台的目标只有三条：
 参考 GitHub Checks、Buildkite / CircleCI 的 job receipt：
 
 - **第一小步已落地（2026-12-06）**：契约检查跑完后按条写 `check.receipt`，带 `taskContentHash`、`deliveryId`（证据 id）、`deliveryRef`、`clauseIds`、`command`、`cwd`、`status`、`exit`、`durationMs`、`stdoutHash`、`output`、`baselineStatus`、`mutationStatus`、沙箱运行环境（backend / osBuild / sandbox / policyHash / 能力报告）和 `at`。`review.acceptance`、verdict 的 `acceptanceChecks` 和交付卡带 `receiptId`；原有的状态/命令摘要保留给界面，输出和运行环境只存在收据里。
-- 还没接：交付自检和复核时的证明重跑、验收员反例命令的收据，以及 artifact 引用；这些先在 evidence / verdict 里保留原结果，下一步补。
-- 一条收据只写在一个地方；evidence / verdict 通过 `receiptId` 引用，输出和运行环境不再另抄一份，状态/命令/退出码摘要保留给界面和提示。
+- **第二小步已落地（2026-12-06）**：交付自检和复核时的证明重跑，入口和每个 step 各写一张收据；验收员反例命令和它的基线执行也各写一张。`falsifyRuns` 的 run/base 带 `receiptId`，verdict 消息和 `verdict.recorded` 带 `proofReceiptIds`。
+- 还没接：`evidence.proof` 的界面和复现包消费还没切到 `receiptId`，旧摘要暂时保留；artifact 引用和没有证据 id 的失败自检收据也没有。这些不阻塞现有复核链，下一步补。
+- 验收检查和反例通过 `receiptId` 引用；完整收据在 `check.receipt`，旧 `evidence.proof` 只留界面当前要用的摘要，切换消费方后再删。
 - 验收员、返工包和交付卡读同一张收据；“重跑”复用同一 command、`taskContentHash` 和运行环境，输出可回看。
 - 收据只证明“这份任务内容上、在这个环境里跑了什么”，不替代验收判断；artifact 和完整输出要留引用，不能只留 stdout hash。
 
@@ -265,7 +266,7 @@ Agent 平台的目标只有三条：
 
 - 内容 hash：同一阶段交给执行官、验收员、返工重试，`taskContentHash` 相同；合同、输入或 baseline 改变时不同；阶段状态、显示 heading、`lastChecks`、`workPackage` 改变时不能变。`workPackage` 的变化由 `assignmentHash` 记。
 - manifest：从 `task.package` 能重建当时内容；`taskContentHash` 只有一个 owner；assignment / evidence / verdict 只带引用。规划师、执行官、验收员三条派发路径都已写 manifest，assignment.created 和 context 已带 hash。
-- 收据：同一份内容、同一条命令、同一运行环境可重跑；收据带 `deliveryId`、运行环境和输出；不替代判定。契约检查已覆盖，证明重跑和反例收据还没接。
+- 收据：同一份内容、同一条命令、同一运行环境可重跑；收据带 `deliveryId`、运行环境和输出；不替代判定。契约检查、证明重跑和反例收据已覆盖；artifact 引用还没接。
 - 可见合同：一屏从 manifest 和 receipts 渲染；没有新增决定，也不随着当前 room 改写历史。工作室顶栏「这一步」已覆盖当前这一步，历史轮次入口还没接。
 
 ### 提示词分层

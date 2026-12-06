@@ -1,8 +1,10 @@
 // 平台检查的收据：只证明“这份任务内容上、在这个环境里跑了什么”，不替代验收判断。
 // 一条收据写一次；evidence / verdict 只带 receiptId，不再各自抄一份命令结果。
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 export const CHECK_RECEIPT_VERSION = 1
+
+const stdoutHashOf = value => `sha256:${createHash('sha256').update(String(value ?? '')).digest('hex')}`
 
 // 沙箱 grant 是这一回合真正落下去的事实；能力报告带版本和内容哈希。
 // 没有 grant 时不编造运行环境，留 null 让读的人知道缺的是哪一段。
@@ -39,7 +41,9 @@ export const checkReceiptOf = ({
   taskContentHash: task?.taskContentHash ?? null,
   deliveryId: typeof deliveryId === 'string' && deliveryId !== '' ? deliveryId : null,
   deliveryRef: typeof deliveryRef === 'string' && deliveryRef !== '' ? deliveryRef : null,
-  clauseIds: typeof check.id === 'string' && check.id !== '' ? [check.id] : [],
+  clauseIds: Array.isArray(check.clauseIds)
+    ? check.clauseIds.filter(id => typeof id === 'string' && id !== '')
+    : (typeof check.id === 'string' && check.id !== '' ? [check.id] : []),
   origin: check.origin ?? 'contract',
   command: typeof check.command === 'string' ? check.command : '',
   // 命令都跑在交付副本根目录；临时路径不写进事实，重跑靠 command + deliveryRef + runtime。
@@ -48,7 +52,9 @@ export const checkReceiptOf = ({
   status: check.status ?? 'missing',
   exit: Number.isInteger(check.exit) ? check.exit : null,
   durationMs: Number.isInteger(check.durationMs) ? check.durationMs : 0,
-  stdoutHash: typeof check.stdoutHash === 'string' && check.stdoutHash !== '' ? check.stdoutHash : null,
+  stdoutHash: typeof check.stdoutHash === 'string' && check.stdoutHash !== ''
+    ? check.stdoutHash
+    : (typeof check.stdout === 'string' ? stdoutHashOf(check.stdout) : null),
   output: typeof check.output === 'string' ? check.output : '',
   baselineStatus: check.baseline ?? 'unknown',
   mutationStatus: check.mutation ?? 'unknown',

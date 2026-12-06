@@ -10,6 +10,7 @@ import { runProofs } from '../../delivery/proof-runner.js'
 import { evidenceChecksOf, runAcceptance, uncheckedOutcomesOf } from '../acceptance-checks.js'
 import { runCheck } from '../../checks/runner.js'
 import { recordCheckReceipt } from '../../checks/receipt.js'
+import { recordProofReceipts } from '../../checks/proof-receipts.js'
 import { acceptanceCheck } from './checks/acceptance.js'
 import { settleReview } from './settle.js'
 import { CHECK_RED, CHECK_UNRUN } from '../../acceptance/proofs.js'
@@ -134,6 +135,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   const canRefreshCopy = typeof reviewWorkspace.refreshReviewCopy === 'function' &&
     ((typeof reviewBranch === 'string' && reviewBranch !== '') ||
       reviewWorkspace.capabilities?.().vcs !== 'git')
+  // 验收检查、证明重跑和反例都引用同一份任务内容；先在派发这一拍算一次。
+  const receiptTask = taskPackageOf({ room, messages, stage, stageIndex })
   // 契约里能机器判定的部分在平台跑，结果随复核请求一起给验收员；
   // 跑绿之前，任何“通过”都会被改判退回。
   let acceptance = await runAcceptance({
@@ -148,7 +151,6 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   })
   if (acceptance.length > 0) {
     // 每条平台检查一张收据；验收员、返工包和交付卡只带 receiptId。
-    const receiptTask = taskPackageOf({ room, messages, stage, stageIndex })
     acceptance = acceptance.map(item => {
       const receipt = recordCheckReceipt({
         store,
@@ -543,6 +545,18 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         proofs: submittedProofs,
       }).catch(error => ({ status: 'unsupported', error: String(error?.message ?? error) }))
       : null
+    // 复核副本上的证明重跑也是平台检查：每条命令一张收据。
+    const proofReceipts = reviewProof === null
+      ? []
+      : recordProofReceipts({
+        store,
+        roomId,
+        taskContentHash: receiptTask.taskContentHash,
+        deliveryId: evidence.id,
+        deliveryRef: reviewRef ?? null,
+        grant: meta?.grant ?? null,
+        proof: reviewProof,
+      })
     const proofFacts = reviewProof === null
       ? facts.proof
       : {
@@ -565,6 +579,10 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       proofStatus: proofFacts.status,
       proofError: proofFacts.error,
       proofFailure: proofFacts.failedOutput,
+      // 收据引用：反例和判定共用同一份任务内容与交付身份。
+      taskContentHash: receiptTask.taskContentHash,
+      grant: meta?.grant ?? null,
+      ...(proofReceipts.length === 0 ? {} : { proofReceiptIds: proofReceipts.map(receipt => receipt.id) }),
       protectedFiles,
       // 契约检查的平台结果：PASS 时由 review/checks/acceptance.js 机械核对。
       acceptance,

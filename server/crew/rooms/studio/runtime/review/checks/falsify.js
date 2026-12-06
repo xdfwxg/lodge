@@ -3,6 +3,7 @@ import { sanitizeUntrusted } from '../../../../../../../shared/untrusted-text.js
 import { vcsStateCommandOf } from '../../../../../../../shared/proof-manifest.js'
 import { memberDisplayName } from '../../../../../members/labels.js'
 import { workspaceOf } from '../../../runtime/workspace.js'
+import { recordCheckReceipt } from '../../../checks/receipt.js'
 
 // 平台跑命令的三种结果分开说：跑红是反例，超时/执行失败只是“没跑成”。
 export const runLabelOf = run => (
@@ -103,6 +104,46 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
       run: await runCommand({ cwd: copy, command: attempt.command }),
       base: baseCopy === null ? null : await runCommand({ cwd: baseCopy.path, command: attempt.command }),
     })))
+    // 平台跑的反例和基线各写一张收据；receiptId 跟着 falsifyRuns 进判定。
+    const attachReceipt = ({ run, command, origin, baselineStatus }) => {
+      if (run === null || typeof run !== 'object') return run
+      if (typeof pending.taskContentHash !== 'string' || pending.taskContentHash === '') return run
+      const receipt = recordCheckReceipt({
+        store,
+        roomId,
+        task: { taskContentHash: pending.taskContentHash },
+        deliveryId: pending.evidenceId ?? null,
+        grant: pending.grant ?? null,
+        check: {
+          origin,
+          command,
+          status: run.status,
+          exit: run.exit,
+          durationMs: run.durationMs,
+          stdout: run.stdout,
+          output: run.output,
+          baseline: baselineStatus,
+          mutation: 'unknown',
+        },
+      })
+      return { ...run, receiptId: receipt.id }
+    }
+    for (const item of runs) {
+      item.run = attachReceipt({
+        run: item.run,
+        command: item.command,
+        origin: 'verifier',
+        baselineStatus: item.base?.status ?? 'unknown',
+      })
+      if (item.base !== null && item.base !== undefined) {
+        item.base = attachReceipt({
+          run: item.base,
+          command: item.command,
+          origin: 'probe',
+          baselineStatus: item.base.status,
+        })
+      }
+    }
     // 跑红（命令跑完、非零退出）才是反例；超时、执行端口出错只是“没跑成”，
     // 不能拿平台的一次没跑完去否决交付。
     const failed = runs.filter(item => item.run.status === 'failed')
