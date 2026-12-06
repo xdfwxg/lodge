@@ -1,0 +1,65 @@
+import { expect, test } from '@playwright/test'
+
+const contract = {
+  stageIndex: 0,
+  stage: { index: 0, title: '写欢迎语', deliverable: '页面显示欢迎语', kind: 'deliverable' },
+  goal: '把欢迎语写出来',
+  packageSchemaVersion: 1,
+  taskContentHash: `sha256:${'a'.repeat(64)}`,
+  shortHash: 'aaaaaaaa',
+  requirements: [{
+    id: 'c1',
+    statement: '页面显示欢迎语',
+    observable: '打开页面能看到这句话',
+    examples: [{ input: '打开页面', expect: '看到欢迎语' }],
+    acceptanceKind: 'evidence',
+    acceptanceWhy: '',
+    check: {
+      receiptId: 'cr-1',
+      status: 'passed',
+      command: 'npm test',
+      exit: 0,
+      vacuous: false,
+      mutation: 'killed',
+    },
+  }],
+  contract: {
+    revision: 1,
+    boundaries: ['只改页面'],
+    nonGoals: [],
+    assumptions: [],
+  },
+  stageState: 'passed',
+  outcome: { pass: true, at: 1, reason: '' },
+}
+
+test('the studio opens a read-only contract page for this step', async ({ page, request }) => {
+  expect((await request.post('/api/rooms/sample')).ok()).toBe(true)
+  const state = await (await request.get('/api/state')).json()
+  const room = state.rooms.find(item => item.roomType === 'studio')
+  expect(room).toBeTruthy()
+  room.contract = contract
+  await page.route('**/api/state', route => route.fulfill({ json: state }))
+  await page.route(`**/api/rooms/${room.id}`, route => route.fulfill({ json: { room } }))
+  await page.goto('/')
+  // 前面的用例可能留下别的房间；先明确选中带合同的那一间。
+  const row = page.locator('.crew-side-row', { hasText: room.name }).first()
+  if (await row.getAttribute('aria-current') !== 'page') await row.click()
+
+  await expect(page.getByRole('button', { name: '这一步', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '这一步', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '这一步要交什么' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText(/第 1 步「写欢迎语」/)).toBeVisible()
+  await expect(dialog.getByText('页面显示欢迎语').first()).toBeVisible()
+  await expect(dialog.getByText('打开页面 → 看到欢迎语')).toBeVisible()
+  await expect(dialog.getByText('通过', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('npm test')).toBeVisible()
+  await expect(dialog.getByText('只改页面')).toBeVisible()
+  await expect(dialog.getByText('内容 aaaaaaaa · 格式 v1')).toBeVisible()
+  // 只读页没有自己的决定。
+  await expect(dialog.getByRole('button', { name: '开始' })).toHaveCount(0)
+
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+})

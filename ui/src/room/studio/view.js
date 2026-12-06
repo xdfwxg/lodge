@@ -4,6 +4,7 @@ import { idleDelivered, roomStatusOf, roundStatusOf } from '../../../../shared/r
 import { ROUND_STATUS } from '../../../../shared/states.js'
 import { PausedPanel } from '../paused-panel.js'
 import { StudioTranscript } from './transcript.js'
+import { ContractButton } from './contract-view.js'
 import { petLineOf } from '../../goal-island/pet-line.js'
 import { StudioCommandPalette } from './command-palette.js'
 import { StudioContextDock } from './context-dock.js'
@@ -47,6 +48,7 @@ export const studioView = {
             ? [node]
             : [h('span', { key: `dot-${index}`, className: 'studio-topbar-dot', 'aria-hidden': 'true' }, '·'), node]))),
         h('div', { className: 'studio-topbar-actions' },
+          h(ContractButton, { contract: room.contract, stages: room.stages }),
           h('button', {
             type: 'button',
             className: 'studio-actions-open',

@@ -106,6 +106,58 @@ test('a summary room still projects against enough history to see the verdict', 
   assert.equal(summary.rooms[0].workState.because, 'review-finished', '投影仍然看得到更早的判定')
 })
 
+test('an open room exposes the read-only contract from the package manifest', async () => {
+  const hash = `sha256:${'a'.repeat(64)}`
+  const room = {
+    id: 'room-1',
+    kind: 'room',
+    roomType: 'studio',
+    name: '一间房',
+    state: 'active',
+    members: [],
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
+    workRound: { id: 'round-1' },
+  }
+  const events = [{
+    id: 'ev-1',
+    seq: 1,
+    type: 'task.package',
+    at: 1,
+    payload: {
+      packageSchemaVersion: 1,
+      taskContentHash: hash,
+      content: {
+        schemaVersion: 1,
+        roundId: 'round-1',
+        stageIndex: 0,
+        goal: '把导出做出来',
+        stage: { index: 0, title: '实现', deliverable: '能用', kind: 'deliverable' },
+        acceptance: [],
+        contract: null,
+      },
+      createdAt: 1,
+    },
+  }]
+  const queries = createServiceQueries({
+    store: {
+      readRooms: () => [room],
+      readRoom: id => (id === room.id ? room : null),
+      readRecentMessages: () => [],
+      readAssignments: () => [],
+      readWorkRounds: () => [],
+      readEvents: () => events,
+      readProfile: () => ({ name: '', avatar: null }),
+    },
+    engine: { instances: async () => [], features: async () => ({ skillsLibrary: false }) },
+    roles: null,
+    roomFiles: null,
+    files: null,
+  })
+  const state = await queries.state({ openRoomId: 'room-1' })
+  assert.equal(state.rooms[0].contract.goal, '把导出做出来')
+  assert.equal(state.rooms[0].contract.shortHash, 'aaaaaaaa')
+})
+
 test('an explicit 接入 registers one engine, or says what is missing', async () => {
   const calls = []
   const queries = createServiceQueries({

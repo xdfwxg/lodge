@@ -162,10 +162,13 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
   // 投影只需要最近一段历史（判定注意力、行内状态、最终交付都在尾部），不读全部：
   // 默认 5000 条是页面用量的上限，不是每次事件都该付的成本。
   const PRESENT_MESSAGES = 400
-  const present = room => ({
-    ...presentRoom(room, store.readRecentMessages(room.id, PRESENT_MESSAGES), store.readAssignments(room.id, { limit: 500 }), store.readEvents(room.id, 5000)),
-    rounds: store.readWorkRounds(room.id).map(roundSummaryOf),
-  })
+  const present = room => {
+    const events = store.readEvents(room.id, 5000)
+    return {
+      ...presentRoom(room, store.readRecentMessages(room.id, PRESENT_MESSAGES), store.readAssignments(room.id, { limit: 500 }), events),
+      rounds: store.readWorkRounds(room.id).map(roundSummaryOf),
+    }
+  }
 
   const emit = (event, payload, id) => {
     if (event === 'room' && payload !== null && typeof payload?.id === 'string') {

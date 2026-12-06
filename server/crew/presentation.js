@@ -8,6 +8,7 @@ import { prDraftOf } from '../../shared/pr-draft.js'
 import { workStateOf } from './work-state.js'
 import { currentWaitOf } from './waits.js'
 import { roomItemsOf } from './items.js'
+import { contractViewOf } from './contract-view.js'
 import { ROUND_STATUS } from '../../shared/states.js'
 
 // 轮次状态是执行事实，goal 状态是它的读模型；界面只读这一份。
@@ -88,6 +89,8 @@ export const presentRoom = (room, messages = [], assignments = [], events = []) 
     wait,
     modeCapabilities: capabilitiesFor(room.roomType),
     goalState,
+    // 合同视图只读 task.package / check.receipt；放在共享投影里，状态快照和实时事件天然一致。
+    contract: contractViewOf({ room: view, events }),
     items: roomItemsOf({ room: { ...view, goalState }, messages, events, delivery }),
     independenceLabel: independenceLabel(room),
     delivery,
