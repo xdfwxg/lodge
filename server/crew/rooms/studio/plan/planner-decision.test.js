@@ -54,6 +54,26 @@ test('a silent planner is nudged, then handed to the human', () => {
   assert.equal(missingPlannerDecision({ stageIndex: 0, lead: 'planner', verdictId: 'v1' }).decision, 'human')
 })
 
+test('a rejection the platform already routed is not handed off a second time', () => {
+  // 平台先落了一笔重做账（settle.js 写的那条 rework）；规划师回合晚到，不能再派一份工。
+  const decision = decidePlannerTurn({
+    room: room(),
+    stageIndex: 0,
+    turn: { reply: '' },
+    messages: [verdict(), { kind: 'rework', meta: { stage: 0, verdictId: 'v1', source: 'verifier' } }],
+    calls: [submission('rework')],
+  })
+  assert.deepEqual(decision, { action: 'ignore' })
+  // 别的判定的重做账不算，这一份还没有人接手。
+  assert.equal(decidePlannerTurn({
+    room: room(),
+    stageIndex: 0,
+    turn: { reply: '' },
+    messages: [verdict(), { kind: 'rework', meta: { stage: 0, verdictId: 'v0' } }],
+    calls: [submission('rework')],
+  }).action, 'decide')
+})
+
 test('a submitted decision becomes a rework judgment; the budget turns it into a human decision', () => {
   const decision = decidePlannerTurn({
     room: room(),

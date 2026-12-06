@@ -23,6 +23,14 @@ export const decidePlannerTurn = ({
   ))) return { action: 'ignore' }
   const verdictId = latestVerdict.id ?? latestVerdict.seq
   if (room.lastPlannerDecision?.verdictId === verdictId) return { action: 'ignore' }
+  // 平台收到退回时已经直接把重做交给执行官了；规划师这一回合只是在说话。
+  // 同一份判定已经有重做账，就不能再写第二张交接卡、派第二份工。
+  const alreadyRouted = messages.some(message => (
+    message.kind === 'rework' &&
+    (message.meta?.stage ?? 0) === stageIndex &&
+    message.meta?.verdictId === verdictId
+  ))
+  if (alreadyRouted) return { action: 'ignore' }
 
   const lead = leadMemberOf(room)?.id ?? null
   const gateJudgment = gateSubmissionOf(calls, {
