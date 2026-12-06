@@ -28,6 +28,7 @@ export const startInitialStage = async ({
   roster,
   goal,
   engines = [],
+  continued = false,
 }) => {
   // 建房记录里的阶段状态可能还是旧的；以落库后的房间为准再决定从哪一步开始。
   room = store.readRoom(room.id) ?? room
@@ -57,8 +58,9 @@ export const startInitialStage = async ({
       const suite = readAcceptanceSuite(room.defaultProjectId ?? room.projectId)
       savedChecks = suite.length === 0 ? [] : await runSuiteChecks({ room, suite })
     }
-    // 规划师开口前先看一眼这间房里的旧决策和旧结论；只读、同房间、按本轮话检索。
-    const history = align
+    // 开口前先看一眼这间房里的旧决策和旧结论；只读、同房间、按本轮话检索。
+    // 同一目标的又一轮（承诺 / “继续”）也带上，接着上一轮的结果做，而不是从头猜。
+    const history = align || continued
       ? historyBriefOf({
         store,
         room,

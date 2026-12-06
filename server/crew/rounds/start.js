@@ -53,11 +53,12 @@ export const startRound = async ({ store, live, emit, room, body, roomFiles, sta
       capturedAt: Date.now(),
     }
   } catch {}
+  const inheritedGoal = inheritedGoalId({ store, roomId: room.id, requested: body?.goalId })
   const round = buildRound({
     room: baseline === null ? room : { ...room, baseline },
     goal,
     name: title,
-    goalId: inheritedGoalId({ store, roomId: room.id, requested: body?.goalId }),
+    goalId: inheritedGoal,
     // 承诺自己开的轮次：到点跑完就交付，不停在人的确认上。
     autoDeliver: body?.autoDeliver === true,
     projectId: typeof body?.projectId === 'string' && body.projectId !== '' ? body.projectId : (room.defaultProjectId ?? null),
@@ -132,6 +133,7 @@ export const startRound = async ({ store, live, emit, room, body, roomFiles, sta
     worker,
     roster: room.members ?? [],
     goal,
+    continued: inheritedGoal !== null,
   })
   return ok({ room: store.readRoom(room.id) ?? updated, round: activeRound })
 }
