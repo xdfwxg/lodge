@@ -332,6 +332,7 @@ function RoomRow({ room, stamp = '', active, onSelect, onRename, onArchive, onDe
             onClick: () => { closeMenu(); onRounds() },
           }, '历史')
           : null,
+        h('div', { className: 'crew-menu-sep', role: 'separator' }),
         onPolicy === undefined || archived ? null : h('button', {
           type: 'button',
           role: 'menuitem',
@@ -360,6 +361,7 @@ function RoomRow({ room, stamp = '', active, onSelect, onRename, onArchive, onDe
             setEventLinkOpen(true)
           },
         }, '外部事件…'),
+        onArchive === undefined && onDelete === undefined ? null : h('div', { className: 'crew-menu-sep', role: 'separator' }),
         onArchive === undefined ? null : h('button', {
           type: 'button',
           role: 'menuitem',
@@ -371,7 +373,7 @@ function RoomRow({ room, stamp = '', active, onSelect, onRename, onArchive, onDe
         onDelete === undefined ? null : h('button', {
           type: 'button',
           role: 'menuitem',
-          className: 'crew-side-menu-item crew-side-menu-danger',
+          className: 'crew-side-menu-item crew-menu-danger',
           disabled: busy || !canDelete,
           title: canDelete ? undefined : '先归档再删除',
           onClick: requestDelete,

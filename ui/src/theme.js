@@ -13,6 +13,7 @@ const BASE = {
   '--bt-control-h-sm': '28px',
   '--bt-control-h': '32px',
   '--bt-control-h-lg': '36px',
+  '--bt-control-h-xl': '44px',
   '--bt-space-1': '4px',
   '--bt-space-2': '8px',
   '--bt-space-3': '12px',

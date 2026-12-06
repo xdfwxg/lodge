@@ -74,15 +74,22 @@ export function PromiseCard({ room, onRun, onResume, onStop, onUpdate = null }) 
             'aria-expanded': moreOpen ? 'true' : 'false',
             onClick: () => setMoreOpen(value => !value),
           }, '⋯'),
-          h('div', { className: 'crew-promise-menu', hidden: !moreOpen },
+          h('div', { className: 'crew-promise-menu', hidden: !moreOpen, role: 'menu', 'aria-label': '承诺操作' },
             onUpdate !== null
               ? h('button', {
                 type: 'button',
+                role: 'menuitem',
                 className: 'crew-promise-menu-item',
                 onClick: closeThen(() => setEditing(true)),
               }, '改说好的事')
               : null,
-            h('button', { type: 'button', className: 'crew-promise-menu-item', onClick: closeThen(onStop) }, '不做了'))))),
+            onUpdate === null ? null : h('div', { className: 'crew-menu-sep', role: 'separator' }),
+            h('button', {
+              type: 'button',
+              role: 'menuitem',
+              className: 'crew-promise-menu-item crew-menu-danger',
+              onClick: closeThen(onStop),
+            }, '不做了'))))),
     editing
       ? h(PromiseDialog, {
         promise,
