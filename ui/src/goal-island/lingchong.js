@@ -38,7 +38,7 @@ export function lingchongSpot(state, width, widthOfLingchong = 64, mode = 'chat'
   return Math.min(max, Math.max(min, width * spot))
 }
 
-export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, onActivate = null }) {
+export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, say = '', onActivate = null }) {
   const lingchong = useRef(null)
   // 线稿缩到 64px 后笔画会被平均成半透明；用 alpha 斜率把线条压回实心墨色。
   const inkId = `lingchong-ink-${useId().replace(/:/g, '')}`
@@ -550,6 +550,9 @@ export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, onActiv
       h('path', { className: 'wing right', d: 'M12 10 C20 1, 23 5, 21 10 C23 15, 19 19, 12 10 Z' }),
       h('path', { className: 'body', d: 'M12 4 v13' }),
       h('path', { className: 'antennae', d: 'M12 5 C10 2.5, 8.5 1.6, 6.6 2.2 M12 5 C14 2.5, 15.5 1.6, 17.4 2.2' }))),
+  say === ''
+    ? null
+    : h('span', { className: 'lingchong-say', 'aria-hidden': 'true' }, say),
   h('span', { className: 'lingchong-question', 'aria-hidden': 'true' }, '?'),
   h('span', { ref: zzz, className: 'lingchong-zzz' },
     h('span', { 'aria-hidden': 'true' }), h('span', { 'aria-hidden': 'true' }), h('span', { 'aria-hidden': 'true' })),
@@ -581,6 +584,8 @@ body[data-ds-dark-theme] .lingchong-art{content:url("${colorArt}")}
 .lingchong-face{position:absolute;inset:0;width:385px;height:195px;opacity:0;z-index:3;pointer-events:none;transition:opacity .28s var(--bt-ease)}
 .lingchong[data-state=needs] .lingchong-face-alert{opacity:1}
 .lingchong[data-state=busy] .lingchong-face-focus{opacity:1}
+.lingchong-say{position:absolute;left:70px;top:2px;z-index:11;padding:3px 9px;border-radius:999px;background:var(--bt-card);border:1px solid var(--bt-line-2);box-shadow:var(--bt-elev-1);font:400 12px/18px var(--bt-font);color:var(--bt-ink-2);white-space:nowrap;pointer-events:none}
+.lingchong-say::after{content:"";position:absolute;left:-9px;top:50%;transform:translateY(-50%);border:5px solid transparent;border-right-color:var(--bt-card)}
 .lingchong-question{position:absolute;left:32px;top:-7px;z-index:6;display:grid;place-items:center;width:15px;height:15px;border-radius:50%;background:var(--bt-star,#f6c453);color:#3e362d;font:700 11px/1 var(--bt-font);opacity:0;pointer-events:none;box-shadow:0 1px 2px rgba(120,80,0,.18)}
 .lingchong[data-state=needs] .lingchong-question{opacity:1;animation:lingchong-question 2.4s ease-in-out infinite}
 @keyframes lingchong-question{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}

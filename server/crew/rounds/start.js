@@ -112,7 +112,7 @@ export const startRound = async ({ store, live, emit, room, body, roomFiles, sta
       })
     }
   }
-  const started = await startInitialStage({
+  await startInitialStage({
     store,
     live,
     room: view,
@@ -123,7 +123,6 @@ export const startRound = async ({ store, live, emit, room, body, roomFiles, sta
     worker,
     roster: room.members ?? [],
     goal,
-    emit,
   })
   return ok({ room: store.readRoom(room.id) ?? updated, round: activeRound })
 }

@@ -1,6 +1,6 @@
 import { COMMAND_ACTIONS, COMMAND_BY, commandRefusal } from '../../../../shared/studio-commands.js'
 
-// 转移门：四类入口（HTTP 动作、gate 工具、持久队列、回合捕获/监督面）共用同一张
+// 转移门：HTTP 动作、gate 工具、持久队列、回合捕获、重启续接和平台效果共用同一张
 // “动作 × 状态”表。动作名写在命令行里，这里只查表：允许、拒绝带原因，
 // 或者“现在不行，等人/等暂停结束再来”。
 export const roundGateOf = ({

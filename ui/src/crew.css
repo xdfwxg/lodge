@@ -836,8 +836,6 @@ body[data-ds-dark-theme] .crew-island-done-title{color:#fff3d6}
 .crew-action-error-close{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--bt-ink-3);cursor:pointer;font-size:14px;line-height:1}
 .crew-action-error-close:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .crew-connection-banner{position:fixed;top:calc(env(safe-area-inset-top, 0px) + 64px);left:50%;transform:translateX(-50%);z-index:80;padding:8px 14px;border-radius:999px;background:var(--bt-card);border:1px solid var(--bt-line-2);box-shadow:var(--bt-elev-1);font-size:var(--bt-text-label);color:var(--bt-ink-2)}
-/* 房间视图：连接状态属于岛，排在岛下面；位置由岛的 flex 栈决定，不写固定坐标。 */
-.crew-connection-status{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:999px;background:var(--bt-card);border:1px solid var(--bt-line-2);box-shadow:var(--bt-elev-1);font-size:var(--bt-text-helper);line-height:1;color:var(--bt-ink-2);white-space:nowrap}
 .crew-primary-login{display:flex;flex-wrap:wrap;gap:8px}
 
 

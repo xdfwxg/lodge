@@ -122,7 +122,7 @@ const PILL_CSS = `
 `
 
 // 默认收成小胶囊，悬停或键盘聚焦时放大，露出目标原句。
-function DoneIsland({ goal, label, lingchongMode = 'studio', onOpen = null }) {
+function DoneIsland({ goal, label, lingchongMode = 'studio', say = '', onOpen = null }) {
   const { peeking: peek, onPointerEnter, onPointerLeave, onFocus, onBlur } = useHoverPeek()
   const open = () => { if (typeof onOpen === 'function') onOpen() }
   return h('div', {
@@ -134,7 +134,7 @@ function DoneIsland({ goal, label, lingchongMode = 'studio', onOpen = null }) {
     onFocus,
     onBlur,
   },
-  h(Lingchong, { state: 'done', mode: lingchongMode, onActivate: open }),
+  h(Lingchong, { state: 'done', mode: lingchongMode, say, onActivate: open }),
   h('div', { className: 'crew-island-done' },
     h('span', { className: 'crew-island-done-dot', 'aria-hidden': true }),
     h('span', { className: 'crew-island-done-copy' },
@@ -142,7 +142,7 @@ function DoneIsland({ goal, label, lingchongMode = 'studio', onOpen = null }) {
       h('span', { className: 'crew-island-done-title' }, goal.result ? `${label} · ${goal.result}` : label))))
 }
 
-export function GoalIslandHeader({ room, goal: goalOverride = null, status = null, onOpenRoom, onSignalAction = null }) {
+export function GoalIslandHeader({ room, goal: goalOverride = null, say = '', onOpenRoom, onSignalAction = null }) {
   const activity = useGoalSignal(room)
   const open = activity.mode === 'open'
   const goal = goalOverride ?? toIslandGoal(room)
@@ -219,7 +219,7 @@ export function GoalIslandHeader({ room, goal: goalOverride = null, status = nul
       : statusKey === 'running' && islandWorking(room) ? 'busy' : 'rest'
   return h('div', { className: 'crew-goal-island' },
     finished && !open
-      ? h(DoneIsland, { goal, label: doneLabel, lingchongMode: islandRoom.kind, onOpen: goalActions.toggleGoal })
+      ? h(DoneIsland, { goal, label: doneLabel, lingchongMode: islandRoom.kind, say, onOpen: goalActions.toggleGoal })
       : h(GoalIsland, {
         room: islandRoom,
         goal,
@@ -229,8 +229,8 @@ export function GoalIslandHeader({ room, goal: goalOverride = null, status = nul
         actions: goalActions,
         live,
         lingchongState,
+        say,
         pill: pill({ room, view, open, onToggle: goalActions.toggleGoal }),
       }),
-    status,
     h('style', null, `${GOAL_CSS}\n${PILL_CSS}\n${LINGCHONG_CSS}`))
 }

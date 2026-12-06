@@ -14,14 +14,17 @@ const ENTRY_POINTS = [
   ['server/crew/rooms/studio/runtime/planner-turn.js', 'roundGateOf'],
   ['server/crew/rooms/studio/runtime/turns.js', 'roundGateOf'],
   ['server/crew/rooms/studio/runtime/resume.js', 'roundGateOf'],
+  ['server/crew/rooms/studio/runtime/start.js', 'roundGateOf'],
+  ['server/crew/rooms/studio/runtime/service-stages.js', 'roundGateOf'],
   ['server/crew/actions/room/round.js', 'roundGateOf'],
   ['server/crew/actions/room/run.js', 'roundGateOf'],
+  ['server/crew/actions/room/admin.js', 'roundGateOf'],
   ['server/crew/rooms/studio/plan/stage-commands.js', 'roundGateOf'],
   ['server/crew/rooms/studio/plan/review-request-decision.js', 'roundGateOf'],
   ['server/crew/rooms/studio/runtime/apply-plan.js', 'roundGateOf'],
 ]
 
-test('every lifecycle entry point asks the shared transition table', () => {
+test('every gated entry point asks the shared transition table', () => {
   for (const [file, token] of ENTRY_POINTS) {
     const text = readFileSync(join(root, file), 'utf8')
     assert.ok(text.includes(token), `${file} must use ${token}`)

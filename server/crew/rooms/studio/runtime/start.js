@@ -27,7 +27,6 @@ export const startInitialStage = async ({
   roster,
   goal,
   engines = [],
-  emit,
 }) => {
   // 建房记录里的阶段状态可能还是旧的；以落库后的房间为准再决定从哪一步开始。
   room = store.readRoom(room.id) ?? room

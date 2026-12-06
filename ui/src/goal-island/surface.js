@@ -302,7 +302,7 @@ const useNow = active => {
   }, [active])
 }
 
-export function GoalIsland({ room, goal, view, mode, signal, actions, pill, live = null, lingchongState = 'rest' }) {
+export function GoalIsland({ room, goal, view, mode, signal, actions, pill, live = null, lingchongState = 'rest', say = '' }) {
   const island = useRef(null)
   useNow(room.working === true)
   // 岛的状态先读 items；没有 items 时才退回回合里的实时行。
@@ -387,6 +387,7 @@ export function GoalIsland({ room, goal, view, mode, signal, actions, pill, live
     state: lingchongState,
     mode: room.kind,
     progress: view && view.count > 1 ? Math.min(1, Math.max(0, (view.number - 1) / (view.count - 1))) : 0,
+    say,
     onActivate: room.kind === 'studio' ? () => actions.toggleGoal(room.id) : null,
   }))
 }
