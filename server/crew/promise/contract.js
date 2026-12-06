@@ -17,12 +17,14 @@ export const promiseOf = room => {
   }
 }
 
-export const newPromise = ({ text, schedule, delivery, now = Date.now() }) => {
+export const newPromise = ({ text, schedule, delivery, goalId = null, now = Date.now() }) => {
   const normalized = normalizePromiseSchedule(schedule)
   return {
     text: String(text ?? '').trim().slice(0, 2000),
     schedule: normalized,
     delivery: normalizePromiseDelivery(delivery),
+    // 承诺从哪件事来就沿用哪个目标；改口时由 update 清掉，下一期重新建目标。
+    goalId: typeof goalId === 'string' && goalId !== '' ? goalId : null,
     status: PROMISE_STATUS.active,
     createdAt: now,
     updatedAt: now,

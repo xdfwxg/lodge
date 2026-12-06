@@ -1,5 +1,5 @@
 import { accepted, created, fail } from '../result.js'
-import { ROOM_STATE } from '../../../shared/states.js'
+import { ROOM_STATE, ROUND_STATUS } from '../../../shared/states.js'
 import {
   PROMISE_STATUS,
   nextPromiseRunAt,
@@ -45,7 +45,12 @@ export const createPromiseActions = ({ store, emit, emailReady = () => true, sto
     const text = textOf(body, room.goal)
     if (text === '') return fail('invalid', '说一句每周要做什么')
     if (text.length > 2000) return fail('invalid', '一句话最多 2000 字')
-    const promise = newPromise({ text, schedule: body.schedule, delivery: body.delivery })
+    // 「以后每周也这样」说的就是刚交付的这件事：承诺的每一期沿用同一个目标。
+    const lastRound = typeof room.lastRoundId === 'string' && room.lastRoundId !== ''
+      ? (store.readWorkRound?.(room.lastRoundId, room.id) ?? null)
+      : null
+    const goalId = lastRound?.status === ROUND_STATUS.completed ? (lastRound.goalId ?? null) : null
+    const promise = newPromise({ text, schedule: body.schedule, delivery: body.delivery, goalId })
     const updated = store.updateRoom(room.id, roomNow => {
       const existing = promiseOf(roomNow)
       if (existing !== null && existing.status !== PROMISE_STATUS.stopped) return null
@@ -84,6 +89,8 @@ export const createPromiseActions = ({ store, emit, emailReady = () => true, sto
     const nextPromise = {
       ...promise,
       text,
+      // 改口就是新任务：下一期重新建目标，不把旧目标的名字改掉。
+      goalId: text === promise.text ? promise.goalId : null,
       schedule,
       delivery: normalizePromiseDelivery(delivery),
       status,

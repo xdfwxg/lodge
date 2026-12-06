@@ -111,13 +111,15 @@ export const buildRound = ({
   goalId = null,
 }) => {
   const resolvedGoalId = goalId ?? newGoalId()
+  const id = newRoundId()
   const resolvedStages = withStepIdentity({
     goalId: resolvedGoalId,
+    roundId: id,
     stages,
     contractRevision: plan?.contract?.revision ?? 1,
   })
   return {
-    id: newRoundId(),
+    id,
     goalId: resolvedGoalId,
     roomId: room.id,
     projectId,

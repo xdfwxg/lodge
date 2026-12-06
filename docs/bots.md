@@ -444,8 +444,8 @@ Agent 平台的目标只有三条：
 ### 长任务身份与窗口
 
 - **目标给一条链划边界**。`goal` 是独立投影，不拥有写状态：`id / roomId / title / status(open|done|blocked|cancelled) / createdAt / completedAt`；`work_round.goal_id` 指向它。用户开始一件事时建 goal；说“继续”、暂停后恢复、返工都沿用同一个 goal；用户提出新任务才建新 goal。`goal.status` 由 step 终态和目标 result 投影出来，不手写。主链只展示当前 goal，旧 goal 折叠成一行目标 + 它的结果。
-- **已落地（2026-12-06）**：新增 `goal` 表和 `work_round.goal_id`；轮次写入时同步 goal 身份/标题，`readGoal` 从指向它的轮次投影状态，房间视图带 `goalState`。旧轮在打开时回填 goal。`lastSeenSeq` 的首版是纯 UI 读游标：按 `roomId + goalId` 存在本机，读标记取 `items` 的 `at`（事件和消息的 `seq` 是两套序列，不能横向比较），回到工作室时算一句“上次之后：N 步完成 · N 件事等你”，不写回房间、不改判定。跨轮继承和 goal 级分页还没接。
-- **步骤用 `stepId`，不用阶段序号**。`stepId` 随阶段 / 工作包持久化；计划改版保留已有阶段的 `stepId`，新增阶段才发新 id；改标题不改 id；拆 / 并阶段必须显式给出旧 → 新映射。分组键是 `goalId + stepId`，`semanticKey` 只服务义务，不承担展示分组。
+- **已落地（2026-12-06）**：新增 `goal` 表和 `work_round.goal_id`；轮次写入时同步 goal 身份/标题，`readGoal` 从指向它的轮次投影状态，房间视图带 `goalState`。旧轮在打开时回填 goal。`lastSeenSeq` 的首版是纯 UI 读游标：按 `roomId + goalId` 存在本机，读标记取 `items` 的 `at`（事件和消息的 `seq` 是两套序列，不能横向比较），回到工作室时算一句“上次之后：N 步完成 · N 件事等你”，不写回房间、不改判定。跨轮继承已接在承诺上：从交付结果许下的承诺沿用那个 goal，之后每一期都传到同一 goal；改口下期重建 goal。`startRound` 只接受本房间已有的 goal id，外部请求不能把轮次挂到别的目标上。goal 级分页还没接。
+- **步骤用 `stepId`，不用阶段序号**。`stepId` 随阶段 / 工作包持久化；计划改版保留已有阶段的 `stepId`，新增阶段才发新 id；改标题不改 id；拆 / 并阶段必须显式给出旧 → 新映射。id 带轮次作用域，同一 goal 的新一轮不会复用旧 stepId。分组键是 `goalId + stepId`，`semanticKey` 只服务义务，不承担展示分组。
 - **尝试**：一次 dispatch assignment 是一个 attempt；resume 同一会话不新增 attempt；重新派发才新增。一个 step 下的多个 attempt 折叠，不另起步骤。
 - **交接卡始终显性**：当前 step 展开；过去 step 只收起工作、聊天和过程组，交接卡仍直接显示，不折进详情，也不把 `@` 药丸降级；未来 step 只给数量。
 - **并行包**：一个 step 可以有多个 package / assignment。链上它们同属该 step；岛显示主执行者或“N 位在做”，仍只给一个动作；该 step 的 `result` 等所有包和验收结算后才出。
@@ -494,7 +494,7 @@ Agent 平台的目标只有三条：
 - item 生命周期：同 id 更新、`running` 在完成前可见、迟到更新不新增、不乱序、不把 `done` 改回 `running`。
 - 归属：主链每条 item 有 `actor`；解析不到 `actor` 的运行事实进交付卡 / 账本；主链不出现“—”。
 - 适配器以 `room_event` 为准；`messages` 与事件冲突时，items 跟事件。
-- 目标：继续 / 暂停保持同一个 goal；新任务开新 goal；goal result 只在目标完成时出现；旧 goal 折叠成一行。
+- 目标：继续 / 暂停保持同一个 goal；承诺的每一期沿用创建它的 goal，改口下一期开新 goal；新任务开新 goal；跨轮只能继承本房间的 goal；goal result 只在目标完成时出现；旧 goal 折叠成一行。
 - 步骤：计划改版保留 `stepId`；同名步骤跨轮不合并；rework 尝试折在同一 step 下。
 - 交接显性：当前和过去 step 的交接卡都直接显示；过去 step 只折叠工作 / 聊天 / 过程；展开不丢 `@` 药丸。
 - 并行包：岛显示主执行者或“N 位在做”，仍一个动作；result 等所有包和验收结算。
@@ -875,7 +875,7 @@ npm run desktop      # 构建后启动 Electron
 **外部入口。**
 
 - webhook：房间菜单「外部事件…」开启后拿到地址；`POST /api/webhooks/<room>/<token>`，body 是 `{ text, id }`，同一 `id` 幂等。消息以「外部事件」进时间线；聊天室会接话，工作室只记录，不自己开工。令牌只存在房间记录上，房间删了入口就没了。
-- 常驻承诺：交付卡里的「以后每周也这样」生成 `room.promise`，默认周五 18:00；复用 `work_item` 的 `promise.tick`，不新建 routine 表。到点开一轮普通轮次，验收通过自己收口；房间忙、暂停或停着就跳过这一期，不排队；关掉应用错过的，下次打开补一次。邮件投递走 `email.send` 工作项，配置在 `~/.lodge/smtp.json`（600）或 `LODGE_SMTP_URL` / `LODGE_EMAIL_FROM`，密码不回显、不进房间和日志。
+- 常驻承诺：交付卡里的「以后每周也这样」生成 `room.promise`，默认周五 18:00；复用 `work_item` 的 `promise.tick`，不新建 routine 表。到点开一轮普通轮次，验收通过自己收口；房间忙、暂停或停着就跳过这一期，不排队；关掉应用错过的，下次打开补一次。承诺从交付结果许下时沿用那个 `goal`，之后每一期都是同一目标下的新一轮；改口下一期重新建目标。邮件投递走 `email.send` 工作项，配置在 `~/.lodge/smtp.json`（600）或 `LODGE_SMTP_URL` / `LODGE_EMAIL_FROM`，密码不回显、不进房间和日志。
 - 受控浏览器：每位成员默认只读公网，`chrome-devtools-mcp@1.13.0` 按需注册到基座；独立临时 profile、headless，禁止输入、JS 求值、本地文件和本机地址。没准备好时拿掉这项能力，房间照常开始。
 - 邮箱：左下角「你」里连接，只问发件邮箱和应用密码；常见服务商的主机、端口和加密按地址自动识别，点「测试」先保存再发一封测试信。密码只存本机、不回显、不进房间和日志。
 

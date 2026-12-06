@@ -1,4 +1,4 @@
-// 步骤身份：goal 下稳定，不随阶段序号或标题改版漂移。
+// 步骤身份：同一轮里稳定，不随阶段序号或标题改版漂移；跨轮不合并，因为 goal 可以跨轮。
 const isWorkStage = stage => stage?.kind === 'deliverable' && stage?.spine !== true
 
 const sameStep = (previous, next) => (
@@ -9,7 +9,7 @@ const sameStep = (previous, next) => (
   )
 )
 
-export const stepKeyOf = (goalId, index) => `${goalId}:step-${index}`
+export const stepKeyOf = (goalId, roundId, index) => `${goalId}:${roundId}:step-${index}`
 
 // 合同改版只把受影响的步骤切到新版本；没受影响的步骤保持原版本。
 export const withContractRevision = ({
@@ -26,6 +26,7 @@ export const withContractRevision = ({
 // 计划改版时按工作阶段的顺序和标题/条款对上旧 stepId；对不上才发新 id。
 export const withStepIdentity = ({
   goalId,
+  roundId,
   stages,
   previousStages = [],
   contractRevision = null,
@@ -34,9 +35,9 @@ export const withStepIdentity = ({
   const used = new Set(previousWork.map(stage => stage.stepId).filter(id => typeof id === 'string' && id !== ''))
   const nextFree = start => {
     let index = start
-    while (used.has(stepKeyOf(goalId, index))) index += 1
-    used.add(stepKeyOf(goalId, index))
-    return stepKeyOf(goalId, index)
+    while (used.has(stepKeyOf(goalId, roundId, index))) index += 1
+    used.add(stepKeyOf(goalId, roundId, index))
+    return stepKeyOf(goalId, roundId, index)
   }
   let workIndex = 0
   return (Array.isArray(stages) ? stages : []).map(stage => {

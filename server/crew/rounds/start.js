@@ -10,6 +10,14 @@ import { buildRound, composeRoundView, shortTitleOf } from './record.js'
 const workerOf = room => (room.members ?? []).find(isExecutor) ?? null
 const verifiersOf = room => (room.members ?? []).filter(member => member.role === 'verifier' || member.roleKind === 'verifier')
 
+// 跨轮沿用目标只认这间房已有的 goal：body 从 HTTP 进来时，不能让一个 id 把轮次挂到别人的目标上。
+export const inheritedGoalId = ({ store, roomId, requested }) => {
+  const id = typeof requested === 'string' ? requested.trim() : ''
+  if (id === '') return null
+  const goal = store?.goals?.readGoal?.(id, roomId) ?? null
+  return goal === null ? null : id
+}
+
 export const startRound = async ({ store, live, emit, room, body, roomFiles, startMessage = null }) => {
   if (room === null || room.roomType !== 'studio') return fail('invalid', '只有工作室能开一轮')
   if (room.state === ROOM_STATE.paused || room.state === ROOM_STATE.stopped) return fail('conflict', '先让工作室继续，再开新一轮')
@@ -49,6 +57,7 @@ export const startRound = async ({ store, live, emit, room, body, roomFiles, sta
     room: baseline === null ? room : { ...room, baseline },
     goal,
     name: title,
+    goalId: inheritedGoalId({ store, roomId: room.id, requested: body?.goalId }),
     // 承诺自己开的轮次：到点跑完就交付，不停在人的确认上。
     autoDeliver: body?.autoDeliver === true,
     projectId: typeof body?.projectId === 'string' && body.projectId !== '' ? body.projectId : (room.defaultProjectId ?? null),

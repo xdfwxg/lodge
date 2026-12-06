@@ -351,6 +351,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   // 对齐这一步由方案本身收口；第一步工作阶段直接开跑。
   const stages = withStepIdentity({
     goalId: current.workRound?.goalId ?? current.activeRoundId ?? 'round',
+    roundId: current.workRound?.id ?? current.activeRoundId ?? 'round',
     stages: built.stages,
     previousStages: current.stages,
     contractRevision: planForStages.contract?.revision ?? null,

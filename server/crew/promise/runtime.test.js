@@ -5,10 +5,11 @@ import { createPromiseRunner } from './runtime.js'
 
 const at = (year, month, day, hour, minute = 0) => new Date(year, month - 1, day, hour, minute, 0, 0).getTime()
 
-const setup = ({ busy = false, state = 'idle', promiseStatus = 'active', duringStart = null } = {}) => {
+const setup = ({ busy = false, state = 'idle', promiseStatus = 'active', duringStart = null, goalId = null, roundGoalId = 'goal-from-round' } = {}) => {
   const now = at(2026, 11, 23, 9) // Monday
   const promise = {
     text: '每周挑 5 个值得看的 GitHub 项目',
+    ...(goalId === null ? {} : { goalId }),
     schedule: { every: 'week', weekday: 5, at: '18:00' },
     status: promiseStatus,
     nextAt: nextPromiseRunAt({ every: 'week', weekday: 5, at: '18:00' }, now),
@@ -46,7 +47,7 @@ const setup = ({ busy = false, state = 'idle', promiseStatus = 'active', duringS
   const startRound = async input => {
     rounds.push(input)
     if (typeof duringStart === 'function') duringStart(room)
-    return { ok: true, body: { round: { id: 'round-2' } } }
+    return { ok: true, body: { round: { id: 'round-2', goalId: input.body?.goalId ?? roundGoalId } } }
   }
   const runner = createPromiseRunner({ store, live: {}, emit: () => {}, startRound, roomFiles: {} })
   return { room, promise, store, messages, work, rounds, runner, now }
@@ -62,6 +63,21 @@ test('a due promise starts one round and arms the next one', async () => {
   assert.equal(ctx.room.promise.runs, 1)
   assert.equal(ctx.room.promise.lastRoundId, 'round-2')
   assert.ok(ctx.work.some(item => item.availableAt === ctx.room.promise.nextAt))
+})
+
+test('a promise keeps the goal it was promised from across runs', async () => {
+  const ctx = setup({ goalId: 'goal-1' })
+  await ctx.runner({ roomId: 'room-1', kind: 'promise.tick', payload: { at: ctx.promise.nextAt } })
+  assert.equal(ctx.rounds.length, 1)
+  assert.equal(ctx.rounds[0].body.goalId, 'goal-1')
+  assert.equal(ctx.room.promise.goalId, 'goal-1')
+})
+
+test('the first run records the goal the round actually used', async () => {
+  const ctx = setup({ roundGoalId: 'goal-new' })
+  await ctx.runner({ roomId: 'room-1', kind: 'promise.tick', payload: { at: ctx.promise.nextAt } })
+  assert.equal(ctx.rounds[0].body.goalId, undefined)
+  assert.equal(ctx.room.promise.goalId, 'goal-new')
 })
 
 test('a promise edited while the round starts re-arms the current version', async () => {

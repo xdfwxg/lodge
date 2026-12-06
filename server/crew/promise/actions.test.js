@@ -20,6 +20,7 @@ const setup = (room = makeRoom(), extra = {}) => {
   const work = []
   const cancelled = []
   const store = {
+    readWorkRound: id => extra.rounds?.[id] ?? null,
     updateRoom: (id, mutate) => {
       const change = mutate(room)
       return change === null ? null : room
@@ -44,6 +45,41 @@ test('a studio can make a weekly promise and the first tick is queued', async ()
   assert.equal(ctx.room.promise.text, '每周挑 5 个项目')
   assert.equal(ctx.work.length, 1)
   assert.equal(ctx.work[0].kind, 'promise.tick')
+})
+
+test('a promise made from a delivered result continues that goal', async () => {
+  const ctx = setup(makeRoom({ lastRoundId: 'round-1' }), {
+    rounds: { 'round-1': { id: 'round-1', goalId: 'goal-1', status: 'completed' } },
+  })
+  const result = await ctx.call('promise', { text: '每周挑 5 个项目', schedule: { every: 'week', weekday: 5, at: '18:00' } })
+  assert.equal(result.ok, true)
+  assert.equal(ctx.room.promise.goalId, 'goal-1')
+})
+
+test('a promise does not continue a goal whose round never delivered', async () => {
+  const ctx = setup(makeRoom({ lastRoundId: 'round-1' }), {
+    rounds: { 'round-1': { id: 'round-1', goalId: 'goal-1', status: 'failed' } },
+  })
+  await ctx.call('promise', { text: '每周挑 5 个项目', schedule: { every: 'week', weekday: 5, at: '18:00' } })
+  assert.equal(ctx.room.promise.goalId, null)
+})
+
+test('changing what the promise does starts a new goal, a schedule change does not', async () => {
+  const ctx = setup(makeRoom({
+    promise: {
+      text: '每周挑 5 个项目',
+      goalId: 'goal-1',
+      schedule: { every: 'week', weekday: 5, at: '18:00' },
+      status: 'active',
+      nextAt: Date.now() + 86_400_000,
+      version: 1,
+      runs: 0,
+    },
+  }))
+  await ctx.call('promise-update', { schedule: { every: 'week', weekday: 3, at: '19:00' } })
+  assert.equal(ctx.room.promise.goalId, 'goal-1')
+  await ctx.call('promise-update', { text: '每周写一份周报' })
+  assert.equal(ctx.room.promise.goalId, null)
 })
 
 test('a non-studio room cannot hold a promise', async () => {

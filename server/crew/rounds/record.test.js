@@ -32,7 +32,7 @@ test('work stages get a step id and contract revision at round build', () => {
       { title: '收尾', kind: 'decision', spine: true },
     ],
   })
-  assert.equal(round.stages[0].stepId, `${round.goalId}:step-0`)
+  assert.equal(round.stages[0].stepId, `${round.goalId}:${round.id}:step-0`)
   assert.equal(round.stages[0].contractRevision, 2)
   assert.equal(round.stages[1].stepId, undefined)
   assert.equal(round.stages[1].contractRevision, undefined)

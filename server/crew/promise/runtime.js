@@ -93,7 +93,13 @@ export const createPromiseRunner = ({ store, live, emit, startRound, roomFiles }
       live,
       emit,
       room,
-      body: { goal: promise.text, autoDeliver: true },
+      body: {
+        goal: promise.text,
+        autoDeliver: true,
+        ...(typeof promise.goalId === 'string' && promise.goalId !== ''
+          ? { goalId: promise.goalId }
+          : {}),
+      },
       roomFiles,
       startMessage: { kind: 'chat', authorId: 'you', text: promise.text },
     })
@@ -132,6 +138,7 @@ export const createPromiseRunner = ({ store, live, emit, startRound, roomFiles }
   }
 
   const roundId = result.body?.round?.id ?? null
+  const roundGoalId = result.body?.round?.goalId ?? null
   const updated = updatePromise({
     store,
     roomId: room.id,
@@ -143,6 +150,10 @@ export const createPromiseRunner = ({ store, live, emit, startRound, roomFiles }
       lastRunStatus: 'started',
       misses: 0,
       runs: (promise.runs ?? 0) + 1,
+      // 第一期才建目标；记下轮次真正用的 id，后面几期才不会各建各的。
+      ...(!promise.goalId && typeof roundGoalId === 'string' && roundGoalId !== ''
+        ? { goalId: roundGoalId }
+        : {}),
     },
     type: 'promise.run',
     payload: { at: event.payload?.at, manual, roundId },
