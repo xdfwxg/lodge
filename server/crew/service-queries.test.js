@@ -65,6 +65,40 @@ test('the state list reads summaries; an open room gets the full history', async
   assert.equal(queries.roomState('room-missing').ok, false)
 })
 
+test('opening a room can widen its message window', () => {
+  const limits = []
+  const room = {
+    id: 'room-1',
+    kind: 'room',
+    roomType: 'chat',
+    name: '一间房',
+    state: 'idle',
+    members: [],
+    stages: [],
+    messages: [],
+  }
+  const queries = createServiceQueries({
+    store: {
+      readRoom: () => room,
+      readRecentMessages: (_id, limit) => { limits.push(limit); return [] },
+      readMessageCount: () => 900,
+      readAssignments: () => [],
+      readWorkRounds: () => [],
+    },
+    engine: { instances: async () => [], features: async () => ({ skillsLibrary: false }) },
+    roles: null,
+    roomFiles: null,
+    files: null,
+  })
+  const wider = queries.roomState('room-1', { messages: 800 })
+  assert.equal(wider.body.room.window.messages, 800)
+  assert.equal(wider.body.room.window.hasEarlier, true)
+  assert.ok(limits.includes(800))
+  const all = queries.roomState('room-1', { messages: 99_999 })
+  assert.equal(all.body.room.window.messages, 5000)
+  assert.equal(all.body.room.window.hasEarlier, false)
+})
+
 test('a summary room still projects against enough history to see the verdict', async () => {
   const messages = [
     { id: 'm-verdict', kind: 'verdict', authorId: 'verifier', ts: 2000, meta: { stage: 0, pass: true } },

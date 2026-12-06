@@ -247,6 +247,10 @@ export const createTimelineStore = ({
     return latest
   }
 
+  const readMessageCount = roomId => Number(
+    db.prepare('SELECT COUNT(*) AS n FROM messages WHERE room_id = ?').get(roomId)?.n ?? 0,
+  )
+
   const readEvents = (roomId, limit = 200) => db.prepare(
     'SELECT id, seq, room_id, round_id, type, payload, at FROM room_event WHERE room_id = ? ORDER BY seq DESC LIMIT ?',
   ).all(roomId, limit).reverse().map(row => ({
@@ -317,6 +321,7 @@ export const createTimelineStore = ({
     findMessageBySendId,
     readMessages,
     readRecentMessages,
+    readMessageCount,
     maxMessageSeq,
     readEvidence,
     readMessagesSince,

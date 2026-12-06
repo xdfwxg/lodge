@@ -215,6 +215,7 @@ function RoomView({ state, room, store, onStartStudio, onStartChat, onOpenHistor
     openHistory: () => onOpenHistory?.(),
     // 交付后的“接着做”和输入框里的“继续”走同一条路：沿用同一个目标开下一轮。
     continueGoal: () => sendText('继续'),
+    loadEarlier: () => store.loadEarlier(room.id),
     startStudio: onStartStudio,
     execute: conclusionId => store.executeRoom(room.id, conclusionId),
     reviewAndStartStudio: async seed => {

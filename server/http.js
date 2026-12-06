@@ -166,7 +166,10 @@ const HANDLERS = {
     return json(res, 200, await service.state({ openRoomId: openRoomId ?? null }))
   },
 
-  'GET /api/rooms/:roomId': async ({ res, params, service }) => respond(res, await service.roomState(params.roomId)),
+  'GET /api/rooms/:roomId': async ({ req, res, params, service }) => {
+    const messages = new URL(req.url ?? '/', 'http://lodge').searchParams.get('messages')
+    return respond(res, await service.roomState(params.roomId, { messages }))
+  },
 
   'POST /api/engines/check': async ({ req, res, service }) => {
     const body = await readJson(req)

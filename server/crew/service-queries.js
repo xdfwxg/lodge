@@ -20,6 +20,7 @@ export const createServiceQueries = ({
     readRoom,
     readRooms,
     readRecentMessages,
+    readMessageCount,
     readMessagesSince,
     readAssignments,
     readEvents,
@@ -63,8 +64,16 @@ export const createServiceQueries = ({
       ))
   }
 
-  const roomViewOf = (room, { full = false } = {}) => {
-    const projectionMessages = displayMessagesOf(room, full ? FULL_MESSAGES : PROJECTION_MESSAGES)
+  // 打开的房间先给一段消息窗口；“加载更早”把窗口翻倍，直到全部历史。
+  const MAX_FULL_MESSAGES = 5000
+  const messageLimitOf = requested => {
+    const value = Number(requested)
+    if (!Number.isFinite(value)) return FULL_MESSAGES
+    return Math.min(MAX_FULL_MESSAGES, Math.max(FULL_MESSAGES, Math.floor(value)))
+  }
+  const roomViewOf = (room, { full = false, messages: requestedMessages = null } = {}) => {
+    const messageLimit = full ? messageLimitOf(requestedMessages) : PROJECTION_MESSAGES
+    const projectionMessages = displayMessagesOf(room, messageLimit)
     const messages = full ? projectionMessages : projectionMessages.slice(-SUMMARY_MESSAGES)
     const assignments = readAssignments(room.id, { limit: full ? FULL_ASSIGNMENTS : SUMMARY_ASSIGNMENTS })
     const events = readEvents?.(room.id, 5000) ?? []
@@ -73,7 +82,14 @@ export const createServiceQueries = ({
       brief: briefOf(room),
       messages,
       rounds: readWorkRounds(room.id).map(roundSummaryOf),
-      ...(full ? {} : { messagesSummary: true }),
+      ...(full
+        ? {
+          window: {
+            messages: messageLimit,
+            hasEarlier: (readMessageCount?.(room.id) ?? 0) > messageLimit,
+          },
+        }
+        : { messagesSummary: true }),
     }
   }
 
@@ -127,10 +143,10 @@ export const createServiceQueries = ({
   }
 
   // 房间详情：列表只给摘要，打开的那间房单独取全量消息和交接。
-  const roomState = roomId => {
+  const roomState = (roomId, { messages = null } = {}) => {
     const room = readRoom(roomId)
     if (room === null) return fail('not_found', '没有这个房间')
-    return ok({ room: roomViewOf(room, { full: true }) })
+    return ok({ room: roomViewOf(room, { full: true, messages }) })
   }
 
   // 旧轮是历史，只读：按轮取消息，永不混进当前轮。

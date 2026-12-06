@@ -602,3 +602,21 @@ test('a goal without earlier runs has no history fold', async () => {
   const tree = render(StudioTranscript({ room, members, delivery, onHistory: () => {} }))
   assert.equal(findClass(tree, 'crew-history-fold'), null)
 })
+
+test('a room with earlier messages offers to load them', async () => {
+  const { StudioTranscript } = await load()
+  let loaded = 0
+  const tree = render(StudioTranscript({
+    room: finishedRoom(),
+    members,
+    delivery,
+    hasEarlier: true,
+    onLoadEarlier: () => { loaded += 1 },
+  }))
+  const button = findClass(tree, 'crew-history-fold')
+  assert.ok(button)
+  assert.equal(text(button), '加载更早的记录')
+  button.props.onClick()
+  assert.equal(loaded, 1)
+  assert.equal(findClass(render(StudioTranscript({ room: finishedRoom(), members, delivery })), 'crew-history-fold'), null)
+})

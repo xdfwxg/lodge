@@ -395,6 +395,22 @@ export function createStore() {
     // 一次动作失败要让人看见，不能点了没反应；下一条成功加载会把它清掉。
     notice: text => patch({ error: String(text ?? '') === '' ? null : String(text) }),
     clearError: () => patch({ error: null }),
+    // 打开的房间先给一段消息；“加载更早”把窗口翻倍，服务端按同一份过滤再给一段。
+    loadEarlier: async (roomId = state.activeId) => {
+      const local = state.rooms.find(room => room.id === roomId)
+      if (local === undefined) return null
+      const current = Number(local.window?.messages ?? 0) || 400
+      const next = Math.min(5000, Math.max(current * 2, 800))
+      const data = await get(`/api/rooms/${encodeURIComponent(roomId)}?messages=${next}`)
+      if (data?.room?.id !== roomId) return null
+      for (const message of data.room.messages ?? []) seen.add(message.id)
+      const messages = mergeMessages(data.room.messages ?? [], local.messages ?? [])
+      const rooms = state.rooms.map(room => (room.id === roomId
+        ? { ...room, messages, window: data.room.window ?? room.window }
+        : room))
+      patch({ rooms })
+      return data.room
+    },
     send: async (text, options = {}) => {
       // 所有房间都走同一条入口；主持决定开房时，响应里带着新房间，界面跟着进去。
       const data = await post(`/api/rooms/${state.activeId}/messages`, {

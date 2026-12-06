@@ -143,6 +143,8 @@ export const studioView = {
       onForgetMemory: actions.forgetMemory,
       onHistory: actions.openHistory,
       onContinue: actions.continueGoal,
+      hasEarlier: room.window?.hasEarlier === true,
+      onLoadEarlier: () => actions.loadEarlier?.(),
       onNotice: actions.notice,
       onAnswerCard: actions.answerCard,
       onCancelQueue: actions.cancelQueue,

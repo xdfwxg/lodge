@@ -235,6 +235,40 @@ test('an older goal stays folded in history until opened', async ({ page, reques
   await expect(oldGroup.getByRole('button', { name: /第 1 轮/ })).toBeVisible()
 })
 
+test('an earlier message window can be loaded from the room', async ({ page, request }) => {
+  const base = await (await request.get('/api/state')).json()
+  const older = {
+    id: 'message-old',
+    roomId: 'room-1',
+    kind: 'chat',
+    authorId: 'worker',
+    text: '更早的记录',
+    ts: Date.now() - 120_000,
+    seq: 1,
+  }
+  const room = studio({
+    state: 'idle',
+    messages: [],
+    window: { messages: 400, hasEarlier: true },
+  })
+  const wider = studio({
+    state: 'idle',
+    messages: [older],
+    window: { messages: 800, hasEarlier: false },
+  })
+  const state = { ...base, rooms: [room], projects: [] }
+  await page.route('**/api/rooms/room-1*', route => {
+    const url = new URL(route.request().url())
+    return route.fulfill({ json: { room: url.searchParams.get('messages') === '800' ? wider : room } })
+  })
+  await page.route('**/api/state', route => route.fulfill({ json: state }))
+  await page.goto('/')
+
+  await page.getByRole('button', { name: /长期工作间/ }).first().click()
+  await page.getByRole('button', { name: '加载更早的记录' }).click()
+  await expect(page.getByText('更早的记录')).toBeVisible()
+})
+
 test('history opens for a room that is not the currently selected one', async ({ page, request }) => {
   const base = await (await request.get('/api/state')).json()
   const state = {

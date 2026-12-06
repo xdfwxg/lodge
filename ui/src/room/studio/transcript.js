@@ -148,6 +148,8 @@ export function StudioTranscript({
   onNotice = null,
   onHistory = null,
   onContinue = null,
+  hasEarlier = false,
+  onLoadEarlier = null,
   hideKinds = [],
   delivery = null,
 }) {
@@ -215,6 +217,14 @@ export function StudioTranscript({
       className: 'crew-history-fold',
       onClick: () => onHistory(),
     }, `这件事之前做过 ${earlierRuns} 次 · 看历史`)
+  const earlierMessages = hasEarlier === true && typeof onLoadEarlier === 'function'
+    ? h('button', {
+      key: 'load-earlier',
+      type: 'button',
+      className: 'crew-history-fold',
+      onClick: () => onLoadEarlier(),
+    }, '加载更早的记录')
+    : null
   // 同一个人把同一句话既写进聊天又从证据里回来时，只留聊天那一句。
   const renderable = useMemo(() => {
     const normalize = text => String(text ?? '')
@@ -437,6 +447,7 @@ export function StudioTranscript({
   // 结果就是这一轮时间线的最后一条；看完结果可以直接在下面开下一轮。
   if (finished) {
     return h(Fragment, null,
+      earlierMessages,
       goalNode,
       historyFold,
       h('div', { className: 'studio-timeline studio-result-timeline' },
@@ -488,6 +499,7 @@ export function StudioTranscript({
             ? h(PendingDecisionCard, { key: 'pending-decision', room, onAnswer: onDecision })
             : null
   return h(Fragment, null,
+    earlierMessages,
     goalNode,
     historyFold,
     boundary === null ? null : h('div', { className: 'studio-timeline' }, h(BoundaryCard, { key: 'boundary', boundary })),
