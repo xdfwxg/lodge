@@ -12,6 +12,7 @@ test('a proof run writes one receipt for its entry and one for each step', () =>
     deliveryId: 'e-1',
     deliveryRef: 'candidate-1',
     phase: 'self-check',
+    artifacts: [{ path: 'src/a.js', bytes: 1, sha256: 'c'.repeat(64) }],
     grant: { backend: 'seatbelt', capabilities: { version: 2 } },
     proof: {
       at: '2026-12-06T01:00:00.000Z',
@@ -36,6 +37,8 @@ test('a proof run writes one receipt for its entry and one for each step', () =>
   assert.equal(receipts[0].command, 'node verify.mjs')
   assert.equal(receipts[0].deliveryId, 'e-1')
   assert.equal(receipts[0].phase, 'self-check')
+  assert.equal(receipts[0].artifactCount, 1)
+  assert.match(receipts[0].artifactSetHash, /^sha256:[0-9a-f]{64}$/)
   assert.equal(receipts[0].deliveryRef, 'candidate-1')
   assert.equal(receipts[0].baselineStatus, 'failed')
   assert.equal(receipts[0].stdoutHash, `sha256:${'a'.repeat(64)}`)

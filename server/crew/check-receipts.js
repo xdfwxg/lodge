@@ -10,6 +10,8 @@ const summaryOf = payload => ({
   exit: Number.isInteger(payload.exit) ? payload.exit : null,
   durationMs: Number.isInteger(payload.durationMs) ? payload.durationMs : 0,
   stdoutHash: payload.stdoutHash ?? null,
+  artifactSetHash: payload.artifactSetHash ?? null,
+  artifactCount: Number.isInteger(payload.artifactCount) ? payload.artifactCount : 0,
   baselineStatus: payload.baselineStatus ?? 'unknown',
   mutationStatus: payload.mutationStatus ?? 'unknown',
   at: Number.isFinite(payload.at) ? payload.at : null,

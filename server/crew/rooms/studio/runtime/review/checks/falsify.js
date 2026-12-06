@@ -114,6 +114,8 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
         task: { taskContentHash: pending.taskContentHash },
         deliveryId: pending.evidenceId ?? null,
         grant: pending.grant ?? null,
+        artifactSetHash: pending.artifactSetHash ?? null,
+        artifactCount: pending.artifactCount ?? null,
         check: {
           origin,
           command,

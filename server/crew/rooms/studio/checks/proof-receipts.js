@@ -24,6 +24,7 @@ export const recordProofReceipts = ({
   grant = null,
   proof = null,
   phase = null,
+  artifacts = [],
 } = {}) => {
   if (proof === null || typeof proof !== 'object') return []
   if (typeof taskContentHash !== 'string' || taskContentHash === '') return []
@@ -65,6 +66,7 @@ export const recordProofReceipts = ({
     deliveryId,
     deliveryRef,
     grant,
+    artifacts,
     at,
     check,
   }))

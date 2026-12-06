@@ -234,7 +234,7 @@ Agent 平台的目标只有三条：
 - **第三小步已落地（2026-12-06）**：`assignmentHash = sha256(canonical(taskContentHash, memberId, reason, workPackage))`，写进 assignment context / `assignment.created` 和结果证据；`deliveryId` 就是证据 id，检查收据用它。合同不变、只换人或换工作包时，`taskContentHash` 不变，`assignmentHash` 变。
 - 不做完整包归档。等出现跨机器成员、离线复现或审计要求“交付时的包原样”，才把 manifest 升级成不可变 artifact；那时再承担第二套生命周期和失效规则。
 
-**第三层：检查收据（进行中）**
+**第三层：检查收据（已落地）**
 
 参考 GitHub Checks、Buildkite / CircleCI 的 job receipt：
 
@@ -243,7 +243,8 @@ Agent 平台的目标只有三条：
 - **第三小步已落地（2026-12-06）**：交付投影带收据摘要；交付卡的检查行优先用 `check.receipt` 生成，复现包的重跑命令也以 `contract` / `delivered` 收据为准。旧 `evidence.proof` 只在没有收据的老交付上回退。
 - **第四小步已落地（2026-12-06）**：验收员提示词优先读交付自检的 `self-check` 收据，按入口 / step / 状态 / 改动前 / 输出渲染；`unsupported` 类型和没有收据的老房间仍从旧 proof 补一句。
 - **第五小步已落地（2026-12-06）**：自检失败、还没有证据 id 时也写收据，`deliveryId` 为空、`deliveryRef` 指向交付的候选/HEAD；失败的那次平台执行不再是无主事实。
-- 还没接：artifact 引用；旧 `evidence.proof` 只作老房间和 unsupported 的回退。
+- **第六小步已落地（2026-12-06）**：每张收据带 `artifactSetHash` 和 `artifactCount`，对交付文件清单做稳定指纹；文件本身仍在证据的 `outputs` 里，收据只留引用，不复制清单。
+- 遗留：旧 `evidence.proof` 只作老房间和 unsupported 的回退；老数据清掉后可以删。
 - 验收检查和反例通过 `receiptId` 引用；交付卡、复现包和验收员提示读收据，完整输出在 `check.receipt`。
 - 验收员、返工包和交付卡读同一张收据；“重跑”复用同一 command、`taskContentHash` 和运行环境，输出可回看。
 - 收据只证明“这份任务内容上、在这个环境里跑了什么”，不替代验收判断；artifact 和完整输出要留引用，不能只留 stdout hash。
@@ -271,7 +272,7 @@ Agent 平台的目标只有三条：
 
 - 内容 hash：同一阶段交给执行官、验收员、返工重试，`taskContentHash` 相同；合同、输入或 baseline 改变时不同；阶段状态、显示 heading、`lastChecks`、`workPackage` 改变时不能变。`workPackage` 的变化由 `assignmentHash` 记。
 - manifest：从 `task.package` 能重建当时内容；`taskContentHash` 只有一个 owner；assignment / evidence / verdict 只带引用。规划师、执行官、验收员三条派发路径都已写 manifest，assignment.created 和 context 已带 `taskContentHash` / `assignmentHash`。
-- 收据：同一份内容、同一条命令、同一运行环境可重跑；收据带 `deliveryId`、运行环境和输出；不替代判定。契约检查、证明重跑、反例和失败自检收据已覆盖；交付卡、复现包和验收员提示已读收据；artifact 引用还没接。
+- 收据：同一份内容、同一条命令、同一运行环境可重跑；收据带 `deliveryId`、运行环境、输出和 artifact 集合指纹；不替代判定。契约检查、证明重跑、反例和失败自检收据已覆盖；交付卡、复现包和验收员提示已读收据。
 - 可见合同：一屏从 manifest 和 receipts 渲染；没有新增决定，也不随着当前 room 改写历史。工作室顶栏和历史轮次都有入口；历史轮次打开这一轮自己的合同，并可切换步骤。
 
 ### 提示词分层

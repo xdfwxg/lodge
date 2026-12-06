@@ -1,10 +1,27 @@
 // 平台检查的收据：只证明“这份任务内容上、在这个环境里跑了什么”，不替代验收判断。
 // 一条收据写一次；evidence / verdict 只带 receiptId，不再各自抄一份命令结果。
 import { createHash, randomUUID } from 'node:crypto'
+import { canonicalJsonOf } from '../../../contract-revision.js'
 
 export const CHECK_RECEIPT_VERSION = 1
 
 const stdoutHashOf = value => `sha256:${createHash('sha256').update(String(value ?? '')).digest('hex')}`
+
+const artifactListOf = artifacts => (Array.isArray(artifacts) ? artifacts : [])
+  .map(item => ({
+    path: typeof item?.path === 'string' ? item.path : '',
+    sha256: typeof item?.sha256 === 'string' ? item.sha256 : '',
+    bytes: Number.isFinite(item?.bytes) ? item.bytes : null,
+  }))
+  .filter(item => item.path !== '')
+  .sort((a, b) => a.path.localeCompare(b.path) || a.sha256.localeCompare(b.sha256))
+
+// 收据不复制整份交付文件清单，只留一个可对账的集合指纹；文件本身在证据的 outputs 里。
+export const artifactSetHashOf = artifacts => {
+  const list = artifactListOf(artifacts)
+  if (list.length === 0) return null
+  return `sha256:${createHash('sha256').update(canonicalJsonOf(list)).digest('hex')}`
+}
 
 // 沙箱 grant 是这一回合真正落下去的事实；能力报告带版本和内容哈希。
 // 没有 grant 时不编造运行环境，留 null 让读的人知道缺的是哪一段。
@@ -31,6 +48,9 @@ export const checkReceiptOf = ({
   task = null,
   deliveryId = null,
   deliveryRef = null,
+  artifacts = [],
+  artifactSetHash = null,
+  artifactCount = null,
   check = {},
   grant = null,
   id = null,
@@ -57,6 +77,12 @@ export const checkReceiptOf = ({
   stdoutHash: typeof check.stdoutHash === 'string' && check.stdoutHash !== ''
     ? check.stdoutHash
     : (typeof check.stdout === 'string' ? stdoutHashOf(check.stdout) : null),
+  artifactSetHash: typeof artifactSetHash === 'string' && artifactSetHash !== ''
+    ? artifactSetHash
+    : artifactSetHashOf(artifacts),
+  artifactCount: Number.isInteger(artifactCount)
+    ? artifactCount
+    : artifactListOf(artifacts).length,
   output: typeof check.output === 'string' ? check.output : '',
   baselineStatus: check.baseline ?? 'unknown',
   mutationStatus: check.mutation ?? 'unknown',

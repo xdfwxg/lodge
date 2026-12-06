@@ -15,6 +15,8 @@ const event = (over = {}) => ({
     exit: 0,
     durationMs: 12,
     stdoutHash: `sha256:${'a'.repeat(64)}`,
+    artifactSetHash: `sha256:${'d'.repeat(64)}`,
+    artifactCount: 2,
     baselineStatus: 'failed',
     mutationStatus: 'unknown',
     output: 'long output',
@@ -28,6 +30,8 @@ test('the delivery only gets receipt summaries, not the full output', () => {
   assert.equal(receipt.id, 'cr-1')
   assert.equal(receipt.deliveryId, 'e-1')
   assert.equal(receipt.stdoutHash, `sha256:${'a'.repeat(64)}`)
+  assert.equal(receipt.artifactSetHash, `sha256:${'d'.repeat(64)}`)
+  assert.equal(receipt.artifactCount, 2)
   assert.equal('output' in receipt, false)
   assert.deepEqual(receiptSummariesOf([
     { ...event(), roundId: 'round-2' },

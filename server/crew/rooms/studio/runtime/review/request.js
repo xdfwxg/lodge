@@ -9,7 +9,7 @@ import { applyProbePatch } from '../../delivery/probe-patch.js'
 import { runProofs } from '../../delivery/proof-runner.js'
 import { evidenceChecksOf, runAcceptance, uncheckedOutcomesOf } from '../acceptance-checks.js'
 import { runCheck } from '../../checks/runner.js'
-import { recordCheckReceipt } from '../../checks/receipt.js'
+import { artifactSetHashOf, recordCheckReceipt } from '../../checks/receipt.js'
 import { recordProofReceipts } from '../../checks/proof-receipts.js'
 import { acceptanceCheck } from './checks/acceptance.js'
 import { settleReview } from './settle.js'
@@ -168,6 +168,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         deliveryId: evidence.id,
         deliveryRef: reviewRef ?? null,
         grant: meta?.grant ?? null,
+        artifacts: Array.isArray(meta?.outputs) ? meta.outputs : [],
         check: item,
       })
       return { ...item, receiptId: receipt.id }
@@ -567,6 +568,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         grant: meta?.grant ?? null,
         proof: reviewProof,
         phase: 'review',
+        artifacts: Array.isArray(meta?.outputs) ? meta.outputs : [],
       })
     const proofFacts = reviewProof === null
       ? facts.proof
@@ -593,6 +595,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       // 收据引用：反例和判定共用同一份任务内容与交付身份。
       taskContentHash: receiptTask.taskContentHash,
       grant: meta?.grant ?? null,
+      artifactSetHash: artifactSetHashOf(meta?.outputs ?? []),
+      artifactCount: Array.isArray(meta?.outputs) ? meta.outputs.length : 0,
       ...(proofReceipts.length === 0 ? {} : { proofReceiptIds: proofReceipts.map(receipt => receipt.id) }),
       protectedFiles,
       // 契约检查的平台结果：PASS 时由 review/checks/acceptance.js 机械核对。

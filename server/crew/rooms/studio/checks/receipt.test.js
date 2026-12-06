@@ -3,6 +3,10 @@ import test from 'node:test'
 import { CHECK_RECEIPT_VERSION, checkReceiptOf, checkRuntimeOf, recordCheckReceipt } from './receipt.js'
 
 const task = { taskContentHash: `sha256:${'a'.repeat(64)}` }
+const receiptArtifacts = [
+  { path: 'src/b.js', bytes: 2, sha256: 'e'.repeat(64) },
+  { path: 'src/a.js', bytes: 1, sha256: 'f'.repeat(64) },
+]
 
 test('a receipt carries the command, result, output fingerprint and runtime provenance', () => {
   const receipt = checkReceiptOf({
@@ -29,6 +33,7 @@ test('a receipt carries the command, result, output fingerprint and runtime prov
       policyHash: 'c'.repeat(64),
       capabilities: { checked: true, schema: 1, version: 3, hash: 'd'.repeat(64) },
     },
+    artifacts: receiptArtifacts,
     id: 'cr-1',
     at: 99,
   })
@@ -45,6 +50,21 @@ test('a receipt carries the command, result, output fingerprint and runtime prov
   assert.equal(receipt.stdoutHash, `sha256:${'b'.repeat(64)}`)
   assert.equal(receipt.baselineStatus, 'failed')
   assert.equal(receipt.mutationStatus, 'killed')
+  assert.equal(receipt.artifactCount, 2)
+  assert.match(receipt.artifactSetHash, /^sha256:[0-9a-f]{64}$/)
+  assert.equal(receipt.artifactSetHash, checkReceiptOf({
+    task,
+    check: { command: 'true', status: 'passed' },
+    artifacts: [...receiptArtifacts].reverse(),
+  }).artifactSetHash)
+  const precomputed = checkReceiptOf({
+    task,
+    check: { command: 'true', status: 'passed' },
+    artifactSetHash: 'sha256:given',
+    artifactCount: 5,
+  })
+  assert.equal(precomputed.artifactSetHash, 'sha256:given')
+  assert.equal(precomputed.artifactCount, 5)
   assert.equal(receipt.runtime.backend, 'seatbelt')
   assert.equal(receipt.runtime.capabilities.version, 3)
   assert.equal(receipt.at, 99)

@@ -303,6 +303,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
           grant,
           proof: proofRun,
           phase: 'self-check',
+          artifacts: outputs,
         })
       } catch (error) {
         systemNotice({ store, roomId, text: '检查收据没能落账；自检结果照常交回。', error, show: false })
@@ -404,6 +405,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         grant,
         proof: proofRun,
         phase: 'self-check',
+        artifacts: outputs,
       })
     } catch (error) {
       systemNotice({ store, roomId, text: '检查收据没能落账；结果照常继续。', error, show: false })
