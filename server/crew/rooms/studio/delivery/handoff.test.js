@@ -3,6 +3,7 @@ import test from 'node:test'
 import { createHandoff } from './handoff.js'
 import { closeAssignment } from '../../../assignments.js'
 import { withAssignments } from '../../../testing/room.js'
+import { taskContentHashOf } from '../../../task-package.js'
 
 const room = (over = {}) => ({
   id: 'room-1',
@@ -337,6 +338,36 @@ test('a handoff carries the dispatch task package to the body', async () => {
   })
   assert.equal(ctx.sent[0].options.task, task)
   assert.equal(task.identity.assignmentId, ctx.sent[0].options.sendId)
+})
+
+test('a dispatch records one task.package and the assignment only references it', async () => {
+  const ctx = setup()
+  const content = { schemaVersion: 1, roomId: 'room-1', goal: '把 hello 改成 greet' }
+  const task = {
+    identity: { roomId: 'room-1' },
+    inputs: [],
+    packageSchemaVersion: 1,
+    taskContent: content,
+    taskContentHash: taskContentHashOf(content),
+  }
+  const sent = await ctx.handoff.trigger({
+    room: ctx.room(),
+    stage: ctx.room().stages[0],
+    index: 0,
+    from: 'lead',
+    to: 'worker',
+    reason: 'dispatch',
+    prompt: '开始。',
+    task,
+  })
+
+  const manifest = ctx.events.find(event => event.type === 'task.package')
+  assert.equal(manifest.payload.taskContentHash, task.taskContentHash)
+  assert.equal(taskContentHashOf(manifest.payload.content), manifest.payload.taskContentHash)
+  assert.equal(ctx.events.filter(event => event.type === 'task.package').length, 1)
+  const created = ctx.events.find(event => event.type === 'assignment.created')
+  assert.equal(created.payload.taskContentHash, task.taskContentHash)
+  assert.equal(ctx.store.readAssignment(sent.id).context.taskContentHash, task.taskContentHash)
 })
 
 test('a beat that names no fact is refused instead of silently deduping', async () => {

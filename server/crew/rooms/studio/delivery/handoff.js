@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { assignmentPhaseOf, closeReasonOf, createAssignment, markDeliveryFailed, markSent, updateAssignment } from '../../../assignments.js'
 import { taskEnvironmentOf } from '../../../task-environment.js'
 import { assignmentDigest, beatOf, decideHandoffDelivery } from '../plan/handoff-decision.js'
+import { recordTaskPackage } from '../../../task-package-manifest.js'
 
 // 接力只做一件事：写一条 Assignment，再把它投递给目标成员。
 // 群里那条 @ 由 projection.js 统一投影，这里不写消息，也不拼 @。
@@ -63,6 +64,9 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
       ...(candidate === null ? {} : { candidate }),
       ...(evidence?.id === undefined ? {} : { evidenceId: evidence.id }),
       ...(verdict?.id === undefined ? {} : { verdictId: verdict.id }),
+      ...(typeof task?.taskContentHash === 'string' && task.taskContentHash !== ''
+        ? { taskContentHash: task.taskContentHash }
+        : {}),
     }
     const assignment = created
       ? createAssignment({
@@ -89,6 +93,8 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
           : { evidenceIds: [...new Set([...(assignment.evidenceIds ?? []), evidence.id])] }),
       })
     }
+    // 包只存一份：按 taskContentHash 幂等；assignment 的事件和 context 只带引用。
+    if (task !== null) recordTaskPackage({ store, roomId, task })
     if (created) {
       store.appendEvent(roomId, 'assignment.created', {
         assignmentId: assignment.id,
@@ -98,6 +104,9 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
         reason,
         fromMemberId: from,
         parentAssignmentId: assignment.parentAssignmentId ?? null,
+        ...(typeof task?.taskContentHash === 'string' && task.taskContentHash !== ''
+          ? { taskContentHash: task.taskContentHash }
+          : {}),
       })
     }
     // 交接账本落定后，任务包才拿得到自己的 assignment 身份；投递和回执用同一份。

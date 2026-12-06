@@ -13,6 +13,7 @@ export const FACT_TYPES = Object.freeze({
   'obligation.completed': 1,
   'obligation.failed': 1,
   'obligation.rewound': 1,
+  'task.package': 1,
   'assignment.created': 1,
   'assignment.sent': 1,
   'assignment.submitted': 1,

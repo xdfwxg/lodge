@@ -229,8 +229,8 @@ Agent 平台的目标只有三条：
 - `taskContentHash = sha256(canonical(taskContent))`，只含角色无关的稳定事实：目标、阶段内容（index / title / deliverable / kind / behavior / clauseIds / dependsOn）、契约 revision + hash、验收要求、输入 hash、baseline head、环境能力 hash。
 - **不参与内容 hash**：成员、assignment、turn、阶段运行状态、`lastChecks`、展示用 heading、规划师的 engines/checks、assignment 的 `workPackage`。`workPackage` 和交付身份另记 `assignmentHash` / `deliveryId`，避免执行官、验收员、返工重试各自算出一个不同的“包”。
 - **第一小步已落地（2026-12-06）**：`taskPackageOf` 生成 `packageSchemaVersion`、`taskContent` 和 `taskContentHash`；测试覆盖跨角色、跨重试、跨阶段状态稳定，以及合同变化时 hash 变化。
-- 在现有 `room_event` 里记一条 `task.package` 事实：`packageSchemaVersion`、`taskContentHash`、契约 revision/hash、`planRevision`、阶段快照、验收要求、baseline、输入 hash、环境能力 hash、`createdAt`。assignment / evidence / verdict 只带引用，不各存一份 hash。
-- 同一 `taskContentHash` 必须能从这条 manifest 重建，不依赖当前房间；hash 只是指针，manifest 才是快照。
+- **第二小步已落地（2026-12-06）**：规划师首次开口、执行官派发和验收员复核前，按 `taskContentHash` 幂等写一条 `task.package` 事实；payload 是 `packageSchemaVersion`、`taskContentHash`、完整 `taskContent` 快照和 `createdAt`。契约 revision/hash、阶段、验收要求、baseline、输入和环境能力都在快照里。
+- 同一 `taskContentHash` 只写一次；`assignment.created` 和 assignment context 只带 `taskContentHash`，不复制内容。同一 `taskContentHash` 必须能从 manifest 重建，不依赖当前房间；hash 只是指针，manifest 才是快照。
 - 不做完整包归档。等出现跨机器成员、离线复现或审计要求“交付时的包原样”，才把 manifest 升级成不可变 artifact；那时再承担第二套生命周期和失效规则。
 
 **第三层：检查收据（下一步）**
@@ -262,7 +262,7 @@ Agent 平台的目标只有三条：
 **验收门**
 
 - 内容 hash：同一阶段交给执行官、验收员、返工重试，`taskContentHash` 相同；合同、输入或 baseline 改变时不同；阶段状态、显示 heading、`lastChecks`、`workPackage` 改变时不能变。`workPackage` 的变化由 `assignmentHash` 记。
-- manifest：从 `task.package` 能重建当时内容；`taskContentHash` 只有一个 owner；assignment / evidence / verdict 只带引用。
+- manifest：从 `task.package` 能重建当时内容；`taskContentHash` 只有一个 owner；assignment / evidence / verdict 只带引用。规划师、执行官、验收员三条派发路径都已写 manifest，assignment.created 和 context 已带 hash。
 - 收据：同一份内容、同一条命令、同一运行环境可重跑；收据带 `deliveryId`、运行环境和 artifact 引用；不替代判定。
 - 可见合同：一屏从 manifest 和 receipts 渲染；没有新增决定，也不随着当前 room 改写历史。
 

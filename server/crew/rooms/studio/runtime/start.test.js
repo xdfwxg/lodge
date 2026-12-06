@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { startInitialStage } from './start.js'
+import { taskContentHashOf } from '../../../task-package.js'
 
 test('a direct studio dispatch projects the @ handoff into the room', async () => {
   const room = {
@@ -50,6 +51,8 @@ test('a direct studio dispatch projects the @ handoff into the room', async () =
     verify: 'test',
   })
   assert.equal(sent[0].memberId, 'executor')
+  const manifest = events.find(event => event.type === 'task.package')
+  assert.equal(taskContentHashOf(manifest.payload.content), manifest.payload.taskContentHash)
   const handoff = events.find(event => event.type === 'handoff.recorded')
   assert.equal(handoff.payload.text, '@执行官 第 1 步「改标题」交给你。')
   assert.equal(handoff.payload.from, 'planner')

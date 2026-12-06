@@ -1,4 +1,5 @@
 import { taskPackageOf } from '../../../task-package.js'
+import { recordTaskPackage } from '../../../task-package-manifest.js'
 import { readAcceptanceSuite } from './suite.js'
 import { runSuiteChecks } from './suite-run.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
@@ -78,6 +79,8 @@ export const startInitialStage = async ({
     const opening = align
       ? alignmentPrompt(task)
       : directPrompt(task, roster.length === 1)
+    // 规划师第一次开口前也留下这份内容快照；之后同一份包不会重写。
+    recordTaskPackage({ store, roomId: room.id, task })
     const sent = await live.sendToMember(
       room.id,
       targetMemberId,
