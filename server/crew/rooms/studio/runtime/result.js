@@ -325,6 +325,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     const assignment = latestDispatchAssignment(store, roomId, stageIndex, memberId)
     const evidenceLinks = {
       assignmentId: assignment?.id ?? null,
+      assignmentHash: assignment?.context?.assignmentHash ?? null,
       obligationId: assignment?.context?.obligationId ?? null,
       viewHash: assignment?.context?.viewHash ?? null,
       contractRevision: Number.isInteger(room.plan?.contract?.revision) ? room.plan.contract.revision : null,

@@ -347,6 +347,7 @@ test('a dispatch records one task.package and the assignment only references it'
     identity: { roomId: 'room-1' },
     inputs: [],
     packageSchemaVersion: 1,
+    workPackage: { title: '把 hello 改成 greet', files: ['hello.txt'], clauseIds: ['c1'] },
     taskContent: content,
     taskContentHash: taskContentHashOf(content),
   }
@@ -367,7 +368,9 @@ test('a dispatch records one task.package and the assignment only references it'
   assert.equal(ctx.events.filter(event => event.type === 'task.package').length, 1)
   const created = ctx.events.find(event => event.type === 'assignment.created')
   assert.equal(created.payload.taskContentHash, task.taskContentHash)
+  assert.match(created.payload.assignmentHash, /^sha256:[0-9a-f]{64}$/)
   assert.equal(ctx.store.readAssignment(sent.id).context.taskContentHash, task.taskContentHash)
+  assert.equal(ctx.store.readAssignment(sent.id).context.assignmentHash, created.payload.assignmentHash)
 })
 
 test('a beat that names no fact is refused instead of silently deduping', async () => {

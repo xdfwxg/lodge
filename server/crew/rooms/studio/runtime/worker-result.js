@@ -26,7 +26,7 @@ export const captureWorkerResult = async (deps) => {
     const stage = stageIndex
 
     // 证据卡的事实进房间事件；items 从这里读摘要、证明和改动文件。
-    const recordEvidenceFact = (stored, assignmentId = null) => {
+    const recordEvidenceFact = (stored, assignmentId = null, assignmentHash = null) => {
       if (stored === null || stored === undefined || typeof stored.id !== 'string') return
       const targetStage = room?.stages?.[stageIndex] ?? null
       store.appendEvent?.(roomId, 'evidence.recorded', {
@@ -35,6 +35,7 @@ export const captureWorkerResult = async (deps) => {
         memberId,
         turnId,
         assignmentId,
+        ...(assignmentHash === null ? {} : { assignmentHash }),
         summary: typeof stored.text === 'string' ? stored.text : '',
         proof: stored.meta?.proof ?? null,
         changedFiles: Array.isArray(stored.meta?.changedFiles) ? stored.meta.changedFiles : [],
@@ -110,6 +111,9 @@ export const captureWorkerResult = async (deps) => {
         capturedAt: new Date().toISOString(),
         // 结果挂在工作项上：提交、判定和退回都以它为单位，不再靠消息反推。
         ...(assignment === null || assignment === undefined ? {} : { workItemId: assignment.id }),
+        ...(assignment?.context?.assignmentHash === undefined
+          ? {}
+          : { assignmentHash: assignment.context.assignmentHash }),
         ...(work === null ? {} : { submittedFiles: work.files, claimedOutcomes: work.outcomes }),
         ...(work?.proof === undefined ? {} : { proofSubmission: work.proof }),
         // 这一步实际跑在什么边界里：平台自己的事实，随结果一起进证据。
@@ -169,7 +173,7 @@ export const captureWorkerResult = async (deps) => {
             ...(outOfBounds === null ? {} : { outOfBounds }),
           },
         })
-        recordEvidenceFact(stored, assignment?.id ?? null)
+        recordEvidenceFact(stored, assignment?.id ?? null, assignment?.context?.assignmentHash ?? null)
         if (assignment !== null) {
           markSubmitted(store, assignment.id, { evidenceIds: [stored.id] })
         }
@@ -212,7 +216,7 @@ export const captureWorkerResult = async (deps) => {
     }
 
     const storedEvidence = store.appendMessage(roomId, evidence)
-    recordEvidenceFact(storedEvidence, assignment?.id ?? null)
+    recordEvidenceFact(storedEvidence, assignment?.id ?? null, assignment?.context?.assignmentHash ?? null)
     if (assignment !== null) {
       markSubmitted(store, assignment.id, { evidenceIds: [storedEvidence.id] })
       writeTurn('evidence', {
