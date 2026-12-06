@@ -10,6 +10,9 @@ import { appendHandoffProjection } from '../runtime/projection.js'
 import { handoffText } from '../runtime/handoff-text.js'
 import { historyBriefOf } from '../delivery/history-brief.js'
 import { decideStart } from '../plan/start-decision.js'
+import { systemNotice } from '../../../notices.js'
+import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
+import { roundGateOf } from '../round-gate.js'
 
 // 工作室建房后的第一次派发：先对齐，或直接交给主成员/执行官。
 export const startInitialStage = async ({
@@ -30,6 +33,19 @@ export const startInitialStage = async ({
   room = store.readRoom(room.id) ?? room
   const decision = decideStart({ room, plan, align, workers, lead, worker })
   if (decision.action === 'start-stage') {
+    // 建房后的第一次派发也过门；没有轮次快照的旧房间/测试房间交给 decideStart 自己判。
+    if (room?.workRound !== undefined && room?.workRound !== null) {
+      const gate = roundGateOf({
+        room,
+        action: 'dispatch',
+        by: COMMAND_BY.SYSTEM,
+        stageIndex: decision.stageIndex,
+      })
+      if (gate.ok !== true) {
+        systemNotice({ store, roomId: room.id, text: `第一次派发没有开始：${gate.text}` })
+        return room
+      }
+    }
     await live.startStage(room, decision.stageIndex)
     return room
   }

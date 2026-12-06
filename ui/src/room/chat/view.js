@@ -14,10 +14,13 @@ import { chatStartedOf, chatStatusOf } from '../../../../shared/room-status.js'
 export const chatView = {
   id: 'chat',
   className: 'crew-room-chat',
-  header: ({ room, actions }) => {
+  header: ({ room, actions, state }) => {
     const island = h(GoalIslandHeader, {
       room,
       goal: chatIslandGoal(room),
+      status: state?.phase === 'reconnecting'
+        ? h('div', { className: 'crew-connection-status', role: 'status' }, '连接中断，正在重连…')
+        : null,
       onOpenRoom: actions.selectRoom,
       onSignalAction: signal => {
         if (signal?.needs !== 'connection' && signal?.needs !== 'mcp' && signal?.needs !== 'supervisor') return false

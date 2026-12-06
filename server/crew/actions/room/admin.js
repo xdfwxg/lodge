@@ -2,6 +2,8 @@ import { join } from 'node:path'
 import * as log from '../../log.js'
 import { fail, ok } from '../../result.js'
 import { OPEN_ROUND_STATUSES, ROOM_STATE } from '../../../../shared/states.js'
+import { COMMAND_BY } from '../../../../shared/studio-commands.js'
+import { roundGateOf } from '../../rooms/studio/runtime/facade.js'
 import { roomArchivableNow } from '../../../../shared/room-status.js'
 import { PROMISE_STATUS } from '../../../../shared/promise.js'
 import { disarmPromise } from '../../promise/queue.js'
@@ -227,6 +229,8 @@ export const createAdminActions = deps => {
       let stoppedRound = false
       if (OPEN_ROUND_STATUSES.has(room.workRound?.status)) {
         if (typeof stopRound !== 'function') return fail('conflict', '房间现在停不下来；稍后再归档')
+        const gate = roundGateOf({ room, action: 'round.stop', by: COMMAND_BY.SYSTEM })
+        if (gate.ok !== true) return fail(gate.code, gate.text)
         const stopped = await stopRound({ store: deps.store, live, emit, room, reason: '房间已归档' })
         if (stopped.ok !== true) return stopped
         stoppedRound = true

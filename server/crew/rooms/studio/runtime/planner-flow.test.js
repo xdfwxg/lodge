@@ -59,6 +59,12 @@ test('a rejected stage routes the planner decision to the executor or the human'
   const reworkAssignment = store.readAssignments('room-1').find(item => item.reason === 'rework')
   assert.equal(reworkAssignment.parentAssignmentId, 'as-old')
   assert.equal(store.readAssignment('as-old').closeReason, 'failed')
+  const reworkHandoff = store.events.find(event => (
+    event.type === 'handoff.recorded' && event.payload.reason === 'rework'
+  ))
+  assert.ok(reworkHandoff)
+  assert.equal(reworkHandoff.payload.from, 'planner')
+  assert.deepEqual(reworkHandoff.payload.to, ['executor'])
 
   const humanRoom = makeRoom({
     leadMemberId: 'planner',
@@ -93,6 +99,83 @@ test('a rejected stage routes the planner decision to the executor or the human'
   assert.equal(humanRoom.lastPlannerDecision.kind, 'human')
   assert.equal(humanStore.readAssignment('as-human').closeReason, 'rejected')
   assert.equal(humanStore.messages.some(message => message.kind === 'system' && /规划师把/.test(message.text)), false)
+})
+
+test('a planner rework handoff is on record before the worker is woken', async () => {
+  // 真房：投递到执行官一直失败，规划师的交接卡也跟着消失了，时间线上只剩规划师突然说话。
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+      { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
+    ],
+    workers: ['executor'],
+  })
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-old', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    roomType: 'studio', brief: {}, submittedAt: 1, context: {},
+  })
+  store.appendMessage('room-1', {
+    kind: 'verdict', authorId: 'verifier', text: 'REJECT', meta: rejectMeta(0),
+  })
+  let sawHandoff = false
+  const route = createPlannerRouting({
+    store,
+    roomId: 'room-1',
+    sendToMember: async () => ({ messageId: 'm' }),
+    handoff: {
+      trigger: async () => {
+        sawHandoff = store.events.some(event => (
+          event.type === 'handoff.recorded' && event.payload.reason === 'rework'
+        ))
+        throw new Error('busy')
+      },
+    },
+    plannerNudges: new Set(),
+  })
+  assert.equal(route(room, 0, { reply: '返工\n改成写入欢迎语', turnId: 't-lead-busy' }, []), true)
+  assert.equal(sawHandoff, true)
+  const handoff = store.events.find(event => (
+    event.type === 'handoff.recorded' && event.payload.reason === 'rework'
+  ))
+  assert.ok(handoff)
+  assert.deepEqual(handoff.payload.to, ['executor'])
+})
+
+test('a planner decision in a paused room is not routed', async () => {
+  const room = makeRoom({
+    state: 'paused',
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+      { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
+    ],
+    workers: ['executor'],
+  })
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-old', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    roomType: 'studio', brief: {}, submittedAt: 1, context: {},
+  })
+  store.appendMessage('room-1', {
+    kind: 'verdict', authorId: 'verifier', text: 'REJECT', meta: rejectMeta(0),
+  })
+  const sent = []
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async memberId => { sent.push(memberId); return { messageId: null } },
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.captureTurn({ reply: '返工\n改一下', turnId: 't-paused', toolCalls: 0 }, 'bot-plan')
+  assert.deepEqual(sent, [])
+  assert.equal(store.messages.some(message => /规划师的决定没有生效/.test(message.text ?? '')), true)
+  assert.equal(room.lastPlannerDecision, undefined)
 })
 
 test('a planner gate call decides without parsing the reply', async () => {
@@ -462,6 +545,71 @@ test('a planner resume request reopens the stopped round', async () => {
   await turns.captureTurn({ turnId: 't-resume', reply: '好，接着做。', toolCalls: 1 }, 'bot-planner')
   await turns.captureTurn({ turnId: 't-resume', reply: '好，接着做。', toolCalls: 1 }, 'bot-planner')
   assert.deepEqual(resumed, ['room-1'])
+})
+
+test('the planner cannot stop a stopped round or resume an active one', async () => {
+  const members = [
+    { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-planner', name: 'Planner' } },
+    { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+  ]
+  const stoppedRoom = makeRoom({
+    workRound: { id: 'round-1', status: 'stopped' },
+    leadMemberId: 'planner',
+    members,
+    workers: ['executor'],
+  })
+  const stoppedStore = fakeStore(stoppedRoom)
+  const stopped = []
+  const stopTurns = createLiveTurns({
+    store: stoppedStore,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+    stopRound: (roomId, request) => {
+      stopped.push([roomId, request])
+      return Promise.resolve({ ok: true })
+    },
+  })
+  stopTurns.trackTool({
+    kind: 'activity',
+    turnId: 't-stop-closed',
+    tool: { id: 'call-stop-closed', name: 'mcp__lodge_gate__stop_round', input: JSON.stringify({ reason: '停下' }) },
+  })
+  await stopTurns.captureTurn({ turnId: 't-stop-closed', reply: '已停。', toolCalls: 1 }, 'bot-planner')
+  // 停下的一轮不再收回合（roundOpen=false），所以 stop_round 不会被执行；
+  // 这条用例只锁“不会真的停第二次”。
+  assert.deepEqual(stopped, [])
+
+  const activeRoom = makeRoom({
+    workRound: { id: 'round-1', status: 'active' },
+    leadMemberId: 'planner',
+    members,
+    workers: ['executor'],
+  })
+  const activeStore = fakeStore(activeRoom)
+  const resumed = []
+  const resumeTurns = createLiveTurns({
+    store: activeStore,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: null }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+    resumeRound: roomId => {
+      resumed.push(roomId)
+      return { ok: true, body: { round: { id: 'round-1' } } }
+    },
+  })
+  resumeTurns.trackTool({
+    kind: 'activity',
+    turnId: 't-resume-open',
+    tool: { id: 'call-resume-open', name: 'mcp__lodge_gate__resume_round', input: '{}' },
+  })
+  await resumeTurns.captureTurn({ turnId: 't-resume-open', reply: '继续。', toolCalls: 1 }, 'bot-planner')
+  assert.deepEqual(resumed, [])
+  assert.ok(activeStore.messages.some(message => /这一轮现在不能继续/.test(message.text ?? '')))
 })
 
 test('reconnecting after the card is answered does not reopen the room chat', async () => {
@@ -913,6 +1061,10 @@ test('a rework note reaches the worker even when the planner speaks without @', 
     sendToMember,
     askPlanner: async prompt => {
       plannerPrompts.push(prompt)
+      // 规划师先开口之前，这一棒已经落成一张交接卡。
+      assert.ok(store.events.some(event => (
+        event.type === 'handoff.recorded' && event.payload.reason === 'rework'
+      )))
       return '按用户的补充重做。'
     },
     integrate: async () => {},
@@ -1097,6 +1249,30 @@ test('a second zero-output restart stops instead of sending the task again', asy
   assert.equal(sent.length, 0)
   assert.equal(store.readAssignments('room-1').find(item => item.id === 'as-quiet').closeReason, 'failed')
   assert.ok(store.messages.some(message => /仍然没有产出/.test(message.text ?? '')))
+})
+
+test('a resume does not start a stage while a decision is open', async () => {
+  const room = makeRoom({
+    live: true,
+    workRound: { id: 'round-1', status: 'active' },
+    pendingDecision: { status: 'open', stage: 0, question: '选哪条？' },
+  })
+  const store = fakeStore(room)
+  const sent = []
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  await turns.resume()
+  assert.deepEqual(sent, [])
+  assert.ok(store.messages.some(message => /这一步现在不能继续/.test(message.text ?? '')))
 })
 
 test('a stopped turn is not a delivery: it fails the assignment and never reaches review', async () => {

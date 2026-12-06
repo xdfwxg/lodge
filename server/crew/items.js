@@ -86,6 +86,67 @@ const changedFiles = message => (
   Array.isArray(message?.meta?.changedFiles) ? message.meta.changedFiles.slice(0, 200) : []
 )
 
+// 主链上换人必须有一张交接卡。大多数入口会写 handoff.recorded；规划师被义务
+// 叫醒、成员在群里直接回话这类入口只留下一条成员消息。展示层在这里补一张
+// “接手”卡，让人看得见是谁把事交给谁；已有 handoff 事件的地方不会再补。
+const HANDOFF_KINDS = new Set(['plan', 'work', 'review', 'talk'])
+const memberActorOf = (room, id) => {
+  if (typeof id !== 'string' || id === '') return null
+  const member = memberOf(room, id)
+  return member === null ? null : member
+}
+
+const withActorHandoffCards = (room, items) => {
+  const out = []
+  let lastActor = null
+  let pending = new Set()
+  for (const current of items) {
+    if (current?.kind === 'handoff') {
+      out.push(current)
+      const from = memberActorOf(room, current.from)
+      if (from !== null) lastActor = from.id
+      pending = new Set((Array.isArray(current.to) ? current.to : [])
+        .filter(id => memberActorOf(room, id) !== null))
+      continue
+    }
+    const actor = current?.kind !== undefined && HANDOFF_KINDS.has(current.kind)
+      ? memberActorOf(room, current.actor)
+      : null
+    if (actor === null) {
+      out.push(current)
+      continue
+    }
+    if (lastActor !== null && actor.id !== lastActor && !pending.has(actor.id)) {
+      const from = memberActorOf(room, lastActor)
+      if (from !== null) {
+        const id = `handoff-derived:${lastActor}:${actor.id}:${current.id}`
+        out.push(item({
+          room,
+          id,
+          kind: 'handoff',
+          status: 'done',
+          at: current.at ?? null,
+          actor: lastActor,
+          actorName: from.name ?? lastActor,
+          from: lastActor,
+          to: [actor.id],
+          stageIndex: Number.isInteger(current.stageIndex) ? current.stageIndex : null,
+          summary: `@${actor.name ?? actor.id} 接手这一步。`,
+          source: { kind: 'derived', id },
+          seq: current.seq ?? 0,
+        }))
+      }
+      pending = new Set()
+    } else if (pending.has(actor.id)) {
+      // 这张交接卡已经兑现；之后再回到这个人，是新的一次换人。
+      pending.delete(actor.id)
+    }
+    lastActor = actor.id
+    out.push(current)
+  }
+  return out
+}
+
 // 主链只收有归属的 item；没有 actor 的聊天留在线程账本里，不进这里。
 export const roomItemsOf = ({ room, messages = [], events = [], delivery = null } = {}) => {
   const items = []
@@ -329,9 +390,12 @@ export const roomItemsOf = ({ room, messages = [], events = [], delivery = null 
     }))
   }
 
-  return items.sort((a, b) => (
+  const ordered = [...items].sort((a, b) => (
     (a.revision ?? 0) - (b.revision ?? 0)
     || (a.at ?? 0) - (b.at ?? 0)
     || (a.seq ?? 0) - (b.seq ?? 0)
   ))
+  // 聊天室没有交接，也没有“换人”这条链；只给工作室补。
+  if (room?.roomType !== 'studio' || room?.modeCapabilities?.stages === false) return ordered
+  return withActorHandoffCards(room, ordered)
 }

@@ -2,6 +2,8 @@ import * as log from '../../log.js'
 import { memberOf } from '../../room-members.js'
 import { accepted, BusinessError, fail, ok } from '../../result.js'
 import { PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
+import { COMMAND_BY } from '../../../../shared/studio-commands.js'
+import { roundGateOf } from '../../rooms/studio/runtime/facade.js'
 import { nextBudgetTokens } from '../../rounds/budget.js'
 
 // 运行中的动作：确认、恢复、停下当前回合、复核、排队和叫停成员。
@@ -92,7 +94,8 @@ export const createRunActions = deps => {
 
     // 输入条上的方块只停下这次回复，不把房间变成暂停态；停完可以直接说下一步。
     interrupt: async ({ room }) => {
-      if (room.state !== ROOM_STATE.active) return fail('conflict', '房间没有在跑')
+      const gate = roundGateOf({ room, action: 'round.interrupt', by: COMMAND_BY.YOU })
+      if (gate.ok !== true) return fail(gate.code, gate.text)
       if (room.live !== true || live.isAttached?.(room.id) !== true) {
         return fail('conflict', '房间现在没有连上，稍后再试')
       }

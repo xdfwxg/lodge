@@ -88,6 +88,14 @@ export const handlePlannerTurn = async (deps) => {
   })
   // 用户的意思是接着做：把停下的一轮接回来；之后的继续由服务层再叫醒一次。
   if (control.action === 'resume') {
+    // 房间没有轮次快照时交给 lifecycle 的既有检查；生产房间一定带 workRound。
+    const gate = room?.workRound === undefined || room?.workRound === null
+      ? { ok: true }
+      : roundGateOf({ room, action: 'round.resume', by: COMMAND_BY.LEAD })
+    if (gate.ok !== true) {
+      systemNotice({ store, roomId, text: `这一轮现在不能继续：${gate.text}` })
+      return
+    }
     const result = resumeRound(roomId, control.request)
     if (result?.ok === true) {
       store.appendEvent(roomId, 'planner.resume', { roundId: result.body?.round?.id ?? null, turnId })
@@ -100,6 +108,14 @@ export const handlePlannerTurn = async (deps) => {
   }
   // 规划师的 stop_round 只是建议：系统在安全点停，进行中的回合不打断。
   if (control.action === 'stop') {
+    // 房间没有轮次快照时交给 lifecycle 的既有检查；生产房间一定带 workRound。
+    const gate = room?.workRound === undefined || room?.workRound === null
+      ? { ok: true }
+      : roundGateOf({ room, action: 'round.stop', by: COMMAND_BY.LEAD })
+    if (gate.ok !== true) {
+      systemNotice({ store, roomId, text: `这一轮现在不能停：${gate.text}` })
+      return
+    }
     const advice = adviseStop(control.request)
     if (advice?.deferred === true) {
       store.appendEvent(roomId, 'planner.stop_deferred', { reason: control.request.reason, turnId })

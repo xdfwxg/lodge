@@ -6,12 +6,15 @@ const stage = (kind, state) => ({ kind, state })
 const room = ({
   state = 'active', stages = [], mergeConflict = null, round = 'active',
   pendingDecision = null, openQuestion = null, contractApproval = null,
+  busyMembers = [], activeRoundId = null,
 } = {}) => ({
   state,
   stages,
   mergeConflict,
   pendingDecision,
   openQuestion,
+  busyMembers,
+  activeRoundId,
   workRound: {
     id: 'round-1',
     status: round,
@@ -46,9 +49,11 @@ const EXPECTED = [
   ['rework', COMMAND_BY.LEAD, room({ stages: [stage('deliverable', 'active')] }), 0, '只有人'],
   ['rework', COMMAND_BY.YOU, room({ stages: [stage('decision', 'active')] }), 0, '不能重做'],
   ['rework', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'passed')] }), 0, '不需要重做'],
+  ['rework', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'active')], busyMembers: ['worker'] }), 0, '房间还有回合在跑'],
 
   ['retry', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'active')] }), 0, ALLOW],
   ['retry', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'pending')] }), 0, '不需要重试'],
+  ['retry', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'active')], busyMembers: ['worker'] }), 0, '房间还有回合在跑'],
 
   ['rewind', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'active'), stage('decision', 'pending')] }), 0, ALLOW],
   ['rewind', COMMAND_BY.LEAD, room({ stages: [stage('deliverable', 'passed')] }), 0, ALLOW],
@@ -56,13 +61,27 @@ const EXPECTED = [
   ['rewind', COMMAND_BY.YOU, room({ state: 'idle', stages: [stage('deliverable', 'passed')] }), 0, ALLOW],
   ['rewind', COMMAND_BY.SYSTEM, room({ stages: [stage('deliverable', 'active')] }), 0, '不能由这个身份'],
   ['rewind', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'pending')] }), 0, '还没开始'],
+  ['rewind', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'active')], busyMembers: ['worker'] }), 0, '房间还有回合在跑'],
 
   ['resolve_merge', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'active')], mergeConflict: { stage: 0 } }), 0, ALLOW],
   ['resolve_merge', COMMAND_BY.YOU, room({ stages: [stage('deliverable', 'active')] }), 0, '没有等你处理的合并冲突'],
 
+  ['start_round', COMMAND_BY.YOU, room({ state: 'active' }), null, ALLOW],
+  ['start_round', COMMAND_BY.YOU, room({ state: 'idle' }), null, ALLOW],
+  ['start_round', COMMAND_BY.YOU, room({ state: 'paused' }), null, '先让工作室继续'],
+  ['start_round', COMMAND_BY.YOU, room({ state: 'active', activeRoundId: 'round-1' }), null, '这一轮还没结束'],
+
   ['stop_round', COMMAND_BY.LEAD, room({ round: 'active' }), null, ALLOW],
+  ['stop_round', COMMAND_BY.SYSTEM, room({ round: 'active' }), null, ALLOW],
+  ['stop_round', COMMAND_BY.SYSTEM, room({ round: 'planning' }), null, ALLOW],
   ['stop_round', COMMAND_BY.LEAD, room({ round: 'stopped' }), null, '已经停了'],
   ['stop_round', COMMAND_BY.YOU, room({ round: 'active' }), null, '只有规划师'],
+  ['reject_plan', COMMAND_BY.YOU, room({ round: 'active' }), null, ALLOW],
+  ['reject_plan', COMMAND_BY.YOU, room({ round: 'stopped' }), null, '已经结束'],
+  ['fail_round', COMMAND_BY.SYSTEM, room({ round: 'active' }), null, ALLOW],
+  ['fail_round', COMMAND_BY.YOU, room({ round: 'active' }), null, '只有平台'],
+  ['supersede_round', COMMAND_BY.YOU, room({ round: 'active' }), null, ALLOW],
+  ['supersede_round', COMMAND_BY.YOU, room({ round: 'stopped' }), null, '已经结束'],
   ['resume_round', COMMAND_BY.LEAD, room({ round: 'stopped' }), null, ALLOW],
   ['resume_round', COMMAND_BY.LEAD, room({ round: 'active' }), null, '没有停着'],
   // 系统动作和人用同一张表：入口只取参数，状态与身份都问这里。
@@ -116,6 +135,26 @@ test('every command in the catalog has at least one allowed row and one refused 
   }
   // 反过来：期望表不能写一个目录里没有的命令。
   for (const [id] of EXPECTED) assert.ok(STUDIO_COMMANDS.some(command => command.id === id), `${id} exists in the catalog`)
+})
+
+test('review busy blocks rework and rewind, and allowBusy is explicit', () => {
+  const target = room({ stages: [stage('deliverable', 'active')] })
+  const rework = commandRefusal({
+    command: 'rework', room: target, by: COMMAND_BY.YOU, stageIndex: 0, params: { reviewBusy: true },
+  })
+  assert.match(rework.text, /验收员还在看/)
+  const rewind = commandRefusal({
+    command: 'rewind', room: target, by: COMMAND_BY.YOU, stageIndex: 0, params: { reviewBusy: true },
+  })
+  assert.match(rewind.text, /验收员还在看/)
+  // 规划师在自己的回合里退回：允许忙，但不允许复核还在跑。
+  assert.equal(commandRefusal({
+    command: 'rewind',
+    room: room({ stages: [stage('deliverable', 'active')], busyMembers: ['planner'] }),
+    by: COMMAND_BY.LEAD,
+    stageIndex: 0,
+    params: { allowBusy: true },
+  }), null)
 })
 
 test('an unknown command is refused instead of silently doing nothing', () => {

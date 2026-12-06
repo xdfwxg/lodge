@@ -71,6 +71,21 @@ test('rework refuses a busy room or a non-active stage without touching a store'
   assert.equal(decision.message.meta.requestedAt, 7)
 })
 
+test('rewind reports the alignment rule before a busy room or a running review', () => {
+  const alignment = room({
+    busyMembers: ['worker'],
+    stages: [{ title: '目标对齐', kind: 'decision', spine: true, state: 'passed' }],
+  })
+  assert.match(
+    decideRewind({ room: alignment, body: { stage: 0, note: '再补一句' } }).text,
+    /对齐已经定稿/,
+  )
+  assert.match(
+    decideRewind({ room: room(), body: { stage: 0, note: '再补一句' }, reviewBusy: true }).text,
+    /验收员还在看/,
+  )
+})
+
 test('rewind requires a note and leaves later-stage messages to the caller', () => {
   assert.equal(decideRewind({ room: room(), body: { stage: 0 } }).code, 'invalid')
   const decision = decideRewind({ room: room(), body: { stage: 0, note: '补一句' }, at: 11 })

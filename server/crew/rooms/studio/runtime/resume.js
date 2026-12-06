@@ -13,6 +13,8 @@ import { systemNotice } from '../../../notices.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { decideResume } from '../plan/resume-decision.js'
 import { applyRoundChange } from '../../../rounds/command.js'
+import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
+import { roundGateOf } from '../round-gate.js'
 
 // 续接不是“再喊一声继续”：引擎不一定会话续跑，交回的必须是完整任务包。
 // 已做过动作的成员也带上原任务包，避免换会话后只剩一句“继续”而没有目标、契约和证据。
@@ -33,6 +35,22 @@ export const createResume = ({
   markResultReady,
   confirmStage = null,
 }) => {
+  // 续接也是入口：房间在等人/暂停、阶段不在跑时，不把旧回合重新叫起来。
+  const can = (action, room, stageIndex) => {
+    const current = store.readRoom(roomId) ?? room
+    // 没有轮次快照的旧房间/测试房间交给 decideResume 自己判；生产房间一定带 workRound。
+    if (current?.workRound === undefined || current?.workRound === null) return true
+    const gate = roundGateOf({
+      room: current,
+      action,
+      by: COMMAND_BY.SYSTEM,
+      stageIndex,
+    })
+    if (gate.ok === true) return true
+    systemNotice({ store, roomId, text: `这一步现在不能继续：${gate.text}` })
+    return false
+  }
+
   const resumeOnce = async () => {
     const room = store.readRoom(roomId)
     if (room === null) return
@@ -75,6 +93,7 @@ export const createResume = ({
       return
     }
     if (decision.action === 'assignments') {
+      if (!can('dispatch', room, stageIndex)) return
       for (const item of decision.items) {
         const from = item.fromMemberId ?? leadMemberOf(room)?.id ?? '房间'
         if (item.acted) {
@@ -145,6 +164,7 @@ export const createResume = ({
       return
     }
     if (decision.action === 'review') {
+      if (!can('review.request', room, stageIndex)) return
       try {
         await review.request(stageIndex)
       } catch (error) {
@@ -171,6 +191,7 @@ export const createResume = ({
       return
     }
     if (decision.action === 'start-stage') {
+      if (!can('dispatch', room, stageIndex)) return
       await stageStarter.startStage(room, stageIndex)
     }
   }

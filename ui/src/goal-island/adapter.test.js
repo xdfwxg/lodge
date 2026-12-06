@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { toIslandGoal } from './adapter.js'
+import { islandLiveOf, toIslandGoal } from './adapter.js'
 
 const room = over => ({
   id: 'room-1',
@@ -32,6 +32,30 @@ test('a studio room becomes the island goal shape', () => {
   assert.equal(goal.stages[1].status, 'active')
   assert.equal(goal.stages[1].kind, 'deliverable')
   assert.equal(goal.stages[1].tasks, undefined)
+})
+
+test('an executing member overrides a stale planner plan on the island', () => {
+  const live = islandLiveOf(room({
+    items: [{ id: 'plan-1', kind: 'plan', at: 1, summary: 'assets/bird.png 要重画' }],
+    workState: { phase: 'acting', acting: { memberId: 'worker', kind: 'turn' } },
+    messages: [{
+      id: 'activity-1',
+      kind: 'activity',
+      authorId: 'worker',
+      ts: Date.now() - 5_000,
+      meta: { action: 'exec', target: 'python3 render.py' },
+    }],
+  }))
+  assert.match(live.text, /执行官/)
+  assert.match(live.text, /运行命令 python3 render\.py/)
+  assert.doesNotMatch(live.text, /规划师在排期/)
+})
+
+test('without a live turn the island still reads the latest item', () => {
+  const live = islandLiveOf(room({
+    items: [{ id: 'plan-1', kind: 'plan', at: 1, summary: 'assets/bird.png 要重画' }],
+  }))
+  assert.match(live.text, /规划师在排期/)
 })
 
 test('the island carries no check mechanics or side detail', () => {

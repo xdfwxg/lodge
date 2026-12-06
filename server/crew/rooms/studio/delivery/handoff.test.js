@@ -181,6 +181,41 @@ test('a retry after a transport failure reopens the same assignment', async () =
   assert.equal(ctx.store.readMessages().length, 0)
 })
 
+test('a rework retry with a new parent stays the same handoff', async () => {
+  // 真房：每次重试都把上一次失败的 assignment 当 parent，身份跟着变，6 秒一条新交接。
+  // 有 beat 时身份只认这一拍，parent 变化不能生成新交接。
+  let attempts = 0
+  const ctx = setup(room(), async () => {
+    attempts += 1
+    if (attempts === 1) throw new Error('暂时送不到')
+    return { messageId: null }
+  })
+  const params = {
+    room: ctx.room(),
+    stage: ctx.room().stages[0],
+    index: 0,
+    from: 'lead',
+    to: 'worker',
+    reason: 'rework',
+    prompt: '按验收意见重做。',
+    rework: true,
+    beat: { message: 'm-rework-1' },
+    parentAssignmentId: 'a-old-1',
+  }
+  await assert.rejects(() => ctx.handoff.trigger(params), /暂时送不到/)
+  const failed = ctx.store.readAssignments('room-1')[0]
+  const sent = await ctx.handoff.trigger({
+    ...params,
+    parentAssignmentId: 'a-old-2',
+    prompt: '重试时的新提示',
+  })
+  const rows = ctx.store.readAssignments('room-1')
+  assert.equal(rows.length, 1)
+  assert.equal(sent.id, failed.id)
+  assert.equal(sent.parentAssignmentId, 'a-old-1')
+  assert.equal(typeof sent.sentAt, 'number')
+})
+
 test('a work failure re-dispatches as a new beat, not a delivery retry', async () => {
   const ctx = setup()
   const params = {

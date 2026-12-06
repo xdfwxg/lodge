@@ -14,6 +14,8 @@ import { passStage, rewindTo } from '../plan/stage-transitions.js'
 import { decideAccept, decideRetry, decideRework, decideRewind } from '../plan/stage-commands.js'
 import { queueStudioEffect } from '../effects/queue.js'
 import { applyRoundChange } from '../../../rounds/command.js'
+import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
+import { roundGateOf } from '../round-gate.js'
 
 export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles, workspace = null }) => {
   const { readMessages, readEvidence, appendMessage } = store
@@ -175,9 +177,21 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     }
     // 下一步由系统直接派发；规划师不需要在群里 @ 人。最后一步通过就是句号。
     if (next >= 0 && room.live === true && typeof live?.startStage === 'function') {
-      void Promise.resolve(live.startStage(room, next)).catch(error => {
-        systemNotice({ store, roomId: room.id, text: '这一步过了，但下一步没能开始；待处理。', error })
-      })
+      const gate = room?.workRound === undefined || room?.workRound === null
+        ? { ok: true }
+        : roundGateOf({
+          room,
+          action: 'dispatch',
+          by: COMMAND_BY.SYSTEM,
+          stageIndex: next,
+        })
+      if (gate.ok !== true) {
+        systemNotice({ store, roomId: room.id, text: `这一步过了，但下一步没有开始：${gate.text}` })
+      } else {
+        void Promise.resolve(live.startStage(room, next)).catch(error => {
+          systemNotice({ store, roomId: room.id, text: '这一步过了，但下一步没能开始；待处理。', error })
+        })
+      }
     }
     return ok({ room: finalRoom, ...(gate?.released === true ? { released: true } : {}) })
   }

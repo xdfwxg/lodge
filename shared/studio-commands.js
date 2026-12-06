@@ -45,8 +45,9 @@ export const STUDIO_COMMANDS = Object.freeze([
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
     state: ACTIVE,
+    requires: ['idle-room', 'review-idle'],
     transition: {},
-    copy: { missing: '没有这一步', kind: '这一步不能重做', state: '这一步现在不需要重做', room: '先让房间继续，再重做这一步', role: '只有人能要求重做' },
+    copy: { missing: '没有这一步', kind: '这一步不能重做', state: '这一步现在不需要重做', room: '先让房间继续，再重做这一步', role: '只有人能要求重做', busy: '房间还有回合在跑；先等这一回合结束', review: '验收员还在看，等结论出来再继续' },
   },
   {
     id: 'retry',
@@ -54,8 +55,9 @@ export const STUDIO_COMMANDS = Object.freeze([
     room: [ROOM_STATE.active],
     kind: DELIVERABLE,
     state: ACTIVE,
+    requires: ['idle-room'],
     transition: {},
-    copy: { missing: '没有这一步', kind: '这一步不能重试', state: '这一步现在不需要重试', room: '先让房间继续，再重试这一分支', role: '只有人能要求重试' },
+    copy: { missing: '没有这一步', kind: '这一步不能重试', state: '这一步现在不需要重试', room: '先让房间继续，再重试这一分支', role: '只有人能要求重试', busy: '房间还有回合在跑；先等这一回合结束' },
   },
   {
     id: 'rewind',
@@ -64,9 +66,10 @@ export const STUDIO_COMMANDS = Object.freeze([
     room: [ROOM_STATE.active, ROOM_STATE.idle],
     kind: ['deliverable', 'decision'],
     state: [STAGE_STATE.active, STAGE_STATE.passed],
+    requires: ['idle-room', 'review-idle'],
     // 退回这一步；后面的步骤全部重来。
     transition: { stage: STAGE_STATE.active, after: STAGE_STATE.pending },
-    copy: { missing: '没有这一步', kind: '只有步骤能退回', state: '这一步还没开始，不能退回', room: '先让房间继续，再退回这一步', role: '这一步不能由这个身份退回' },
+    copy: { missing: '没有这一步', kind: '只有步骤能退回', state: '这一步还没开始，不能退回', room: '先让房间继续，再退回这一步', role: '这一步不能由这个身份退回', busy: '房间还有回合在跑；先等这一回合结束', review: '验收员还在看，等结论出来再继续' },
   },
   {
     id: 'resolve_merge',
@@ -79,14 +82,55 @@ export const STUDIO_COMMANDS = Object.freeze([
     copy: { missing: '没有这一步', kind: '这一步不能合并', state: '这一步现在不需要合并', room: '先让房间继续，再合并', role: '只有人能确认合并结果', requires: '这一步没有等你处理的合并冲突' },
   },
   {
+    id: 'start_round',
+    by: [COMMAND_BY.YOU],
+    room: [ROOM_STATE.active, ROOM_STATE.idle],
+    kind: null,
+    state: null,
+    requires: 'no-active-round',
+    transition: {},
+    copy: { missing: '', kind: '', state: '', room: '先让工作室继续，再开新一轮', requires: '这一轮还没结束；先停下或作废这一轮', role: '只有人能开新一轮' },
+  },
+  {
     id: 'stop_round',
-    by: [COMMAND_BY.LEAD],
-    // 停/继续看的是轮次状态：房间本身还在 active，停下的是这一轮。
-    round: [ROUND_STATUS.active],
+    // 规划师可以建议停；评测/平台也可以真的停同一轮，身份不同、状态条件相同。
+    by: [COMMAND_BY.LEAD, COMMAND_BY.SYSTEM],
+    // 停/继续看的是轮次状态：规划中或进行中的这一轮都能停，停下的是这一轮。
+    round: [ROUND_STATUS.planning, ROUND_STATUS.active],
     kind: null,
     state: null,
     transition: { round: ROUND_STATUS.stopped },
     copy: { missing: '', kind: '', state: '', round: '这一轮已经停了', role: '只有规划师能停这一轮' },
+  },
+  {
+    id: 'reject_plan',
+    by: [COMMAND_BY.YOU, COMMAND_BY.SYSTEM],
+    room: [ROOM_STATE.active],
+    round: [ROUND_STATUS.active],
+    kind: null,
+    state: null,
+    transition: {},
+    copy: { missing: '', kind: '', state: '', room: '这一轮已经结束', round: '这一轮已经结束', role: '这个身份不能拒绝这一轮' },
+  },
+  {
+    id: 'fail_round',
+    by: [COMMAND_BY.SYSTEM],
+    room: [ROOM_STATE.active],
+    round: [ROUND_STATUS.active],
+    kind: null,
+    state: null,
+    transition: {},
+    copy: { missing: '', kind: '', state: '', room: '这一轮已经结束', round: '这一轮已经结束', role: '只有平台能标记失败' },
+  },
+  {
+    id: 'supersede_round',
+    by: [COMMAND_BY.YOU, COMMAND_BY.SYSTEM],
+    room: [ROOM_STATE.active],
+    round: [ROUND_STATUS.active],
+    kind: null,
+    state: null,
+    transition: {},
+    copy: { missing: '', kind: '', state: '', room: '这一轮已经结束', round: '这一轮已经结束', role: '这个身份不能换掉这一轮' },
   },
   {
     id: 'resume_round',
@@ -231,7 +275,7 @@ const inList = (list, value) => list === null || list === undefined || list.incl
 
 // 返回 { code, reason, text, wait? } 或 null。code 给入口当业务错误码（invalid / conflict）；
 // reason 是机器可读的停因，队列据此决定丢弃还是推迟；wait 表示“现在不行、不是错的”。
-export const commandRefusal = ({ command, room, by = COMMAND_BY.YOU, stageIndex = null, roundId = null }) => {
+export const commandRefusal = ({ command, room, by = COMMAND_BY.YOU, stageIndex = null, roundId = null, params = {} }) => {
   const row = TABLE.get(command)
   if (row === undefined) return { code: 'invalid', reason: 'unknown', text: '没有这个命令' }
   const stage = Number.isInteger(stageIndex) ? room?.stages?.[stageIndex] : null
@@ -270,22 +314,41 @@ export const commandRefusal = ({ command, room, by = COMMAND_BY.YOU, stageIndex 
     // 已经过了的阶段对“确认”是幂等成功，由入口自己处理；这里只判断能不能进入。
     if (!row.state.includes(stage.state)) return { code: 'conflict', reason: 'state', text: row.copy.state }
   }
-  if (row.requires === 'merge-conflict' && room?.mergeConflict?.stage !== stageIndex) {
-    return { code: 'conflict', reason: 'requires', text: row.copy.requires }
-  }
-  if (row.requires === 'clear-card') {
-    const busy = (typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '') ||
-      room?.pendingDecision?.status === 'open'
-    if (busy) return { code: 'conflict', reason: 'requires', text: row.copy.requires }
-  }
-  if (row.requires === 'open-decision' && room?.pendingDecision?.status !== 'open') {
-    return { code: 'conflict', reason: 'requires', text: row.copy.requires }
-  }
-  if (row.requires === 'open-question' && !(typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '')) {
-    return { code: 'conflict', reason: 'requires', text: row.copy.requires }
-  }
-  if (row.requires === 'contract-pending' && room?.workRound?.contractApproval !== 'pending') {
-    return { code: 'conflict', reason: 'requires', text: row.copy.requires }
+  const requirements = row.requires === undefined
+    ? []
+    : (Array.isArray(row.requires) ? row.requires : [row.requires])
+  for (const requirement of requirements) {
+    if (requirement === 'merge-conflict' && room?.mergeConflict?.stage !== stageIndex) {
+      return { code: 'conflict', reason: 'requires', text: row.copy.requires }
+    }
+    if (requirement === 'clear-card') {
+      const busy = (typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '') ||
+        room?.pendingDecision?.status === 'open'
+      if (busy) return { code: 'conflict', reason: 'requires', text: row.copy.requires }
+    }
+    if (requirement === 'open-decision' && room?.pendingDecision?.status !== 'open') {
+      return { code: 'conflict', reason: 'requires', text: row.copy.requires }
+    }
+    if (requirement === 'open-question' && !(typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '')) {
+      return { code: 'conflict', reason: 'requires', text: row.copy.requires }
+    }
+    if (requirement === 'contract-pending' && room?.workRound?.contractApproval !== 'pending') {
+      return { code: 'conflict', reason: 'requires', text: row.copy.requires }
+    }
+    // 房间还有回合在跑：人不能和正在工作的成员抢这一步。
+    if (requirement === 'idle-room' && params?.allowBusy !== true &&
+      Array.isArray(room?.busyMembers) && room.busyMembers.length > 0) {
+      return { code: 'conflict', reason: 'busy', text: row.copy.busy ?? row.copy.requires }
+    }
+    // 复核还在跑：等结论出来再继续，别把正在看的判定作废。
+    if (requirement === 'review-idle' && params?.reviewBusy === true) {
+      return { code: 'conflict', reason: 'review', text: row.copy.review ?? row.copy.requires }
+    }
+    // 同一间房只有一轮；上一轮还在跑时不开第二轮。
+    if (requirement === 'no-active-round' &&
+      typeof room?.activeRoundId === 'string' && room.activeRoundId !== '') {
+      return { code: 'conflict', reason: 'active-round', text: row.copy.requires }
+    }
   }
   return null
 }

@@ -31,6 +31,26 @@ test('the chat header is the same goal island as the studio', () => {
   assert.equal(tree.type, GoalIslandHeader)
 })
 
+test('a reconnecting room puts the status under the island, not over it', () => {
+  const tree = chatView.header({
+    room: {
+      id: 'room-chat',
+      name: '圆桌',
+      goal: '讨论交付边界',
+      state: 'active',
+      chat: { phase: 'discussing' },
+      messages: [],
+    },
+    state: { phase: 'reconnecting' },
+    members: [],
+    actions,
+  })
+  assert.equal(tree.type, GoalIslandHeader)
+  // status 是岛的第二个孩子：位置由岛的 flex 栈决定，不再用固定坐标。
+  assert.equal(tree.props.status?.props?.className, 'crew-connection-status')
+  assert.match(renderToStaticMarkup(tree), /连接中断，正在重连/)
+})
+
 test('a paused chat room shows the fix instead of hiding it in the sidebar', () => {
   const html = renderToStaticMarkup(chatView.header({
     room: {

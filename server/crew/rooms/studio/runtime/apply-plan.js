@@ -8,7 +8,8 @@ import { deliverSystem } from '../../../system-delivery.js'
 import { leadMemberOf } from '../../../room-members.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { activateStage } from '../plan/stage-transitions.js'
-import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
+import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
+import { roundGateOf } from '../round-gate.js'
 import { instancesAtNeed } from '../../../instances.js'
 import { boundaryOf, sandboxFactsOf } from '../../../../../shared/round-boundary.js'
 import { isAbsolutePath } from '../../../../../shared/crew-proposal.js'
@@ -133,9 +134,9 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   }
   let proposal = result.proposal
   // 方案只能在“对齐这一步正等人交方案”时落地：状态和身份由命令目录判定。
-  const refusal = commandRefusal({ command: 'submit_plan', room, by: COMMAND_BY.LEAD, stageIndex: 0 })
-  if (refusal !== null) {
-    await reject(refusal.text)
+  const gate = roundGateOf({ room, action: 'plan.submit', by: COMMAND_BY.LEAD, stageIndex: 0 })
+  if (gate.ok !== true) {
+    await reject(gate.text)
     return
   }
   // 这台机器明确做不到的硬保证，退回给规划师只会再撞一次：说清楚，停在这里等人修。
@@ -428,7 +429,22 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
         kind: 'studio.dispatch',
         payload: { stageIndex: workIndex },
         dedupeKey: `studio.dispatch:${roundId}:${workIndex}:1`,
-        fallback: () => live.startStage(store.readRoom(roomId), workIndex),
+        fallback: () => {
+          const current = store.readRoom(roomId)
+          if (current?.workRound !== undefined && current?.workRound !== null) {
+            const gate = roundGateOf({
+              room: current,
+              action: 'dispatch',
+              by: COMMAND_BY.SYSTEM,
+              stageIndex: workIndex,
+            })
+            if (gate.ok !== true) {
+              systemNotice({ store, roomId, text: `第一步没有开始：${gate.text}` })
+              return undefined
+            }
+          }
+          return live.startStage(current, workIndex)
+        },
       })
       if (queued.handled !== true && queued.queued !== true) {
         systemNotice({ store, roomId, text: '队伍开好了，但第一步没能开始；待处理。' })

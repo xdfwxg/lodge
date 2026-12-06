@@ -357,6 +357,20 @@ export const settleReview = ({
           kind: 'system',
           text: '验收员指出有几条要求没有检查盯着；交给规划师补上，不重做交付。',
         })
+        // 换人先落卡：投递失败也要让人知道这一棒交给了规划师。
+        appendHandoffProjection({
+          store,
+          roomId,
+          room,
+          from: pending.verifier,
+          targets: [lead],
+          message: to => handoffText.missingCheck({ names: to.map(id => memberDisplayName(room, id)).join('、@') }),
+          meta: {
+            stage: pending.stage,
+            reason: 'decision',
+            dedupeKey: `amend:${pending.stage}:${verdictMessage.id}:${lead}`,
+          },
+        })
         void handoffTrigger({
           room,
           stage,
@@ -372,20 +386,6 @@ export const settleReview = ({
           }),
           parentAssignmentId: reviewAssignment?.id ?? null,
           beat: pending.evidenceId ? { evidence: String(pending.evidenceId) } : { fresh: true },
-        }).then(() => {
-          appendHandoffProjection({
-            store,
-            roomId,
-            room,
-            from: pending.verifier,
-            targets: [lead],
-            message: to => handoffText.missingCheck({ names: to.map(id => memberDisplayName(room, id)).join('、@') }),
-            meta: {
-              stage: pending.stage,
-              reason: 'decision',
-              dedupeKey: `amend:${pending.stage}:${verdictMessage.id}:${lead}`,
-            },
-          })
         }).catch(error => {
           systemNotice({ store, roomId, text: '没能叫规划师补上检查；稍后会自动再试。', error })
         })
@@ -428,6 +428,20 @@ export const settleReview = ({
           text: '检查都绿了，但例子没对上；交给规划师判断是改实现还是改例子。',
           meta: { kind: 'example_routed', stage: pending.stage, evidenceId: pending.evidenceId },
         })
+        // 换人先落卡：投递失败也要让人知道这一棒交给了规划师。
+        appendHandoffProjection({
+          store,
+          roomId,
+          room,
+          from: pending.verifier,
+          targets: [lead],
+          message: to => handoffText.exampleMismatch({ names: to.map(id => memberDisplayName(room, id)).join('、@') }),
+          meta: {
+            stage: pending.stage,
+            reason: 'decision',
+            dedupeKey: `example:${pending.stage}:${verdictMessage.id}:${lead}`,
+          },
+        })
         void handoffTrigger({
           room,
           stage,
@@ -458,19 +472,6 @@ export const settleReview = ({
               meta: { kind: 'handoff_deduped', stage: pending.stage },
             })
           }
-          appendHandoffProjection({
-            store,
-            roomId,
-            room,
-            from: pending.verifier,
-            targets: [lead],
-            message: to => handoffText.exampleMismatch({ names: to.map(id => memberDisplayName(room, id)).join('、@') }),
-            meta: {
-              stage: pending.stage,
-              reason: 'decision',
-              dedupeKey: `example:${pending.stage}:${verdictMessage.id}:${lead}`,
-            },
-          })
         }).catch(error => {
           systemNotice({ store, roomId, text: '没能叫规划师判断例子；稍后会自动再试。', error })
         })
@@ -745,28 +746,38 @@ export const settleReview = ({
           return null
         })
       })
-      // 只 @ 真正收到重做任务的人：先送，再投影。
-      void Promise.all(deliveries).then(delivered => {
-        const targets = delivered.filter(Boolean)
-        if (targets.length === 0) return
+      // 换人先落卡：投递失败也要让人看见这一棒交给了谁；同一笔重做只投影一次。
+      appendHandoffProjection({
+        store,
+        roomId,
+        room,
+        from: pending.verifier,
+        targets: relay.targets,
+        message: to => handoffText.rework({ names: to.map(target => memberDisplayName(room, target)).join('、@'), stage: stepNumber }),
+        meta: {
+          stage: pending.stage,
+          reason: 'rework',
+          dedupeKey: `rework:${pending.stage}:${reworkNote?.id ?? verdictMessage.id}:${relay.targets.join(',')}`,
+        },
+      })
+      void Promise.all(deliveries)
+    } else {
+      const lead = leadMemberOf(room)?.id
+      if (typeof lead === 'string' && lead !== '') {
+        // 只有重做预算用完、合并冲突或没有可执行官时才回到规划师/人。
         appendHandoffProjection({
           store,
           roomId,
           room,
           from: pending.verifier,
-          targets,
-          message: to => handoffText.rework({ names: to.map(target => memberDisplayName(room, target)).join('、@'), stage: stepNumber }),
+          targets: [lead],
+          message: to => handoffText.plannerDecides({ names: to.map(id => memberDisplayName(room, id)).join('、@'), stage: stepNumber }),
           meta: {
             stage: pending.stage,
-            reason: 'rework',
-            dedupeKey: `rework:${pending.stage}:${reworkNote?.id ?? verdictMessage.id}:${targets.join(',')}`,
+            reason: 'decision',
+            dedupeKey: `decision:${pending.stage}:${verdictMessage.id}:${lead}`,
           },
         })
-      })
-    } else {
-      const lead = leadMemberOf(room)?.id
-      if (typeof lead === 'string' && lead !== '') {
-        // 只有重做预算用完、合并冲突或没有可执行官时才回到规划师/人。
         void handoffTrigger({
           room,
           stage,
@@ -790,21 +801,6 @@ export const settleReview = ({
           ].join('\n'),
           parentAssignmentId: reviewAssignment?.id ?? null,
           beat: pending.evidenceId ? { evidence: String(pending.evidenceId) } : { fresh: true },
-        }).then(() => {
-          // 先叫醒规划师，再在群里投影这一棒。
-          appendHandoffProjection({
-            store,
-            roomId,
-            room,
-            from: pending.verifier,
-            targets: [lead],
-            message: to => handoffText.plannerDecides({ names: to.map(id => memberDisplayName(room, id)).join('、@'), stage: stepNumber }),
-            meta: {
-              stage: pending.stage,
-              reason: 'decision',
-              dedupeKey: `decision:${pending.stage}:${verdictMessage.id}:${lead}`,
-            },
-          })
         }).catch(error => {
           systemNotice({ store, roomId, text: '没能叫醒规划师；稍后会自动再试。', error })
         })

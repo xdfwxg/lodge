@@ -8,11 +8,18 @@ export const ROUND_ACTION_COMMAND = Object.freeze({
   'work.submit': 'submit_work',
   'verdict.submit': 'submit_verdict',
   'review.request': 'request_review',
+  'review.verify': 'verify',
   dispatch: 'dispatch',
   'stage.accept': 'accept',
   'stage.rework': 'rework',
   'stage.retry': 'retry',
   'stage.rewind': 'rewind',
+  'round.start': 'start_round',
+  'round.stop': 'stop_round',
+  'round.resume': 'resume_round',
+  'round.reject': 'reject_plan',
+  'round.fail': 'fail_round',
+  'round.supersede': 'supersede_round',
   'decision.ask': 'ask_decision',
   'question.ask': 'ask_question',
   'decision.answer': 'answer_decision',
@@ -31,10 +38,11 @@ export const roundGateOf = ({
   stageIndex = null,
   roundId = null,
   by = COMMAND_BY.YOU,
+  params = {},
 } = {}) => {
   const command = ROUND_ACTION_COMMAND[action]
   if (command === undefined) return { ok: false, code: 'invalid', reason: 'unknown-action', text: `没有这个动作：${action}` }
-  const refusal = commandRefusal({ command, room, by, stageIndex, roundId })
+  const refusal = commandRefusal({ command, room, by, stageIndex, roundId, params })
   if (refusal === null) return { ok: true }
   return {
     ok: false,

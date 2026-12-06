@@ -24,7 +24,7 @@ const room = (over = {}) => ({
   ...over,
 })
 
-const setup = initial => {
+const setup = (initial, { busyReview = false } = {}) => {
   let current = initial
   const messages = []
   const store = withAssignments({
@@ -62,6 +62,7 @@ const setup = initial => {
     live: {
       reworkStage: async (target, index, note) => { calls.push({ target, index, note }) },
       isAttached: () => true,
+      busyReview: () => busyReview,
       resume: async (id, options) => { calls.push({ resume: id, options }) },
       startStage: async (value, index) => { calls.push({ startStage: index }) },
     },
@@ -71,6 +72,13 @@ const setup = initial => {
   })
   return { store, stages, room: () => current, messages, calls }
 }
+
+test('rewind refuses while a verifier is still reviewing', async () => {
+  const ctx = setup(room(), { busyReview: true })
+  const result = await ctx.stages.rewind(ctx.room(), { stage: 0, note: '再补一句' })
+  assert.equal(result.ok, false)
+  assert.match(result.error, /验收员还在看/)
+})
 
 test('rework records the human objection and re-dispatches the active stage', async () => {
   const ctx = setup(room())

@@ -15,6 +15,8 @@ import { closeDecisionHandoff } from './planner-turn.js'
 import { systemNotice } from '../../../notices.js'
 import { deliverSystem } from '../../../system-delivery.js'
 import { PLANNER_DECISION_KIND } from '../../../../../shared/states.js'
+import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
+import { roundGateOf } from '../round-gate.js'
 import { decidePlannerTurn, missingPlannerDecision } from '../plan/planner-decision.js'
 import { applyRoundChange } from '../../../rounds/command.js'
 
@@ -88,6 +90,16 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
       return true
     }
     const judgment = decision.judgment
+    // 规划师的决定也是一条命令：房间不在跑时不要把它落成返工/交给人。
+    const gate = roundGateOf({
+      room: store.readRoom(roomId) ?? room,
+      action: 'planner.decide',
+      by: COMMAND_BY.LEAD,
+    })
+    if (gate.ok !== true) {
+      systemNotice({ store, roomId, text: `规划师的决定没有生效：${gate.text}` })
+      return true
+    }
     applyRoundChange(store, roomId, current => {
       current.lastPlannerDecision = { stage: stageIndex, verdictId, kind: judgment.decision, judgment, at: Date.now() }
       return { events: [] }
@@ -146,6 +158,20 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
       meta: { stage: stageIndex, source: 'planner', note, verdictId, judgment },
     })
     if (typeof expireCards === 'function') expireCards()
+    // 换人先落卡：投递失败也要让人看见规划师把重做交给了谁。
+    appendHandoffProjection({
+      store,
+      roomId,
+      room,
+      from: leadId,
+      targets,
+      message: to => handoffText.rework({ names: to.map(target => memberDisplayName(room, target)).join('、@'), stage: stepNumberAt(room.stages, stageIndex) ?? stageIndex + 1 }),
+      meta: {
+        stage: stageIndex,
+        reason: 'rework',
+        dedupeKey: `rework:${stageIndex}:${reworkNote?.id ?? verdictId}:${targets.join(',')}`,
+      },
+    })
     const sent = targets.map(target => {
       const name = memberDisplayName(room, target)
       return handoff.trigger({
@@ -164,24 +190,7 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
         systemNotice({ store, roomId, text: `重做没能交给${name}；待处理。`, error })
       })
     })
-    // 只 @ 真正收到任务的人：先送，再投影。
-    void Promise.allSettled(sent).then(results => {
-      const delivered = targets.filter((target, at) => results[at].status === 'fulfilled')
-      if (delivered.length === 0) return
-      appendHandoffProjection({
-        store,
-        roomId,
-        room,
-        from: leadId,
-        targets: delivered,
-        message: to => handoffText.rework({ names: to.map(target => memberDisplayName(room, target)).join('、@'), stage: stepNumberAt(room.stages, stageIndex) ?? stageIndex + 1 }),
-        meta: {
-          stage: stageIndex,
-          reason: 'rework',
-          dedupeKey: `rework:${stageIndex}:${reworkNote?.id ?? verdictId}:${delivered.join(',')}`,
-        },
-      })
-    })
+    void Promise.allSettled(sent)
     return true
   }
 

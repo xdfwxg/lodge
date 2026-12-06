@@ -20,7 +20,7 @@ const sessionOf = round => ({
   end: () => {},
 })
 
-const settle = ({ room: current, judgment, acceptance, store: existing = null }) => {
+const settle = ({ room: current, judgment, acceptance, store: existing = null, trigger = null }) => {
   const store = existing ?? fakeStore(current)
   const calls = []
   const round = { passed: 0, rejects: 1, required: 1, total: 1, requests: new Map(), evidenceId: 'e1' }
@@ -38,10 +38,10 @@ const settle = ({ room: current, judgment, acceptance, store: existing = null })
     verdictMessage: { id: 'v1' },
     reviewAssignment: undefined,
     advanceStage: null,
-    handoffTrigger: async args => {
+    handoffTrigger: trigger ?? (async args => {
       calls.push(args)
       return null
-    },
+    }),
   })
   return { store, calls }
 }
@@ -62,6 +62,40 @@ test('green checks with a failed contract example go to the planner, not back to
   // 执行官不该拿到重做，账上也不该落一笔返工。
   assert.equal(store.messages.some(message => message.kind === 'rework'), false)
   assert.ok(store.events.some(event => event.type === 'review.example_routed'))
+})
+
+test('a coverage-gap handoff stays on record even when delivery fails', () => {
+  const { store } = settle({
+    room: room(),
+    judgment: {
+      decision: 'reject',
+      reason: '覆盖缺口',
+      coverageGaps: [{ clauseId: 'c1', why: '没有检查盯着' }],
+    },
+    acceptance: [],
+    trigger: async () => { throw new Error('busy') },
+  })
+  const handoff = store.events.find(event => (
+    event.type === 'handoff.recorded' && event.payload.reason === 'decision'
+  ))
+  assert.ok(handoff)
+  assert.equal(handoff.payload.from, 'verifier')
+  assert.deepEqual(handoff.payload.to, ['planner'])
+})
+
+test('a rework handoff stays on record even when delivery fails', () => {
+  const { store } = settle({
+    room: room(),
+    judgment: { decision: 'reject', reason: '实现不对', judgments: [{ decision: 'fail' }] },
+    acceptance: [],
+    trigger: async () => { throw new Error('busy') },
+  })
+  const handoff = store.events.find(event => (
+    event.type === 'handoff.recorded' && event.payload.reason === 'rework'
+  ))
+  assert.ok(handoff)
+  assert.equal(handoff.payload.from, 'verifier')
+  assert.deepEqual(handoff.payload.to, ['executor'])
 })
 
 test('the same check failing the same way twice goes to the person, not a third rework', () => {

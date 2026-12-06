@@ -29,6 +29,12 @@ export const createRoundActions = deps => {
   return {
     // 已交付的房间里说一句要改什么：在同一个工作间开下一轮，不新建房间。
     rounds: async ({ room: input, readBody }) => {
+      const gate = roundGateOf({
+        room: readRoom(input.id) ?? input,
+        action: 'round.start',
+        by: COMMAND_BY.YOU,
+      })
+      if (gate.ok !== true) return fail(gate.code, gate.text)
       let room = input
       const body = await readBody()
       const text = typeof body.text === 'string' ? body.text.trim() : ''
@@ -248,6 +254,8 @@ export const createRoundActions = deps => {
         // 用户用输入框回答了规划师的问题：先解除暂停，再把回答送到规划师。
         const wasQuestion = typeof room.openQuestion === 'string' && room.openQuestion.trim() !== ''
         if (wasQuestion) {
+          const gate = roundGateOf({ room, action: 'question.answer', by: COMMAND_BY.YOU })
+          if (gate.ok !== true) return fail(gate.code, gate.text)
           const updated = updateRound(roomId, current => {
             current.openQuestion = null
             current.lastPlanBlock = current.planBlock ?? null
@@ -410,6 +418,8 @@ export const createRoundActions = deps => {
     'chat-review': async ({ room, readBody }) => chat.reviewConclusion(room, await readBody()),
 
     'reject-plan': async ({ room, readBody }) => {
+      const gate = roundGateOf({ room, action: 'round.reject', by: COMMAND_BY.SYSTEM })
+      if (gate.ok !== true) return fail(gate.code, gate.text)
       const body = await readBody()
       return rejectRound({
         store,
@@ -421,6 +431,8 @@ export const createRoundActions = deps => {
     },
 
     'stop-round': async ({ room, readBody }) => {
+      const gate = roundGateOf({ room, action: 'round.stop', by: COMMAND_BY.SYSTEM })
+      if (gate.ok !== true) return fail(gate.code, gate.text)
       const body = await readBody()
       return stopRound({
         store,
@@ -432,6 +444,8 @@ export const createRoundActions = deps => {
     },
 
     'fail-round': async ({ room, readBody }) => {
+      const gate = roundGateOf({ room, action: 'round.fail', by: COMMAND_BY.SYSTEM })
+      if (gate.ok !== true) return fail(gate.code, gate.text)
       const body = await readBody()
       return failRound({
         store,
@@ -442,16 +456,32 @@ export const createRoundActions = deps => {
       })
     },
 
-    'supersede-round': async ({ room, readBody }) => supersedeRound({
-      store,
-      live,
-      emit,
-      room,
-      body: await readBody(),
-      roomFiles,
-    }),
+    'supersede-round': async ({ room, readBody }) => {
+      const gate = roundGateOf({ room, action: 'round.supersede', by: COMMAND_BY.SYSTEM })
+      if (gate.ok !== true) return fail(gate.code, gate.text)
+      return supersedeRound({
+        store,
+        live,
+        emit,
+        room,
+        body: await readBody(),
+        roomFiles,
+      })
+    },
 
-    'resolve-merge': async ({ room }) => resolveMerge(room),
+    'resolve-merge': async ({ room }) => {
+      const conflict = room.mergeConflict
+      if (conflict !== null && conflict !== undefined) {
+        const gate = roundGateOf({
+          room,
+          action: 'merge.resolve',
+          by: COMMAND_BY.YOU,
+          stageIndex: conflict.stage,
+        })
+        if (gate.ok !== true) return fail(gate.code, gate.text)
+      }
+      return resolveMerge(room)
+    },
 
     // 边界外的网站被拒绝后，人做一次决定：把它加进这间房的边界（带理由），下一回合的租约才带上它。
     // 修改是持久的房间事实；重试由界面在同一动作里发起（复核没结论就再叫复核，其它按当前目标重试）。

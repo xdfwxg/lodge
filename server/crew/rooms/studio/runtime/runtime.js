@@ -117,6 +117,31 @@ export const createStudioRuntime = ({
             now: Math.max(Date.now(), Number(effect.availableAt) || 0),
           })
           if (claimed === null || claimed === undefined) return false
+          // 内联执行也是队列的一种：到点再核对一次房间，等人/暂停时推迟，
+          // 旧轮次的动作直接丢弃。不能只让调度器 handleWork 过门。
+          const gate = queueGateOf({
+            // 领完租约再看一眼最新房间：这期间房间可能刚被人暂停或换了轮次。
+            room: store.readRoom(room.id) ?? current,
+            event: { kind: 'studio.dispatch', roundId, payload: { stageIndex } },
+          })
+          if (gate?.defer !== undefined) {
+            if (typeof store.deferWork === 'function') {
+              store.deferWork(claimed.id, {
+                availableAt: Date.now() + 30_000,
+                leaseToken: claimed.leaseToken,
+              })
+            } else {
+              store.failWork?.(claimed.id, `房间在等人（${gate.defer}）；稍后再来`, {
+                leaseToken: claimed.leaseToken,
+              })
+            }
+            return false
+          }
+          if (gate?.drop !== undefined) {
+            store.completeWork?.(claimed.id, { leaseToken: claimed.leaseToken })
+            store.appendEvent?.(room.id, 'work.dropped', { kind: 'studio.dispatch', reason: gate.drop })
+            return true
+          }
           try {
             await entry.turns.startStage(store.readRoom(room.id) ?? current, stageIndex, rework
               ? { rework: true, note, ...(Array.isArray(only) && only.length > 0 ? { only } : {}) }

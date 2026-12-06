@@ -1,5 +1,6 @@
 import { roomStatusOf } from '../../../../../shared/room-status.js'
-import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
+import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
+import { roundGateOf } from '../round-gate.js'
 import { CHECK_RED, CHECK_UNRUN } from '../acceptance/proofs.js'
 import { reviewState, verifierIds } from '../acceptance/verifiers.js'
 import { claimsOf } from '../acceptance/claims.js'
@@ -16,13 +17,13 @@ export const decideReviewRequest = ({
   recheck = false,
   reusePass = false,
 } = {}) => {
-  const refusal = commandRefusal({
-    command: 'verify',
+  const gate = roundGateOf({
     room: { ...room, state: roomStatusOf(room) },
+    action: 'review.verify',
     by: COMMAND_BY.YOU,
     stageIndex,
   })
-  if (refusal !== null) return { ok: false, code: refusal.code, text: refusal.text }
+  if (gate.ok !== true) return { ok: false, code: gate.code, text: gate.text }
   const stage = room?.stages?.[stageIndex]
   const outcome = reviewState({ room, evidence: evidenceLedger, messages, stageIndex })
   if (outcome.state === 'pass' && reusePass !== true) {

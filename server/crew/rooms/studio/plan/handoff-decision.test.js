@@ -18,6 +18,22 @@ test('the same beat keeps the same identity; a fresh beat always changes it', ()
   assert.throws(() => beatOf({ reason: 'x' }), /beat 要指认一件事/)
 })
 
+test('a beat owns the identity; a retry with a new parent is the same handoff', () => {
+  const rework = {
+    roomId: 'r', index: 0, from: 'lead', to: 'worker', reason: 'rework', rework: true, beat: 'message:m1',
+  }
+  assert.equal(
+    assignmentDigest({ ...rework, parentAssignmentId: 'a1' }),
+    assignmentDigest({ ...rework, parentAssignmentId: 'a2' }),
+  )
+  // 没有 beat 的首次派发仍用 parent 区分不同的旧交接。
+  const dispatch = { roomId: 'r', index: 0, from: 'lead', to: 'worker', reason: 'dispatch' }
+  assert.notEqual(
+    assignmentDigest({ ...dispatch, parentAssignmentId: 'a1' }),
+    assignmentDigest({ ...dispatch, parentAssignmentId: 'a2' }),
+  )
+})
+
 test('live and settled handoffs dedupe; a work failure creates a new beat', () => {
   assert.equal(decideHandoffDelivery({ existing: existing(), phase: 'submitted' }).action, 'dedupe')
   assert.equal(decideHandoffDelivery({ existing: existing(), phase: 'closed', closeReason: 'passed' }).action, 'dedupe')

@@ -13,6 +13,7 @@ import { needsAction } from '../needs.js'
 import { stripAttachmentTags } from '../../../shared/attachments.js'
 import { chatStartedOf } from '../../../shared/room-status.js'
 import { liveOf } from '../../../shared/room-live.js'
+import { studioLiveLine } from '../room/studio/typing.js'
 
 // 房型能力决定岛要不要画步骤；聊天室没有阶段，即使切过一次工作室也不显示残留阶段。
 const stagesOf = room => room.modeCapabilities?.stages === false
@@ -73,6 +74,14 @@ const toIslandRoom = room => ({
   // 真正有回合在跑时才“灵动”地展开；回合结束回到最小，不常驻一条状态。
   working: islandWorking(room),
 })
+
+// items 里有 plan、work、review；executor 正在跑时还没有 work item，
+// 只看 items 会把岛停在“规划师在排期”。实时回合优先读 workState / 活动。
+export const islandLiveOf = room => {
+  const work = studioLiveLine(room, room?.members ?? [])
+  if (work !== '') return { text: work, mode: 'work', action: 'view-progress' }
+  return liveOf(room?.items)
+}
 
 const pill = ({ room, view, open, onToggle }) => {
   const title = view?.title || room.name || stripAttachmentTags(room.goal)
@@ -139,7 +148,7 @@ export function GoalIslandHeader({ room, goal: goalOverride = null, status = nul
   const goal = goalOverride ?? toIslandGoal(room)
   const view = goalView(goal)
   const islandRoom = toIslandRoom(room)
-  const live = liveOf(room.items)
+  const live = islandLiveOf(room)
   const goalActions = {
     toggleGoal: () => (open ? activity.onClose() : activity.onOpen()),
     closeGoal: activity.onClose,

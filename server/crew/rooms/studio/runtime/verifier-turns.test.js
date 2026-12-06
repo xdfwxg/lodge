@@ -209,9 +209,12 @@ test('a rejection cancels the remaining verifier round', async () => {
   await turns.requestReview(0)
   await turns.captureTurn({ turnId: 't1', reply: 'REJECT\nno', toolCalls: 1 }, 'bot-v1')
   assert.equal(turns.busyReview(), false)
-  // 投影在投递成功之后才出现，等这一拍落完。
+  // 换人先落卡：不等投递回执，交接卡也已经在这一拍里。
   await new Promise(resolve => setImmediate(resolve))
-  assert.match(events.at(-1).payload.text, /@执行官 验收退回，按上面的意见重做第 1 步/)
+  const reworkHandoff = events.find(event => (
+    event.type === 'handoff.recorded' && event.payload.reason === 'rework'
+  ))
+  assert.match(reworkHandoff.payload.text, /@执行官 验收退回，按上面的意见重做第 1 步/)
   turns.trackTool({ kind: 'activity', turnId: 't2', tool: { id: 'p2', name: 'Bash', step: { target: 'npm test' } } })
   await turns.captureTurn({ turnId: 't2', reply: 'PASS ok\n```json\n{"reason":"ok","outsideDiff":"无","coverage":[{"item":"ship it","evidence":"读了改动文件"}],"falsify":[{"command":"node --test"}]}\n```', toolCalls: 1 }, 'bot-v2')
   assert.equal(messages.filter(message => message.kind === 'verdict').length, 1)

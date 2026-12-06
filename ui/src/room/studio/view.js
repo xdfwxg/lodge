@@ -17,7 +17,7 @@ import { studioTyping } from './typing.js'
 export const studioView = {
   id: 'studio',
   className: 'crew-room-studio',
-  header: ({ room, actions }) => {
+  header: ({ room, actions, state }) => {
     // 重派人扣下去以后要能看到结果：被拒绝时把原因放回房间，不让按钮变成没反应。
     const retryStage = async stage => {
       const result = await actions.retry(stage, '')
@@ -37,6 +37,10 @@ export const studioView = {
     const openActions = () => {
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('lodge:open-actions'))
     }
+    // 连接状态属于岛：排在岛下面，和岛一起移动；不再用固定坐标压在岛上。
+    const connection = state?.phase === 'reconnecting'
+      ? h('div', { className: 'crew-connection-status', role: 'status' }, '连接中断，正在重连…')
+      : null
     return h(Fragment, null,
       h('div', { className: 'studio-topbar' },
         h('div', { className: 'studio-topbar-nav' },
@@ -53,6 +57,7 @@ export const studioView = {
           }, '动作', h('kbd', { className: 'studio-actions-key', 'aria-hidden': 'true' }, shortcut)))),
       h(GoalIslandHeader, {
         room,
+        status: connection,
         onOpenRoom: actions.selectRoom,
         onSignalAction: (signal, action) => {
           // 拍板只有一个地方：岛上的“去处理”把人带到那张卡，动作留在卡上。

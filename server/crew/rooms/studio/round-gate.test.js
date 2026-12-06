@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { COMMAND_BY } from '../../../../shared/studio-commands.js'
-import { queueGateOf, roundGateOf } from './round-gate.js'
+import { COMMAND_BY, STUDIO_COMMANDS } from '../../../../shared/studio-commands.js'
+import { ROUND_ACTION_COMMAND, queueGateOf, roundGateOf } from './round-gate.js'
 
 const room = over => ({
   state: 'active',
@@ -109,4 +109,34 @@ test('cards are mutually exclusive and answers require an open card', () => {
 
 test('an unknown action is refused, not silently allowed', () => {
   assert.equal(roundGateOf({ room: room(), action: 'do-something' }).ok, false)
+})
+
+test('every command row is reachable through an action name', () => {
+  const mapped = new Set(Object.values(ROUND_ACTION_COMMAND))
+  const missing = STUDIO_COMMANDS.map(command => command.id).filter(id => !mapped.has(id))
+  assert.deepEqual(missing, [])
+})
+
+test('planner stop and resume use the same round rows as the table', () => {
+  assert.equal(roundGateOf({
+    room: room(),
+    action: 'round.stop',
+    by: COMMAND_BY.LEAD,
+  }).ok, true)
+  assert.equal(roundGateOf({
+    room: room({ workRound: { id: 'round-1', status: 'stopped' } }),
+    action: 'round.resume',
+    by: COMMAND_BY.LEAD,
+  }).ok, true)
+  // 已经停了的一轮不能再停；没停的一轮不能继续。
+  assert.equal(roundGateOf({
+    room: room({ workRound: { id: 'round-1', status: 'stopped' } }),
+    action: 'round.stop',
+    by: COMMAND_BY.LEAD,
+  }).ok, false)
+  assert.equal(roundGateOf({
+    room: room(),
+    action: 'round.resume',
+    by: COMMAND_BY.LEAD,
+  }).ok, false)
 })

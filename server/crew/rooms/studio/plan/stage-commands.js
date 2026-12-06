@@ -1,18 +1,10 @@
-import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
+import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 import { gateFor } from '../acceptance/gates.js'
+import { roundGateOf } from '../round-gate.js'
 
 // 重试 / 重做 / 退回 这三条命令先在这里判断：能不能做、发什么消息、清哪些状态。
 // 真正写库、关交接、叫醒成员由 runtime 执行。
-const refusal = result => (result === null ? null : { ok: false, code: result.code, text: result.text })
-
-const busy = room => (Array.isArray(room?.busyMembers) && room.busyMembers.length > 0)
-  ? { ok: false, code: 'conflict', text: '房间还有回合在跑；先等这一回合结束' }
-  : null
-
-const reviewBusy = value => value === true
-  ? { ok: false, code: 'conflict', text: '验收员还在看，等结论出来再继续' }
-  : null
 
 export const decideAccept = ({
   room,
@@ -30,13 +22,13 @@ export const decideAccept = ({
     const roundOpen = room.workRound?.status === 'active'
     return allPassed && roundOpen ? { ok: true, action: 'complete' } : { ok: true, action: 'return' }
   }
-  const blocked = refusal(commandRefusal({
-    command: 'accept',
+  const blocked = roundGateOf({
     room,
+    action: 'stage.accept',
     by: body.by === 'system' ? COMMAND_BY.SYSTEM : COMMAND_BY.YOU,
     stageIndex: index,
-  }))
-  if (blocked !== null) return blocked
+  })
+  if (blocked.ok !== true) return { ok: false, code: blocked.code, text: blocked.text }
   const gate = gateFor(room, index, messages, evidence, { allowHumanRelease })
   if (gate.ok !== true) {
     return {
@@ -61,10 +53,8 @@ export const decideRetry = ({
   const memberId = typeof body.memberId === 'string' ? body.memberId.trim() : ''
   if (memberId === '') return { ok: true, action: 'rework', note }
   const index = Number(body.stage)
-  const blocked = refusal(commandRefusal({ command: 'retry', room, by: COMMAND_BY.YOU, stageIndex: index }))
-  if (blocked !== null) return blocked
-  const roomBusy = busy(room)
-  if (roomBusy !== null) return roomBusy
+  const gate = roundGateOf({ room, action: 'stage.retry', by: COMMAND_BY.YOU, stageIndex: index })
+  if (gate.ok !== true) return { ok: false, code: gate.code, text: gate.text }
   if (!branchMemberIds.includes(memberId)) {
     return { ok: false, code: 'invalid', text: '这个成员没有这一步的分支' }
   }
@@ -92,15 +82,14 @@ export const decideRework = ({
 } = {}) => {
   const index = Number(body.stage)
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 2000) : ''
-  const blocked = refusal(commandRefusal({ command: 'rework', room, by: COMMAND_BY.YOU, stageIndex: index }))
-  if (blocked !== null) return blocked
-  const roomBusy = busy(room)
-  if (roomBusy !== null) return roomBusy
-  const reviewerBusy = reviewBusy(reviewIsBusy)
-  if (reviewerBusy !== null) return reviewerBusy
-  if (room.stages?.[index]?.state !== STAGE_STATE.active) {
-    return { ok: false, code: 'conflict', text: '这一步的状态变了，再试一次' }
-  }
+  const gate = roundGateOf({
+    room,
+    action: 'stage.rework',
+    by: COMMAND_BY.YOU,
+    stageIndex: index,
+    params: { reviewBusy: reviewIsBusy },
+  })
+  if (gate.ok !== true) return { ok: false, code: gate.code, text: gate.text }
   const auto = note === ''
   return {
     ok: true,
@@ -127,19 +116,29 @@ export const decideRewind = ({
 } = {}) => {
   const index = Number(body.stage)
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 4000) : ''
-  const blocked = refusal(commandRefusal({ command: 'rewind', room, by: COMMAND_BY.YOU, stageIndex: index }))
-  if (blocked !== null) return blocked
+  // 先只看阶段/身份，保留“对齐不能退回”在忙等待之前说出来的顺序。
+  const base = roundGateOf({
+    room,
+    action: 'stage.rewind',
+    by: COMMAND_BY.YOU,
+    stageIndex: index,
+    params: { allowBusy: true },
+  })
+  if (base.ok !== true) return { ok: false, code: base.code, text: base.text }
   // 对齐是方案的收口，不是可重做的工作步：退回它以后没人会再提交方案（一轮只收一次 plan），
   // 房间会停在那里（真房：规划师退回对齐后 183 秒没人推进）。
   if (index === 0 && room?.stages?.[0]?.spine === true && room.stages[0].kind === 'decision') {
     return { ok: false, code: 'conflict', text: '对齐已经定稿，不能退回；要重做请退回工作步骤。' }
   }
-  if (allowBusy !== true) {
-    const roomBusy = busy(room)
-    if (roomBusy !== null) return roomBusy
-  }
-  const reviewerBusy = reviewBusy(reviewIsBusy)
-  if (reviewerBusy !== null) return reviewerBusy
+  // 再看房间忙不忙、复核在不在跑；两条都在同一张表里。
+  const gate = roundGateOf({
+    room,
+    action: 'stage.rewind',
+    by: COMMAND_BY.YOU,
+    stageIndex: index,
+    params: { allowBusy, reviewBusy: reviewIsBusy },
+  })
+  if (gate.ok !== true) return { ok: false, code: gate.code, text: gate.text }
   if (note === '') return { ok: false, code: 'invalid', text: '写一句要补的上下文，或要改什么' }
   if (room.stages?.[index]?.state === STAGE_STATE.pending) {
     return { ok: false, code: 'conflict', text: '这一步的状态变了，再试一次' }

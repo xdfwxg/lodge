@@ -41,10 +41,6 @@ export function App() {
     ? '连接中断，正在重连'
     : state.phase === 'loading' ? '正在加载' : ''
   const liveRegion = h('div', { className: 'visually-hidden', role: 'status', 'aria-live': 'polite' }, liveText)
-  const connectionBanner = state.phase === 'reconnecting'
-    ? h('div', { className: 'crew-connection-banner', role: 'status' }, '连接中断，正在重连…')
-    : null
-
   const needsRegion = h('div', { className: 'visually-hidden', role: 'status', 'aria-live': 'polite' }, needsText)
   // 动作被拒（复核还在跑、这一轮还没停稳）不能悄无声息：安静地说一句，几秒后自己收走。
   const settled = state.phase === 'live' || state.phase === 'ready'
@@ -132,6 +128,12 @@ export function App() {
   const room = state.rooms.find(item => item.id === state.activeId)
     ?? orderedRooms[0]
     ?? null
+
+  // 房间视图把连接状态交给岛，排在岛下面；只有没有岛的画面才用顶部浮条。
+  const roomIsShown = room !== null && roundsFor !== room.id && (history === null || history.roomId !== room.id)
+  const connectionBanner = state.phase === 'reconnecting' && !roomIsShown
+    ? h('div', { className: 'crew-connection-banner', role: 'status' }, '连接中断，正在重连…')
+    : null
 
   const firstRun = state.rooms.length === 0
   const startup = startupNoticeOf(state)

@@ -11,7 +11,7 @@ const room = (over = {}) => ({
   live: true,
   goal: '两位执行官同时改 shared.txt',
   mergeConflict: {
-    stage: 1,
+    stage: 0,
     files: ['shared.txt'],
     path: '/tmp/room/integration',
     worker: 'worker',
@@ -90,8 +90,8 @@ test('a human-resolved conflict continues acceptance from the current head', asy
   const result = await ctx.service.roomRequest('room-merge', 'resolve-merge', { method: 'POST' })
   assert.equal(result.ok, true, result.error)
   assert.equal(ctx.room().mergeConflict, null)
-  assert.equal(ctx.room().mergeResolved.stage, 1)
-  assert.deepEqual(ctx.resolved, [{ roomId: 'room-merge', stage: 1 }])
+  assert.equal(ctx.room().mergeResolved.stage, 0)
+  assert.deepEqual(ctx.resolved, [{ roomId: 'room-merge', stage: 0 }])
   const human = ctx.messages.find(message => message.authorId === 'you' && message.meta?.source === 'merge')
   assert.match(human.text, /保留两条内容并提交/)
 })
@@ -101,7 +101,7 @@ test('an unresolved file keeps the conflict and does not ask for review', async 
   const result = await ctx.service.roomRequest('room-merge', 'resolve-merge', { method: 'POST' })
   assert.equal(result.ok, false)
   assert.equal(result.error, '还有没解决的冲突文件')
-  assert.equal(ctx.room().mergeConflict.stage, 1)
+  assert.equal(ctx.room().mergeConflict.stage, 0)
   assert.deepEqual(ctx.resolved, [])
 })
 
@@ -110,7 +110,7 @@ test('a resolution that was not committed is refused', async () => {
   const result = await ctx.service.roomRequest('room-merge', 'resolve-merge', { method: 'POST' })
   assert.equal(result.ok, false)
   assert.equal(result.error, '解决结果还没有提交；先提交再继续')
-  assert.equal(ctx.room().mergeConflict.stage, 1)
+  assert.equal(ctx.room().mergeConflict.stage, 0)
 })
 
 test('conflict markers left in the file are refused', async () => {
@@ -118,7 +118,7 @@ test('conflict markers left in the file are refused', async () => {
   const result = await ctx.service.roomRequest('room-merge', 'resolve-merge', { method: 'POST' })
   assert.equal(result.ok, false)
   assert.equal(result.error, '文件里还留着冲突标记')
-  assert.equal(ctx.room().mergeConflict.stage, 1)
+  assert.equal(ctx.room().mergeConflict.stage, 0)
 })
 
 test('a room without a conflict cannot be told to continue', async () => {
@@ -161,7 +161,7 @@ test('an unreadable workspace keeps the conflict instead of calling it resolved'
   assert.equal(result.ok, false)
   assert.match(result.error, /读不到/)
   // 读不到 ≠ 已解决：冲突还在，也不去复核。
-  assert.equal(ctx.room().mergeConflict.stage, 1)
+  assert.equal(ctx.room().mergeConflict.stage, 0)
   assert.equal(ctx.room().mergeResolved, undefined)
   assert.deepEqual(ctx.resolved, [])
 })

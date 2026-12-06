@@ -220,6 +220,21 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       environment: room.workspaceEnv?.[worker],
     })
     const from = leadMemberOf(room)?.id ?? 'you'
+    // 换人先落卡：投递失败、规划师先开口，都要让人看见这一棒交给了谁。
+    // 同一拍（同一条重做消息 / 同一次重试）只投影一次，重试不会刷屏。
+    appendHandoffProjection({
+      store,
+      roomId,
+      room,
+      from,
+      targets: assignees,
+      message: to => handoffCopy(to, parallel),
+      meta: {
+        stage: index,
+        reason: rework ? 'rework' : retry ? 'retry' : 'dispatch',
+        dedupeKey: `dispatch:${room.activeRoundId ?? room.workRound?.id ?? ''}:${index}:${assignees.join(',')}:${beatKey || 'dispatch'}`,
+      },
+    })
     // 正常派活不再叫规划师重复说话：计划已经说了做什么。
     // 只有重做**带着新的决定**（退回理由）时才让规划师补一句；平台自己的重派
     // （回合没跑完、例子对不上）没有新决定可补——问一句只会多一回合，还可能问完没人接。
@@ -310,19 +325,6 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       })
       // 派活送出即开始等待：预期事件是这位执行官交回的结果。
       openWait({ store, roomId, kind: WAIT_KIND.dispatch, stage: index, owner: worker })
-      appendHandoffProjection({
-        store,
-        roomId,
-        room,
-        from,
-        targets: [worker],
-        message: to => handoffCopy(to),
-        meta: {
-          stage: index,
-          reason: rework ? 'rework' : retry ? 'retry' : 'dispatch',
-          dedupeKey: `dispatch:${room.activeRoundId ?? room.workRound?.id ?? ''}:${index}:${worker}:${beatKey || 'dispatch'}`,
-        },
-      })
       return
     }
 
@@ -381,21 +383,6 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     const delivered = assignees.filter((worker, at) => settled[at].status === 'fulfilled')
     for (const worker of delivered) {
       openWait({ store, roomId, kind: WAIT_KIND.dispatch, stage: index, owner: worker })
-    }
-    if (delivered.length > 0) {
-      appendHandoffProjection({
-        store,
-        roomId,
-        room,
-        from,
-        targets: delivered,
-        message: to => handoffCopy(to, to.length > 1),
-        meta: {
-          stage: index,
-          reason: rework ? 'rework' : retry ? 'retry' : 'dispatch',
-          dedupeKey: `dispatch:${room.activeRoundId ?? room.workRound?.id ?? ''}:${index}:${delivered.join(',')}:${beatKey || 'dispatch'}`,
-        },
-      })
     }
     const failed = settled
       .map((result, at) => (result.status === 'rejected' ? assignees[at] : null))

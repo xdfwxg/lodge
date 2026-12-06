@@ -12,7 +12,9 @@ export const assignmentDigest = ({ roomId, index, from, to, reason, evidence, ca
       evidenceId: evidence?.id ?? '',
       candidate: candidate ?? '',
       rework,
-      parentAssignmentId: parentAssignmentId ?? '',
+      // 有 beat 时这一拍的身份由事实决定；parent 在重试时会变成上一次失败的
+      // assignment，把它算进身份会让同一笔重做每 6 秒生成一条新交接。
+      parentAssignmentId: (typeof beat === 'string' && beat !== '') ? '' : (parentAssignmentId ?? ''),
       beat,
     }))
     .digest('hex')

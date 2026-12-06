@@ -4,6 +4,7 @@ import { roomItemsOf } from './items.js'
 
 const room = {
   id: 'room-1',
+  roomType: 'studio',
   goal: '保存后刷新仍生效',
   members: [
     { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner' },
@@ -137,6 +138,70 @@ test('a delivery closes the chain with one goal-level result', () => {
   assert.equal(result.scope, 'goal')
   assert.equal(result.actor, 'platform')
   assert.equal(result.summary, '保存后刷新仍生效')
+})
+
+test('a speaker change without a handoff event still gets a handoff card', () => {
+  // 规划师被义务叫醒、成员在群里直接回话，都可能只有一条消息、没有 handoff 事件。
+  // 时间线上换人就必须有一张交接卡，不能让人凭空出现。
+  const changed = roomItemsOf({
+    room,
+    messages: [
+      { id: 'e1', kind: 'evidence', authorId: 'worker', seq: 1, ts: 1, text: '交回', meta: { stage: 1 } },
+      { id: 'p1', kind: 'chat', authorId: 'planner', seq: 2, ts: 2, text: '先补检查' },
+      { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 3, ts: 3, text: '退回', meta: { stage: 1, pass: false } },
+    ],
+  })
+  const cards = changed.filter(item => item.kind === 'handoff' && item.source?.kind === 'derived')
+  assert.ok(cards.some(card => card.from === 'worker' && card.to[0] === 'planner'))
+  assert.ok(cards.some(card => card.from === 'planner' && card.to[0] === 'verifier'))
+  assert.ok(cards.every(card => typeof card.summary === 'string' && card.summary !== ''))
+})
+
+test('an explicit handoff covers the next speaker without a duplicate card', () => {
+  const withHandoff = roomItemsOf({
+    room,
+    messages: [],
+    events: [
+      {
+        id: 'h0', roundId: 'round-1', type: 'handoff.recorded', seq: 1, at: 1,
+        payload: { from: 'planner', to: ['worker'], stage: 1, text: '@执行官 交给你。' },
+      },
+      {
+        id: 'ev-e', roundId: 'round-1', type: 'evidence.recorded', seq: 2, at: 2,
+        payload: { id: 'e1', stage: 1, memberId: 'worker', summary: '交回', changedFiles: [] },
+      },
+      {
+        id: 'h1', roundId: 'round-1', type: 'handoff.recorded', seq: 3, at: 3,
+        payload: { from: 'worker', to: ['verifier'], stage: 1, text: '@验收员 请复核。' },
+      },
+      {
+        id: 'ev-v', roundId: 'round-1', type: 'verdict.recorded', seq: 4, at: 4,
+        payload: { id: 'v1', stage: 1, verifier: 'verifier', reason: '通过' },
+      },
+    ],
+  })
+  const handoffs = withHandoff.filter(item => item.kind === 'handoff')
+  assert.deepEqual(handoffs.map(item => item.id), ['h0', 'h1'])
+  assert.equal(handoffs.some(item => item.source?.kind === 'derived'), false)
+})
+
+test('a handoff to two people does not cover a later return to the first', () => {
+  const parallel = roomItemsOf({
+    room,
+    messages: [
+      { id: 'w1', kind: 'chat', authorId: 'worker', seq: 2, ts: 2, text: '我这份好了' },
+      { id: 'v1', kind: 'chat', authorId: 'verifier', seq: 3, ts: 3, text: '我看完了' },
+      { id: 'w2', kind: 'chat', authorId: 'worker', seq: 4, ts: 4, text: '再补一句' },
+    ],
+    events: [{
+      id: 'h1', roundId: 'round-1', type: 'handoff.recorded', seq: 1, at: 1,
+      payload: { from: 'planner', to: ['worker', 'verifier'], stage: 1, text: '@执行官、@验收员 交给你们。' },
+    }],
+  })
+  const cards = parallel.filter(item => item.kind === 'handoff' && item.source?.kind === 'derived')
+  assert.equal(cards.length, 1)
+  assert.equal(cards[0].from, 'verifier')
+  assert.deepEqual(cards[0].to, ['worker'])
 })
 
 test('room events drive the structured items; messages only add talk', () => {
