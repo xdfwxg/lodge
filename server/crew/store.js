@@ -81,7 +81,6 @@ const SCHEMA_SQL = `
   );
   CREATE INDEX IF NOT EXISTS work_round_room ON work_round(room_id, ordinal);
   CREATE INDEX IF NOT EXISTS work_round_project ON work_round(project_id, updated_at);
-  CREATE INDEX IF NOT EXISTS work_round_goal ON work_round(goal_id, ordinal);
   -- 目标是读模型：身份/标题落表，状态由 work_round 投影，不存第二份状态。
   CREATE TABLE IF NOT EXISTS goal (
     id TEXT PRIMARY KEY,
@@ -216,6 +215,8 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
   if (!roundColumns.includes('goal_id')) {
     db.exec('ALTER TABLE work_round ADD COLUMN goal_id TEXT')
   }
+  // 索引必须在补列之后建：老库的 work_round 没有 goal_id，先建索引会直接启动失败。
+  db.exec('CREATE INDEX IF NOT EXISTS work_round_goal ON work_round(goal_id, ordinal)')
   db.exec(`UPDATE work_round
     SET applied_seq = COALESCE((SELECT MAX(seq) FROM room_event WHERE room_id = work_round.room_id), 0)
     WHERE applied_seq = 0`)

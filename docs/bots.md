@@ -444,7 +444,7 @@ Agent 平台的目标只有三条：
 ### 长任务身份与窗口
 
 - **目标给一条链划边界**。`goal` 是独立投影，不拥有写状态：`id / roomId / title / status(open|done|blocked|cancelled) / createdAt / completedAt`；`work_round.goal_id` 指向它。用户开始一件事时建 goal；说“继续”、暂停后恢复、返工都沿用同一个 goal；用户提出新任务才建新 goal。`goal.status` 由 step 终态和目标 result 投影出来，不手写。主链只展示当前 goal，旧 goal 折叠成一行目标 + 它的结果。
-- **第一小步已落地（2026-12-06）**：新增 `goal` 表和 `work_round.goal_id`；轮次写入时同步 goal 身份/标题，`readGoal` 从指向它的轮次投影状态，房间视图带 `goalState`。旧轮在打开时回填 goal。跨轮继承、goal 级分页和 lastSeen 还没接。
+- **已落地（2026-12-06）**：新增 `goal` 表和 `work_round.goal_id`；轮次写入时同步 goal 身份/标题，`readGoal` 从指向它的轮次投影状态，房间视图带 `goalState`。旧轮在打开时回填 goal。`lastSeenSeq` 的首版是纯 UI 读游标：按 `roomId + goalId` 存在本机，读标记取 `items` 的 `at`（事件和消息的 `seq` 是两套序列，不能横向比较），回到工作室时算一句“上次之后：N 步完成 · N 件事等你”，不写回房间、不改判定。跨轮继承和 goal 级分页还没接。
 - **步骤用 `stepId`，不用阶段序号**。`stepId` 随阶段 / 工作包持久化；计划改版保留已有阶段的 `stepId`，新增阶段才发新 id；改标题不改 id；拆 / 并阶段必须显式给出旧 → 新映射。分组键是 `goalId + stepId`，`semanticKey` 只服务义务，不承担展示分组。
 - **尝试**：一次 dispatch assignment 是一个 attempt；resume 同一会话不新增 attempt；重新派发才新增。一个 step 下的多个 attempt 折叠，不另起步骤。
 - **交接卡始终显性**：当前 step 展开；过去 step 只收起工作、聊天和过程组，交接卡仍直接显示，不折进详情，也不把 `@` 药丸降级；未来 step 只给数量。
@@ -461,7 +461,7 @@ Agent 平台的目标只有三条：
 - **未处理项永远可见**：所有未处理的 `decision / block`（包括旧 goal）都在窗口和岛；折叠、分页、旧目标收纳都不能藏掉它们。
 - **幂等**：dispatch / attempt / result / evidence 都带幂等键；重复投递、重复交回只更新同一条 item / result，不新增；失败要可见，且只有一个动作。
 - **规模**：goal 读模型有快照 + `applied_seq` + 索引，按 `(goalId, seq)` 增量投影；长任务不做全量重放，分页游标不截断未处理项。
-- **lastSeenSeq**：每个用户 / goal 的读游标，不是房间事实；回来时用它与当前事实算一句“上次之后：N 步完成、N 个决定等你”，不新开链、不写回事实、不用模型总结。
+- **lastSeenSeq**：每个用户 / goal 的读游标，不是房间事实；首版用 `items.at` 做读标记（`seq` 跨事件 / 消息不可比），回来时与当前事实算一句“上次之后：N 步完成、N 个决定等你”，不新开链、不写回事实、不用模型总结。完成只算验收通过的步骤（`review.passed`）。
 
 ### 岛
 

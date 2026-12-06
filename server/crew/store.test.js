@@ -49,6 +49,40 @@ test('an old work_item table gains the lease token column on open', () => {
   }
 })
 
+test('an old work_round table gains goal_id before the goal index is built', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'crew-store-goal-migrate-'))
+  try {
+    const old = new DatabaseSync(join(dataDir, 'crew.db'))
+    old.exec(`
+      CREATE TABLE work_round (
+        id TEXT PRIMARY KEY,
+        room_id TEXT NOT NULL,
+        project_id TEXT,
+        ordinal INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        applied_seq INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      PRAGMA user_version = ${SCHEMA_VERSION};
+    `)
+    old.close()
+    const store = createStore({ dataDir })
+    try {
+      const columns = store.db.prepare('PRAGMA table_info(work_round)').all().map(column => column.name)
+      assert.ok(columns.includes('goal_id'))
+      const indexes = store.db.prepare('PRAGMA index_list(work_round)').all().map(index => index.name)
+      assert.ok(indexes.includes('work_round_goal'))
+    } finally {
+      store.db.close()
+    }
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
 test('a store opened without a database reports a fresh start', () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'crew-store-fresh-'))
   try {

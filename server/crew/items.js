@@ -40,6 +40,7 @@ const item = ({
   to = null,
   stageIndex = null,
   attemptId = null,
+  passed = null,
   summary = '',
   detailRef = null,
   action = null,
@@ -67,6 +68,7 @@ const item = ({
     stepTitle: stage?.title ?? null,
     goalId: room?.goalState?.id ?? room?.workRound?.goalId ?? room?.workRound?.id ?? null,
     attemptId,
+    ...(passed === null ? {} : { passed }),
     contractRevision: Number.isInteger(contractRevision)
       ? contractRevision
       : contractRevisionOf(room, stageIndex),
@@ -239,6 +241,7 @@ export const roomItemsOf = ({ room, messages = [], events = [], delivery = null 
         ...actor,
         stageIndex: Number.isInteger(payload.stage) ? payload.stage : null,
         attemptId: typeof payload.assignmentId === 'string' ? payload.assignmentId : null,
+        passed: payload.pass === true,
         contractRevision: Number.isInteger(payload.contractRevision) ? payload.contractRevision : undefined,
         summary: payload.reason ?? payload.judgment?.reason ?? '',
         detailRef: typeof payload.id === 'string' ? { kind: 'message', id: payload.id } : null,
@@ -317,6 +320,7 @@ export const roomItemsOf = ({ room, messages = [], events = [], delivery = null 
         room, id, kind: 'review', status: 'done', at,
         ...actor, stageIndex: stage,
         attemptId: typeof meta.assignmentId === 'string' ? meta.assignmentId : null,
+        passed: meta.pass === true,
         summary: message.text ?? '',
         detailRef: { kind: 'message', id },
         source: { kind: 'message', id },

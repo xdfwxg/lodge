@@ -11,6 +11,7 @@ import { StudioContextDock } from './context-dock.js'
 import { returnToChatSeed } from '../../room-seeds.js'
 import { TypingLine } from '../typing-line.js'
 import { PromiseCard } from '../promise-card.js'
+import { LastSeenLine } from '../last-seen.js'
 import { DEFAULT_PROMISE_SCHEDULE } from '../../../../shared/promise.js'
 import { stripAttachmentTags } from '../../../../shared/attachments.js'
 import { studioTyping } from './typing.js'
@@ -96,6 +97,7 @@ export const studioView = {
           return true
         },
       }),
+      h(LastSeenLine, { key: `seen-${room.goalState?.id ?? room.id}`, room }),
       h(PausedPanel, {
         room,
         onResume: () => actions.resume(),
