@@ -8,6 +8,7 @@ import { parseVerdict, proofCall, makeRoom, fakeStore } from './live-turn-fixtur
 import { createHandoff } from '../delivery/handoff.js'
 import { createStageIntegrator } from '../delivery/integration.js'
 import { createReviewCoordinator } from './review.js'
+import { taskPackageOf } from '../../../task-package.js'
 import { createLiveTurns } from './turns.js'
 import { deliverableStageIndex, parsePlannerDecision } from './turn-utils.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'
@@ -1821,15 +1822,108 @@ test('a red contract check goes straight back to the executor without a verifier
   // 验收员没有被叫起来。
   assert.equal(sent.some(item => item.memberId === 'verifier'), false)
   assert.ok(store.events.some(event => event.type === 'review.short_circuit'))
+  // 平台跑过的检查留下一张收据；事件和判定只引用它的 id。
+  const evidence = store.messages.find(message => message.kind === 'evidence')
+  const receipt = store.events.find(event => event.type === 'check.receipt')?.payload
+  assert.equal(receipt.deliveryId, evidence.id)
+  assert.equal(receipt.taskContentHash, taskPackageOf({
+    room: store.readRoom(),
+    messages: store.readMessages(),
+    stage: room.stages[0],
+    stageIndex: 0,
+  }).taskContentHash)
+  assert.deepEqual(receipt.clauseIds, ['c1'])
+  assert.equal(receipt.command, 'node check.mjs')
+  const reviewAcceptance = store.events.find(event => event.type === 'review.acceptance')
+  assert.equal(reviewAcceptance.payload.checks[0].receiptId, receipt.id)
   // 平台判定是完整契约：规划师随后的决定要靠 judgmentOf 认出它（真房：认不出 → 交接停摆）。
   const platformVerdict = store.messages.find(message => message.kind === 'verdict')
   assert.equal(judgmentOf(platformVerdict)?.decision, 'reject')
+  assert.equal(platformVerdict.meta.acceptanceChecks[0].receiptId, receipt.id)
   // 退回执行官重做，理由里带着没跑绿的命令。
   assert.ok(store.messages.some(message => message.kind === 'rework' && /node check\.mjs/.test(message.meta?.note ?? '')))
   assert.ok(sent.some(item => item.memberId === 'executor'))
 })
 
 
+
+test('a normal PASS verdict references the check receipt instead of copying its output', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-receipt-pass-'))
+  registerWorkspaceProvider('test-receipt-pass', {
+    capabilities: () => ({}),
+    isolatedCopy: () => ({ path: dir }),
+    removeIsolatedCopy: () => {},
+  })
+  const room = makeRoom({
+    verifiers: ['verifier'],
+    autoDeliver: true,
+    leadMemberId: 'planner',
+    stages: [{ title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it', clauseIds: ['c1'], assignees: ['executor'] }],
+    plan: {
+      contract: {
+        outcomes: [{
+          id: 'c1',
+          statement: '能跑',
+          observable: '跑一下',
+          acceptance: { kind: 'evidence', examples: [{ input: 'node check.mjs', expect: 'ok' }] },
+        }],
+      },
+    },
+    workers: ['executor'],
+    repoPath: dir,
+    workspace: { provider: 'test-receipt-pass' },
+    members: [
+      { id: 'planner', role: 'lead', roleKind: 'planner', body: { kind: 'base', name: 'Planner' } },
+      { id: 'executor', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
+      { id: 'verifier', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Verifier' } },
+    ],
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    authorId: 'executor',
+    meta: {
+      stage: 0,
+      kind: 'result',
+      resultText: '',
+      diff: '',
+      changedFiles: ['src/a.js'],
+      claimedOutcomes: ['c1'],
+      checks: [{ outcomeId: 'c1', command: 'node check.mjs' }],
+    },
+  })
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed', exit: 0, stdout: 'ok' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    advanceStage: async () => ({ ok: true }),
+    sendToMember: async () => ({ messageId: 'm1' }),
+  })
+  await review.request(0)
+  await review.consume({
+    turn: { reply: '已提交' },
+    memberId: 'verifier',
+    turnId: 't1',
+    room,
+    calls: [{
+      name: 'mcp__lodge_gate__submit_verdict',
+      input: JSON.stringify({
+        decision: 'PASS',
+        reason: '达标',
+        outsideDiff: '无',
+        coverage: [{ item: '能跑', evidence: '看过检查输出' }],
+        falsify: [{ command: 'node --test' }],
+      }),
+    }, proofCall],
+  })
+  rmSync(dir, { recursive: true, force: true })
+
+  const verdict = store.messages.find(message => message.kind === 'verdict')
+  const receipt = store.events.find(event => event.type === 'check.receipt')?.payload
+  assert.equal(verdict.meta.acceptanceChecks[0].receiptId, receipt.id)
+  assert.equal('output' in verdict.meta.acceptanceChecks[0], false)
+})
 
 test('a contract that changed only its examples reuses the pass instead of a second review', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'lodge-reuse-pass-'))

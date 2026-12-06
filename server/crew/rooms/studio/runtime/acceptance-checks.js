@@ -1,6 +1,7 @@
 // 契约里能亲眼看到的要求，由执行官在交回时给一条命令，平台在交付副本里跑。
 // 平台只看退出码，不解析语义：命令是不是真的能证明这次改动，用起点和变异两次跑法来判。
 // 判不了的部分留给验收员（judgment）。
+import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { redactSecrets } from '../../../../../shared/secrets.js'
@@ -10,6 +11,8 @@ import { CHECK_ORIGINS, runCheck } from '../checks/runner.js'
 import { workspaceOf } from './workspace.js'
 
 const OUTPUT_LIMIT = 4_000
+
+const stdoutHashOf = value => `sha256:${createHash('sha256').update(String(value ?? '')).digest('hex')}`
 
 const outcomeIndex = room => new Map(
   (Array.isArray(room?.plan?.contract?.outcomes) ? room.plan.contract.outcomes : [])
@@ -81,12 +84,14 @@ const runAll = async (checks, cwd, origin, runCommand = runCheck) => {
   for (const check of checks) {
     const run = await runCommand({ origin, cwd, command: check.command })
     results.push({
-      origin: run.origin,
+      origin: run.origin ?? origin,
       command: check.command,
       status: run.status,
       exit: Number.isInteger(run.exit) ? run.exit : null,
       output: redactSecrets(String(run.output ?? '').slice(-OUTPUT_LIMIT)),
       durationMs: Number.isInteger(run.durationMs) ? run.durationMs : 0,
+      // 原始标准输出只留指纹；完整输出已经在 output 的裁剪尾部里。
+      stdoutHash: stdoutHashOf(run.stdout),
     })
   }
   return results
@@ -106,7 +111,16 @@ export const runAcceptance = async ({ checks = [], room, ref = null, baseRef = n
     ? (typeof room?.sourceRepo === 'string' && room.sourceRepo !== '' ? room.sourceRepo : room?.repoPath)
     : (typeof room?.repoPath === 'string' && room.repoPath !== '' ? room.repoPath : room?.sourceRepo)
   if (typeof source !== 'string' || source === '' || typeof workspace.isolatedCopy !== 'function') {
-    return checks.map(check => resultOf(check, { status: 'unsupported', exit: null, output: '', baseline: 'unknown', mutation: 'unknown' }))
+    return checks.map(check => resultOf(check, {
+      origin: CHECK_ORIGINS.contract,
+      status: 'unsupported',
+      exit: null,
+      output: '',
+      durationMs: 0,
+      stdoutHash: null,
+      baseline: 'unknown',
+      mutation: 'unknown',
+    }))
   }
   let copy = null
   let base = null
@@ -160,10 +174,12 @@ export const runAcceptance = async ({ checks = [], room, ref = null, baseRef = n
         ? 'survived'
         : mutation[index]?.status === 'failed' ? 'killed' : 'unknown'
       return resultOf(check, {
+        origin: run.origin,
         status: run.status,
         exit: run.exit,
         output: run.output,
         durationMs: run.durationMs,
+        stdoutHash: run.stdoutHash,
         baseline: baseline[index].status,
         mutation: mutationStatus,
         ...(vacuous ? { vacuous: true } : {}),
@@ -171,7 +187,16 @@ export const runAcceptance = async ({ checks = [], room, ref = null, baseRef = n
     })
   } catch (error) {
     const reason = redactSecrets(String(error?.message ?? error).slice(0, 500))
-    return checks.map(check => resultOf(check, { status: 'error', exit: null, output: reason, baseline: 'unknown', mutation: 'unknown' }))
+    return checks.map(check => resultOf(check, {
+      origin: CHECK_ORIGINS.contract,
+      status: 'error',
+      exit: null,
+      output: reason,
+      durationMs: 0,
+      stdoutHash: null,
+      baseline: 'unknown',
+      mutation: 'unknown',
+    }))
   } finally {
     for (const item of [copy, base, mutated]) {
       if (item !== null && typeof workspace.removeIsolatedCopy === 'function') {

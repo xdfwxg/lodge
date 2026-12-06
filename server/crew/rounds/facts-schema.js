@@ -14,6 +14,7 @@ export const FACT_TYPES = Object.freeze({
   'obligation.failed': 1,
   'obligation.rewound': 1,
   'task.package': 1,
+  'check.receipt': 1,
   'assignment.created': 1,
   'assignment.sent': 1,
   'assignment.submitted': 1,

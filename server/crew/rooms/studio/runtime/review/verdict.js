@@ -183,6 +183,7 @@ export const consumeVerdict = async ({
         ? {
           acceptanceChecks: pending.acceptance.map(item => ({
             id: item.id,
+            receiptId: item.receiptId ?? null,
             statement: item.statement,
             command: item.command,
             status: item.status,

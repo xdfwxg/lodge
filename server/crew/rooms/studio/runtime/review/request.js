@@ -9,6 +9,7 @@ import { applyProbePatch } from '../../delivery/probe-patch.js'
 import { runProofs } from '../../delivery/proof-runner.js'
 import { evidenceChecksOf, runAcceptance, uncheckedOutcomesOf } from '../acceptance-checks.js'
 import { runCheck } from '../../checks/runner.js'
+import { recordCheckReceipt } from '../../checks/receipt.js'
 import { acceptanceCheck } from './checks/acceptance.js'
 import { settleReview } from './settle.js'
 import { CHECK_RED, CHECK_UNRUN } from '../../acceptance/proofs.js'
@@ -135,7 +136,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       reviewWorkspace.capabilities?.().vcs !== 'git')
   // 契约里能机器判定的部分在平台跑，结果随复核请求一起给验收员；
   // 跑绿之前，任何“通过”都会被改判退回。
-  const acceptance = await runAcceptance({
+  let acceptance = await runAcceptance({
     checks: evidenceChecksOf({ messages, room, stageIndex }),
     room,
     stageIndex,
@@ -146,11 +147,26 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     runCommand,
   })
   if (acceptance.length > 0) {
+    // 每条平台检查一张收据；验收员、返工包和交付卡只带 receiptId。
+    const receiptTask = taskPackageOf({ room, messages, stage, stageIndex })
+    acceptance = acceptance.map(item => {
+      const receipt = recordCheckReceipt({
+        store,
+        roomId,
+        task: receiptTask,
+        deliveryId: evidence.id,
+        deliveryRef: reviewRef ?? null,
+        grant: meta?.grant ?? null,
+        check: item,
+      })
+      return { ...item, receiptId: receipt.id }
+    })
     store.appendEvent(roomId, 'review.acceptance', {
       stage: stageIndex,
       evidenceId: evidence.id,
       checks: acceptance.map(item => ({
         id: item.id,
+        receiptId: item.receiptId,
         status: item.status,
         exit: item.exit,
         vacuous: item.vacuous === true,
@@ -238,6 +254,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         simulated: false,
         acceptanceChecks: acceptance.map(item => ({
           id: item.id,
+          receiptId: item.receiptId,
           statement: item.statement,
           command: item.command,
           status: item.status,

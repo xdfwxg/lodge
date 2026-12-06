@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { CHECK_RECEIPT_VERSION, checkReceiptOf, checkRuntimeOf, recordCheckReceipt } from './receipt.js'
+
+const task = { taskContentHash: `sha256:${'a'.repeat(64)}` }
+
+test('a receipt carries the command, result, output fingerprint and runtime provenance', () => {
+  const receipt = checkReceiptOf({
+    task,
+    deliveryId: 'evidence-1',
+    deliveryRef: 'candidate-1',
+    check: {
+      id: 'c1',
+      origin: 'contract',
+      command: 'node check.mjs',
+      status: 'passed',
+      exit: 0,
+      durationMs: 42,
+      stdoutHash: `sha256:${'b'.repeat(64)}`,
+      output: 'ok',
+      baseline: 'failed',
+      mutation: 'killed',
+      vacuous: false,
+    },
+    grant: {
+      backend: 'seatbelt',
+      osBuild: '24A335',
+      sandbox: 'on',
+      policyHash: 'c'.repeat(64),
+      capabilities: { checked: true, schema: 1, version: 3, hash: 'd'.repeat(64) },
+    },
+    id: 'cr-1',
+    at: 99,
+  })
+
+  assert.equal(receipt.id, 'cr-1')
+  assert.equal(receipt.schemaVersion, CHECK_RECEIPT_VERSION)
+  assert.equal(receipt.taskContentHash, task.taskContentHash)
+  assert.equal(receipt.deliveryId, 'evidence-1')
+  assert.equal(receipt.deliveryRef, 'candidate-1')
+  assert.deepEqual(receipt.clauseIds, ['c1'])
+  assert.equal(receipt.command, 'node check.mjs')
+  assert.equal(receipt.cwd, '.')
+  assert.equal(receipt.status, 'passed')
+  assert.equal(receipt.stdoutHash, `sha256:${'b'.repeat(64)}`)
+  assert.equal(receipt.baselineStatus, 'failed')
+  assert.equal(receipt.mutationStatus, 'killed')
+  assert.equal(receipt.runtime.backend, 'seatbelt')
+  assert.equal(receipt.runtime.capabilities.version, 3)
+  assert.equal(receipt.at, 99)
+})
+
+test('a missing grant leaves runtime unknown instead of inventing one', () => {
+  assert.equal(checkRuntimeOf(null), null)
+  const receipt = checkReceiptOf({ task, check: { command: 'true', status: 'missing' } })
+  assert.equal(receipt.runtime, null)
+  assert.equal(receipt.exit, null)
+  assert.equal(receipt.stdoutHash, null)
+  assert.equal(receipt.baselineStatus, 'unknown')
+})
+
+test('recording writes the receipt once and returns the same id to callers', () => {
+  const events = []
+  const store = { appendEvent: (roomId, type, payload) => events.push({ roomId, type, payload }) }
+  const receipt = recordCheckReceipt({
+    store,
+    roomId: 'room-1',
+    task,
+    deliveryId: 'evidence-1',
+    check: { id: 'c1', command: 'true', status: 'passed', exit: 0 },
+  })
+
+  assert.equal(events.length, 1)
+  assert.equal(events[0].type, 'check.receipt')
+  assert.equal(events[0].payload.id, receipt.id)
+  assert.equal(receipt.deliveryId, 'evidence-1')
+})
