@@ -458,7 +458,7 @@ Agent 平台的目标只有三条：
 - **终态**：每个 step 有且只有一个终态 `done / failed / blocked / cancelled`；每个 goal 以 `done / blocked / cancelled` 结束。监督面丢心跳或超时，step 必须落到 `failed / blocked` 并给一个动作，不能无限 `running`。
 - **合同版本**：合同仍是验收的唯一依据，不是被废弃。每个 step / attempt 带 `contractRevision`；合同改版用 `contract_revision.impact`（clauses / stages / obligations）只让受影响的步骤 `stale` 或重验，没受影响的保持有效；没有影响映射时，保守地把引用变更条款的步骤标 `stale`。goal 结果只对最新批准合同成立，不能把旧合同的“通过”直接当目标通过。
 - **checkpoint 是投影**：从账本算，带 `goalId + lastSeq/hash`；与账本不一致就重算，不信任模型总结。模型可以给一句“摘要”，必须标成摘要，不能成为事实。
-- **未处理项永远可见**：所有未处理的 `decision / block`（包括旧 goal）都在窗口和岛；折叠、分页、旧目标收纳都不能藏掉它们。
+- **未处理项永远可见**：所有未处理的 `decision / block`（包括旧 goal）都在窗口和岛；折叠、分页、旧目标收纳都不能藏掉它们。开新一轮的转移门要求没有未处理的 decision / question，旧卡不会被新目标盖住。
 - **幂等**：dispatch / attempt / result / evidence 都带幂等键；重复投递、重复交回只更新同一条 item / result，不新增；失败要可见，且只有一个动作。
 - **规模**：goal 读模型有快照 + `applied_seq` + 索引，按 `(goalId, seq)` 增量投影；长任务不做全量重放，分页游标不截断未处理项。
 - **lastSeenSeq**：每个用户 / goal 的读游标，不是房间事实；首版用 `items.at` 做读标记（`seq` 跨事件 / 消息不可比），回来时与当前事实算一句“上次之后：N 步完成、N 个决定等你”，不新开链、不写回事实、不用模型总结。完成只算验收通过的步骤（`review.passed`）。

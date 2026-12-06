@@ -70,6 +70,8 @@ const EXPECTED = [
   ['start_round', COMMAND_BY.YOU, room({ state: 'idle' }), null, ALLOW],
   ['start_round', COMMAND_BY.YOU, room({ state: 'paused' }), null, '先让工作室继续'],
   ['start_round', COMMAND_BY.YOU, room({ state: 'active', activeRoundId: 'round-1' }), null, '这一轮还没结束'],
+  ['start_round', COMMAND_BY.YOU, room({ state: 'idle', pendingDecision: { status: 'open' } }), null, '还有一件事等你处理'],
+  ['start_round', COMMAND_BY.YOU, room({ state: 'idle', openQuestion: '选哪个？' }), null, '还有一件事等你处理'],
 
   ['stop_round', COMMAND_BY.LEAD, room({ round: 'active' }), null, ALLOW],
   ['stop_round', COMMAND_BY.SYSTEM, room({ round: 'active' }), null, ALLOW],

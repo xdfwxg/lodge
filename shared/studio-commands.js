@@ -87,8 +87,8 @@ export const STUDIO_COMMANDS = Object.freeze([
     room: [ROOM_STATE.active, ROOM_STATE.idle],
     kind: null,
     state: null,
-    requires: 'no-active-round',
-    copy: { missing: '', kind: '', state: '', room: '先让工作室继续，再开新一轮', requires: '这一轮还没结束；先停下或作废这一轮', role: '只有人能开新一轮' },
+    requires: ['no-active-round', 'no-open-card'],
+    copy: { missing: '', kind: '', state: '', room: '先让工作室继续，再开新一轮', requires: '这一轮还没结束；先停下或作废这一轮', card: '还有一件事等你处理；先处理完再开新一轮', role: '只有人能开新一轮' },
   },
   {
     id: 'stop_round',
@@ -361,6 +361,12 @@ export const commandRefusal = ({ command, room, by = COMMAND_BY.YOU, stageIndex 
     if (requirement === 'no-active-round' &&
       typeof room?.activeRoundId === 'string' && room.activeRoundId !== '') {
       return { code: 'conflict', reason: 'active-round', text: row.copy.requires }
+    }
+    // 还有卡等人处理时不开新一轮：旧决策/问题不能被新目标盖住。
+    if (requirement === 'no-open-card') {
+      const open = (typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '') ||
+        room?.pendingDecision?.status === 'open'
+      if (open) return { code: 'conflict', reason: 'requires', text: row.copy.card ?? row.copy.requires }
     }
   }
   return null
