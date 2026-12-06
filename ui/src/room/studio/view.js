@@ -141,6 +141,7 @@ export const studioView = {
         return actions.retry(stage, '')
       },
       onForgetMemory: actions.forgetMemory,
+      onHistory: actions.openHistory,
       onNotice: actions.notice,
       onAnswerCard: actions.answerCard,
       onCancelQueue: actions.cancelQueue,

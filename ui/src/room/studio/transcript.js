@@ -146,6 +146,7 @@ export function StudioTranscript({
   onAllowSite = null,
   onForgetMemory = null,
   onNotice = null,
+  onHistory = null,
   hideKinds = [],
   delivery = null,
 }) {
@@ -197,6 +198,22 @@ export function StudioTranscript({
   const timeline = useMemo(() => buildTimeline(messages), [messages])
   const hidden = useMemo(() => new Set(hideKinds), [hideKinds])
   const finished = stagesCompletedOf(room)
+  // 同一个目标的又一轮：在链的最前面留一行，说明这件事之前做过几次；详情在历史里。
+  const goalId = room?.workRound?.goalId ?? room?.goalState?.id ?? null
+  const currentRoundId = room?.workRound?.id ?? null
+  const earlierRuns = goalId === null
+    ? 0
+    : (Array.isArray(room?.rounds) ? room.rounds : [])
+      .filter(round => round?.goalId === goalId && round.id !== currentRoundId)
+      .length
+  const historyFold = typeof onHistory !== 'function' || earlierRuns === 0
+    ? null
+    : h('button', {
+      key: 'goal-history-fold',
+      type: 'button',
+      className: 'crew-history-fold',
+      onClick: () => onHistory(),
+    }, `这件事之前做过 ${earlierRuns} 次 · 看历史`)
   // 同一个人把同一句话既写进聊天又从证据里回来时，只留聊天那一句。
   const renderable = useMemo(() => {
     const normalize = text => String(text ?? '')
@@ -420,6 +437,7 @@ export function StudioTranscript({
   if (finished) {
     return h(Fragment, null,
       goalNode,
+      historyFold,
       h('div', { className: 'studio-timeline studio-result-timeline' },
         boundary === null ? null : h(BoundaryCard, { key: 'boundary', boundary, collapsed: true }),
         ...items,
@@ -469,6 +487,7 @@ export function StudioTranscript({
             : null
   return h(Fragment, null,
     goalNode,
+    historyFold,
     boundary === null ? null : h('div', { className: 'studio-timeline' }, h(BoundaryCard, { key: 'boundary', boundary })),
     h('div', { className: 'studio-timeline' }, ...items),
     primaryDecisionCard,

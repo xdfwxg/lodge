@@ -64,6 +64,16 @@ const hasClass = (node, name) => {
   return (node.children ?? []).some(child => hasClass(child, name))
 }
 
+const findClass = (node, name) => {
+  if (node === null || node === undefined || typeof node !== 'object') return null
+  if (typeof node.props?.className === 'string' && node.props.className.split(/\s+/).includes(name)) return node
+  for (const child of node.children ?? []) {
+    const found = findClass(child, name)
+    if (found !== null) return found
+  }
+  return null
+}
+
 const countClass = (node, name) => {
   if (node === null || node === undefined || typeof node !== 'object') return 0
   const own = typeof node.props?.className === 'string' && node.props.className.split(/\s+/).includes(name) ? 1 : 0
@@ -560,4 +570,35 @@ test('a longer run folds into commands, files and a diff summary', async () => {
   assert.match(flat, /\+3/)
   assert.match(flat, /−1/)
   assert.equal(hasClass(tree, 'crew-process-chevron'), true)
+})
+
+test('earlier runs of the same goal fold into one history line', async () => {
+  const { StudioTranscript } = await load()
+  const room = finishedRoom()
+  room.workRound = { id: 'round-2', goalId: 'goal-1', goal: room.goal, status: 'completed' }
+  room.rounds = [
+    { id: 'round-1', goalId: 'goal-1', status: 'completed' },
+    { id: 'round-2', goalId: 'goal-1', status: 'completed' },
+  ]
+  let opened = 0
+  const tree = render(StudioTranscript({
+    room,
+    members,
+    delivery,
+    onHistory: () => { opened += 1 },
+  }))
+  const fold = findClass(tree, 'crew-history-fold')
+  assert.ok(fold)
+  assert.equal(text(fold), '这件事之前做过 1 次 · 看历史')
+  fold.props.onClick()
+  assert.equal(opened, 1)
+})
+
+test('a goal without earlier runs has no history fold', async () => {
+  const { StudioTranscript } = await load()
+  const room = finishedRoom()
+  room.workRound = { id: 'round-1', goalId: 'goal-1', goal: room.goal, status: 'completed' }
+  room.rounds = [{ id: 'round-1', goalId: 'goal-1', status: 'completed' }]
+  const tree = render(StudioTranscript({ room, members, delivery, onHistory: () => {} }))
+  assert.equal(findClass(tree, 'crew-history-fold'), null)
 })

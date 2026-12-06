@@ -178,7 +178,9 @@ test('runs of one goal read as one goal in history', async ({ page, request }) =
   await page.goto('/')
 
   await page.getByRole('button', { name: /长期工作间/ }).first().click()
-  await openHistory(page)
+  const fold = page.getByRole('button', { name: /这件事之前做过 1 次 · 看历史/ })
+  await expect(fold).toBeVisible()
+  await fold.click()
   await expect(page.getByText('2 次 · 已交付')).toBeVisible()
   await expect(page.getByRole('button', { name: /第 1 轮/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /第 2 轮/ })).toBeVisible()

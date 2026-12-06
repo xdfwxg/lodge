@@ -208,6 +208,9 @@ body.is-mac-shell[data-side=rail] .crew-island-wrap{padding-top:36px}
 .studio-topbar .crew-link:hover{color:var(--bt-ink);text-decoration:underline;text-underline-offset:2px}
 .studio-topbar-dot{flex:none;color:var(--bt-ink-4);font-size:11px}
 .studio-last-seen{width:min(760px,100%);margin:18px auto 0;padding:0 16px;box-sizing:border-box;color:var(--bt-ink-3);font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper)}
+.crew-history-fold{display:block;margin:6px auto 14px;padding:4px 10px;border:0;border-radius:999px;background:transparent;color:var(--bt-ink-3);font:inherit;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);cursor:pointer}
+.crew-history-fold:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.crew-history-fold:focus-visible{outline:none;box-shadow:0 0 0 2px var(--bt-accent-wash)}
 .crew-promise{position:relative;display:flex;flex:none;align-items:center;gap:12px;width:min(760px,100%);margin:8px auto;padding:10px 12px 10px 14px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-shade-1);box-sizing:border-box}
 .crew-promise::before{content:'';position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:var(--bt-accent);opacity:.45}
 .crew-promise[data-status=paused],.crew-promise[data-status=stopped]{opacity:.72}
