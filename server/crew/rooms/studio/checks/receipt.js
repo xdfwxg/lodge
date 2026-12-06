@@ -45,6 +45,8 @@ export const checkReceiptOf = ({
     ? check.clauseIds.filter(id => typeof id === 'string' && id !== '')
     : (typeof check.id === 'string' && check.id !== '' ? [check.id] : []),
   origin: check.origin ?? 'contract',
+  ...(typeof check.kind === 'string' && check.kind !== '' ? { kind: check.kind } : {}),
+  ...(typeof check.phase === 'string' && check.phase !== '' ? { phase: check.phase } : {}),
   command: typeof check.command === 'string' ? check.command : '',
   // 命令都跑在交付副本根目录；临时路径不写进事实，重跑靠 command + deliveryRef + runtime。
   cwd: '.',

@@ -388,6 +388,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         deliveryRef: typeof candidate === 'string' && candidate !== '' ? candidate : acceptedRef,
         grant,
         proof: proofRun,
+        phase: 'self-check',
       })
     } catch (error) {
       systemNotice({ store, roomId, text: '检查收据没能落账；结果照常继续。', error, show: false })

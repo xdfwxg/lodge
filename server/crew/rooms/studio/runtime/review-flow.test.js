@@ -92,6 +92,50 @@ test('a verifier reply without a verdict is nudged, then expires the review', as
   assert.ok(!store.messages.some(message => message.kind === 'verdict'))
 })
 
+test('the verifier sees the self-check proof receipt, not a second copy in evidence', async () => {
+  const room = makeRoom({ verifiers: ['verifier'] })
+  const store = fakeStore(room)
+  const evidence = store.appendMessage('room-1', {
+    kind: 'evidence',
+    authorId: 'executor',
+    meta: { stage: 0, kind: 'result', diff: '', changedFiles: [] },
+  })
+  store.events.push({
+    id: 'ev-receipt',
+    type: 'check.receipt',
+    at: 1,
+    roundId: 'round-1',
+    payload: {
+      id: 'cr-1',
+      deliveryId: evidence.id,
+      phase: 'self-check',
+      origin: 'delivered',
+      clauseIds: [],
+      kind: 'command',
+      command: 'node verify.mjs',
+      status: 'passed',
+      baselineStatus: 'failed',
+      output: 'all green',
+    },
+  })
+  const sent = []
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+  })
+  await review.request(0)
+  const prompt = sent.find(item => item.memberId === 'verifier')?.prompt ?? ''
+  assert.match(prompt, /平台执行了执行官交回的证明/)
+  assert.match(prompt, /入口：node verify\.mjs/)
+  assert.match(prompt, /all green/)
+})
+
 test('a PASS on a delivery whose proof cannot rerun goes back to the executor', async () => {
   const room = makeRoom({
     verifiers: ['verifier'],

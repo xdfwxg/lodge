@@ -23,6 +23,7 @@ export const recordProofReceipts = ({
   deliveryRef = null,
   grant = null,
   proof = null,
+  phase = null,
 } = {}) => {
   if (proof === null || typeof proof !== 'object') return []
   if (typeof taskContentHash !== 'string' || taskContentHash === '') return []
@@ -31,6 +32,8 @@ export const recordProofReceipts = ({
     ...(Array.isArray(proof.entries) ? proof.entries : []).map(entry => ({
       clauseIds: [],
       origin: 'delivered',
+      kind: entry.kind,
+      phase,
       command: entry.entry,
       status: statusOf(entry.status, entry.timedOut),
       exit: entry.exit,
@@ -43,6 +46,8 @@ export const recordProofReceipts = ({
     ...(Array.isArray(proof.steps) ? proof.steps : []).map(step => ({
       clauseIds: Array.isArray(step.outcomes) ? step.outcomes : [],
       origin: 'delivered',
+      kind: step.kind,
+      phase,
       command: step.run,
       status: statusOf(step.status, step.timedOut),
       exit: step.exit,

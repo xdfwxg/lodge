@@ -69,6 +69,44 @@ test('the verifier sees the extra commands the delivery ran', () => {
   assert.doesNotMatch(prompt, /没有对应的 step/)
 })
 
+test('the verifier reads the self-check proof from its receipts', () => {
+  const prompt = verifierPromptOf({
+    room,
+    stage: room.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence: { id: 'e1' },
+    meta: { proof: null },
+    proofReceipts: [{
+      id: 'cr-1',
+      clauseIds: [],
+      origin: 'delivered',
+      kind: 'command',
+      phase: 'self-check',
+      command: 'node verify.mjs',
+      status: 'passed',
+      baselineStatus: 'failed',
+      output: 'all green',
+    }, {
+      id: 'cr-2',
+      clauseIds: ['c1'],
+      origin: 'delivered',
+      phase: 'self-check',
+      command: 'npm test',
+      status: 'passed',
+    }],
+    messages: [],
+  })
+  assert.match(prompt, /平台执行了执行官交回的证明/)
+  assert.match(prompt, /入口：node verify\.mjs/)
+  assert.match(prompt, /状态：通过 · 改动前：跑红/)
+  assert.match(prompt, /交付额外写的命令/)
+  assert.match(prompt, /npm test · 通过/)
+  assert.match(prompt, /all green/)
+})
+
 test('the verifier renders the handed task package, not the room it came from', () => {
   const pkg = taskPackageOf({
     room: {

@@ -52,6 +52,7 @@ export const reviewBeatOf = ({ evidenceId, verifier, retried = false, amendedAt 
 export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, attempts = [], advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null }) => {
   const room = store.readRoom(roomId)
   const messages = store.readMessages(roomId)
+  const events = typeof store.readEvents === 'function' ? store.readEvents(roomId, 5000) : []
   const decision = decideReviewRequest({
     room,
     stageIndex,
@@ -137,6 +138,14 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       reviewWorkspace.capabilities?.().vcs !== 'git')
   // 验收检查、证明重跑和反例都引用同一份任务内容；先在派发这一拍算一次。
   const receiptTask = taskPackageOf({ room, messages, stage, stageIndex })
+  // 验收员先看交付自检的收据；复核副本上的重跑是后一步，不能混进来。
+  const selfCheckReceipts = events
+    .filter(event => (
+      event?.type === 'check.receipt' &&
+      event.payload?.deliveryId === evidence.id &&
+      event.payload?.phase === 'self-check'
+    ))
+    .map(event => event.payload)
   // 契约里能机器判定的部分在平台跑，结果随复核请求一起给验收员；
   // 跑绿之前，任何“通过”都会被改判退回。
   let acceptance = await runAcceptance({
@@ -527,6 +536,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       messages,
       acceptance,
       task,
+      proofReceipts: selfCheckReceipts,
     })
 
     const facts = deliveryFactsOf({ evidence })
@@ -556,6 +566,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         deliveryRef: reviewRef ?? null,
         grant: meta?.grant ?? null,
         proof: reviewProof,
+        phase: 'review',
       })
     const proofFacts = reviewProof === null
       ? facts.proof

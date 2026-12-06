@@ -11,6 +11,7 @@ test('a proof run writes one receipt for its entry and one for each step', () =>
     taskContentHash: 'sha256:task',
     deliveryId: 'e-1',
     deliveryRef: 'candidate-1',
+    phase: 'self-check',
     grant: { backend: 'seatbelt', capabilities: { version: 2 } },
     proof: {
       at: '2026-12-06T01:00:00.000Z',
@@ -34,6 +35,7 @@ test('a proof run writes one receipt for its entry and one for each step', () =>
   assert.equal(events.filter(event => event.type === 'check.receipt').length, 3)
   assert.equal(receipts[0].command, 'node verify.mjs')
   assert.equal(receipts[0].deliveryId, 'e-1')
+  assert.equal(receipts[0].phase, 'self-check')
   assert.equal(receipts[0].deliveryRef, 'candidate-1')
   assert.equal(receipts[0].baselineStatus, 'failed')
   assert.equal(receipts[0].stdoutHash, `sha256:${'a'.repeat(64)}`)
