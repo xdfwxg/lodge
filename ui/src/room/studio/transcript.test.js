@@ -543,8 +543,12 @@ test('the folded summary does not drop a submitted verdict', async () => {
     ],
     members: [{ id: 'worker', name: '执行官', role: 'worker', roleKind: 'executor' }],
   }
-  const flat = text(render(StudioTranscript({ room, members: room.members })))
-  assert.match(flat, /执行官 · 跑了 1 条命令，提交了 1 次判定/)
+  const tree = render(StudioTranscript({ room, members: room.members }))
+  // 过程组是新说话人的第一件事：名字在它上面的说话人行里，摘要不再重复一次。
+  assert.equal(countClass(tree, 'crew-speaker'), 1)
+  const process = findClass(tree, 'crew-process')
+  assert.match(text(process), /跑了 1 条命令，提交了 1 次判定/)
+  assert.doesNotMatch(text(process), /执行官 · /)
 })
 
 test('a longer run folds into commands, files and a diff summary', async () => {
@@ -565,11 +569,64 @@ test('a longer run folds into commands, files and a diff summary', async () => {
     members: [{ id: 'worker', name: '执行官', role: 'worker', roleKind: 'executor' }],
   }
   const tree = render(StudioTranscript({ room, members: room.members }))
-  const flat = text(tree)
-  assert.match(flat, /执行官 · 跑了 2 条命令，改了 1 个文件/)
+  const flat = text(findClass(tree, 'crew-process'))
+  assert.match(text(findClass(tree, 'crew-speaker')), /执行官/)
+  assert.match(flat, /跑了 2 条命令，改了 1 个文件/)
   assert.match(flat, /\+3/)
   assert.match(flat, /−1/)
   assert.equal(hasClass(tree, 'crew-process-chevron'), true)
+})
+
+test('a member’s first tool run comes after their speaker, not before it', async () => {
+  const { StudioTranscript } = await load()
+  const room = {
+    id: 'room-process-order',
+    name: '过程',
+    goal: '把事做完',
+    state: 'active',
+    workRound: { id: 'round-1', goal: '把事做完', startedAt: 1 },
+    assignments: [{ id: 'a1', toMemberId: 'worker' }],
+    stages: [{ index: 0, title: '实现', kind: 'deliverable', state: 'active' }],
+    messages: [
+      { id: 'c0', kind: 'chat', authorId: 'lead', text: '@执行官 交给你。', ts: 1_000, seq: 1 },
+      { id: 't1', kind: 'activity', authorId: 'worker', text: 'Bash', ts: 2_000, seq: 2, meta: { ok: true, action: 'exec', detail: 'npm test' } },
+      { id: 'c1', kind: 'chat', authorId: 'worker', text: '已经交回。', ts: 3_000, seq: 3 },
+    ],
+  }
+  const roster = [...members, { id: 'worker', name: '执行官', role: 'worker', roleKind: 'executor' }]
+  const tree = render(StudioTranscript({ room, members: roster, delivery: null }))
+  // 归位：先有执行官这一块，工具运行在这一块下面；后面的交回话接着这行说。
+  const sequence = classSequence(tree, ['crew-speaker', 'crew-process'])
+  assert.deepEqual(sequence.slice(-2), ['crew-speaker', 'crew-process'])
+  const speakers = classSequence(tree, ['crew-speaker']).length
+  assert.equal(speakers, 2)
+  const process = findClass(tree, 'crew-process')
+  assert.match(text(process), /跑了 1 条命令/)
+  assert.doesNotMatch(text(process), /执行官 · /)
+})
+
+test('the same speaker-first order holds for the planner and the verifier', async () => {
+  const { StudioTranscript } = await load()
+  const roster = [
+    { id: 'lead', name: '规划师', role: 'lead', roleKind: 'planner' },
+    { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier' },
+  ]
+  for (const member of roster) {
+    const room = {
+      id: `room-process-order-${member.id}`,
+      name: '过程',
+      goal: '把事做完',
+      state: 'active',
+      stages: [{ index: 0, title: '实现', kind: 'deliverable', state: 'active' }],
+      messages: [
+        { id: 't1', kind: 'activity', authorId: member.id, text: 'Bash', ts: 2_000, seq: 1, meta: { ok: true, action: 'exec', detail: 'npm test' } },
+      ],
+    }
+    const tree = render(StudioTranscript({ room, members: roster, delivery: null }))
+    assert.deepEqual(classSequence(tree, ['crew-speaker', 'crew-process']), ['crew-speaker', 'crew-process'])
+    assert.match(text(findClass(tree, 'crew-speaker')), new RegExp(member.name))
+    assert.doesNotMatch(text(findClass(tree, 'crew-process')), new RegExp(`${member.name} · `))
+  }
 })
 
 test('earlier runs of the same goal fold into one history line', async () => {

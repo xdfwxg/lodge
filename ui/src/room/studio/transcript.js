@@ -1,4 +1,5 @@
 import { Fragment, createElement as h, useMemo } from 'react'
+import { Speaker } from '../../message-cards.js'
 import { goalIdOf } from '../../../../shared/goal.js'
 import { buildTimeline, dedupeChatStreams } from '../timeline-model.js'
 import { humanNoteKeys, isDuplicateHumanRework } from '../human-note.js'
@@ -325,17 +326,32 @@ export function StudioTranscript({
     let lastAt = null
     const flush = () => {
       if (pending.length === 0) return
+      const member = byId[pending[0].authorId] ?? null
+      // 认不出是谁的旧活动不领一行说话人：摘要里保留“成员”这个兜底名字。
+      const startsBlock = member !== null && pending[0].authorId !== lastAuthor
+      // 过程组是新说话人的第一件事时，先画说话人，再把操作收在这一块下面；
+      // 后面的聊天接着这块走，不再重复一次名字。
+      if (startsBlock) {
+        rendered.push(h(Speaker, {
+          key: `speaker-${pending[0].id}`,
+          member,
+          ts: pending[0].ts,
+          time: false,
+          station: false,
+        }))
+      }
       rendered.push(h(ProcessGroup, {
         key: `process-${pending[0].id}`,
         room,
         activities: pending,
-        member: byId[pending[0].authorId] ?? null,
+        member,
         isLatest: pending[pending.length - 1].id === lastActivityId,
         onForgetMemory,
+        showMember: !startsBlock,
       }))
+      lastAuthor = member === null ? null : pending[0].authorId
+      lastAt = member === null ? null : pending[pending.length - 1].ts
       pending = []
-      lastAuthor = null
-      lastAt = null
     }
     for (const message of list) {
       if (isProcessMessage(message)) continue

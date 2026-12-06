@@ -31,7 +31,7 @@ const diffStatOf = diff => {
 
 // 一次工具调用不是一条发言；连着的几次调用收成时间线里的一行，收起时也能看到刚做了什么。
 // 折起来是“执行官 · 跑了 5 条命令，改了 3 个文件 +22 −4”，展开才是每一步。
-export function ProcessGroup({ room, activities, member, isLatest = false, onForgetMemory = null }) {
+export function ProcessGroup({ room, activities, member, isLatest = false, onForgetMemory = null, showMember = true }) {
   const metricsOf = isLatest ? runMetricsOf(room) : null
   const last = activities[activities.length - 1] ?? null
   // 这位成员此刻还在不在做，只问服务端的投影；卡住、交回、丢掉的派工都不算在跑，
@@ -86,8 +86,7 @@ export function ProcessGroup({ room, activities, member, isLatest = false, onFor
     h('summary', null,
       live ? h('span', { className: 'crew-process-live', 'aria-hidden': true }) : null,
       h('span', { className: 'crew-process-summary' },
-        member?.name ?? '成员',
-        ` · ${what}`,
+        showMember ? `${member?.name ?? '成员'} · ${what}` : what,
         diff.add > 0 || diff.del > 0
           ? h('span', { className: 'crew-process-diff' },
             diff.add > 0 ? h('span', { className: 'crew-process-diff-add' }, `+${diff.add}`) : null,
