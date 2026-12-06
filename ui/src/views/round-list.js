@@ -62,10 +62,11 @@ const goalToneOf = rounds => {
   return 'quiet'
 }
 
-const roundRow = (round, index, onOpenRound) => h('li', {
+const roundRow = (round, index, onOpenRound, currentGoalId = null) => h('li', {
   key: round.id,
   className: 'crew-project-phase',
   'data-state': toneOf(round),
+  ...(currentGoalId !== null && round.goalId === currentGoalId ? { 'data-current': 'true' } : {}),
 },
 h('button', {
   type: 'button',
@@ -81,14 +82,15 @@ h('span', { className: 'crew-project-phase-copy' },
   })()),
 h('span', { className: 'crew-project-phase-state' }, roundStatusOf(round))))
 
-const goalGroupRow = (group, onOpenRound) => h('li', {
+const goalGroupRow = (group, onOpenRound, currentGoalId = null) => h('li', {
   key: group.id,
   className: 'crew-project-goal',
   'data-state': goalToneOf(group.rounds),
+  ...(currentGoalId !== null && group.goalId === currentGoalId ? { 'data-current': 'true' } : {}),
 },
 h('div', { className: 'crew-project-goal-head' },
   h('span', { className: 'crew-project-goal-title' }, group.title),
-  h('span', { className: 'crew-project-goal-meta' }, `${group.rounds.length} 次 · ${goalStatusTextOf(group.rounds)}`)),
+  h('span', { className: 'crew-project-goal-meta' }, `${currentGoalId !== null && group.goalId === currentGoalId ? '当前 · ' : ''}${group.rounds.length} 次 · ${goalStatusTextOf(group.rounds)}`)),
 h('ol', { className: 'crew-project-goal-runs', 'aria-label': '同一目标的各轮' },
   group.rounds.map(round => h('li', { key: round.id, className: 'crew-project-goal-run' },
     h('button', {
@@ -99,7 +101,7 @@ h('ol', { className: 'crew-project-goal-runs', 'aria-label': '同一目标的各
     h('span', { className: 'crew-project-goal-run-name' }, `第 ${round.ordinal ?? ''} 轮`),
     h('span', { className: 'crew-project-goal-run-state' }, roundStatusOf(round)))))))
 
-export const RoundList = ({ rounds = [], onOpenRound, label = '轮次' }) => {
+export const RoundList = ({ rounds = [], onOpenRound, label = '轮次', currentGoalId = null }) => {
   const ordered = orderedRounds(rounds)
   const indexById = new Map(ordered.map((round, index) => [round.id, index]))
   return h('ol', {
@@ -107,7 +109,7 @@ export const RoundList = ({ rounds = [], onOpenRound, label = '轮次' }) => {
     'aria-label': label,
   }, goalGroupsOf(ordered).map(group => (
     group.rounds.length === 1
-      ? roundRow(group.rounds[0], indexById.get(group.rounds[0].id) ?? 0, onOpenRound)
-      : goalGroupRow(group, onOpenRound)
+      ? roundRow(group.rounds[0], indexById.get(group.rounds[0].id) ?? 0, onOpenRound, currentGoalId)
+      : goalGroupRow(group, onOpenRound, currentGoalId)
   )))
 }

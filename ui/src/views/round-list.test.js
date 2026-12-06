@@ -42,6 +42,25 @@ test('the group heading uses the goal status word', () => {
   assert.equal(goalStatusTextOf([{ status: 'superseded' }]), '已作废')
 })
 
+test('the current goal is marked in history', () => {
+  const html = renderToStaticMarkup(h(RoundList, {
+    rounds: [round('r1', 1, 'goal-1'), round('r2', 2, 'goal-1', { status: 'active' })],
+    onOpenRound: () => {},
+    currentGoalId: 'goal-1',
+  }))
+  assert.match(html, /data-current="true"/)
+  assert.match(html, /当前 · 2 次 · 进行中/)
+})
+
+test('a single current round is marked too', () => {
+  const html = renderToStaticMarkup(h(RoundList, {
+    rounds: [round('r1', 1, 'goal-1')],
+    onOpenRound: () => {},
+    currentGoalId: 'goal-1',
+  }))
+  assert.match(html, /data-current="true"/)
+})
+
 test('a multi-run goal renders as one group with its runs', () => {
   const html = renderToStaticMarkup(h(RoundList, {
     rounds: [round('r1', 1, 'goal-1'), round('r2', 2, 'goal-1', { status: 'active' })],

@@ -110,6 +110,7 @@ details.room-review:not([open])>summary{margin-bottom:0}
 .crew-project-phase[data-state=done] .crew-project-phase-state{color:var(--bt-success-text)}
 .crew-project-phase[data-state=active] .crew-project-phase-state{color:var(--bt-accent)}
 .crew-project-goal{margin:0;border:1px solid var(--bt-line-2);border-radius:14px;background:var(--bt-card);overflow:hidden}
+.crew-project-goal[data-current=true]{border-color:var(--bt-line-accent);box-shadow:var(--bt-elev-1)}
 .crew-project-goal[data-state=quiet]{opacity:.72}
 .crew-project-goal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;background:var(--bt-shade-1)}
 .crew-project-goal-title{min-width:0;font-size:var(--bt-text-label);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
