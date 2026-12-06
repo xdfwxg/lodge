@@ -3,7 +3,7 @@
 
 import { createElement as h } from 'react'
 import { GoalIsland, GOAL_CSS, goalView } from './surface.js'
-import { Lingchong, LINGCHONG_CSS } from './lingchong.js'
+import { Pet, PET_CSS } from './pet.js'
 import { useHoverPeek } from './use-hover-peek.js'
 import { TargetIcon } from '../icons.js'
 import { useGoalSignal } from './use-goal-signal.js'
@@ -118,11 +118,11 @@ const PILL_CSS = `
 .crew-goal-island>*{pointer-events:auto}
 .crew-goal-island .bt-island{align-self:center}
 @keyframes bt-veil-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
-@media (max-width:760px){.crew-goal-island{top:0;left:0;right:0;padding:22px 14px 0}.bt-island{width:min(380px,calc(100% - 8px))}.bt-island[data-mode=peek],.bt-island[data-mode=decision],.bt-island[data-mode=open]{width:calc(100% - 8px)}.lingchong{width:88px;height:45px}}
+@media (max-width:760px){.crew-goal-island{top:0;left:0;right:0;padding:22px 14px 0}.bt-island{width:min(380px,calc(100% - 8px))}.bt-island[data-mode=peek],.bt-island[data-mode=decision],.bt-island[data-mode=open]{width:calc(100% - 8px)}.pet{width:88px;height:45px}}
 `
 
 // 默认收成小胶囊，悬停或键盘聚焦时放大，露出目标原句。
-function DoneIsland({ goal, label, lingchongMode = 'studio', say = '', onOpen = null }) {
+function DoneIsland({ goal, label, petMode = 'studio', say = '', onOpen = null }) {
   const { peeking: peek, onPointerEnter, onPointerLeave, onFocus, onBlur } = useHoverPeek()
   const open = () => { if (typeof onOpen === 'function') onOpen() }
   return h('div', {
@@ -134,7 +134,7 @@ function DoneIsland({ goal, label, lingchongMode = 'studio', say = '', onOpen = 
     onFocus,
     onBlur,
   },
-  h(Lingchong, { state: 'done', mode: lingchongMode, say, onActivate: open }),
+  h(Pet, { state: 'done', mode: petMode, say, onActivate: open }),
   h('div', { className: 'crew-island-done' },
     h('span', { className: 'crew-island-done-dot', 'aria-hidden': true }),
     h('span', { className: 'crew-island-done-copy' },
@@ -214,12 +214,12 @@ export function GoalIslandHeader({ room, goal: goalOverride = null, say = '', on
   const statusKey = islandStatusOf(room, kindOfRoom(room)).key
   const finished = statusKey === 'done'
   const doneLabel = '已交付'
-  const lingchongState = finished ? 'done'
+  const petState = finished ? 'done'
     : statusKey === 'waiting' ? 'needs'
       : statusKey === 'running' && islandWorking(room) ? 'busy' : 'rest'
   return h('div', { className: 'crew-goal-island' },
     finished && !open
-      ? h(DoneIsland, { goal, label: doneLabel, lingchongMode: islandRoom.kind, say, onOpen: goalActions.toggleGoal })
+      ? h(DoneIsland, { goal, label: doneLabel, petMode: islandRoom.kind, say, onOpen: goalActions.toggleGoal })
       : h(GoalIsland, {
         room: islandRoom,
         goal,
@@ -228,9 +228,9 @@ export function GoalIslandHeader({ room, goal: goalOverride = null, say = '', on
         signal: activity.signal,
         actions: goalActions,
         live,
-        lingchongState,
+        petState,
         say,
         pill: pill({ room, view, open, onToggle: goalActions.toggleGoal }),
       }),
-    h('style', null, `${GOAL_CSS}\n${PILL_CSS}\n${LINGCHONG_CSS}`))
+    h('style', null, `${GOAL_CSS}\n${PILL_CSS}\n${PET_CSS}`))
 }

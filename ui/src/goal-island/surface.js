@@ -8,7 +8,7 @@ import { CheckIcon } from './glyphs.js'
 import { useEscape } from './dismiss.js'
 import { SPRING_SHAPE, spring, useMorph } from './motion.js'
 import { t } from './copy.js'
-import { Lingchong } from './lingchong.js'
+import { Pet } from './pet.js'
 import { useHoverPeek } from './use-hover-peek.js'
 
 // -------------------------------------------------------------------------
@@ -302,7 +302,7 @@ const useNow = active => {
   }, [active])
 }
 
-export function GoalIsland({ room, goal, view, mode, signal, actions, pill, live = null, lingchongState = 'rest', say = '' }) {
+export function GoalIsland({ room, goal, view, mode, signal, actions, pill, live = null, petState = 'rest', say = '' }) {
   const island = useRef(null)
   useNow(room.working === true)
   // 岛的状态先读 items；没有 items 时才退回回合里的实时行。
@@ -383,8 +383,8 @@ export function GoalIsland({ room, goal, view, mode, signal, actions, pill, live
         signal === null || signal === undefined
           ? null
           : h(GoalSignal, { signal, mode, actions }))),
-  h(Lingchong, {
-    state: lingchongState,
+  h(Pet, {
+    state: petState,
     mode: room.kind,
     progress: view && view.count > 1 ? Math.min(1, Math.max(0, (view.number - 1) / (view.count - 1))) : 0,
     say,

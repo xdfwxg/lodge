@@ -41,13 +41,13 @@ body{
 }
 .decor,.overlay{position:absolute;inset:0;width:900px;height:500px;pointer-events:none}
 .decor{z-index:1}.overlay{z-index:2}
-.lingchong{
+.pet{
   position:absolute;left:0;top:0;width:385px;height:195px;transform-origin:0 0;
   z-index:6;cursor:pointer;will-change:transform;
   filter:drop-shadow(0 3px 2px rgba(70,52,28,.18));
 }
-.lingchong-flip{position:absolute;inset:0;transform-origin:192.5px 97.5px}
-.lingchong-art{
+.pet-flip{position:absolute;inset:0;transform-origin:192.5px 97.5px}
+.pet-art{
   position:absolute;inset:0;background-image:var(--art);background-size:385px 195px;
   background-repeat:no-repeat;pointer-events:none;
 }
@@ -59,14 +59,14 @@ body{
 .leg-bf{clip-path:inset(138px 133px 20px 192px);transform-origin:224px 138px;z-index:2}
 .leg-bn{clip-path:inset(138px 89px 20px 252px);transform-origin:272px 138px;z-index:2}
 .art-body{clip-path:inset(0px 93px 55px 60px);transform-origin:195px 140px;z-index:3}
-.lingchong-blink{position:absolute;inset:0;width:385px;height:195px;opacity:0;z-index:4;pointer-events:none}
-.lingchong-blink.on{opacity:1}
+.pet-blink{position:absolute;inset:0;width:385px;height:195px;opacity:0;z-index:4;pointer-events:none}
+.pet-blink.on{opacity:1}
 .spark-field{position:absolute;left:0;top:0;width:385px;height:195px;pointer-events:none;z-index:8}
 .spark{position:absolute;color:var(--accent);font-size:22px;opacity:0;animation:spark-up 1s ease-out forwards}
 @keyframes spark-up{0%{opacity:0;transform:translateY(6px) scale(.5)}25%{opacity:.9}100%{opacity:0;transform:translateY(-52px) scale(1.15)}}
 /* 打哈欠：在原线稿的小嘴上叠一张张开的嘴，配合伸懒腰与眯眼 */
-.lingchong-yawn{position:absolute;inset:0;width:385px;height:195px;z-index:5;pointer-events:none;opacity:0}
-.lingchong-yawn.on{opacity:1}
+.pet-yawn{position:absolute;inset:0;width:385px;height:195px;z-index:5;pointer-events:none;opacity:0}
+.pet-yawn.on{opacity:1}
 #yawnMouth{transform-origin:127px 58px}
 .pet-tag{
   position:absolute;z-index:7;pointer-events:none;min-width:96px;text-align:center;
@@ -110,20 +110,20 @@ button[aria-pressed=true]{background:#3e362b;color:#fbf5e9;border-color:#3e362b}
     <div class="stage" id="stage">
       <svg class="decor" id="decor" viewBox="0 0 900 500" aria-hidden="true"></svg>
       <svg class="overlay" id="overlay" viewBox="0 0 900 500" aria-hidden="true"></svg>
-      <div class="lingchong" id="pet" role="button" tabindex="0" aria-label="摸摸朏朏">
-        <div class="lingchong-flip" id="flip">
-          <div class="lingchong-art art-tail" id="tail"></div>
-          <div class="lingchong-art leg-ff" data-leg="0"></div>
-          <div class="lingchong-art leg-fn" data-leg="1"></div>
-          <div class="lingchong-art leg-bf" data-leg="2"></div>
-          <div class="lingchong-art leg-bn" data-leg="3"></div>
-          <div class="lingchong-art art-body" id="body"></div>
-          <svg class="lingchong-blink" id="blink" viewBox="0 0 385 195" aria-hidden="true">
+      <div class="pet" id="pet" role="button" tabindex="0" aria-label="摸摸朏朏">
+        <div class="pet-flip" id="flip">
+          <div class="pet-art art-tail" id="tail"></div>
+          <div class="pet-art leg-ff" data-leg="0"></div>
+          <div class="pet-art leg-fn" data-leg="1"></div>
+          <div class="pet-art leg-bf" data-leg="2"></div>
+          <div class="pet-art leg-bn" data-leg="3"></div>
+          <div class="pet-art art-body" id="body"></div>
+          <svg class="pet-blink" id="blink" viewBox="0 0 385 195" aria-hidden="true">
             <rect x="101" y="41" width="36" height="24" rx="10" fill="#f8f3ea"/>
             <rect x="137" y="41" width="36" height="24" rx="10" fill="#f8f3ea"/>
             <path d="M107 55 q7 4 15 -1 M143 54 q7 -4 15 1" fill="none" stroke="#39332b" stroke-width="2.1" stroke-linecap="round"/>
           </svg>
-          <svg class="lingchong-yawn" id="yawn" viewBox="0 0 385 195" aria-hidden="true">
+          <svg class="pet-yawn" id="yawn" viewBox="0 0 385 195" aria-hidden="true">
             <g id="yawnMouth">
               <path d="M116 53 q11 -5 22 0 q-1 19 -11 19 q-10 0 -11 -19z" fill="#3e362d" stroke="#332c22" stroke-width="1.3"/>
               <path d="M120 66 q7 -9 14 0 q-7 6 -14 0z" fill="#d98a86"/>

@@ -1,7 +1,7 @@
 import { createElement as h, useEffect, useId, useRef } from 'react'
-const standingArt = new URL('../assets/lingchong-line-warm.png', import.meta.url).href
-const colorArt = new URL('../assets/lingchong-color.png', import.meta.url).href
-const lodgeMark = new URL('../assets/lingchong-lodge-mark.png', import.meta.url).href
+const standingArt = new URL('../assets/pet-line-warm.png', import.meta.url).href
+const colorArt = new URL('../assets/pet-color.png', import.meta.url).href
+const lodgeMark = new URL('../assets/pet-lodge-mark.png', import.meta.url).href
 
 const WALK_SPEED = 22
 const CHASE_SPEED = 52
@@ -20,7 +20,7 @@ const prefersReducedMotion = () => typeof window !== 'undefined'
 
 // 朏朏，《山海经》里“状如狸而白尾有鬣，养之可以已忧”的小兽。
 // 简笔线稿：圆头、短腿、白尾、颈鬣；聊天室陪伴，工作室守进度。
-export const lingchongPose = (state, mode = 'chat', progress = 0) => {
+export const petPose = (state, mode = 'chat', progress = 0) => {
   const at = Math.min(1, Math.max(0, Number(progress) || 0))
   // 岛面上沿整条都能走：留出半个身位后，从 15% 到 85%。
   const step = 0.15 + 0.7 * at
@@ -30,18 +30,18 @@ export const lingchongPose = (state, mode = 'chat', progress = 0) => {
   return { phase: 'lie', spot: mode === 'studio' ? step : 0.2 }
 }
 
-export function lingchongSpot(state, width, widthOfLingchong = 64, mode = 'chat', progress = 0) {
-  const { spot } = lingchongPose(state, mode, progress)
-  const half = widthOfLingchong / 2
+export function petSpot(state, width, widthOfPet = 64, mode = 'chat', progress = 0) {
+  const { spot } = petPose(state, mode, progress)
+  const half = widthOfPet / 2
   const min = HOME_PAD + half
   const max = Math.max(min, width - HOME_PAD - half)
   return Math.min(max, Math.max(min, width * spot))
 }
 
-export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, say = '', onActivate = null }) {
-  const lingchong = useRef(null)
+export function Pet({ state = 'rest', mode = 'chat', progress = 0, say = '', onActivate = null }) {
+  const pet = useRef(null)
   // 线稿缩到 64px 后笔画会被平均成半透明；用 alpha 斜率把线条压回实心墨色。
-  const inkId = `lingchong-ink-${useId().replace(/:/g, '')}`
+  const inkId = `pet-ink-${useId().replace(/:/g, '')}`
   const current = useRef({ state, mode, progress })
   current.current = { state, mode, progress }
   const flip = useRef(null)
@@ -79,7 +79,7 @@ export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, say = '
     const field = sparks.current
     if (!field) return
     const node = document.createElement('span')
-    node.className = 'lingchong-plus-one'
+    node.className = 'pet-plus-one'
     node.textContent = '+1'
     node.style.left = `${26 + Math.random() * 8}px`
     node.style.top = `${-8 + Math.random() * 4}px`
@@ -91,7 +91,7 @@ export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, say = '
     const field = sparks.current
     if (!field) return
     const node = document.createElement('span')
-    node.className = 'lingchong-puff'
+    node.className = 'pet-puff'
     node.style.left = `${30 + Math.random() * 8}px`
     node.style.top = `${12 + Math.random() * 4}px`
     field.appendChild(node)
@@ -99,7 +99,7 @@ export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, say = '
   }
 
   useEffect(() => {
-    const el = lingchong.current
+    const el = pet.current
     const host = el?.parentElement
     if (!el || !host) return undefined
     const reduced = prefersReducedMotion()
@@ -150,7 +150,7 @@ export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, say = '
       return at
     }
 
-    const targetFor = (kind, mode, progress) => lingchongSpot(kind, host.clientWidth, el.offsetWidth || 64, mode, progress)
+    const targetFor = (kind, mode, progress) => petSpot(kind, host.clientWidth, el.offsetWidth || 64, mode, progress)
 
     const endChase = () => {
       if (chase === null) return
@@ -190,7 +190,7 @@ export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, say = '
     if (reduced) {
       const { state: kind, mode, progress } = current.current
       x = targetFor(kind, mode, progress)
-      place(x, lingchongPose(kind, mode, progress).phase)
+      place(x, petPose(kind, mode, progress).phase)
       host.removeEventListener('pointerenter', onEnter)
       host.removeEventListener('pointermove', onMove)
       host.removeEventListener('pointerleave', onLeave)
@@ -287,7 +287,7 @@ export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, say = '
         }
       }
 
-      let phase = lingchongPose(kind, mode, progress).phase
+      let phase = petPose(kind, mode, progress).phase
       let moved = 0
       if (kind === 'busy') {
         const min = HOME_PAD + petWidth / 2
@@ -470,7 +470,7 @@ export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, say = '
     }
   }, [])
 
-  const pet = event => {
+  const handlePet = event => {
     event.stopPropagation()
     if (typeof onActivate === 'function') {
       onActivate()
@@ -483,53 +483,53 @@ export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, say = '
   }
 
   return h('span', {
-    ref: lingchong,
-    className: 'lingchong',
-    style: { '--lingchong-ink-filter': `url(#${inkId}) contrast(1.05)` },
+    ref: pet,
+    className: 'pet',
+    style: { '--pet-ink-filter': `url(#${inkId}) contrast(1.05)` },
     'data-state': state,
-    'data-phase': lingchongPose(state, mode, progress).phase,
+    'data-phase': petPose(state, mode, progress).phase,
     'data-gait': state === 'busy' ? 'run' : 'sit',
     role: 'button',
     tabIndex: 0,
     'aria-label': typeof onActivate === 'function' ? '打开工作详情' : '摸摸朏朏',
-    onClick: pet,
+    onClick: handlePet,
     onKeyDown: event => {
       if (event.key !== 'Enter' && event.key !== ' ') return
       event.preventDefault()
-      pet(event)
+      handlePet(event)
     },
   },
-  h('svg', { className: 'lingchong-ink-defs', 'aria-hidden': true, width: 0, height: 0 },
+  h('svg', { className: 'pet-ink-defs', 'aria-hidden': true, width: 0, height: 0 },
     h('filter', { id: inkId },
       h('feComponentTransfer', null, h('feFuncA', { type: 'linear', slope: 6 })))),
-  h('span', { ref: flip, className: 'lingchong-flip' },
-    h('span', { ref: stage, className: 'lingchong-stage' },
-      h('img', { ref: tail, className: 'lingchong-art art-tail', src: standingArt, alt: '', draggable: 'false' }),
+  h('span', { ref: flip, className: 'pet-flip' },
+    h('span', { ref: stage, className: 'pet-stage' },
+      h('img', { ref: tail, className: 'pet-art art-tail', src: standingArt, alt: '', draggable: 'false' }),
       legs.current.map((ref, index) => h('img', {
         key: `leg-${index}`,
         ref,
-        className: `lingchong-art leg-${['ff', 'fn', 'bf', 'bn'][index]}`,
+        className: `pet-art leg-${['ff', 'fn', 'bf', 'bn'][index]}`,
         src: standingArt,
         alt: '',
         draggable: 'false',
       })),
-      h('span', { ref: body, className: 'lingchong-body' },
-        h('img', { className: 'lingchong-art art-body', src: standingArt, alt: '', draggable: 'false' }),
-        h('img', { ref: forehead, className: 'lingchong-lodge', src: lodgeMark, alt: '', draggable: 'false' }),
+      h('span', { ref: body, className: 'pet-body' },
+        h('img', { className: 'pet-art art-body', src: standingArt, alt: '', draggable: 'false' }),
+        h('img', { ref: forehead, className: 'pet-lodge', src: lodgeMark, alt: '', draggable: 'false' }),
         // 表情也是状态：等你时睁大眼睛，干活时眯起眼；闭眼只留给眨眼和睡着。
-        h('svg', { className: 'lingchong-face lingchong-face-alert', viewBox: `0 0 ${ART_W} ${ART_H}`, 'aria-hidden': true },
+        h('svg', { className: 'pet-face pet-face-alert', viewBox: `0 0 ${ART_W} ${ART_H}`, 'aria-hidden': true },
           h('path', { d: 'M100 49 Q117 38 134 49 Q117 58 100 49 Z', fill: '#f8f3ea' }),
           h('path', { d: 'M141 49 Q158 38 175 49 Q158 58 141 49 Z', fill: '#f8f3ea' }),
           h('circle', { cx: 117, cy: 47, r: 5.6, fill: '#39332b' }),
           h('circle', { cx: 158, cy: 47, r: 5.6, fill: '#39332b' }),
           h('circle', { cx: 118.6, cy: 45.2, r: 1.6, fill: '#f8f3ea' }),
           h('circle', { cx: 159.6, cy: 45.2, r: 1.6, fill: '#f8f3ea' })),
-        h('svg', { className: 'lingchong-face lingchong-face-focus', viewBox: `0 0 ${ART_W} ${ART_H}`, 'aria-hidden': true },
+        h('svg', { className: 'pet-face pet-face-focus', viewBox: `0 0 ${ART_W} ${ART_H}`, 'aria-hidden': true },
           h('path', { d: 'M100 49 Q117 38 134 49 Q117 58 100 49 Z', fill: '#f8f3ea' }),
           h('path', { d: 'M141 49 Q158 38 175 49 Q158 58 141 49 Z', fill: '#f8f3ea' }),
           h('ellipse', { cx: 117, cy: 50, rx: 6, ry: 2.6, fill: '#39332b' }),
           h('ellipse', { cx: 158, cy: 50, rx: 6, ry: 2.6, fill: '#39332b' })),
-        h('svg', { ref: blink, className: 'lingchong-blink', viewBox: `0 0 ${ART_W} ${ART_H}`, 'aria-hidden': true },
+        h('svg', { ref: blink, className: 'pet-blink', viewBox: `0 0 ${ART_W} ${ART_H}`, 'aria-hidden': true },
           h('path', { d: 'M100 49 Q117 38 134 49 Q117 58 100 49 Z', fill: '#f8f3ea' }),
           h('path', { d: 'M141 49 Q158 38 175 49 Q158 58 141 49 Z', fill: '#f8f3ea' }),
           h('path', {
@@ -539,12 +539,12 @@ export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, say = '
             strokeWidth: 2.1,
             strokeLinecap: 'round',
           })),
-        h('svg', { ref: yawn, className: 'lingchong-yawn', viewBox: `0 0 ${ART_W} ${ART_H}`, 'aria-hidden': true },
-          h('g', { ref: mouth, className: 'lingchong-yawn-mouth' },
+        h('svg', { ref: yawn, className: 'pet-yawn', viewBox: `0 0 ${ART_W} ${ART_H}`, 'aria-hidden': true },
+          h('g', { ref: mouth, className: 'pet-yawn-mouth' },
             h('path', { d: 'M130 55 q11 -5 22 0 q-1 19 -11 19 q-10 0 -11 -19z', fill: '#3e362d', stroke: '#332c22', strokeWidth: 1.3 }),
             h('path', { d: 'M134 68 q7 -9 14 0 q-7 6 -14 0z', fill: '#d98a86' }),
             h('path', { d: 'M131 55 q10 2 20 0', fill: 'none', stroke: '#f8f3ea', strokeWidth: 1.4 })))))),
-  h('span', { ref: butterfly, className: 'lingchong-butterfly', 'aria-hidden': true },
+  h('span', { ref: butterfly, className: 'pet-butterfly', 'aria-hidden': true },
     h('svg', { viewBox: '0 0 24 20' },
       h('path', { className: 'wing left', d: 'M12 10 C4 1, 1 5, 3 10 C1 15, 5 19, 12 10 Z' }),
       h('path', { className: 'wing right', d: 'M12 10 C20 1, 23 5, 21 10 C23 15, 19 19, 12 10 Z' }),
@@ -552,70 +552,70 @@ export function Lingchong({ state = 'rest', mode = 'chat', progress = 0, say = '
       h('path', { className: 'antennae', d: 'M12 5 C10 2.5, 8.5 1.6, 6.6 2.2 M12 5 C14 2.5, 15.5 1.6, 17.4 2.2' }))),
   say === ''
     ? null
-    : h('span', { className: 'lingchong-say', 'aria-hidden': 'true' }, say),
-  h('span', { className: 'lingchong-question', 'aria-hidden': 'true' }, '?'),
-  h('span', { ref: zzz, className: 'lingchong-zzz' },
+    : h('span', { className: 'pet-say', 'aria-hidden': 'true' }, say),
+  h('span', { className: 'pet-question', 'aria-hidden': 'true' }, '?'),
+  h('span', { ref: zzz, className: 'pet-zzz' },
     h('span', { 'aria-hidden': 'true' }), h('span', { 'aria-hidden': 'true' }), h('span', { 'aria-hidden': 'true' })),
   h('span', { ref: sparks, className: 'spark-field', 'aria-hidden': true }))
 }
 
-export const LINGCHONG_CSS = `
-.lingchong{position:absolute;top:0;left:0;z-index:7;width:64px;height:33px;--pet-scale:.1662;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;opacity:0;transform-origin:50% 100%;filter:drop-shadow(0 1px 2px rgba(60,40,0,.16))}
-.lingchong:focus-visible{outline:2px solid var(--bt-accent);outline-offset:3px;border-radius:50%}
-body[data-ds-dark-theme] .lingchong{filter:drop-shadow(0 1px 3px rgba(0,0,0,.42))}
-.lingchong-ink-defs{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
-.lingchong-flip{position:absolute;inset:0;transform-origin:50% 50%}
-.lingchong-stage{position:absolute;left:0;top:0;width:385px;height:195px;transform-origin:0 0;transform:scale(var(--pet-scale)) translateY(30px);filter:var(--lingchong-ink-filter,none)}
-body[data-ds-dark-theme] .lingchong-stage{filter:contrast(1.03) brightness(.96) saturate(.9)}
+export const PET_CSS = `
+.pet{position:absolute;top:0;left:0;z-index:7;width:64px;height:33px;--pet-scale:.1662;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;opacity:0;transform-origin:50% 100%;filter:drop-shadow(0 1px 2px rgba(60,40,0,.16))}
+.pet:focus-visible{outline:2px solid var(--bt-accent);outline-offset:3px;border-radius:50%}
+body[data-ds-dark-theme] .pet{filter:drop-shadow(0 1px 3px rgba(0,0,0,.42))}
+.pet-ink-defs{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
+.pet-flip{position:absolute;inset:0;transform-origin:50% 50%}
+.pet-stage{position:absolute;left:0;top:0;width:385px;height:195px;transform-origin:0 0;transform:scale(var(--pet-scale)) translateY(30px);filter:var(--pet-ink-filter,none)}
+body[data-ds-dark-theme] .pet-stage{filter:contrast(1.03) brightness(.96) saturate(.9)}
 /* 暗色底上纯白反相会变成发虚的剪影；换奶白配色，脸和身体还看得清。 */
-body[data-ds-dark-theme] .lingchong-art{content:url("${colorArt}")}
-.lingchong-art{position:absolute;inset:0;width:385px;height:195px;pointer-events:none;user-select:none}
+body[data-ds-dark-theme] .pet-art{content:url("${colorArt}")}
+.pet-art{position:absolute;inset:0;width:385px;height:195px;pointer-events:none;user-select:none}
 .art-tail{clip-path:inset(0 15px 55px 288px);transform-origin:285px 95px;z-index:1}
 .leg-ff{clip-path:inset(138px 242px 20px 100px);transform-origin:123px 138px;z-index:2}
 .leg-fn{clip-path:inset(138px 199px 20px 143px);transform-origin:161px 138px;z-index:2}
 .leg-bf{clip-path:inset(138px 133px 20px 192px);transform-origin:224px 138px;z-index:2}
 .leg-bn{clip-path:inset(138px 89px 20px 252px);transform-origin:272px 138px;z-index:2}
-.lingchong-body{position:absolute;inset:0;z-index:3;transform-origin:195px 140px;pointer-events:none}
+.pet-body{position:absolute;inset:0;z-index:3;transform-origin:195px 140px;pointer-events:none}
 .art-body{clip-path:inset(0 93px 55px 60px);z-index:1}
-.lingchong-lodge{position:absolute;left:111px;top:16px;width:50px;height:18px;z-index:2;pointer-events:none;user-select:none;transform-origin:25px 9px}
-.lingchong-blink{position:absolute;inset:0;width:385px;height:195px;opacity:0;z-index:4;pointer-events:none}
-.lingchong-blink.on{opacity:1}
+.pet-lodge{position:absolute;left:111px;top:16px;width:50px;height:18px;z-index:2;pointer-events:none;user-select:none;transform-origin:25px 9px}
+.pet-blink{position:absolute;inset:0;width:385px;height:195px;opacity:0;z-index:4;pointer-events:none}
+.pet-blink.on{opacity:1}
 /* 表情层：睁眼=等你，眯眼=在忙；眨眼和睡着时由上面那层闭眼盖住。 */
-.lingchong-face{position:absolute;inset:0;width:385px;height:195px;opacity:0;z-index:3;pointer-events:none;transition:opacity .28s var(--bt-ease)}
-.lingchong[data-state=needs] .lingchong-face-alert{opacity:1}
-.lingchong[data-state=busy] .lingchong-face-focus{opacity:1}
-.lingchong-say{position:absolute;left:70px;top:2px;z-index:11;padding:3px 9px;border-radius:999px;background:var(--bt-card);border:1px solid var(--bt-line-2);box-shadow:var(--bt-elev-1);font:400 12px/18px var(--bt-font);color:var(--bt-ink-2);white-space:nowrap;pointer-events:none}
-.lingchong-say::after{content:"";position:absolute;left:-9px;top:50%;transform:translateY(-50%);border:5px solid transparent;border-right-color:var(--bt-card)}
-.lingchong-question{position:absolute;left:32px;top:-7px;z-index:6;display:grid;place-items:center;width:15px;height:15px;border-radius:50%;background:var(--bt-star,#f6c453);color:#3e362d;font:700 11px/1 var(--bt-font);opacity:0;pointer-events:none;box-shadow:0 1px 2px rgba(120,80,0,.18)}
-.lingchong[data-state=needs] .lingchong-question{opacity:1;animation:lingchong-question 2.4s ease-in-out infinite}
-@keyframes lingchong-question{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
-.lingchong-yawn{position:absolute;inset:0;width:385px;height:195px;opacity:0;z-index:5;pointer-events:none}
-.lingchong-yawn.on{opacity:1}
-.lingchong-yawn-mouth{transform-origin:141px 60px}
-.lingchong-butterfly{position:absolute;left:0;top:0;width:22px;height:18px;z-index:9;pointer-events:none;opacity:0;transition:opacity .3s var(--bt-ease);will-change:transform}
-.lingchong-butterfly.on{opacity:1}
-.lingchong-butterfly svg{width:100%;height:100%;overflow:visible}
-.lingchong-butterfly .wing{fill:var(--bt-star,#f6c453);stroke:rgba(0,0,0,.28);stroke-width:.8;transform-origin:12px 10px;animation:lingchong-flap .18s ease-in-out infinite alternate}
-.lingchong-butterfly .wing.right{animation-delay:.09s}
-.lingchong-butterfly .body{stroke:var(--bt-star,#f6c453);stroke-width:1.6;stroke-linecap:round}
-.lingchong-butterfly .antennae{fill:none;stroke:var(--bt-star,#f6c453);stroke-width:.9;stroke-linecap:round}
-@keyframes lingchong-flap{from{transform:scaleX(.25)}to{transform:scaleX(1)}}
-.lingchong-zzz{position:absolute;left:0;top:0;z-index:10;pointer-events:none;opacity:0;transition:opacity .4s var(--bt-ease)}
-.lingchong-zzz.on{opacity:1}
-.lingchong-zzz span{position:absolute;font:700 18px/1 var(--bt-font);color:var(--bt-star,#f6c453);text-shadow:0 0 6px rgba(246,196,83,.45);opacity:0;animation:lingchong-zzz 3.2s ease-out infinite}
-.lingchong-zzz span::before{content:'z'}
-.lingchong-zzz span:nth-child(1){left:40px;top:10px;font-size:18px;animation-delay:0s}
-.lingchong-zzz span:nth-child(2){left:55px;top:1px;font-size:22px;animation-delay:1.1s}
-.lingchong-zzz span:nth-child(3){left:70px;top:-8px;font-size:26px;animation-delay:2.2s}
-@keyframes lingchong-zzz{0%{opacity:0;transform:translate(0,5px) scale(.6)}20%{opacity:.9}100%{opacity:0;transform:translate(15px,-28px) scale(1.2)}}
-.lingchong-puff{position:absolute;width:9px;height:9px;border-radius:50%;border:1px solid rgba(246,196,83,.65);background:rgba(246,196,83,.1);box-shadow:0 0 6px rgba(246,196,83,.3);opacity:0;pointer-events:none;animation:lingchong-puff 1.6s ease-out forwards}
-@keyframes lingchong-puff{0%{opacity:0;transform:translate(0,0) scale(.35)}20%{opacity:.8}100%{opacity:0;transform:translate(10px,-18px) scale(1.4)}}
+.pet-face{position:absolute;inset:0;width:385px;height:195px;opacity:0;z-index:3;pointer-events:none;transition:opacity .28s var(--bt-ease)}
+.pet[data-state=needs] .pet-face-alert{opacity:1}
+.pet[data-state=busy] .pet-face-focus{opacity:1}
+.pet-say{position:absolute;left:70px;top:2px;z-index:11;padding:3px 9px;border-radius:999px;background:var(--bt-card);border:1px solid var(--bt-line-2);box-shadow:var(--bt-elev-1);font:400 12px/18px var(--bt-font);color:var(--bt-ink-2);white-space:nowrap;pointer-events:none}
+.pet-say::after{content:"";position:absolute;left:-9px;top:50%;transform:translateY(-50%);border:5px solid transparent;border-right-color:var(--bt-card)}
+.pet-question{position:absolute;left:32px;top:-7px;z-index:6;display:grid;place-items:center;width:15px;height:15px;border-radius:50%;background:var(--bt-star,#f6c453);color:#3e362d;font:700 11px/1 var(--bt-font);opacity:0;pointer-events:none;box-shadow:0 1px 2px rgba(120,80,0,.18)}
+.pet[data-state=needs] .pet-question{opacity:1;animation:pet-question 2.4s ease-in-out infinite}
+@keyframes pet-question{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
+.pet-yawn{position:absolute;inset:0;width:385px;height:195px;opacity:0;z-index:5;pointer-events:none}
+.pet-yawn.on{opacity:1}
+.pet-yawn-mouth{transform-origin:141px 60px}
+.pet-butterfly{position:absolute;left:0;top:0;width:22px;height:18px;z-index:9;pointer-events:none;opacity:0;transition:opacity .3s var(--bt-ease);will-change:transform}
+.pet-butterfly.on{opacity:1}
+.pet-butterfly svg{width:100%;height:100%;overflow:visible}
+.pet-butterfly .wing{fill:var(--bt-star,#f6c453);stroke:rgba(0,0,0,.28);stroke-width:.8;transform-origin:12px 10px;animation:pet-flap .18s ease-in-out infinite alternate}
+.pet-butterfly .wing.right{animation-delay:.09s}
+.pet-butterfly .body{stroke:var(--bt-star,#f6c453);stroke-width:1.6;stroke-linecap:round}
+.pet-butterfly .antennae{fill:none;stroke:var(--bt-star,#f6c453);stroke-width:.9;stroke-linecap:round}
+@keyframes pet-flap{from{transform:scaleX(.25)}to{transform:scaleX(1)}}
+.pet-zzz{position:absolute;left:0;top:0;z-index:10;pointer-events:none;opacity:0;transition:opacity .4s var(--bt-ease)}
+.pet-zzz.on{opacity:1}
+.pet-zzz span{position:absolute;font:700 18px/1 var(--bt-font);color:var(--bt-star,#f6c453);text-shadow:0 0 6px rgba(246,196,83,.45);opacity:0;animation:pet-zzz 3.2s ease-out infinite}
+.pet-zzz span::before{content:'z'}
+.pet-zzz span:nth-child(1){left:40px;top:10px;font-size:18px;animation-delay:0s}
+.pet-zzz span:nth-child(2){left:55px;top:1px;font-size:22px;animation-delay:1.1s}
+.pet-zzz span:nth-child(3){left:70px;top:-8px;font-size:26px;animation-delay:2.2s}
+@keyframes pet-zzz{0%{opacity:0;transform:translate(0,5px) scale(.6)}20%{opacity:.9}100%{opacity:0;transform:translate(15px,-28px) scale(1.2)}}
+.pet-puff{position:absolute;width:9px;height:9px;border-radius:50%;border:1px solid rgba(246,196,83,.65);background:rgba(246,196,83,.1);box-shadow:0 0 6px rgba(246,196,83,.3);opacity:0;pointer-events:none;animation:pet-puff 1.6s ease-out forwards}
+@keyframes pet-puff{0%{opacity:0;transform:translate(0,0) scale(.35)}20%{opacity:.8}100%{opacity:0;transform:translate(10px,-18px) scale(1.4)}}
 .spark-field{position:absolute;inset:0;pointer-events:none;z-index:8}
-.spark{position:absolute;color:var(--bt-star,#f6c453);font-size:13px;opacity:0;animation:lingchong-spark 1s ease-out forwards}
+.spark{position:absolute;color:var(--bt-star,#f6c453);font-size:13px;opacity:0;animation:pet-spark 1s ease-out forwards}
 .spark[data-kind=heart]{color:#e58a9a;font-size:12px}
-@keyframes lingchong-spark{0%{opacity:0;transform:translateY(3px) scale(.5)}25%{opacity:.95}100%{opacity:0;transform:translateY(-26px) scale(1.1)}}
-.lingchong-plus-one{position:absolute;z-index:2;color:#f6c453;font-size:18px;line-height:1;font-weight:800;letter-spacing:-.02em;text-shadow:0 0 1px #5a3d05,0 0 1px #5a3d05,0 1px 3px rgba(0,0,0,.45),0 0 10px rgba(246,196,83,.5);opacity:0;transform-origin:50% 100%;animation:lingchong-plus-one 2s ease-out forwards;pointer-events:none}
-@keyframes lingchong-plus-one{0%{opacity:0;transform:translateY(6px) scale(.6)}14%{opacity:1;transform:translateY(0) scale(1)}72%{opacity:1}100%{opacity:0;transform:translateY(-20px) scale(1.28)}}
-@media (max-width:760px){.lingchong{width:60px;height:31px;--pet-scale:.1558}}
-@media (prefers-reduced-motion:reduce){.spark,.lingchong-plus-one{animation:none;opacity:0}.lingchong-question{animation:none!important}.lingchong-butterfly .wing{animation:none}.lingchong-zzz span{animation:none;opacity:.6}.lingchong-puff{animation:none;opacity:0}}
+@keyframes pet-spark{0%{opacity:0;transform:translateY(3px) scale(.5)}25%{opacity:.95}100%{opacity:0;transform:translateY(-26px) scale(1.1)}}
+.pet-plus-one{position:absolute;z-index:2;color:#f6c453;font-size:18px;line-height:1;font-weight:800;letter-spacing:-.02em;text-shadow:0 0 1px #5a3d05,0 0 1px #5a3d05,0 1px 3px rgba(0,0,0,.45),0 0 10px rgba(246,196,83,.5);opacity:0;transform-origin:50% 100%;animation:pet-plus-one 2s ease-out forwards;pointer-events:none}
+@keyframes pet-plus-one{0%{opacity:0;transform:translateY(6px) scale(.6)}14%{opacity:1;transform:translateY(0) scale(1)}72%{opacity:1}100%{opacity:0;transform:translateY(-20px) scale(1.28)}}
+@media (max-width:760px){.pet{width:60px;height:31px;--pet-scale:.1558}}
+@media (prefers-reduced-motion:reduce){.spark,.pet-plus-one{animation:none;opacity:0}.pet-question{animation:none!important}.pet-butterfly .wing{animation:none}.pet-zzz span{animation:none;opacity:.6}.pet-puff{animation:none;opacity:0}}
 `
