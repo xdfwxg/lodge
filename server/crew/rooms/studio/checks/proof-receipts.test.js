@@ -50,6 +50,22 @@ test('a proof run writes one receipt for its entry and one for each step', () =>
   assert.equal(receipts[2].exit, 2)
 })
 
+test('an unsupported proof leaves one receipt with its kind', () => {
+  const events = []
+  const receipts = recordProofReceipts({
+    store: { appendEvent: (roomId, type, payload) => events.push({ roomId, type, payload }) },
+    roomId: 'room-1',
+    taskContentHash: 'sha256:task',
+    deliveryId: 'e-1',
+    phase: 'self-check',
+    proof: { status: 'unsupported', kind: 'manual', entry: '', summary: '需要人看' },
+  })
+  assert.equal(receipts.length, 1)
+  assert.equal(receipts[0].status, 'unsupported')
+  assert.equal(receipts[0].kind, 'manual')
+  assert.match(receipts[0].output, /需要人看/)
+})
+
 test('a proof without task identity writes no receipts', () => {
   const events = []
   const receipts = recordProofReceipts({

@@ -244,6 +244,7 @@ Agent 平台的目标只有三条：
 - **第四小步已落地（2026-12-06）**：验收员提示词优先读交付自检的 `self-check` 收据，按入口 / step / 状态 / 改动前 / 输出渲染；`unsupported` 类型和没有收据的老房间仍从旧 proof 补一句。
 - **第五小步已落地（2026-12-06）**：自检失败、还没有证据 id 时也写收据，`deliveryId` 为空、`deliveryRef` 指向交付的候选/HEAD；失败的那次平台执行不再是无主事实。
 - **第六小步已落地（2026-12-06）**：每张收据带 `artifactSetHash` 和 `artifactCount`，对交付文件清单做稳定指纹；文件本身仍在证据的 `outputs` 里，收据只留引用，不复制清单。
+- **第七小步已落地（2026-12-06）**：新交付的 `evidence.proof` 只留判定摘要（status / kind / 入口命令 / failedOutput / weak）；完整输出、step 和运行事实只在 `check.receipt`。老房间的全量 proof 仍可回退。
 - 遗留：旧 `evidence.proof` 只作老房间和 unsupported 的回退；老数据清掉后可以删。
 - 验收检查和反例通过 `receiptId` 引用；交付卡、复现包和验收员提示读收据，完整输出在 `check.receipt`。
 - 验收员、返工包和交付卡读同一张收据；“重跑”复用同一 command、`taskContentHash` 和运行环境，输出可回看。

@@ -8,7 +8,7 @@ import { latestDispatchAssignment } from '../../../assignments.js'
 import { repoPathOf } from './turn-utils.js'
 import { workspaceOf } from './workspace.js'
 import { runProof } from '../delivery/proof-runner.js'
-import { recordProofReceipts } from '../checks/proof-receipts.js'
+import { proofSummaryOf, recordProofReceipts } from '../checks/proof-receipts.js'
 import { addedFilesOf, allowedFilesFor, filesOutsidePackage, grantsOf, reservedFilesFor, withGrants } from '../delivery/write-boundary.js'
 import { missingSubmittedFilesOf } from '../delivery/missing-files.js'
 import { proofCommandsOf } from '../../../../../shared/proof.js'
@@ -363,7 +363,8 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         changedFiles: files,
         diff,
         status,
-        proof: proofRun,
+        // 证据只留判定摘要；完整执行事实在 check.receipt。
+        proof: proofSummaryOf(proofRun),
         ...(submission?.proof === undefined ? {} : { proofSubmission: submission.proof }),
         // 检查来自执行官交回的 proof（平台跑），不是 proof 文件；复核与未覆盖判断都读这一份。
         ...(Array.isArray(proofRun.outcomeChecks) && proofRun.outcomeChecks.length > 0 ? { checks: proofRun.outcomeChecks } : {}),

@@ -294,7 +294,7 @@ export const verifierPromptOf = ({
       ? [
         ...proofReceiptLinesOf(proofReceipts),
         '证明是执行官在 submit_work 里交回的命令，平台在复核副本里重跑；不能再找 lodge-proof.json。要求有没有被覆盖由你的覆盖表负责：证明只说明交付能重跑，不说明每条要求都做到了。',
-        ...(meta.proof?.status === 'unsupported'
+        ...(meta.proof?.status === 'unsupported' || proofReceipts.some(receipt => receipt.status === 'unsupported')
           ? ['这份证明的类型平台不执行，交给你或人判断；把它的 kind 和说明当作证据，不要当成已通过的命令。']
           : Array.isArray(meta.proof?.unsupported) && meta.proof.unsupported.length > 0
             ? [`还有 ${meta.proof.unsupported.length} 份证明平台不执行，交给验收员或人判断；不要把它们的 kind 当成已通过的命令。`]

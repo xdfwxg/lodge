@@ -169,12 +169,23 @@ test('an output file too large to hash is reported as skipped, not dropped', asy
 })
 
 test('a worker proof is carried into the delivered evidence as commands', async () => {
-  const ctx = setup({ entry: 'node ok.mjs', steps: ['node ok.mjs'] })
+  const ctx = setup({ entry: 'node ok.mjs', steps: ['node ok.mjs'] }, {
+    assignments: [{
+      id: 'as-1',
+      stageIndex: 0,
+      toMemberId: 'executor',
+      reason: 'dispatch',
+      sentAt: 1,
+      createdAt: 1,
+      context: { taskContentHash: `sha256:${'a'.repeat(64)}` },
+    }],
+  })
   try {
     await ctx.marker.markResultReady(ctx.room, 0, 't1', true, 'done', 'executor')
     const evidence = ctx.messages.find(message => message.kind === 'evidence')
     assert.equal(evidence.meta.proof.status, 'verified')
-    assert.deepEqual(evidence.meta.proof.steps.map(item => item.run), ['node ok.mjs'])
+    const receipts = ctx.events.filter(event => event.type === 'check.receipt' && event.payload.phase === 'self-check')
+    assert.ok(receipts.some(event => event.payload.command === 'node ok.mjs'))
     // 证明不再带 clause 语义：要求覆盖归验收员。
     assert.equal('missingClauses' in evidence.meta.proof, false)
   } finally {

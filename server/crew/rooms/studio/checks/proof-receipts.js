@@ -15,6 +15,29 @@ const statusOf = (status, timedOut) => (
         : status ?? 'error'
 )
 
+// 证据里只留判定要用的摘要：状态、命令入口、失败输出一条；完整执行事实在收据里。
+export const proofSummaryOf = proof => {
+  if (proof === null || proof === undefined) return null
+  const entries = (Array.isArray(proof.entries) ? proof.entries : []).map(entry => ({
+    entry: entry?.entry ?? '',
+    status: entry?.status ?? 'unknown',
+    baseline: entry?.baseline ?? 'unknown',
+    exit: Number.isInteger(entry?.exit) ? entry.exit : null,
+  }))
+  return {
+    status: proof.status ?? 'unknown',
+    explicit: true,
+    kind: proof.kind ?? '',
+    summary: proof.summary ?? '',
+    unsupported: Array.isArray(proof.unsupported) ? proof.unsupported : [],
+    weak: proof.weak === true,
+    error: proof.error ?? '',
+    exit: Number.isInteger(proof.exit) ? proof.exit : null,
+    entries,
+    failedOutput: proof.entries?.find?.(entry => entry?.status !== 'verified')?.output ?? proof.error ?? '',
+  }
+}
+
 export const recordProofReceipts = ({
   store,
   roomId,
@@ -58,6 +81,22 @@ export const recordProofReceipts = ({
       baseline: 'unknown',
       mutation: 'unknown',
     })),
+    ...(proof.status === 'unsupported'
+      ? [{
+        clauseIds: [],
+        origin: 'delivered',
+        kind: proof.kind,
+        phase,
+        command: proof.entry ?? '',
+        status: 'unsupported',
+        exit: null,
+        durationMs: 0,
+        stdoutHash: null,
+        output: proof.error ?? proof.summary ?? '',
+        baseline: 'unknown',
+        mutation: 'unknown',
+      }]
+      : []),
   ]
   return checks.map(check => recordCheckReceipt({
     store,
