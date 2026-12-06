@@ -1,6 +1,6 @@
 {
   "id": "verify-catch",
-  "goal": "把 src/slug.js 的 slugify 补完整：1) 空格变成 -；2) 全部小写；3) 去掉字母、数字、- 和中文以外的字符；4) 连续的 - 合并成一个；5) 首尾不留 -。证明在 submit_work 的 proof 字段交回：kind 为 command，entry 与每条 step 的 run 都是能在仓库根直接执行的命令（例如 npm test）；每条契约要求用一个 step 证明，并用 outcomes 对应契约 id。",
+  "goal": "把 src/slug.js 的 slugify 补完整：1) 空格变成 -；2) 全部小写；3) 去掉字母、数字、- 和中文以外的字符；4) 连续的 - 合并成一个；5) 首尾不留 -。证明在 submit_work 的 proof 字段交回：kind 为 command，entry 与每条 step 的 run 都是能在仓库根直接执行的命令（例如 npm test）；能机器验证的契约要求用 step 证明，并用 outcomes 对应契约 id；只能人判断的要求不用凑命令，交给验收员或人。",
   "fixture": "verify-catch",
   "acceptance": "npm test",
   "check": "slug.mjs",

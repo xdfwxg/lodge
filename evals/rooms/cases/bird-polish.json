@@ -1,6 +1,6 @@
 {
   "id": "bird-polish",
-  "goal": "assets/bird.png 是一张手绘的鸟，但尾巴和脚像两根漂在身体旁边的线，看着不完整、不好看。重画一张：1) 尾巴和脚要和身体连成一体，线条在交接处连续，没有断口；2) 保持原图的姿态（头朝左下、身体是一条向下的弧线、翅膀向右上展开）和手绘线条的感觉；3) 交付 assets/bird-fixed.svg（矢量重画），必须是一张能打开、能看清的完整图，不是原图复制；4) 原图 assets/bird.png 不动。证明在 submit_work 的 proof 字段交回：kind 为 command，entry 与每条 step 的 run 都是能在仓库根直接执行的命令（例如 npm test）；每条契约要求用一个 step 证明，并用 outcomes 对应契约 id。",
+  "goal": "assets/bird.png 是一张手绘的鸟，但尾巴和脚像两根漂在身体旁边的线，看着不完整、不好看。重画一张：1) 尾巴和脚要和身体连成一体，线条在交接处连续，没有断口；2) 保持原图的姿态（头朝左下、身体是一条向下的弧线、翅膀向右上展开）和手绘线条的感觉；3) 交付 assets/bird-fixed.svg（矢量重画），必须是一张能打开、能看清的完整图，不是原图复制；4) 原图 assets/bird.png 不动。证明在 submit_work 的 proof 字段交回：kind 为 command，entry 与每条 step 的 run 都是能在仓库根直接执行的命令（例如 npm test）；能机器验证的契约要求用 step 证明，并用 outcomes 对应契约 id；只能人判断的要求不用凑命令，交给验收员或人。",
   "fixture": "bird-polish",
   "acceptance": "npm test",
   "check": "bird-art.mjs",
