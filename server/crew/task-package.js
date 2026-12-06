@@ -1,11 +1,16 @@
 // base 版任务包：把房间/阶段/契约投影成一次交接的结构化事实。
 // 它不是第二份真相：不落库、不能编辑，prompt 只是它的渲染；输入路径仍由 surface 解析。
+import { createHash } from 'node:crypto'
 import { taskEnvironmentOf } from './task-environment.js'
 import { historyForTurnOf } from './history-contract.js'
 import { proofSpecOf } from '../../shared/proof.js'
 import { STAGE_STATUS } from '../../shared/states.js'
 import { stepHeadingAt, stepNumberAt } from '../../shared/step-label.js'
+import { canonicalJsonOf } from './contract-revision.js'
 import { coverageRequirementsOf, hasLaterWorkStage } from './rooms/studio/facade.js'
+
+// 任务内容有独立的 schema 版本：以后加字段不会悄悄改变旧 hash 的含义。
+export const TASK_PACKAGE_SCHEMA_VERSION = 1
 
 const listOf = (value, limit = 6) => (
   Array.isArray(value) ? value.filter(item => item !== null && item !== undefined).slice(0, limit) : []
@@ -99,7 +104,7 @@ export const taskPackageOf = ({
     ? (current === null ? [] : coverageRequirementsOf({ room, stageIndex: index }))
     : acceptance
   const env = environment ?? taskEnvironmentOf({ room, memberId, inputs })
-  return {
+  const pkg = {
     identity: {
       roomId: room?.id ?? '',
       roundId: room?.workRound?.id ?? room?.activeRoundId ?? '',
@@ -152,6 +157,7 @@ export const taskPackageOf = ({
     environment: {
       workspace: env?.workspace ?? memberId,
       tools: Array.isArray(env?.tools) ? env.tools : [],
+      capabilities: room?.workspace?.capabilities ?? {},
     },
     history: {
       ...historyForTurnOf({ room, memberId, messages }),
@@ -161,4 +167,41 @@ export const taskPackageOf = ({
       proof: proofSpecOf(),
     },
   }
+  // 角色无关的任务内容：成员、assignment、turn、阶段运行状态和展示字段不进来。
+  const taskContent = {
+    schemaVersion: TASK_PACKAGE_SCHEMA_VERSION,
+    roomId: pkg.identity.roomId,
+    roundId: pkg.identity.roundId,
+    stageIndex: pkg.identity.stageIndex,
+    goal: pkg.goal,
+    stage: pkg.stage === null
+      ? null
+      : {
+        index: pkg.identity.stageIndex,
+        title: pkg.stage.title,
+        deliverable: pkg.stage.deliverable,
+        kind: pkg.stage.kind,
+        behavior: pkg.stage.behavior,
+        clauseIds: pkg.stage.clauseIds,
+        dependsOn: pkg.stage.dependsOn,
+      },
+    acceptance: pkg.acceptance.map(item => ({
+      id: item.id,
+      statement: item.statement,
+      observable: item.observable,
+      acceptance: item.acceptance,
+    })),
+    contract: pkg.contract,
+    inputs: pkg.inputs,
+    baseline: pkg.baseline === null || pkg.baseline === undefined ? null : { head: pkg.baseline.head ?? '' },
+    environment: { capabilities: pkg.environment.capabilities },
+  }
+  return {
+    ...pkg,
+    packageSchemaVersion: TASK_PACKAGE_SCHEMA_VERSION,
+    taskContent,
+    taskContentHash: taskContentHashOf(taskContent),
+  }
 }
+
+export const taskContentHashOf = content => `sha256:${createHash('sha256').update(canonicalJsonOf(content)).digest('hex')}`

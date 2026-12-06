@@ -36,7 +36,7 @@ test('a large diff keeps its beginning and tells the verifier to read the rest b
   assert.match(prompt, /按文件读全文/)
   assert.doesNotMatch(prompt, /TAIL-MARKER/)
   assert.match(prompt, /还有 1 个文件没有列出/)
-  assert.match(prompt, /需要你在 coverage 里逐条给结论/)
+  assert.match(prompt, /在 coverage 里逐条给结论/)
   assert.match(prompt, /通过之前必须亲手验过/)
   assert.match(prompt, /平台执行了执行官交回的证明/)
   assert.match(prompt, /入口：npm test/)
@@ -118,6 +118,43 @@ test('the verifier renders the handed task package, not the room it came from', 
   assert.match(prompt, /包里的边界/)
   assert.doesNotMatch(prompt, /房间里的目标/)
   assert.doesNotMatch(prompt, /房间里的完成条件/)
+})
+
+test('contract examples reach the verifier even when the platform check passed', () => {
+  const contractRoom = {
+    ...room,
+    plan: {
+      done: ['导出按钮能用'],
+      contract: {
+        version: 1,
+        outcomes: [{
+          id: 'c3',
+          statement: '去掉字母、数字、- 和中文以外的字符',
+          observable: '非法字符不出现',
+          acceptance: {
+            kind: 'evidence',
+            examples: [{ input: "slugify('a_b+c')", expect: "'abc'" }],
+          },
+        }],
+      },
+    },
+  }
+  const prompt = verifierPromptOf({
+    room: contractRoom,
+    stage: contractRoom.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence: { id: 'e1' },
+    meta: {},
+    messages: [],
+    acceptance: [{ id: 'c3', status: 'passed', exit: 0, vacuous: true, mutation: 'killed' }],
+  })
+  assert.match(prompt, /a_b\+c/)
+  assert.match(prompt, /'abc'/)
+  assert.match(prompt, /契约给的期望/)
+  assert.match(prompt, /需要你亲手核对/)
 })
 
 test('the contract boundaries, non-goals and assumptions reach the verifier too', () => {

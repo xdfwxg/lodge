@@ -12,16 +12,18 @@ const stable = value => {
 }
 
 // 规范化后的合同再按固定键序序列化：同一份合同，键顺序和空白不同也得到同一个哈希。
+export const canonicalJsonOf = value => JSON.stringify(stable(value))
+
 export const canonicalContractOf = value => {
   const contract = normalizeContract(value)
   if (contract === null) return null
-  return JSON.stringify(stable({
+  return canonicalJsonOf({
     version: contract.version,
     outcomes: contract.outcomes,
     boundaries: contract.boundaries,
     nonGoals: contract.nonGoals,
     assumptions: contract.assumptions,
-  }))
+  })
 }
 
 export const contractHashOf = value => {

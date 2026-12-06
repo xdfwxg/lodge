@@ -209,48 +209,62 @@ Agent 平台的目标只有三条：
 
 （定于 2026-12-06）
 
-目标不是再加一层任务系统，而是把现有投影做实：**同一份包 → 可复现的包快照 → 带检查收据 → 看得见的合同。** 任务包仍不落库；只把包的哈希和检查收据写进已有的 assignment / evidence / verdict，不新增 task 表、队列或第二套状态。
+目标不是再加一层任务系统，而是把现有投影做实：**同一份包 → 可复现的任务内容快照 → 带运行环境的检查收据 → 看得见的合同。** 任务包仍不落库；在现有 `room_event` 里记录一条不可变的 `task.package` 事实，assignment / evidence / verdict 只引用它。不新增 task 表、队列或第二套状态。
 
 **第一层：同一份包（已落地）**
 
 - `taskPackageOf` 是唯一装配器；`alignmentPrompt(pkg)`、`studioWorkerPrompt(pkg)`、`verifierPromptOf(pkg)` 都只读包，不再从 `room` 重算 goal / stage / stages / acceptance / contract / done / constraints / decision。
 - 规划师需要的 handoffBrief、engines、已验证检查、历史放进入包的 `planning` / `history`；验收员需要的完成条件、约束、阶段位置也从包取。
 - `gate-context` 从包的 `requirements` 取要求；派发、复核、返工、续接都渲染同一份包。
+- 验收员提示词把契约里所有带例子的要求都带上；平台检查跑绿只说明绑定，不能因此省略例子。
 - 门禁：`a provided task package is rendered instead of re-projecting the room`；验收员提示词只认传入的包，不再在内部回读房间。
+- 三份提示词同源，但不是同一个角色投影：`taskContent`（目标、阶段内容、契约、验收要求、输入、基线、环境能力）跨角色一致；`planning`、`workPackage`、`evidence` 是角色视图。hash 和比较都只落在 `taskContent` 上。
 - 这一层解决“包说一套、房间说一套”，也是后三层的底座；包不唯一，快照和收据都没有意义。
 
-**第二层：可复现的包快照（下一步）**
+**第二层：可复现的任务内容快照（进行中）**
 
-参考 GitHub PR 的不可变快照、CI 的 build artifact：
+参考 GitHub 的 commit / tree 与 CI build artifact，而不是只借一个 hash：
 
-- 计算 `packageHash = sha256(canonical(identity, goal, stage, stages, workPackage, acceptance, contract.hash, baseline, inputs, environment))`；只存 hash，不存包本身。
-- assignment、evidence、verdict 带 `packageHash`；UI 显示“任务包 vN”。合同、阶段、输入或 workPackage 一变，hash 就变。
-- 同一 hash 的包必须能从房间重建；调试和复现先比 hash，不比 prompt 文本。
-- 不做包归档。等出现跨机器成员、离线复现或审计要求“交付时的包原样”，才考虑把包存成不可变 artifact；那时再承担第二套生命周期和失效规则。
+- 定义 `taskContent`、`packageSchemaVersion` 和 canonical JSON：hash 只覆盖声明的字段，序列化顺序固定，展示字段不参与。
+- `taskContentHash = sha256(canonical(taskContent))`，只含角色无关的稳定事实：目标、阶段内容（index / title / deliverable / kind / behavior / clauseIds / dependsOn）、契约 revision + hash、验收要求、输入 hash、baseline head、环境能力 hash。
+- **不参与内容 hash**：成员、assignment、turn、阶段运行状态、`lastChecks`、展示用 heading、规划师的 engines/checks、assignment 的 `workPackage`。`workPackage` 和交付身份另记 `assignmentHash` / `deliveryId`，避免执行官、验收员、返工重试各自算出一个不同的“包”。
+- **第一小步已落地（2026-12-06）**：`taskPackageOf` 生成 `packageSchemaVersion`、`taskContent` 和 `taskContentHash`；测试覆盖跨角色、跨重试、跨阶段状态稳定，以及合同变化时 hash 变化。
+- 在现有 `room_event` 里记一条 `task.package` 事实：`packageSchemaVersion`、`taskContentHash`、契约 revision/hash、`planRevision`、阶段快照、验收要求、baseline、输入 hash、环境能力 hash、`createdAt`。assignment / evidence / verdict 只带引用，不各存一份 hash。
+- 同一 `taskContentHash` 必须能从这条 manifest 重建，不依赖当前房间；hash 只是指针，manifest 才是快照。
+- 不做完整包归档。等出现跨机器成员、离线复现或审计要求“交付时的包原样”，才把 manifest 升级成不可变 artifact；那时再承担第二套生命周期和失效规则。
 
 **第三层：检查收据（下一步）**
 
 参考 GitHub Checks、Buildkite / CircleCI 的 job receipt：
 
-- 每次平台检查写一条收据：`id`、`packageHash`、`clauseIds`、`command`、`cwd`、`exit`、`durationMs`、`stdoutHash`、`baselineStatus`、`at`。
-- 收据存在现有 evidence / verdict meta，不新建表，不新增 task 状态。
-- 验收员、返工包和交付卡读同一张收据；“重跑”复用同一 command 和 packageHash，输出可回看。
-- 收据只证明“这份包上这条命令发生了什么”，不替代验收判断。
+- 每条平台检查写一条 `check.receipt` 事实：`id`、`taskContentHash`、`deliveryId`、`clauseIds`、`command`、`cwd`、`exit`、`durationMs`、`stdoutHash`、输出或 artifact 引用、`baselineStatus`、运行环境（engine / engineVersion、sandbox grant hash、runtime 版本）、`at`。
+- 一条收据只写在一个地方；evidence / verdict 只引用 receipt，不在各自 meta 里再抄一份。
+- 验收员、返工包和交付卡读同一张收据；“重跑”复用同一 command、`taskContentHash` 和运行环境，输出可回看。
+- 收据只证明“这份任务内容上、在这个环境里跑了什么”，不替代验收判断；artifact 和完整输出要留引用，不能只留 stdout hash。
 
 **第四层：看得见的合同（下一步）**
 
 参考 Linear 的验收标准、GitHub PR 的 checks 列表：
 
-- 房间内一屏「任务包」：目标、这一步、工作包、每条要求的例子、当前检查状态、边界 / 假设、packageHash。
+- 房间内一屏「任务包」：目标、这一步、工作包、每条要求的例子、当前检查状态、边界 / 假设、`taskContentHash` 短号和 schema 版本。
 - 只读，不能编辑；不新增决定，不重复岛和交付卡已有的状态。
 - 工作前就能看到“要交什么、怎么算做到”；完成后同一张表显示通过 / 退回。这是人和验收员看的合同，不是新的任务系统。
+- 这一屏从 `task.package` 和 `check.receipt` 渲染，不从当前 room 重新拼一份；否则历史包会随着房间状态变化。
 
 **不做什么**
 
 - 不新增 task 表、队列、状态机或通用 task 对象；房间仍是唯一真相。
-- 不把包存档或做成可编辑对象；hash 和收据是证据，不是第二份任务。
+- 不把完整包做成可编辑对象；只在 `room_event` 里留一份不可变 manifest，哈希和收据都是证据，不是第二份任务。
+- 不在 assignment / evidence / verdict 各存一份 `packageHash`；一个事实只有一位主人，其余只引用。
 - 不让例子替代 statement：statement 是规则，example 是证据。
 - 不让模型自己写检查收据；平台跑、平台记，验收员只判断。
+
+**验收门**
+
+- 内容 hash：同一阶段交给执行官、验收员、返工重试，`taskContentHash` 相同；合同、输入或 baseline 改变时不同；阶段状态、显示 heading、`lastChecks`、`workPackage` 改变时不能变。`workPackage` 的变化由 `assignmentHash` 记。
+- manifest：从 `task.package` 能重建当时内容；`taskContentHash` 只有一个 owner；assignment / evidence / verdict 只带引用。
+- 收据：同一份内容、同一条命令、同一运行环境可重跑；收据带 `deliveryId`、运行环境和 artifact 引用；不替代判定。
+- 可见合同：一屏从 manifest 和 receipts 渲染；没有新增决定，也不随着当前 room 改写历史。
 
 ### 提示词分层
 

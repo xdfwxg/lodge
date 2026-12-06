@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { contractLimitsOf, taskPackageOf } from './task-package.js'
+import { TASK_PACKAGE_SCHEMA_VERSION, contractLimitsOf, taskContentHashOf, taskPackageOf } from './task-package.js'
 
 const room = {
   id: 'room-1',
@@ -38,6 +38,7 @@ const room = {
     name: '执行官',
     permissions: { read: true, write: true, exec: false },
   }],
+  workspace: { capabilities: { vcs: 'git' } },
   workRound: {
     id: 'round-1',
     sessionEpoch: 0,
@@ -91,7 +92,11 @@ test('the base task package carries goal, inputs, acceptance and evidence from t
     sha256: 'hash-a',
     index: 0,
   }])
-  assert.deepEqual(pkg.environment, { workspace: 'worker', tools: ['read', 'write'] })
+  assert.deepEqual(pkg.environment, {
+    workspace: 'worker',
+    tools: ['read', 'write'],
+    capabilities: { vcs: 'git' },
+  })
   assert.equal(pkg.history.scope, 'studio:round-1:0')
   assert.equal(pkg.history.transcript.path, '/tmp/task-package-room/.crew/rooms/room-1/transcript.jsonl')
   assert.match(pkg.history.brief, /房间目标：把导出做出来/)
@@ -104,7 +109,80 @@ test('the base task package carries goal, inputs, acceptance and evidence from t
   assert.equal(pkg.remainingDeliverableCount, 0)
   assert.deepEqual(pkg.done, ['导出按钮能用'])
   assert.deepEqual(pkg.constraints, ['只改导出'])
+  assert.equal(pkg.packageSchemaVersion, TASK_PACKAGE_SCHEMA_VERSION)
+  assert.match(pkg.taskContentHash, /^sha256:[0-9a-f]{64}$/)
+  assert.equal(pkg.taskContent.schemaVersion, TASK_PACKAGE_SCHEMA_VERSION)
+  assert.equal('memberId' in pkg.taskContent, false)
+  assert.equal('assignmentId' in pkg.taskContent, false)
+  assert.equal('workPackage' in pkg.taskContent, false)
   assert.equal(JSON.stringify(room), before, 'task package 不能改房间')
+})
+
+test('the task content hash is the same for every role and attempt', () => {
+  const worker = taskPackageOf({
+    room,
+    memberId: 'worker',
+    stageIndex: 0,
+    assignmentId: 'a-1',
+    turnId: 't-1',
+    workPackage: { title: '导出', files: ['src/export.js'], clauseIds: ['c1'] },
+  })
+  const verifier = taskPackageOf({
+    room,
+    memberId: 'verifier',
+    stageIndex: 0,
+    assignmentId: 'a-2',
+    turnId: 't-2',
+  })
+  const retry = taskPackageOf({
+    room,
+    memberId: 'worker',
+    stageIndex: 0,
+    assignmentId: 'a-3',
+    turnId: 't-3',
+    workPackage: { title: '改一个文件名', files: ['src/export.js'], clauseIds: ['c1'] },
+  })
+  assert.equal(worker.taskContentHash, verifier.taskContentHash)
+  assert.equal(worker.taskContentHash, retry.taskContentHash)
+})
+
+test('display fields and stage state do not change the task content hash', () => {
+  const active = taskPackageOf({ room, memberId: 'worker', stageIndex: 0 })
+  const passed = taskPackageOf({
+    room: { ...room, stages: [{ ...room.stages[0], state: 'passed' }] },
+    memberId: 'worker',
+    stageIndex: 0,
+  })
+  assert.equal(active.taskContentHash, passed.taskContentHash)
+})
+
+test('the task content hash changes with the task, not with the run', () => {
+  const before = taskPackageOf({ room, memberId: 'worker', stageIndex: 0 })
+  const changed = taskPackageOf({
+    room: {
+      ...room,
+      plan: {
+        ...room.plan,
+        contract: {
+          ...room.plan.contract,
+          outcomes: [
+            { ...room.plan.contract.outcomes[0], statement: '导出按钮必须能下载 CSV' },
+            room.plan.contract.outcomes[1],
+          ],
+        },
+      },
+    },
+    memberId: 'worker',
+    stageIndex: 0,
+  })
+  assert.notEqual(before.taskContentHash, changed.taskContentHash)
+})
+
+test('canonical JSON makes key order irrelevant to the hash', () => {
+  assert.equal(
+    taskContentHashOf({ b: 1, a: { y: 2, x: 1 } }),
+    taskContentHashOf({ a: { x: 1, y: 2 }, b: 1 }),
+  )
 })
 
 test('planner-only facts live in the package too', () => {

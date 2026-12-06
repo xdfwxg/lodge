@@ -159,10 +159,13 @@ export const verifierPromptOf = ({
   const protectedLine = protectedFiles.length === 0
     ? []
     : [`受保护文件：${protectedFiles.map(file => sanitizeUntrusted(file, 200)).join('、')}。通过必须在 submit_verdict 的 protectedFiles 里逐条确认这些文件；否则判定无效。改既有测试或删检查默认视为改了判分标准，除非本步目标就是改测试。`]
-  // 只把平台判不了的条目列给验收员：判得了的复述一遍不会多出事实，只会多一段推理。
+  // 平台判不了的，和契约给了例子的，都要验收员亲手核对；后者不能因为一条自身测试跑绿就省略。
   const byId = new Map((Array.isArray(acceptance) ? acceptance : []).map(item => [item?.id, item]))
-  const needsItems = (Array.isArray(pkg.requirements) ? pkg.requirements : [])
-    .filter(item => typeof item === 'string' || needsVerifierOf(byId.get(item.id)))
+  const hasExamples = item => typeof item === 'object'
+    && Array.isArray(item?.acceptance?.examples)
+    && item.acceptance.examples.length > 0
+  const handCheckItems = (Array.isArray(pkg.requirements) ? pkg.requirements : [])
+    .filter(item => typeof item === 'string' || needsVerifierOf(byId.get(item.id)) || hasExamples(item))
   const position = ids.length > 1
     ? `（${targets.indexOf(verifier) + 1}/${targets.length} 个本轮请求）`
     : ''
@@ -229,13 +232,13 @@ export const verifierPromptOf = ({
       ]),
     '怎么验证由你决定：从目标出发自己找证据、读文件和跑检查；执行官的说明只作线索。契约里的检查由平台跑，不用你重跑。',
     '这一回合有单独的时间和工具上限（五分钟、40 次工具调用）：够判就先交判定；到点没交，这一拍按“复核没拿到结论”处理。',
-    ...(needsItems.length === 0
+    ...(handCheckItems.length === 0
       ? [
         '这一阶段的要求平台都已经跑过并绑住了这次改动（结果见上）：不用逐条复述，在 reason 里一句话写清你核对过什么（读了哪个文件、跑了什么）。',
       ]
       : [
-        '只有下面这几条平台判不了，需要你在 coverage 里逐条给结论（clauseId 和 item 原样抄，evidence 写你实际读过、跑过、看到什么）；其余要求平台已经跑过，在 reason 里一句话说明你核对过什么就行。',
-        ...needsItems.map(item => (
+        '下面这些要求需要你亲手核对（平台判不了的，或契约给了例子的），并在 coverage 里逐条给结论（clauseId 和 item 原样抄，evidence 写你实际读过、跑过、看到什么）；其余要求平台已经跑过，在 reason 里一句话说明你核对过什么就行。',
+        ...handCheckItems.map(item => (
           typeof item === 'string'
             ? `- ${sanitizeUntrusted(item, 300)}`
             : `- [${sanitizeUntrusted(item.id, 40)}] ${sanitizeUntrusted(item.statement, 300)}（看到什么算做到：${sanitizeUntrusted(item.observable, 300)}${item.acceptance?.examples === undefined ? '' : `；契约给的期望：${examplesText(item.acceptance)}`}）`
