@@ -643,3 +643,27 @@ test('a new goal still shows the way to older goals', async () => {
   fold.props.onClick()
   assert.equal(opened, 1)
 })
+
+test('messages loaded from an earlier round are not put under the current steps', async () => {
+  const { itemsTimelineOf } = await load()
+  const stages = [{ stepId: 'step-current', title: '当前步骤', activatedAt: 1000 }]
+  const old = {
+    id: 'old',
+    kind: 'activity',
+    workRoundId: 'round-1',
+    ts: 500,
+    seq: 1,
+    meta: { stage: 0, action: 'exec', ok: true, detail: 'old tool' },
+  }
+  const now = {
+    id: 'now',
+    kind: 'activity',
+    workRoundId: 'round-2',
+    ts: 1500,
+    seq: 2,
+    meta: { stage: 0, action: 'exec', ok: true, detail: 'now tool' },
+  }
+  const selected = itemsTimelineOf({ items: [], messages: [old, now], stages, currentRoundId: 'round-2' })
+  assert.equal(selected.find(message => message.id === 'old').stepId, undefined)
+  assert.equal(selected.find(message => message.id === 'now').stepId, 'step-current')
+})

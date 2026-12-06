@@ -32,7 +32,7 @@ const isProcessMessage = message => (
 )
 
 // items 是主链；消息只补卡片细节和过程组。没有 item 的聊天不进时间线。
-const itemsTimelineOf = ({ items, messages, stages = [] }) => {
+export const itemsTimelineOf = ({ items, messages, stages = [], currentRoundId = null }) => {
   if (!Array.isArray(items)) return messages
   const byId = new Map(messages.map(message => [message.id, message]))
   const selected = []
@@ -79,7 +79,11 @@ const itemsTimelineOf = ({ items, messages, stages = [] }) => {
     if (seen.has(message.id)) continue
     // 交接只认 item 事件；旧 system message 不再参与主链。
     if (message.meta?.kind === 'handoff') continue
-    const stage = stageOf(message.meta?.stage)
+    // “加载更早”会带进上一轮的消息；它们的阶段序号属于旧轮，不能拿来放进当前步骤。
+    const fromEarlierRound = typeof currentRoundId === 'string' && currentRoundId !== ''
+      && typeof message.workRoundId === 'string' && message.workRoundId !== ''
+      && message.workRoundId !== currentRoundId
+    const stage = fromEarlierRound ? null : stageOf(message.meta?.stage)
     if (message.kind === 'activity' || message.kind === 'rework' || message.kind === 'question') {
       add(message, stage?.stepId ?? null, stage?.title ?? null)
       continue
@@ -197,7 +201,8 @@ export function StudioTranscript({
     items: roomItems,
     messages: rawMessages,
     stages: Array.isArray(room.stages) ? room.stages : [],
-  }), [roomItems, rawMessages, room.stages])
+    currentRoundId: room.workRound?.id ?? null,
+  }), [roomItems, rawMessages, room.stages, room.workRound?.id])
   const timeline = useMemo(() => buildTimeline(messages), [messages])
   const hidden = useMemo(() => new Set(hideKinds), [hideKinds])
   const finished = stagesCompletedOf(room)
