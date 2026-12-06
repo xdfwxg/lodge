@@ -79,6 +79,21 @@ test('older goals fold into one line while the current goal stays open', () => {
   assert.match(html, /当前 · 2 次/)
 })
 
+test('a long-running goal shows its latest runs first and folds the rest', () => {
+  const rounds = Array.from({ length: 7 }, (_, index) => round(`r${index + 1}`, index + 1, 'goal-1'))
+  const html = renderToStaticMarkup(h(RoundList, {
+    rounds,
+    onOpenRound: () => {},
+    currentGoalId: 'goal-1',
+  }))
+  const more = html.match(/<details[^>]*crew-project-goal-runs-more[\s\S]*?<\/details>/)?.[0] ?? ''
+  assert.match(more, /更早的 2 次/)
+  assert.match(more, /第 1 轮/)
+  assert.match(more, /第 2 轮/)
+  assert.doesNotMatch(more, /第 7 轮/)
+  assert.ok(html.indexOf('第 7 轮') < html.indexOf('第 3 轮'), 'latest run comes first')
+})
+
 test('a multi-run goal renders as one group with its runs', () => {
   const html = renderToStaticMarkup(h(RoundList, {
     rounds: [round('r1', 1, 'goal-1'), round('r2', 2, 'goal-1', { status: 'active' })],
