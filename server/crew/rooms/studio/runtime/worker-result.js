@@ -50,7 +50,15 @@ export const captureWorkerResult = async (deps) => {
     const work = workSubmissionOf(calls)
     const lastByMember = evidenceView(store.readMessages(roomId))
       .latest(message => message.authorId === memberId && evidenceStageOf(message) === stage)
-    const capture = decideWorkerDuplicate({ work, turn, memberId, lastEvidenceText: lastByMember?.text })
+    const capture = decideWorkerDuplicate({
+      work,
+      turn,
+      memberId,
+      lastEvidenceText: lastByMember?.text,
+      assignmentId: assignment?.id ?? work?.claimId ?? null,
+      lastAssignmentId: lastByMember?.meta?.workItemId ?? null,
+      lastProof: lastByMember?.meta?.proofSubmission ?? lastByMember?.meta?.proof ?? null,
+    })
     if (capture.duplicated) {
       state.capturedTurns.add(turnId)
       writeTurn('duplicate')

@@ -92,11 +92,30 @@ export const decideResultReview = ({
 }
 
 // 同一个回合可能从群聊和成员线程各重放一次：同一段话已经记过就不再记。
-export const decideWorkerDuplicate = ({ work, turn, memberId, lastEvidenceText } = {}) => {
+const proofKeyOf = proof => (proof === null || proof === undefined ? '' : JSON.stringify(proof))
+
+export const decideWorkerDuplicate = ({
+  work,
+  turn,
+  memberId,
+  lastEvidenceText,
+  assignmentId = null,
+  lastAssignmentId = null,
+  lastProof = null,
+} = {}) => {
   const replyText = String(work?.summary ?? turn?.reply ?? '').trim()
-  const duplicated = replyText !== '' &&
+  const textRepeats = replyText !== '' &&
     memberId !== null &&
     lastEvidenceText !== undefined &&
     String(lastEvidenceText ?? '').trim() === replyText
-  return { duplicated, replyText }
+  if (!textRepeats) return { duplicated: false, replyText }
+  // 同样的摘要不等于同一份结果：返工常常只改证明，结果说明不动。
+  // 新的派发或新的证明是另一次交回；只有同一派发、同一证明的重复回放才算重复。
+  const submitted = work !== null && work !== undefined
+  const newAssignment = submitted &&
+    typeof assignmentId === 'string' && assignmentId !== '' &&
+    typeof lastAssignmentId === 'string' && lastAssignmentId !== '' &&
+    assignmentId !== lastAssignmentId
+  const proofChanged = submitted && proofKeyOf(work?.proof) !== proofKeyOf(lastProof)
+  return { duplicated: !newAssignment && !proofChanged, replyText }
 }

@@ -122,3 +122,37 @@ test('an exact repeat of the last evidence is a duplicate', () => {
   assert.equal(decideWorkerDuplicate({ work: null, turn: { reply: '  ' }, memberId: 'worker', lastEvidenceText: '' }).duplicated, false)
   assert.equal(decideWorkerDuplicate({ work, turn: {}, memberId: null, lastEvidenceText: '改好了' }).duplicated, false)
 })
+
+test('a rework submission with the same summary is not a duplicate', () => {
+  const work = { summary: '改好了', proof: { kind: 'command', entry: 'npm test', steps: [{ run: 'node check.mjs' }] } }
+  // 返工常常只改证明：结果说明原样，派发和证明都是新的。
+  assert.equal(decideWorkerDuplicate({
+    work,
+    turn: {},
+    memberId: 'worker',
+    lastEvidenceText: '改好了',
+    assignmentId: 'a2',
+    lastAssignmentId: 'a1',
+    lastProof: { kind: 'command', entry: 'git status' },
+  }).duplicated, false)
+  // 同一派发但补了新证明，也是另一次交回。
+  assert.equal(decideWorkerDuplicate({
+    work,
+    turn: {},
+    memberId: 'worker',
+    lastEvidenceText: '改好了',
+    assignmentId: 'a1',
+    lastAssignmentId: 'a1',
+    lastProof: { kind: 'command', entry: 'git status' },
+  }).duplicated, false)
+  // 同一派发、同一证明才是回放。
+  assert.equal(decideWorkerDuplicate({
+    work,
+    turn: {},
+    memberId: 'worker',
+    lastEvidenceText: '改好了',
+    assignmentId: 'a1',
+    lastAssignmentId: 'a1',
+    lastProof: work.proof,
+  }).duplicated, true)
+})

@@ -104,8 +104,32 @@ const withActorHandoffCards = (room, items) => {
   let pending = new Set()
   for (const current of items) {
     if (current?.kind === 'handoff') {
-      out.push(current)
       const from = memberActorOf(room, current.from)
+      // 交接的 from 是这次开口的人。上一棒的说话人和 from 不是同一个人时，
+      // 先把“上一棒 → from”的接手卡补出来，再让这条交接把活交给 to。
+      // 已有 handoff 覆盖的是 to 的下一棒，不是 from 的接手。
+      if (from !== null && lastActor !== null && from.id !== lastActor && !pending.has(from.id)) {
+        const previous = memberActorOf(room, lastActor)
+        if (previous !== null) {
+          const id = `handoff-derived:${lastActor}:${from.id}:${current.id}`
+          out.push(item({
+            room,
+            id,
+            kind: 'handoff',
+            status: 'done',
+            at: current.at ?? null,
+            actor: lastActor,
+            actorName: previous.name ?? lastActor,
+            from: lastActor,
+            to: [from.id],
+            stageIndex: Number.isInteger(current.stageIndex) ? current.stageIndex : null,
+            summary: `@${from.name ?? from.id} 接手这一步。`,
+            source: { kind: 'derived', id },
+            seq: current.seq ?? 0,
+          }))
+        }
+      }
+      out.push(current)
       if (from !== null) lastActor = from.id
       pending = new Set((Array.isArray(current.to) ? current.to : [])
         .filter(id => memberActorOf(room, id) !== null))

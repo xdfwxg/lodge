@@ -157,6 +157,30 @@ test('a speaker change without a handoff event still gets a handoff card', () =>
   assert.ok(cards.every(card => typeof card.summary === 'string' && card.summary !== ''))
 })
 
+test('a new handoff from another member still shows who took over first', () => {
+  const withRework = roomItemsOf({
+    room,
+    messages: [],
+    events: [
+      {
+        id: 'h0', roundId: 'round-1', type: 'handoff.recorded', seq: 1, at: 1,
+        payload: { from: 'planner', to: ['worker'], stage: 1, text: '@执行官 交给你。' },
+      },
+      {
+        id: 'e1', roundId: 'round-1', type: 'evidence.recorded', seq: 2, at: 2,
+        payload: { id: 'e1', stage: 1, memberId: 'worker', summary: '交回', changedFiles: [] },
+      },
+      {
+        id: 'h1', roundId: 'round-1', type: 'handoff.recorded', seq: 3, at: 3,
+        payload: { from: 'planner', to: ['worker'], stage: 1, text: '@执行官 自检没通过，按提示补一下。' },
+      },
+    ],
+  })
+  const derived = withRework.filter(item => item.kind === 'handoff' && item.source?.kind === 'derived')
+  assert.ok(derived.some(card => card.from === 'worker' && card.to?.[0] === 'planner'))
+  assert.ok(withRework.some(item => item.id === 'h1'))
+})
+
 test('an explicit handoff covers the next speaker without a duplicate card', () => {
   const withHandoff = roomItemsOf({
     room,
