@@ -261,6 +261,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     // 交付自带的证明由平台跑，不靠执行方或验收员复述；同时在阶段起点跑一次，
     // 行为要变的步骤如果在旧版本也绿，这条证明就没有绑定这次改动。
     // 证明只回答“能不能重跑”，不对账契约要求；要求覆盖由验收员的复核负责。
+    const assignment = latestDispatchAssignment(store, roomId, stageIndex, memberId)
     const proofRun = await runProof({
       room: { ...room, repoPath },
       ref: acceptedRef,
@@ -291,6 +292,21 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         text: selfCheck.noticeText,
         meta: { kind: 'self_check', stage: stageIndex, command: selfCheck.command, exit: selfCheck.exit },
       })
+      // 自检失败还没有证据 id：用交付 ref 留收据，别让这次平台执行变成无主事实。
+      try {
+        recordProofReceipts({
+          store,
+          roomId,
+          taskContentHash: assignment?.context?.taskContentHash ?? null,
+          deliveryId: null,
+          deliveryRef: typeof candidate === 'string' && candidate !== '' ? candidate : acceptedRef,
+          grant,
+          proof: proofRun,
+          phase: 'self-check',
+        })
+      } catch (error) {
+        systemNotice({ store, roomId, text: '检查收据没能落账；自检结果照常交回。', error, show: false })
+      }
       try {
         await retryStage(store.readRoom(roomId), stageIndex, {
           only: [memberId],
@@ -322,7 +338,6 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
       (Array.isArray(stage?.assignees) && stage.assignees.length > 1)
     const hasVerifier = verifierIds(room).length > 0
     // 证据必须能回答“哪次派发、哪版合同、哪份视图、什么起点”：这些不是消息顺序能补的。
-    const assignment = latestDispatchAssignment(store, roomId, stageIndex, memberId)
     const evidenceLinks = {
       assignmentId: assignment?.id ?? null,
       assignmentHash: assignment?.context?.assignmentHash ?? null,

@@ -242,7 +242,8 @@ Agent 平台的目标只有三条：
 - **第二小步已落地（2026-12-06）**：交付自检和复核时的证明重跑，入口和每个 step 各写一张收据；验收员反例命令和它的基线执行也各写一张。`falsifyRuns` 的 run/base 带 `receiptId`，verdict 消息和 `verdict.recorded` 带 `proofReceiptIds`。
 - **第三小步已落地（2026-12-06）**：交付投影带收据摘要；交付卡的检查行优先用 `check.receipt` 生成，复现包的重跑命令也以 `contract` / `delivered` 收据为准。旧 `evidence.proof` 只在没有收据的老交付上回退。
 - **第四小步已落地（2026-12-06）**：验收员提示词优先读交付自检的 `self-check` 收据，按入口 / step / 状态 / 改动前 / 输出渲染；`unsupported` 类型和没有收据的老房间仍从旧 proof 补一句。
-- 还没接：artifact 引用和没有证据 id 的失败自检收据；旧 `evidence.proof` 只作老房间和 unsupported 的回退。
+- **第五小步已落地（2026-12-06）**：自检失败、还没有证据 id 时也写收据，`deliveryId` 为空、`deliveryRef` 指向交付的候选/HEAD；失败的那次平台执行不再是无主事实。
+- 还没接：artifact 引用；旧 `evidence.proof` 只作老房间和 unsupported 的回退。
 - 验收检查和反例通过 `receiptId` 引用；交付卡、复现包和验收员提示读收据，完整输出在 `check.receipt`。
 - 验收员、返工包和交付卡读同一张收据；“重跑”复用同一 command、`taskContentHash` 和运行环境，输出可回看。
 - 收据只证明“这份任务内容上、在这个环境里跑了什么”，不替代验收判断；artifact 和完整输出要留引用，不能只留 stdout hash。
@@ -270,7 +271,7 @@ Agent 平台的目标只有三条：
 
 - 内容 hash：同一阶段交给执行官、验收员、返工重试，`taskContentHash` 相同；合同、输入或 baseline 改变时不同；阶段状态、显示 heading、`lastChecks`、`workPackage` 改变时不能变。`workPackage` 的变化由 `assignmentHash` 记。
 - manifest：从 `task.package` 能重建当时内容；`taskContentHash` 只有一个 owner；assignment / evidence / verdict 只带引用。规划师、执行官、验收员三条派发路径都已写 manifest，assignment.created 和 context 已带 `taskContentHash` / `assignmentHash`。
-- 收据：同一份内容、同一条命令、同一运行环境可重跑；收据带 `deliveryId`、运行环境和输出；不替代判定。契约检查、证明重跑和反例收据已覆盖；交付卡、复现包和验收员提示已读收据；artifact 引用还没接。
+- 收据：同一份内容、同一条命令、同一运行环境可重跑；收据带 `deliveryId`、运行环境和输出；不替代判定。契约检查、证明重跑、反例和失败自检收据已覆盖；交付卡、复现包和验收员提示已读收据；artifact 引用还没接。
 - 可见合同：一屏从 manifest 和 receipts 渲染；没有新增决定，也不随着当前 room 改写历史。工作室顶栏和历史轮次都有入口；历史轮次打开这一轮自己的合同，并可切换步骤。
 
 ### 提示词分层

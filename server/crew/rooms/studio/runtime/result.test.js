@@ -53,12 +53,13 @@ const setup = (proof, options = {}) => {
     }],
   }
   const messages = []
+  const events = []
   const store = {
     readRoom: () => room,
     readMessages: () => messages,
-    readAssignments: () => [],
+    readAssignments: () => options.assignments ?? [],
     appendMessage: (_roomId, message) => { messages.push({ id: `m${messages.length + 1}`, ...message, seq: messages.length + 1 }); return messages.at(-1) },
-    appendEvent: () => {},
+    appendEvent: (roomId, type, payload) => { events.push({ roomId, type, payload }) },
     updateRound: (_roomId, mutate) => {
       const change = mutate(room)
       return change === null ? null : room
@@ -82,7 +83,7 @@ const setup = (proof, options = {}) => {
       })
     ),
   }
-  return { room, source, messages, marker }
+  return { room, source, messages, events, marker }
 }
 
 test('a result the review entry sent back is requested again after the executor fixes it', async () => {
@@ -330,12 +331,26 @@ test('a red proof goes back to the executor before any review', async () => {
       { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor' },
       verifierMember,
     ],
+    assignments: [{
+      id: 'as-1',
+      stageIndex: 0,
+      toMemberId: 'executor',
+      reason: 'dispatch',
+      sentAt: 1,
+      createdAt: 1,
+      context: { taskContentHash: `sha256:${'a'.repeat(64)}` },
+    }],
     review: { request: async () => { reviews.push(true); return { requested: true } } },
     retryStage: async (room, stage, options) => { retries.push({ stage, options }) },
   })
   try {
     await ctx.marker.markResultReady(ctx.room, 0, 't-red', true, 'done', 'executor')
     assert.equal(retries.length, 1)
+    const receipt = ctx.events.find(event => event.type === 'check.receipt')?.payload
+    assert.ok(receipt)
+    assert.equal(receipt.deliveryId, null)
+    assert.equal(receipt.phase, 'self-check')
+    assert.match(receipt.taskContentHash, /^sha256:/)
     assert.equal(retries[0].stage, 0)
     assert.deepEqual(retries[0].options.only, ['executor'])
     assert.equal(retries[0].options.rework, false)
