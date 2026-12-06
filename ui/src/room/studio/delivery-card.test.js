@@ -296,6 +296,22 @@ test('a delivered result offers a rewind entry only when the caller can rewind',
   assert.doesNotMatch(text(render(DeliveryCard({ delivery }))), /退回重做/)
 })
 
+test('a delivered result offers 接着做 only when the caller can continue', async () => {
+  const { DeliveryCard } = await load()
+  const delivery = {
+    name: '零准备',
+    stages: [{ index: 0, title: '写文件', deliverable: 'hello.txt', results: [], verdicts: [], changedFiles: ['hello.txt'] }],
+    changedFiles: ['hello.txt'],
+  }
+  let continued = 0
+  const tree = render(DeliveryCard({ delivery, onContinue: () => { continued += 1 } }))
+  const button = find(tree, node => node.type === 'button' && text(node) === '接着做')
+  assert.ok(button)
+  button.props.onClick()
+  assert.equal(continued, 1)
+  assert.doesNotMatch(text(render(DeliveryCard({ delivery }))), /接着做/)
+})
+
 test('a verified result shows the verdict, not a waiting notice', async () => {
   const { DeliveryCard } = await load()
   const tree = render(DeliveryCard({

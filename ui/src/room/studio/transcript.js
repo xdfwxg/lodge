@@ -147,6 +147,7 @@ export function StudioTranscript({
   onForgetMemory = null,
   onNotice = null,
   onHistory = null,
+  onContinue = null,
   hideKinds = [],
   delivery = null,
 }) {
@@ -450,6 +451,7 @@ export function StudioTranscript({
                 delivery,
                 onDiscussChat,
                 onKeepPromise,
+                onContinue: typeof onContinue === 'function' ? onContinue : null,
                 onDownload: () => { downloadDeliveryRecord(room) },
                 // 交付卡代表最后一份交付：退回的是最后一个交付步骤，不是收尾的结论步骤。
                 onRewind: (() => {

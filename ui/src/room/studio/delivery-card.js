@@ -81,6 +81,7 @@ function ArtifactThumb({ roomId, artifact, onRead, onOpen }) {
 // 交付是房间的最后一次发言：外壳与聊天结论卡一致，完整明细收在卡内。
 export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onKeepPromise = null, onDownload = null, onDownloadRepro = null, onRead = null,
   onRewind = null,
+  onContinue = null,
 }) {
   const delivery = goalDelivery
   const stages = delivery.stages ?? []
@@ -470,6 +471,13 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
         : null,
       h('div', { className: 'crew-card-foot crew-delivery-foot' },
         h('div', { className: 'crew-delivery-actions crew-delivery-actions-visible' },
+          onContinue === null
+            ? null
+            : h('button', {
+              type: 'button',
+              className: 'crew-link studio-delivery-continue',
+              onClick: onContinue,
+            }, '接着做'),
           onRewind === null
             ? null
             : h('button', {

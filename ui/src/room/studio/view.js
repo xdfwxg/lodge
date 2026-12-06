@@ -142,6 +142,7 @@ export const studioView = {
       },
       onForgetMemory: actions.forgetMemory,
       onHistory: actions.openHistory,
+      onContinue: actions.continueGoal,
       onNotice: actions.notice,
       onAnswerCard: actions.answerCard,
       onCancelQueue: actions.cancelQueue,
