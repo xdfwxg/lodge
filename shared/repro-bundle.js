@@ -42,6 +42,18 @@ export const reproBundleOf = ({ room = null, delivery = null } = {}) => {
   const sources = []
   let outputsOmitted = 0
   const commands = []
+  const receipts = Array.isArray(delivery.receipts) ? delivery.receipts : []
+  // 只重跑交付检查；基线探针和反例不是交付要重跑的东西。
+  const rerunReceipts = receipts.filter(receipt => (
+    receipt?.origin === 'contract' || receipt?.origin === 'delivered'
+  ))
+  // 有收据时，重跑命令以收据为准；旧 proof / verdict 只给没有收据的老交付兜底。
+  const hasReceipts = rerunReceipts.length > 0
+  if (hasReceipts) {
+    for (const receipt of rerunReceipts) {
+      if (text(receipt?.command) !== '') commands.push(receipt.command)
+    }
+  }
   for (const stage of stages) {
     for (const result of Array.isArray(stage.results) ? stage.results : []) {
       const grant = result.grant
@@ -84,6 +96,7 @@ export const reproBundleOf = ({ room = null, delivery = null } = {}) => {
       }
       if (Number.isFinite(result.outputsOmitted)) outputsOmitted += result.outputsOmitted
     }
+    if (hasReceipts) continue
     if (stage.proof !== null && typeof stage.proof === 'object' && text(stage.proof.entry) !== '') {
       commands.push(stage.proof.entry)
     }

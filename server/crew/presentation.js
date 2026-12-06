@@ -9,6 +9,7 @@ import { workStateOf } from './work-state.js'
 import { currentWaitOf } from './waits.js'
 import { roomItemsOf } from './items.js'
 import { contractViewOf } from './contract-view.js'
+import { receiptSummariesOf } from './check-receipts.js'
 import { ROUND_STATUS } from '../../shared/states.js'
 
 // 轮次状态是执行事实，goal 状态是它的读模型；界面只读这一份。
@@ -74,7 +75,12 @@ export const presentRoom = (room, messages = [], assignments = [], events = []) 
   const workState = workStateOf({ room: view, assignments: view.assignments, messages })
   // 「在等谁、等什么」只有一份：人卡和平台等待都从这一条读。
   const wait = currentWaitOf(view)
-  const baseDelivery = presentation?.deliveryOf?.(view, messages) ?? null
+  // 交付卡只拿这一轮的收据摘要；完整输出留在 check.receipt 事实里，不随房间状态到处搬。
+  const deliveryInput = {
+    ...view,
+    receipts: receiptSummariesOf(events, { roundId: view.workRound?.id ?? view.activeRoundId ?? '' }),
+  }
+  const baseDelivery = presentation?.deliveryOf?.(deliveryInput, messages) ?? null
   const prDraft = baseDelivery === null ? null : prDraftOf(view, messages, baseDelivery)
   const delivery = baseDelivery === null ? null : { ...baseDelivery, prDraft }
   const goalState = goalStateOf(view)

@@ -1,4 +1,5 @@
 import { independenceLabel } from '../../../digest.js'
+import { proofReceiptViewOf } from '../../../check-receipts.js'
 import { memberLabelMap } from '../../../members/labels.js'
 import { artifactKindOf } from '../../../../../shared/artifact.js'
 import { currentVerdictOf, reworkFloor } from '../../../../../shared/attempt.js'
@@ -157,6 +158,7 @@ export const buildDelivery = (room, messages = []) => {
         // 平台跑过的契约检查：结果卡直接引用这一份，不另存第二份。
         checks: Array.isArray(message.meta?.acceptanceChecks) ? message.meta.acceptanceChecks : [],
       }))
+    const latestEvidence = results.at(-1) ?? null
     return {
       index,
       title: stage.title,
@@ -165,7 +167,12 @@ export const buildDelivery = (room, messages = []) => {
       deliverable: stage.deliverable ?? null,
       results,
       verdicts,
-      proof: results.at(-1)?.proof ?? null,
+      // 有收据时读收据；旧证据摘要只作老房间的回退。
+      proof: proofReceiptViewOf({
+        receipts: room.receipts,
+        deliveryId: latestEvidence?.evidenceId ?? null,
+        behavior: stage.behavior === 'preserve' ? 'preserve' : 'change',
+      }) ?? latestEvidence?.proof ?? null,
       changedFiles: unique(results.flatMap(result => result.changedFiles)),
     }
   })
@@ -242,6 +249,8 @@ export const buildDelivery = (room, messages = []) => {
       ...previewArtifacts(room),
     ],
     stages,
+    // 复现包和界面只拿摘要；完整命令输出仍在收据事实里。
+    receipts: Array.isArray(room.receipts) ? room.receipts : [],
     changedFiles,
     denials,
     visualMissing,

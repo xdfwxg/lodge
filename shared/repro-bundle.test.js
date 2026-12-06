@@ -79,6 +79,19 @@ test('the bundle copies the boundary and machine facts the platform already repo
   assert.deepEqual(bundle.rerun, { where: '/tmp/work', commands: ['npm test', 'node tools/check.mjs'] })
 })
 
+test('receipts own the rerun commands when the delivery has them', () => {
+  const bundle = reproBundleOf({
+    delivery: delivery({
+      receipts: [
+        { id: 'cr-1', origin: 'delivered', command: 'node verify.mjs', status: 'passed' },
+        { id: 'cr-2', origin: 'probe', command: 'node baseline.mjs', status: 'failed' },
+        { id: 'cr-3', origin: 'delivered', command: 'node verify.mjs', status: 'passed' },
+      ],
+    }),
+  })
+  assert.deepEqual(bundle.rerun.commands, ['node verify.mjs'])
+})
+
 test('the machine facts come from the latest result that has a boundary', () => {
   const stage = delivery().stages[0]
   const bundle = reproBundleOf({

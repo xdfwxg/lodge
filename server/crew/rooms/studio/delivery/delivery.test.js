@@ -36,6 +36,26 @@ test('a delivered result carries the boundary it actually ran in', () => {
   assert.deepEqual(delivery.stages[1].results[0].grant, grant)
 })
 
+test('a delivery reads its proof line from the check receipts', () => {
+  const receipts = [{
+    id: 'cr-1',
+    deliveryId: 'e1',
+    origin: 'delivered',
+    clauseIds: [],
+    command: 'node verify.mjs',
+    status: 'passed',
+    exit: 0,
+    durationMs: 9,
+    baselineStatus: 'failed',
+    at: 12,
+  }]
+  const delivery = buildDelivery(room({ receipts }), messages)
+  assert.equal(delivery.stages[1].proof.entry, 'node verify.mjs')
+  assert.equal(delivery.stages[1].proof.status, 'verified')
+  assert.equal(delivery.stages[1].proof.weak, false)
+  assert.deepEqual(delivery.receipts, receipts)
+})
+
 test('a result carries the hosts the round actually reached', () => {
   const egress = [
     { host: 'api.deepseek.com', port: 443, verdict: 'allowed', count: 9 },
