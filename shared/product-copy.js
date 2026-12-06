@@ -55,11 +55,20 @@ export const ISLAND_WORD = Object.freeze({
 
 export const DELIVERED_WORD = '已交付'
 
+// 目标跨轮之后的四种说法：历史里同一目标下的一组轮次用它。
+export const GOAL_STATE_WORD = Object.freeze({
+  open: '进行中',
+  done: DELIVERED_WORD,
+  blocked: '未完成',
+  cancelled: '已作废',
+})
+
 const STATE_WORDS = Object.freeze([...new Set([
   '待处理',
   ...Object.values(ROOM_STATE_WORD),
   ...Object.values(CHAT_STATE_WORD),
   ...Object.values(ISLAND_WORD),
+  ...Object.values(GOAL_STATE_WORD),
   DELIVERED_WORD,
 ])])
 

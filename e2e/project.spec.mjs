@@ -151,6 +151,39 @@ test('a studio without a project can still open its old rounds', async ({ page, 
   await expect(page.getByText('旧轮只能查看；要接着做，回到工作室开新一轮。')).toBeVisible()
 })
 
+test('runs of one goal read as one goal in history', async ({ page, request }) => {
+  const base = await (await request.get('/api/state')).json()
+  const goal = '每周挑 5 个值得看的 GitHub 项目'
+  const first = {
+    ...completedRound,
+    id: 'round-1',
+    goalId: 'goal-1',
+    ordinal: 1,
+    name: goal,
+    goal,
+  }
+  const second = {
+    ...first,
+    id: 'round-2',
+    ordinal: 2,
+    startedAt: Date.now() - 20_000,
+    completedAt: Date.now() - 10_000,
+  }
+  const state = {
+    ...base,
+    rooms: [studio({ goal, workRound: second, rounds: [first, second], delivery: null })],
+    projects: [],
+  }
+  await page.route('**/api/state', route => route.fulfill({ json: state }))
+  await page.goto('/')
+
+  await page.getByRole('button', { name: /长期工作间/ }).first().click()
+  await openHistory(page)
+  await expect(page.getByText('2 次 · 已交付')).toBeVisible()
+  await expect(page.getByRole('button', { name: /第 1 轮/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /第 2 轮/ })).toBeVisible()
+})
+
 test('history opens for a room that is not the currently selected one', async ({ page, request }) => {
   const base = await (await request.get('/api/state')).json()
   const state = {

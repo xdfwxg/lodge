@@ -1,18 +1,7 @@
 // goal 是目标的读模型：身份和标题落表，状态由它下面的轮次投影出来。
 // 它不拥有写状态；轮次仍是唯一真相。
-import { GOAL_STATUS, ROUND_STATUS } from '../../../shared/states.js'
-
-const OPEN = new Set([ROUND_STATUS.planning, ROUND_STATUS.active])
-const BLOCKED = new Set([ROUND_STATUS.failed, ROUND_STATUS.rejected, ROUND_STATUS.stopped])
-
-const statusOf = rounds => {
-  const statuses = rounds.map(round => round?.status).filter(Boolean)
-  if (statuses.some(status => OPEN.has(status))) return GOAL_STATUS.open
-  if (statuses.includes(ROUND_STATUS.completed)) return GOAL_STATUS.done
-  if (statuses.some(status => BLOCKED.has(status))) return GOAL_STATUS.blocked
-  if (statuses.length === 0) return GOAL_STATUS.open
-  return GOAL_STATUS.cancelled
-}
+import { GOAL_STATUS } from '../../../shared/states.js'
+import { goalStatusOf } from '../../../shared/goal.js'
 
 const completedAtOf = rounds => {
   const times = rounds
@@ -52,7 +41,7 @@ export const createGoalStore = ({ db }) => {
       ? db.prepare('SELECT payload FROM work_round WHERE goal_id = ? ORDER BY ordinal').all(id)
       : db.prepare('SELECT payload FROM work_round WHERE goal_id = ? AND room_id = ? ORDER BY ordinal').all(id, roomId)
     ).map(item => JSON.parse(item.payload))
-    const status = statusOf(rounds)
+    const status = goalStatusOf(rounds)
     return {
       id: goal.id,
       roomId: goal.roomId,

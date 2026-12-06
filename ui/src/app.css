@@ -109,6 +109,21 @@ details.room-review:not([open])>summary{margin-bottom:0}
 .crew-project-phase-state{flex:none;font-size:var(--bt-text-helper);color:var(--bt-ink-3)}
 .crew-project-phase[data-state=done] .crew-project-phase-state{color:var(--bt-success-text)}
 .crew-project-phase[data-state=active] .crew-project-phase-state{color:var(--bt-accent)}
+.crew-project-goal{margin:0;border:1px solid var(--bt-line-2);border-radius:14px;background:var(--bt-card);overflow:hidden}
+.crew-project-goal[data-state=quiet]{opacity:.72}
+.crew-project-goal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;background:var(--bt-shade-1)}
+.crew-project-goal-title{min-width:0;font-size:var(--bt-text-label);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crew-project-goal-meta{flex:none;font-size:var(--bt-text-helper);color:var(--bt-ink-3)}
+.crew-project-goal[data-state=done] .crew-project-goal-meta{color:var(--bt-success-text)}
+.crew-project-goal[data-state=active] .crew-project-goal-meta{color:var(--bt-accent)}
+.crew-project-goal-runs{margin:0;padding:0;list-style:none;border-top:1px solid var(--bt-line)}
+.crew-project-goal-run + .crew-project-goal-run{border-top:1px solid var(--bt-line)}
+.crew-project-goal-run button{display:flex;align-items:center;gap:12px;width:100%;padding:10px 14px;border:0;background:transparent;color:var(--bt-ink);font:inherit;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);text-align:left;cursor:pointer}
+.crew-project-goal-run button:hover{background:var(--bt-hover)}
+.crew-project-goal-run button:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--bt-accent-wash)}
+.crew-project-goal-run-date{flex:none;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
+.crew-project-goal-run-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crew-project-goal-run-state{flex:none;color:var(--bt-ink-3)}
 @media (max-width:760px){.crew-project-inner{padding:24px 18px 40px}}
 
 /* Old round: a read-only record of one delivered round, opened from the project list. */

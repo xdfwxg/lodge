@@ -443,7 +443,7 @@ Agent 平台的目标只有三条：
 
 ### 长任务身份与窗口
 
-- **目标给一条链划边界**。`goal` 是独立投影，不拥有写状态：`id / roomId / title / status(open|done|blocked|cancelled) / createdAt / completedAt`；`work_round.goal_id` 指向它。用户开始一件事时建 goal；说“继续”、暂停后恢复、返工都沿用同一个 goal；用户提出新任务才建新 goal。`goal.status` 由 step 终态和目标 result 投影出来，不手写。主链只展示当前 goal，旧 goal 折叠成一行目标 + 它的结果。
+- **目标给一条链划边界**。`goal` 是独立投影，不拥有写状态：`id / roomId / title / status(open|done|blocked|cancelled) / createdAt / completedAt`；`work_round.goal_id` 指向它。用户开始一件事时建 goal；说“继续”、暂停后恢复、返工都沿用同一个 goal；用户提出新任务才建新 goal。`goal.status` 由指向它的轮次状态投影出来，规则只有 `shared/goal.js` 一份，不手写。主链只展示当前 goal；历史按 goal 分组，同一目标的轮次（承诺的每一期）收成一组并标出目标状态，单轮目标仍是一行。
 - **已落地（2026-12-06）**：新增 `goal` 表和 `work_round.goal_id`；轮次写入时同步 goal 身份/标题，`readGoal` 从指向它的轮次投影状态，房间视图带 `goalState`。旧轮在打开时回填 goal。`lastSeenSeq` 的首版是纯 UI 读游标：按 `roomId + goalId` 存在本机，读标记取 `items` 的 `at`（事件和消息的 `seq` 是两套序列，不能横向比较），回到工作室时算一句“上次之后：N 步完成 · N 件事等你”，不写回房间、不改判定。跨轮继承已接在承诺上：从交付结果许下的承诺沿用那个 goal，之后每一期都传到同一 goal；改口下期重建 goal。`startRound` 只接受本房间已有的 goal id，外部请求不能把轮次挂到别的目标上。goal 级分页还没接。
 - **步骤用 `stepId`，不用阶段序号**。`stepId` 随阶段 / 工作包持久化；计划改版保留已有阶段的 `stepId`，新增阶段才发新 id；改标题不改 id；拆 / 并阶段必须显式给出旧 → 新映射。id 带轮次作用域，同一 goal 的新一轮不会复用旧 stepId。分组键是 `goalId + stepId`，`semanticKey` 只服务义务，不承担展示分组。
 - **尝试**：一次 dispatch assignment 是一个 attempt；resume 同一会话不新增 attempt；重新派发才新增。一个 step 下的多个 attempt 折叠，不另起步骤。
@@ -494,7 +494,7 @@ Agent 平台的目标只有三条：
 - item 生命周期：同 id 更新、`running` 在完成前可见、迟到更新不新增、不乱序、不把 `done` 改回 `running`。
 - 归属：主链每条 item 有 `actor`；解析不到 `actor` 的运行事实进交付卡 / 账本；主链不出现“—”。
 - 适配器以 `room_event` 为准；`messages` 与事件冲突时，items 跟事件。
-- 目标：继续 / 暂停保持同一个 goal；承诺的每一期沿用创建它的 goal，改口下一期开新 goal；新任务开新 goal；跨轮只能继承本房间的 goal；goal result 只在目标完成时出现；旧 goal 折叠成一行。
+- 目标：继续 / 暂停保持同一个 goal；承诺的每一期沿用创建它的 goal，改口下一期开新 goal；新任务开新 goal；跨轮只能继承本房间的 goal；goal result 只在目标完成时出现；历史里同一 goal 的多轮收成一组，单轮仍是一行。
 - 步骤：计划改版保留 `stepId`；同名步骤跨轮不合并；rework 尝试折在同一 step 下。
 - 交接显性：当前和过去 step 的交接卡都直接显示；过去 step 只折叠工作 / 聊天 / 过程；展开不丢 `@` 药丸。
 - 并行包：岛显示主执行者或“N 位在做”，仍一个动作；result 等所有包和验收结算。

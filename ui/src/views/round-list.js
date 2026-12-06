@@ -1,5 +1,9 @@
 import { createElement as h } from 'react'
 import { stripAttachmentTags } from '../../../shared/attachments.js'
+import { goalStatusOf } from '../../../shared/goal.js'
+import { GOAL_STATE_WORD } from '../../../shared/product-copy.js'
+import { GOAL_STATUS } from '../../../shared/states.js'
+import { dateTimeOf } from '../view-format.js'
 
 export const roundStatusOf = round => {
   if (round?.status === 'completed') return '已交付'
@@ -26,6 +30,38 @@ export const orderedRounds = rounds => [...(rounds ?? [])].sort((a, b) => (
   (a.ordinal ?? 0) - (b.ordinal ?? 0) || (a.startedAt ?? 0) - (b.startedAt ?? 0)
 ))
 
+// 同一目标的轮次收在一组：承诺的每一期是同一个目标下的不同轮，历史里不该看起来像几件不同的事。
+export const goalGroupsOf = rounds => {
+  const groups = []
+  const byKey = new Map()
+  for (const round of orderedRounds(rounds)) {
+    const id = typeof round?.goalId === 'string' && round.goalId !== '' ? round.goalId : `round:${round?.id ?? ''}`
+    let group = byKey.get(id)
+    if (group === undefined) {
+      const goal = stripAttachmentTags(round?.goal ?? '').trim()
+      group = {
+        id,
+        goalId: typeof round?.goalId === 'string' && round.goalId !== '' ? round.goalId : null,
+        title: goal || roundNameOf(round, groups.length),
+        rounds: [],
+      }
+      byKey.set(id, group)
+      groups.push(group)
+    }
+    group.rounds.push(round)
+  }
+  return groups
+}
+
+export const goalStatusTextOf = rounds => GOAL_STATE_WORD[goalStatusOf(rounds)] ?? ''
+
+const goalToneOf = rounds => {
+  const status = goalStatusOf(rounds)
+  if (status === GOAL_STATUS.done) return 'done'
+  if (status === GOAL_STATUS.open) return 'active'
+  return 'quiet'
+}
+
 const roundRow = (round, index, onOpenRound) => h('li', {
   key: round.id,
   className: 'crew-project-phase',
@@ -45,7 +81,33 @@ h('span', { className: 'crew-project-phase-copy' },
   })()),
 h('span', { className: 'crew-project-phase-state' }, roundStatusOf(round))))
 
-export const RoundList = ({ rounds = [], onOpenRound, label = '轮次' }) => h('ol', {
-  className: 'crew-project-phases',
-  'aria-label': label,
-}, orderedRounds(rounds).map((round, index) => roundRow(round, index, onOpenRound)))
+const goalGroupRow = (group, onOpenRound) => h('li', {
+  key: group.id,
+  className: 'crew-project-goal',
+  'data-state': goalToneOf(group.rounds),
+},
+h('div', { className: 'crew-project-goal-head' },
+  h('span', { className: 'crew-project-goal-title' }, group.title),
+  h('span', { className: 'crew-project-goal-meta' }, `${group.rounds.length} 次 · ${goalStatusTextOf(group.rounds)}`)),
+h('ol', { className: 'crew-project-goal-runs', 'aria-label': '同一目标的各轮' },
+  group.rounds.map(round => h('li', { key: round.id, className: 'crew-project-goal-run' },
+    h('button', {
+      type: 'button',
+      onClick: () => onOpenRound(round.roomId, isOpen(round) ? null : round.id),
+    },
+    h('span', { className: 'crew-project-goal-run-date' }, dateTimeOf(round.startedAt)),
+    h('span', { className: 'crew-project-goal-run-name' }, `第 ${round.ordinal ?? ''} 轮`),
+    h('span', { className: 'crew-project-goal-run-state' }, roundStatusOf(round)))))))
+
+export const RoundList = ({ rounds = [], onOpenRound, label = '轮次' }) => {
+  const ordered = orderedRounds(rounds)
+  const indexById = new Map(ordered.map((round, index) => [round.id, index]))
+  return h('ol', {
+    className: 'crew-project-phases',
+    'aria-label': label,
+  }, goalGroupsOf(ordered).map(group => (
+    group.rounds.length === 1
+      ? roundRow(group.rounds[0], indexById.get(group.rounds[0].id) ?? 0, onOpenRound)
+      : goalGroupRow(group, onOpenRound)
+  )))
+}
