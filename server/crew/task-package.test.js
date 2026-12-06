@@ -97,7 +97,35 @@ test('the base task package carries goal, inputs, acceptance and evidence from t
   assert.match(pkg.history.brief, /房间目标：把导出做出来/)
   assert.equal(pkg.evidence.proof.kind, 'command')
   assert.match(pkg.evidence.proof.note, /只能读交付仓库里的文件/)
+  // 三份提示词要用的位置事实也只从这里取。
+  assert.equal(pkg.stages[0].heading, '第 1 步「实现导出」')
+  assert.equal(pkg.stages[0].number, 1)
+  assert.deepEqual(pkg.requirements.map(item => item.id), ['c1'])
+  assert.equal(pkg.remainingDeliverableCount, 0)
+  assert.deepEqual(pkg.done, ['导出按钮能用'])
+  assert.deepEqual(pkg.constraints, ['只改导出'])
   assert.equal(JSON.stringify(room), before, 'task package 不能改房间')
+})
+
+test('planner-only facts live in the package too', () => {
+  const pkg = taskPackageOf({
+    room: {
+      id: 'room-plan',
+      roomType: 'studio',
+      goal: '做发布检查',
+      stages: [],
+      members: [],
+      plan: null,
+      sharedMemory: [{ goal: '上次', contract: { revision: 2, outcomes: [] } }],
+    },
+    engines: [{ id: 'pi', available: true }],
+    checks: [{ command: 'npm test', status: 'passed' }],
+    historyNotes: '相关历史：上次先做最小版本',
+  })
+  assert.deepEqual(pkg.planning.engines, [{ id: 'pi', available: true }])
+  assert.deepEqual(pkg.planning.checks, [{ command: 'npm test', status: 'passed' }])
+  assert.equal(pkg.planning.priorContracts.length, 1)
+  assert.match(pkg.history.notes, /上次先做最小版本/)
 })
 
 test('contract limits are one predicate for prompt and gate-context', () => {

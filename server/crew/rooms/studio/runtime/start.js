@@ -56,13 +56,6 @@ export const startInitialStage = async ({
       const suite = readAcceptanceSuite(room.defaultProjectId ?? room.projectId)
       savedChecks = suite.length === 0 ? [] : await runSuiteChecks({ room, suite })
     }
-    // 同一个文件夹里已交付的合同：交给规划师做“同类任务”的起点，不再从零起草。
-    const priorContracts = (Array.isArray(room.sharedMemory) ? room.sharedMemory : [])
-      .filter(entry => entry?.contract !== null && entry?.contract !== undefined)
-      .slice(0, 2)
-    const opening = align
-      ? alignmentPrompt(goal, room.handoffBrief, engines, savedChecks, priorContracts)
-      : directPrompt(goal, roster.length === 1, room.handoffBrief)
     // 规划师开口前先看一眼这间房里的旧决策和旧结论；只读、同房间、按本轮话检索。
     const history = align
       ? historyBriefOf({
@@ -72,16 +65,23 @@ export const startInitialStage = async ({
         before: room.workRound?.startedAt ?? Date.now(),
       })
       : { text: '', messageIds: [] }
+    // 三份提示词都从同一份任务包渲染：规划师需要的引擎、已验证检查和历史也只是包的字段。
     const task = taskPackageOf({
       room,
       messages: store.readMessages(room.id),
       memberId: targetMemberId,
       stageIndex: decision.stageIndex,
+      engines,
+      checks: savedChecks,
+      historyNotes: history.text,
     })
+    const opening = align
+      ? alignmentPrompt(task)
+      : directPrompt(task, roster.length === 1)
     const sent = await live.sendToMember(
       room.id,
       targetMemberId,
-      `${opening}${history.text === '' ? '' : `\n\n${history.text}`}\n\n${task.history.brief}\n${INTERNAL_PROMPT_MARKER}`,
+      `${opening}\n${INTERNAL_PROMPT_MARKER}`,
       { intent: decision.intent, from: 'Lodge', task },
     )
     // 直接派发也要有群里的一条 @：模型只写名字、不写 @，系统的投影不能省。

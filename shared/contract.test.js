@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { evidenceExamplesOf, invalidatesChecks, normalizeContract } from './contract.js'
+import { CONTRACT_EXAMPLE_RULE, evidenceExamplesOf, invalidatesChecks, normalizeContract } from './contract.js'
 
 test('a contract keeps observable outcomes and stable ids', () => {
   const contract = normalizeContract({
@@ -16,6 +16,12 @@ test('a contract keeps observable outcomes and stable ids', () => {
   assert.deepEqual(contract.outcomes.map(item => item.id), ['export', 'o2'])
   assert.equal(contract.outcomes[0].observable, '点导出会下载 CSV')
   assert.deepEqual(contract.boundaries, ['只改导出'])
+})
+
+test('the example rule separates deleting from replacing', () => {
+  assert.match(CONTRACT_EXAMPLE_RULE, /删掉\/去掉/)
+  assert.match(CONTRACT_EXAMPLE_RULE, /不能用别的字符顶替/)
+  assert.match(CONTRACT_EXAMPLE_RULE, /删除和替换成 - 结果相同/)
 })
 
 test('a long example command survives intact', () => {

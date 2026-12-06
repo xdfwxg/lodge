@@ -4,6 +4,8 @@ import { taskEnvironmentOf } from './task-environment.js'
 import { historyForTurnOf } from './history-contract.js'
 import { proofSpecOf } from '../../shared/proof.js'
 import { STAGE_STATUS } from '../../shared/states.js'
+import { stepHeadingAt, stepNumberAt } from '../../shared/step-label.js'
+import { coverageRequirementsOf, hasLaterWorkStage } from './rooms/studio/facade.js'
 
 const listOf = (value, limit = 6) => (
   Array.isArray(value) ? value.filter(item => item !== null && item !== undefined).slice(0, limit) : []
@@ -34,6 +36,26 @@ export const contractLimitsOf = contract => {
   }
 }
 
+const lastChecksOf = (messages, index) => {
+  const verdict = [...(Array.isArray(messages) ? messages : [])].reverse().find(message => (
+    message?.kind === 'verdict' &&
+    (message.meta?.stage ?? -1) === index &&
+    Array.isArray(message.meta?.acceptanceChecks)
+  ))
+  return Array.isArray(verdict?.meta?.acceptanceChecks) ? verdict.meta.acceptanceChecks : []
+}
+
+const stageViewOf = (stages, item, index) => ({
+  index,
+  number: stepNumberAt(stages, index),
+  heading: stepHeadingAt(stages, index, { title: item?.title ?? '', maxTitle: 120 }) ?? '',
+  title: item?.title ?? '',
+  kind: item?.kind ?? '',
+  state: item?.state ?? '',
+  deliverable: item?.deliverable ?? '',
+  clauseIds: Array.isArray(item?.clauseIds) ? item.clauseIds : [],
+})
+
 export const taskPackageOf = ({
   room,
   memberId = '',
@@ -45,6 +67,9 @@ export const taskPackageOf = ({
   stageIndex = null,
   assignmentId = '',
   turnId = '',
+  engines = [],
+  checks = [],
+  historyNotes = '',
 } = {}) => {
   const stages = Array.isArray(room?.stages) ? room.stages : []
   const index = Number.isInteger(stageIndex)
@@ -53,16 +78,26 @@ export const taskPackageOf = ({
   const current = stage ?? (index >= 0 ? stages[index] ?? null : null)
   const contract = room?.plan?.contract ?? null
   const clauseIds = Array.isArray(current?.clauseIds) ? current.clauseIds : []
+  const stageViews = stages.map((item, at) => stageViewOf(stages, item, at))
+  const lastChecks = lastChecksOf(messages, index)
   const acceptance = contract === null
     ? []
     : listOf(contract.outcomes).filter(outcome => (
       clauseIds.length === 0 || clauseIds.includes(outcome?.id)
-    )).map(outcome => ({
-      id: outcome?.id ?? '',
-      statement: outcome?.statement ?? '',
-      observable: outcome?.observable ?? '',
-      acceptance: outcome?.acceptance ?? null,
-    }))
+    )).map(outcome => {
+      const measured = lastChecks.filter(check => check?.id === outcome?.id)
+      return {
+        id: outcome?.id ?? '',
+        statement: outcome?.statement ?? '',
+        observable: outcome?.observable ?? '',
+        acceptance: outcome?.acceptance ?? null,
+        ...(measured.length === 0 ? {} : { lastChecks: measured }),
+      }
+    })
+  // 契约房用当前阶段的契约条目；老房没有契约，仍要给出这一步的交付物和 done 文本。
+  const requirements = contract === null
+    ? (current === null ? [] : coverageRequirementsOf({ room, stageIndex: index }))
+    : acceptance
   const env = environment ?? taskEnvironmentOf({ room, memberId, inputs })
   return {
     identity: {
@@ -84,8 +119,14 @@ export const taskPackageOf = ({
         clauseIds,
         dependsOn: Array.isArray(current.dependsOn) ? current.dependsOn : [],
       },
+    stages: stageViews,
+    remainingDeliverableCount: stages.filter((item, at) => at > index && item?.kind === 'deliverable').length,
+    hasLaterWorkStage: hasLaterWorkStage({ stages }, index),
     workPackage: normalizeWorkPackage(workPackage),
     acceptance,
+    requirements,
+    done: listOf(room?.plan?.done, 6),
+    constraints: listOf(room?.constraints, 6),
     contract: contract === null
       ? null
       : {
@@ -95,6 +136,16 @@ export const taskPackageOf = ({
         nonGoals: listOf(contract.nonGoals),
         assumptions: listOf(contract.assumptions),
       },
+    decision: room?.pendingDecision?.status === 'answered' ? room.pendingDecision : null,
+    mergeResolved: room?.mergeResolved ?? null,
+    planning: {
+      handoffBrief: room?.handoffBrief ?? null,
+      engines: listOf(engines, 20),
+      checks: listOf(checks, 10),
+      priorContracts: (Array.isArray(room?.sharedMemory) ? room.sharedMemory : [])
+        .filter(entry => entry?.contract !== null && entry?.contract !== undefined)
+        .slice(0, 2),
+    },
     inputs: Array.isArray(env?.inputs) ? env.inputs : [],
     // 这一轮的起点：HEAD + 开工前已有的改动；证据和视图都引用它。
     baseline: room?.baseline ?? null,
@@ -102,7 +153,10 @@ export const taskPackageOf = ({
       workspace: env?.workspace ?? memberId,
       tools: Array.isArray(env?.tools) ? env.tools : [],
     },
-    history: historyForTurnOf({ room, memberId, messages }),
+    history: {
+      ...historyForTurnOf({ room, memberId, messages }),
+      notes: historyNotes,
+    },
     evidence: {
       proof: proofSpecOf(),
     },

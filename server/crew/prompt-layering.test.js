@@ -8,6 +8,7 @@ import { chatKind } from './rooms/chat/kind.js'
 import { hostPrompt, speakerPrompt } from './rooms/chat/prompts.js'
 import { hostIntentPrompt } from './rooms/chat/host-intent.js'
 import { modeDiscipline, workContract } from './prompt-modes.js'
+import { taskPackageOf } from './task-package.js'
 import { alignmentPrompt } from './rooms/create/prompts.js'
 import { studioWorkerPrompt } from './rooms/studio/runtime/prompts.js'
 
@@ -32,7 +33,7 @@ test('turn prompts carry facts, not another copy of the role or format', () => {
   const worker = studioWorkerPrompt({ room, messages: [], memberId: 'w', stage: room.stages[0], index: 0 })
   assert.doesNotMatch(worker, /像给同事发消息|不自评|不要为了合群/)
   assert.ok(worker.length <= 1_000)
-  assert.ok(alignmentPrompt('做导出', null, []).length <= 900)
+  assert.ok(alignmentPrompt(taskPackageOf({ room: { id: 'r', roomType: 'studio', goal: '做导出', stages: [], members: [], plan: null } })).length <= 900)
 })
 
 test('chat style lives in CHAT_VOICE, not in the speaker or host turn prompt', () => {

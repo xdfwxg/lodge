@@ -107,6 +107,11 @@ test('a provided task package is the source of requirements and proof', () => {
       statement: '自定义要求',
       acceptance: { kind: 'evidence', examples: [{ input: '跑', expect: '过' }] },
     }],
+    requirements: [{
+      id: 'custom',
+      statement: '自定义要求',
+      acceptance: { kind: 'evidence', examples: [{ input: '跑', expect: '过' }] },
+    }],
     evidence: { proof: { kind: 'command', entry: '自定义命令', steps: [], note: '' } },
   }
   const context = gateContextOf({

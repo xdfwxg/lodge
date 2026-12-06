@@ -45,7 +45,14 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
     }),
     ...(review === true ? {} : { proof: pkg.evidence.proof }),
     ...(review === true || contract === null ? {} : { contract }),
-    requirements: pkg.acceptance.map(outcome => {
+    requirements: (Array.isArray(pkg.requirements) ? pkg.requirements : []).map(outcome => {
+      if (typeof outcome === 'string') {
+        return {
+          id: '',
+          statement: sanitizeUntrusted(outcome, 300),
+          ...(results.length === 0 ? {} : { needsYou: needsVerifierOf(undefined) }),
+        }
+      }
       const examples = examplesOf(outcome)
       return {
         id: outcome.id,

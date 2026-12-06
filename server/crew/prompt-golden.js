@@ -1,4 +1,5 @@
 import { conclusionReviewPrompt, hostPrompt, speakerPrompt } from './rooms/chat/prompts.js'
+import { taskPackageOf } from './task-package.js'
 import { alignmentPrompt } from './rooms/create/prompts.js'
 import { studioWorkerPrompt } from './rooms/studio/runtime/prompts.js'
 import { STAGE_STATUS } from '../../shared/states.js'
@@ -62,10 +63,13 @@ export const promptSamples = () => [
   },
   {
     name: 'studio-alignment',
-    text: alignmentPrompt('把发布检查做出来', null, [
-      { id: 'claude', available: true, models: { default: 'claude-sonnet-5' } },
-      { id: 'pi', available: true, models: { default: 'pi-3' } },
-    ]),
+    text: alignmentPrompt(taskPackageOf({
+      room: { id: 'room-alignment', roomType: 'studio', goal: '把发布检查做出来', stages: [], members: [], plan: null },
+      engines: [
+        { id: 'claude', available: true, models: { default: 'claude-sonnet-5' } },
+        { id: 'pi', available: true, models: { default: 'pi-3' } },
+      ],
+    })),
   },
   {
     name: 'studio-worker-package',

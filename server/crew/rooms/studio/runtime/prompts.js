@@ -3,22 +3,12 @@ import { STAGE_STATE } from '../../../../../shared/states.js'
 import { stageGuidance } from '../../../prompt-modes.js'
 import { contractLimitsOf, taskPackageOf } from '../../../task-package.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
-import { stepHeadingAt, stepNumberAt } from '../../../../../shared/step-label.js'
 import { humanLabelOf } from '../../../human-name.js'
 
 // 平台已经量过的事，别让执行官再猜：同一阶段上一次复核在这份交付上跑出来的结果，
-// 按契约条目标回原处。重做、重派读的是同一份事实，不再各自拼一段“上次怎么了”。
-const measurementsOf = (messages, index) => {
-  const verdict = [...(messages ?? [])].reverse().find(message => (
-    message?.kind === 'verdict' &&
-    (message.meta?.stage ?? -1) === index &&
-    Array.isArray(message.meta?.acceptanceChecks)
-  ))
-  return Array.isArray(verdict?.meta?.acceptanceChecks) ? verdict.meta.acceptanceChecks : []
-}
-
+// 由任务包按契约条目带进来，不在提示词里再从消息拼一遍。
 const measuredLines = (checks, id) => {
-  const check = checks.filter(item => item?.id === id).at(-1)
+  const check = (Array.isArray(checks) ? checks : []).filter(item => item?.id === id).at(-1)
   if (check === undefined) return []
   const label = check.status === 'passed'
     ? '通过'
@@ -66,23 +56,19 @@ export const studioWorkerPrompt = ({
   const packageClauses = [...new Set(assignedPackages.flatMap(item => (
     Array.isArray(item?.clauseIds) ? item.clauseIds : []
   )).filter(Boolean))]
-  const measurements = measurementsOf(messages, index)
   const contract = pkg.contract
   const hasContract = contractLimitsOf(contract) !== null
   // 整轮位置是事实：执行官要知道“为什么是这一步、前后还有什么”，而不是只看眼前一包。
-  const stepNumber = stepNumberAt(room.stages, index) ?? index + 1
-  const stepHeading = stepHeadingAt(room.stages, index, { title: sanitizeUntrusted(pkg.stage?.title, 120), maxTitle: 120 }) || `第 ${stepNumber} 步`
-  const stageMap = (room.stages ?? [])
-    .map((item, at) => {
-      const label = stepHeadingAt(room.stages, at, { title: sanitizeUntrusted(item?.title, 40), maxTitle: 40 }) || `阶段 ${at + 1}`
-      return `${label}${item?.state === STAGE_STATE.passed ? '（已过）' : ''}`
-    })
+  const stageInfo = pkg.stages?.find(item => item.index === pkg.identity.stageIndex) ?? pkg.stages?.[0] ?? null
+  const stepHeading = sanitizeUntrusted(stageInfo?.heading ?? `第 ${stageInfo?.number ?? index + 1} 步`, 120)
+  const stageMap = (pkg.stages ?? [])
+    .map(item => `${item.heading}${item.state === STAGE_STATE.passed ? '（已过）' : ''}`)
     .join('；')
-  const remaining = (room.stages ?? []).filter((item, at) => at > index && item?.kind === 'deliverable').length
+  const remaining = pkg.remainingDeliverableCount ?? 0
   const dependsOn = Array.isArray(pkg.stage?.dependsOn) ? pkg.stage.dependsOn : []
   const dependencyLabels = dependsOn.map(at => {
-    const number = stepNumberAt(room.stages, at)
-    return number === null ? `阶段 ${at + 1}` : `第 ${number} 步`
+    const number = pkg.stages?.find(item => item.index === at)?.number
+    return Number.isInteger(number) ? `第 ${number} 步` : `阶段 ${at + 1}`
   })
   return [
     `当前步骤：${stepHeading}。这一步要交付：${sanitizeUntrusted(pkg.stage?.deliverable ?? pkg.goal ?? '', 500)}`,
@@ -105,7 +91,7 @@ export const studioWorkerPrompt = ({
           ...(outcome.acceptance?.kind === 'judgment'
             ? [`  人怎么判：${sanitizeUntrusted(outcome.acceptance.why, 300)}`]
             : []),
-          ...measuredLines(measurements, outcome.id),
+          ...measuredLines(outcome.lastChecks, outcome.id),
         ].join('\n')),
       ]),
     ...(packageClauses.length === 0

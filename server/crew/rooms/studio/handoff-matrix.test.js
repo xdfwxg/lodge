@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { alignmentPrompt } from '../create/prompts.js'
+import { taskPackageOf } from '../../task-package.js'
 import { studioWorkerPrompt } from './runtime/prompts.js'
 import { verifierPromptOf } from './acceptance/review-prompts.js'
 import { amendAcceptancePrompt } from './acceptance/amend-prompt.js'
@@ -42,9 +43,12 @@ const room = () => ({
 })
 
 test('user → planner carries the goal, engines and verified checks', () => {
-  const prompt = alignmentPrompt('把导出做出来', null, [{ id: 'claude', available: true }], [
-    { command: 'npm test', status: 'passed', statement: '', examples: [] },
-  ])
+  const prompt = alignmentPrompt(taskPackageOf({
+    room: room(),
+    memberId: 'lead',
+    engines: [{ id: 'claude', available: true }],
+    checks: [{ command: 'npm test', status: 'passed', statement: '', examples: [] }],
+  }))
   assert.match(prompt, /目标：把导出做出来/)
   assert.match(prompt, /可用引擎（engine）：claude/)
   assert.match(prompt, /npm test/)

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { taskPackageOf } from '../../../task-package.js'
 import { studioWorkerPrompt } from './prompts.js'
 
 const room = {
@@ -111,16 +112,37 @@ test('a rework brief carries what the platform measured on this delivery', () =>
 })
 
 test('a provided task package is rendered instead of re-projecting the room', () => {
+  const base = taskPackageOf({
+    room,
+    messages: [],
+    memberId: 'executor',
+    stage: room.stages[0],
+    workPackage: room.stages[0].packages[0],
+    stageIndex: 0,
+  })
   const task = {
+    ...base,
     goal: '自定义目标',
     stage: {
+      ...base.stage,
       title: '自定义阶段',
       deliverable: '自定义交付',
       kind: 'deliverable',
       behavior: 'change',
       clauseIds: ['x'],
     },
+    stages: [{
+      ...base.stages[0],
+      heading: '第 1 步「自定义阶段」',
+      title: '自定义阶段',
+    }],
     acceptance: [{
+      id: 'x',
+      statement: '自定义要求',
+      observable: '自定义观察',
+      acceptance: null,
+    }],
+    requirements: [{
       id: 'x',
       statement: '自定义要求',
       observable: '自定义观察',
@@ -131,7 +153,7 @@ test('a provided task package is rendered instead of re-projecting the room', ()
     evidence: {
       proof: { file: 'custom-proof.json', entry: '自定义命令', steps: [], note: '' },
     },
-    history: { brief: '自定义历史' },
+    history: { ...base.history, brief: '自定义历史' },
     inputs: [],
     environment: { workspace: 'executor', tools: [] },
   }

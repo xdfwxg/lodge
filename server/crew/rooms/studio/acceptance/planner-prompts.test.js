@@ -23,6 +23,8 @@ test('a contract-gap prompt carries the contract and the plan', () => {
   assert.match(prompt, /当前计划：/)
   assert.match(prompt, /对齐（已过）/)
   assert.match(prompt, /第 1 步「实现」/)
+  assert.match(prompt, /例子必须能从要求原话直接推出/)
+  assert.match(prompt, /删除和替换成 - 结果相同/)
 })
 
 test('an example-mismatch prompt carries the contract and the plan', () => {

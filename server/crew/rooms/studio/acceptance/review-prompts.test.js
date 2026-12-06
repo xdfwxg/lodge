@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { taskPackageOf } from '../../../task-package.js'
 import { verifierPromptOf } from './review-prompts.js'
 
 const room = {
@@ -68,6 +69,57 @@ test('the verifier sees the extra commands the delivery ran', () => {
   assert.doesNotMatch(prompt, /没有对应的 step/)
 })
 
+test('the verifier renders the handed task package, not the room it came from', () => {
+  const pkg = taskPackageOf({
+    room: {
+      ...room,
+      goal: '房间里的目标',
+      plan: {
+        done: ['房间里的完成条件'],
+        contract: {
+          revision: 1,
+          outcomes: [{ id: 'c1', statement: '房间里的要求', observable: '看到' }],
+          boundaries: ['房间里的边界'],
+        },
+      },
+    },
+    memberId: 'v',
+    messages: [],
+  })
+  const handed = {
+    ...pkg,
+    goal: '包里的目标',
+    done: ['包里的完成条件'],
+    constraints: ['包里的约束'],
+    stage: { ...pkg.stage, deliverable: '包里的交付物' },
+    contract: { ...pkg.contract, boundaries: ['包里的边界'] },
+  }
+  const prompt = verifierPromptOf({
+    room: {
+      ...room,
+      goal: '房间里的目标',
+      plan: {
+        done: ['房间里的完成条件'],
+        contract: { revision: 1, outcomes: [], boundaries: ['房间里的边界'] },
+      },
+    },
+    stage: room.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    evidence: { id: 'e1' },
+    meta: {},
+    messages: [],
+    task: handed,
+  })
+  assert.match(prompt, /包里的目标/)
+  assert.match(prompt, /包里的完成条件/)
+  assert.match(prompt, /包里的约束/)
+  assert.match(prompt, /包里的交付物/)
+  assert.match(prompt, /包里的边界/)
+  assert.doesNotMatch(prompt, /房间里的目标/)
+  assert.doesNotMatch(prompt, /房间里的完成条件/)
+})
+
 test('the contract boundaries, non-goals and assumptions reach the verifier too', () => {
   const contractRoom = {
     ...room,
@@ -96,6 +148,8 @@ test('the contract boundaries, non-goals and assumptions reach the verifier too'
   assert.match(prompt, /契约边界：[\s\S]*不改接口/)
   assert.match(prompt, /契约里不做：[\s\S]*不加批量导出/)
   assert.match(prompt, /契约假设：[\s\S]*浏览器支持下载/)
+  assert.match(prompt, /例子与要求原话冲突时，以要求原话为准/)
+  assert.match(prompt, /不能拿例子当通过理由/)
 })
 
 test('the platform-run contract checks and their failure output reach the verifier', () => {

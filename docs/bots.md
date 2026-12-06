@@ -197,13 +197,60 @@ Agent 平台的目标只有三条：
 四条约束：
 
 1. **房间是真相，任务包是投影。** 参数、契约、历史都从房间读；包不存档、不改写房间。
-2. **一份包贯穿 prompt、门禁和投递。** 工作室每个成员都有工作文件夹；没选文件夹时用 plain 空目录开工，缺路径时派发失败。执行官 prompt 只放当前动作和读取指针，验收例子、边界和 proof 形状留在 gate-context；验收员的契约边界仍在复核提示里，不重复写进 gate-context；gate 不另读房间拼一份要求。proof 不是工作区文件，执行官在 `submit_work` 里提交。
+2. **一份包贯穿三份提示词、门禁和投递。** 规划师、执行官、验收员都只从 `taskPackageOf` 渲染：规划师的 goal / handoffBrief / engines / checks / history，执行官的 stage / workPackage / acceptance，验收员的 goal / stage / stages / acceptance / contract / done / constraints / decision，全部来自同一份包；视图不各自再读 room。工作室每个成员都有工作文件夹；没选文件夹时用 plain 空目录开工，缺路径时派发失败。执行官 prompt 只放当前动作和读取指针，验收例子、边界和 proof 形状留在 gate-context；gate 也从包的 `requirements` 取要求，不另读房间拼一份。proof 不是工作区文件，执行官在 `submit_work` 里提交。
 3. **输入是身份，不是路径。** `inputs` 只带身份；路径由 surface 解析，换 surface 不改任务语义。
 4. **约束落在结构上。** 工作包是写边界，契约是验收判据，proof 是随交回提交的结构化证据，沙箱和门禁负责执行；不靠提示词自觉。
 
 结构化任务信封本身不新。Lodge 独有的不是“给 agent 一个信封”，而是这层倒置：**房间先于任务，任务包只做一次投影，同一份包贯穿提示词、门禁和投递。** 不新增编排层，不保存第二份任务，也不把“任务只是一段 prompt”。
 
 任务包比“目标 / 边界 / 验收”三样多：阶段、工作包、输入、环境和历史都在里面。多出来的是“这次交接是谁、在哪、凭什么算做到”的事实，不是思考路径；平台仍不规定先调哪个工具、按什么顺序想。
+
+### 从投影到合同
+
+（定于 2026-12-06）
+
+目标不是再加一层任务系统，而是把现有投影做实：**同一份包 → 可复现的包快照 → 带检查收据 → 看得见的合同。** 任务包仍不落库；只把包的哈希和检查收据写进已有的 assignment / evidence / verdict，不新增 task 表、队列或第二套状态。
+
+**第一层：同一份包（已落地）**
+
+- `taskPackageOf` 是唯一装配器；`alignmentPrompt(pkg)`、`studioWorkerPrompt(pkg)`、`verifierPromptOf(pkg)` 都只读包，不再从 `room` 重算 goal / stage / stages / acceptance / contract / done / constraints / decision。
+- 规划师需要的 handoffBrief、engines、已验证检查、历史放进入包的 `planning` / `history`；验收员需要的完成条件、约束、阶段位置也从包取。
+- `gate-context` 从包的 `requirements` 取要求；派发、复核、返工、续接都渲染同一份包。
+- 门禁：`a provided task package is rendered instead of re-projecting the room`；验收员提示词只认传入的包，不再在内部回读房间。
+- 这一层解决“包说一套、房间说一套”，也是后三层的底座；包不唯一，快照和收据都没有意义。
+
+**第二层：可复现的包快照（下一步）**
+
+参考 GitHub PR 的不可变快照、CI 的 build artifact：
+
+- 计算 `packageHash = sha256(canonical(identity, goal, stage, stages, workPackage, acceptance, contract.hash, baseline, inputs, environment))`；只存 hash，不存包本身。
+- assignment、evidence、verdict 带 `packageHash`；UI 显示“任务包 vN”。合同、阶段、输入或 workPackage 一变，hash 就变。
+- 同一 hash 的包必须能从房间重建；调试和复现先比 hash，不比 prompt 文本。
+- 不做包归档。等出现跨机器成员、离线复现或审计要求“交付时的包原样”，才考虑把包存成不可变 artifact；那时再承担第二套生命周期和失效规则。
+
+**第三层：检查收据（下一步）**
+
+参考 GitHub Checks、Buildkite / CircleCI 的 job receipt：
+
+- 每次平台检查写一条收据：`id`、`packageHash`、`clauseIds`、`command`、`cwd`、`exit`、`durationMs`、`stdoutHash`、`baselineStatus`、`at`。
+- 收据存在现有 evidence / verdict meta，不新建表，不新增 task 状态。
+- 验收员、返工包和交付卡读同一张收据；“重跑”复用同一 command 和 packageHash，输出可回看。
+- 收据只证明“这份包上这条命令发生了什么”，不替代验收判断。
+
+**第四层：看得见的合同（下一步）**
+
+参考 Linear 的验收标准、GitHub PR 的 checks 列表：
+
+- 房间内一屏「任务包」：目标、这一步、工作包、每条要求的例子、当前检查状态、边界 / 假设、packageHash。
+- 只读，不能编辑；不新增决定，不重复岛和交付卡已有的状态。
+- 工作前就能看到“要交什么、怎么算做到”；完成后同一张表显示通过 / 退回。这是人和验收员看的合同，不是新的任务系统。
+
+**不做什么**
+
+- 不新增 task 表、队列、状态机或通用 task 对象；房间仍是唯一真相。
+- 不把包存档或做成可编辑对象；hash 和收据是证据，不是第二份任务。
+- 不让例子替代 statement：statement 是规则，example 是证据。
+- 不让模型自己写检查收据；平台跑、平台记，验收员只判断。
 
 ### 提示词分层
 
