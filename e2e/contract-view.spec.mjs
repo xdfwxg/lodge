@@ -63,3 +63,57 @@ test('the studio opens a read-only contract page for this step', async ({ page, 
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
 })
+
+test('a historical round opens the contract it was dispatched with', async ({ page, request }) => {
+  expect((await request.post('/api/rooms/sample')).ok()).toBe(true)
+  const state = await (await request.get('/api/state')).json()
+  const room = state.rooms.find(item => item.roomType === 'studio')
+  expect(room).toBeTruthy()
+  const round = {
+    id: 'round-old',
+    roomId: room.id,
+    ordinal: 1,
+    status: 'completed',
+    name: '旧的一轮',
+    goal: '把旧导出做出来',
+    startedAt: 1,
+    completedAt: 2,
+    completedCommit: 'abc12345',
+  }
+  const historyContract = {
+    ...contract,
+    goal: '把旧导出做出来',
+    taskContentHash: `sha256:${'b'.repeat(64)}`,
+    shortHash: 'bbbbbbbb',
+    stageState: 'passed',
+    outcome: { pass: true, at: 2, reason: '' },
+  }
+  const historyRoom = {
+    ...room,
+    workRound: round,
+    stages: [{ ...contract.stage, state: 'passed' }],
+    contract: historyContract,
+    messages: [],
+  }
+  room.rounds = [round]
+  room.contract = contract
+  await page.route('**/api/state', route => route.fulfill({ json: state }))
+  await page.route(`**/api/rooms/${room.id}`, route => route.fulfill({ json: { room } }))
+  await page.route(`**/api/rooms/${room.id}/rounds/${round.id}`, route => route.fulfill({
+    json: { round, room: historyRoom, messages: [] },
+  }))
+  await page.goto('/')
+  const row = page.locator('.crew-side-row', { hasText: room.name }).first()
+  if (await row.getAttribute('aria-current') !== 'page') await row.click()
+
+  await row.getByRole('button', { name: /^管理 / }).click()
+  await page.getByRole('menuitem', { name: '历史' }).click()
+  await page.getByRole('button', { name: /旧的一轮/ }).click()
+  await expect(page.getByRole('heading', { name: '旧的一轮' })).toBeVisible()
+
+  await page.getByRole('button', { name: '这一步', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '这一步要交什么' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('把旧导出做出来')).toBeVisible()
+  await expect(dialog.getByText('内容 bbbbbbbb · 格式 v1')).toBeVisible()
+})

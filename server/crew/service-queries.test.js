@@ -158,6 +158,69 @@ test('an open room exposes the read-only contract from the package manifest', as
   assert.equal(state.rooms[0].contract.shortHash, 'aaaaaaaa')
 })
 
+test('a historical round carries the contract from its own manifest', () => {
+  const hash = `sha256:${'b'.repeat(64)}`
+  const room = {
+    id: 'room-1',
+    kind: 'room',
+    roomType: 'studio',
+    name: '一间房',
+    state: 'idle',
+    members: [],
+    stages: [],
+  }
+  const round = {
+    id: 'round-old',
+    roomId: 'room-1',
+    ordinal: 1,
+    status: 'completed',
+    name: '旧的一轮',
+    goal: '把旧导出做出来',
+    stages: [{ title: '实现', kind: 'deliverable', state: 'passed' }],
+    completedAt: 10,
+  }
+  const events = [{
+    id: 'ev-old',
+    seq: 1,
+    roundId: 'round-old',
+    type: 'task.package',
+    at: 1,
+    payload: {
+      packageSchemaVersion: 1,
+      taskContentHash: hash,
+      content: {
+        schemaVersion: 1,
+        roundId: 'round-old',
+        stageIndex: 0,
+        goal: '把旧导出做出来',
+        stage: { index: 0, title: '实现', deliverable: '能用', kind: 'deliverable' },
+        acceptance: [],
+        contract: null,
+      },
+      createdAt: 1,
+    },
+  }]
+  const queries = createServiceQueries({
+    store: {
+      readRoom: id => (id === room.id ? room : null),
+      readWorkRound: (id, roomId) => (id === round.id && roomId === room.id ? round : null),
+      readRecentMessages: () => [],
+      readAssignments: () => [],
+      readWorkRounds: () => [round],
+      readEvents: () => events,
+      readProfile: () => ({ name: '', avatar: null }),
+    },
+    engine: { instances: async () => [], features: async () => ({ skillsLibrary: false }) },
+    roles: null,
+    roomFiles: null,
+    files: null,
+  })
+  const result = queries.roundDetail('room-1', 'round-old')
+  assert.equal(result.ok, true)
+  assert.equal(result.body.room.contract.goal, '把旧导出做出来')
+  assert.equal(result.body.room.contract.shortHash, 'bbbbbbbb')
+})
+
 test('an explicit 接入 registers one engine, or says what is missing', async () => {
   const calls = []
   const queries = createServiceQueries({

@@ -2,6 +2,7 @@ import { createElement as h, useEffect, useState } from 'react'
 import { dateTimeOf } from '../view-format.js'
 import { StatePanel } from '../state-panel.js'
 import { StudioTranscript } from '../room/studio/transcript.js'
+import { ContractButton } from '../room/studio/contract-view.js'
 import { roundStatusOf } from './round-list.js'
 
 export function RoundView({ room, roundId, store, onBack }) {
@@ -47,7 +48,9 @@ export function RoundView({ room, roundId, store, onBack }) {
 
   return h('main', { className: 'dsb-main crew-round-history' },
     h('div', { className: 'crew-round-history-inner' },
-      h('button', { type: 'button', className: 'crew-link crew-round-history-back', onClick: onBack }, '← 回到工作室'),
+      h('div', { className: 'crew-round-history-top' },
+        h('button', { type: 'button', className: 'crew-link crew-round-history-back', onClick: onBack }, '← 回到工作室'),
+        h(ContractButton, { contract: historyRoom.contract, stages: historyRoom.stages })),
       h('p', { className: 'crew-round-history-kicker' }, `${ordinal} · ${roundStatusOf(round)}`),
       h('h1', { className: 'crew-round-history-title' }, round.name || round.goal || '未命名的一轮'),
       typeof round.goal === 'string' && round.goal.trim() !== '' && round.goal !== round.name
