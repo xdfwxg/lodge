@@ -44,7 +44,8 @@ const stepOf = stages => {
   return index < 0 ? '' : stepHeadingAt(stages, index, { maxTitle: 28 })
 }
 
-// 谁、在做什么、第几步：一行说清，不把工具细节搬进来。
+// 房间里这一行只补“还在做、哪一步、跑了多久”：谁在做已经由上方的说话人和过程组说清。
+// 动作词（正在执行/正在安排/正在复核）和名字一样是归属，不再重复；实在没有别的可说时才兜底。
 // 基座的 working 在长时间工具执行时可能为 false；这时用房间自己的活动和未结束的交接补一条心跳，
 // 让用户始终看得到“还在跑、跑到哪一步”，而不是一片安静。
 export const studioTyping = (room, members = []) => {
@@ -66,17 +67,17 @@ export const studioTyping = (room, members = []) => {
     const people = active.map(id => members.find(member => member.id === id) ?? { id })
     const actions = new Set(people.map(actionOf))
     const action = actions.size === 1 ? [...actions][0] : '正在一起处理'
-    const detail = [action, step].filter(Boolean).join(' · ')
     const current = activity !== undefined && active.includes(activity.authorId) ? activity : null
     const doing = current === null ? '' : doingOf(current)
     const elapsed = current === null ? '' : elapsedOf(current.ts)
+    const detail = [step, doing, elapsed].filter(Boolean).join(' · ')
     return {
       label: people.map(person => person.name ?? person.id).join('、'),
       action,
-      // 已经等了多久、在跑什么：岛上的那一行用短版（studioLiveLine），房间里的那一行用长版。
+      // 已经等了多久、在跑什么：岛上的那一行用短版（studioLiveLine），房间里的那一行只留这些事实。
       ...(doing === '' ? {} : { doing }),
       ...(elapsed === '' ? {} : { elapsed }),
-      detail: [detail, doing, elapsed].filter(Boolean).join(' · '),
+      detail: detail === '' ? action : detail,
     }
   }
 
@@ -85,11 +86,12 @@ export const studioTyping = (room, members = []) => {
   if (last !== undefined && last.authorId === 'you') {
     const lead = members.find(member => member.role === 'lead' || member.roleKind === 'planner') ?? null
     const elapsed = elapsedOf(last.ts)
+    const detail = [step, elapsed].filter(Boolean).join(' · ')
     return {
       label: lead?.name ?? '规划师',
       action: '正在处理',
       ...(elapsed === '' ? {} : { elapsed }),
-      detail: ['正在处理', step, elapsed].filter(Boolean).join(' · '),
+      detail: detail === '' ? '正在处理' : detail,
     }
   }
   return null

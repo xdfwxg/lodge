@@ -14,7 +14,7 @@ const members = [
 
 const room = overrides => ({ state: 'active', busyMembers: [], stages: [], ...overrides })
 
-test('a busy executor names the step and its title', () => {
+test('a busy executor shows the step without repeating who is doing it', () => {
   const line = studioTyping(room({
     busyMembers: ['worker'],
     stages: [
@@ -25,7 +25,7 @@ test('a busy executor names the step and its title', () => {
   assert.deepEqual(line, {
     label: '执行官',
     action: '正在执行',
-    detail: '正在执行 · 第 2 步「写 verdict.txt」',
+    detail: '第 2 步「写 verdict.txt」',
   })
 })
 
@@ -40,7 +40,7 @@ test('mixed busy members fall back to parallel work', () => {
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
   }), members)
   assert.equal(line.label, '执行官、验收员')
-  assert.equal(line.detail, '正在一起处理 · 第 1 步「实现」')
+  assert.equal(line.detail, '第 1 步「实现」')
 })
 
 test('the same role keeps its action for several members', () => {
@@ -48,7 +48,7 @@ test('the same role keeps its action for several members', () => {
     busyMembers: ['worker', 'worker-b'],
     stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
   }), members)
-  assert.equal(line.detail, '正在执行 · 第 1 步「实现」')
+  assert.equal(line.detail, '第 1 步「实现」')
 })
 
 test('long stage titles are clipped', () => {
@@ -69,10 +69,17 @@ test('nothing is shown when the room is not active or nobody is busy', () => {
 test('the typing line renders the detail after the name', () => {
   const html = renderToStaticMarkup(h(TypingLine, {
     label: '执行官',
-    detail: '正在执行 · 第 2 步「写 verdict.txt」',
+    detail: '第 2 步「写 verdict.txt」',
   }))
   assert.match(html, /crew-typing-detail/)
   assert.match(html, /第 2 步/)
+  assert.match(html, /crew-typing-dots/)
+})
+
+test('the room typing line has no name when the speaker already named them', () => {
+  const html = renderToStaticMarkup(h(TypingLine, { detail: '第 1 步「实现」 · 提交判定' }))
+  assert.doesNotMatch(html, /crew-typing-name/)
+  assert.match(html, /第 1 步「实现」 · 提交判定/)
   assert.match(html, /crew-typing-dots/)
 })
 
@@ -84,7 +91,7 @@ test('a running handoff shows what the executor is doing and for how long', () =
     stages: [{ title: '高清化', kind: 'deliverable', state: 'active' }],
   }), members)
   assert.equal(line.label, '执行官')
-  assert.match(line.detail, /正在执行/)
+  assert.equal(line.detail.includes('正在执行'), false)
   assert.match(line.detail, /运行命令 pip install opencv/)
   assert.match(line.detail, /第 1 步「高清化」/)
   assert.match(line.detail, /1:0[0-9]/)
@@ -143,7 +150,8 @@ test('a just-sent user message says the planner is handling it', () => {
     stages: [{ title: '高清化', kind: 'deliverable', state: 'active' }],
   }), members)
   assert.equal(line.label, '规划师')
-  assert.match(line.detail, /正在处理 · 第 1 步「高清化」/)
+  assert.equal(line.detail.includes('正在处理'), false)
+  assert.match(line.detail, /^第 1 步「高清化」 · 0:0[0-9]$/)
 })
 
 test('waiting for the user never shows a fake typing line', () => {

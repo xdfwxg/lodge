@@ -182,6 +182,7 @@ export const studioView = {
   },
   typing: ({ room, members }) => {
     const line = studioTyping(room, members ?? [])
-    return line === null ? null : h(TypingLine, line)
+    // 谁在做已经归在上面的说话人里；这一行只报进度，不再写一遍角色。
+    return line === null ? null : h(TypingLine, { detail: line.detail })
   },
 }
