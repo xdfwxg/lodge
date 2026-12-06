@@ -37,6 +37,39 @@ test('an old schema refuses to open until the data reset', () => {
   }
 })
 
+test('a goal reads its status from the rounds that point at it', () => {
+  const { dir, store } = temp()
+  try {
+    const round = {
+      id: 'round-1',
+      roomId: 'room-1',
+      ordinal: 1,
+      status: 'active',
+      goalId: 'goal-1',
+      goal: '做导出',
+      startedAt: 1,
+      stages: [],
+    }
+    store.writeWorkRound(round)
+    assert.deepEqual(store.readGoal('goal-1', 'room-1'), {
+      id: 'goal-1',
+      roomId: 'room-1',
+      title: '做导出',
+      status: 'open',
+      createdAt: 1,
+      startedAt: 1,
+      completedAt: null,
+    })
+    store.writeWorkRound({ ...round, status: 'completed', completedAt: 20 })
+    const done = store.readGoal('goal-1', 'room-1')
+    assert.equal(done.status, 'done')
+    assert.equal(done.completedAt, 20)
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('projects keep a versioned north star across updates', () => {
   const { dir, store } = temp()
   try {

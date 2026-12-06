@@ -541,7 +541,7 @@ test('deleting a room leaves nothing behind, and every table has an owner', () =
   try {
     // 表清单是门禁：新增一张按房间存的表，必须现在就决定它归删房流程还是明确不归它。
     const HANDLED = new Set([
-      'messages', 'message_fts', 'assignment', 'work_round', 'room_event', 'work_item', 'room', 'project', 'frame_claim',
+      'messages', 'message_fts', 'assignment', 'work_round', 'goal', 'room_event', 'work_item', 'room', 'project', 'frame_claim',
       'contract_revision', 'work_obligation', 'ncr',
     ])
     const NOT_ROOM_SCOPED = new Set(['profile'])

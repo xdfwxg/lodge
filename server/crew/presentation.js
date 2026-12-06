@@ -10,27 +10,37 @@ import { currentWaitOf } from './waits.js'
 import { roomItemsOf } from './items.js'
 import { contractViewOf } from './contract-view.js'
 import { receiptSummariesOf } from './check-receipts.js'
-import { ROUND_STATUS } from '../../shared/states.js'
+import { GOAL_STATUS, ROUND_STATUS } from '../../shared/states.js'
 
 // 轮次状态是执行事实，goal 状态是它的读模型；界面只读这一份。
 const GOAL_STATUS_BY_ROUND = {
-  [ROUND_STATUS.planning]: 'open',
-  [ROUND_STATUS.active]: 'open',
-  [ROUND_STATUS.completed]: 'done',
-  [ROUND_STATUS.rejected]: 'blocked',
-  [ROUND_STATUS.failed]: 'blocked',
-  [ROUND_STATUS.stopped]: 'blocked',
-  [ROUND_STATUS.superseded]: 'cancelled',
+  [ROUND_STATUS.planning]: GOAL_STATUS.open,
+  [ROUND_STATUS.active]: GOAL_STATUS.open,
+  [ROUND_STATUS.completed]: GOAL_STATUS.done,
+  [ROUND_STATUS.rejected]: GOAL_STATUS.blocked,
+  [ROUND_STATUS.failed]: GOAL_STATUS.blocked,
+  [ROUND_STATUS.stopped]: GOAL_STATUS.blocked,
+  [ROUND_STATUS.superseded]: GOAL_STATUS.cancelled,
 }
 
-const goalStateOf = room => {
+const goalStateOf = (room, projection = null) => {
+  if (projection !== null && typeof projection === 'object' && typeof projection.id === 'string') {
+    return {
+      id: projection.id,
+      roomId: projection.roomId ?? room.id,
+      title: stripAttachmentTags(projection.title ?? ''),
+      status: projection.status ?? GOAL_STATUS.open,
+      startedAt: projection.startedAt ?? null,
+      completedAt: projection.completedAt ?? null,
+    }
+  }
   const round = room?.workRound ?? null
   if (round === null) return null
   return {
     id: round.goalId ?? round.id,
     roomId: room.id,
     title: stripAttachmentTags(round.goal ?? room.goal ?? ''),
-    status: GOAL_STATUS_BY_ROUND[round.status] ?? 'open',
+    status: GOAL_STATUS_BY_ROUND[round.status] ?? GOAL_STATUS.open,
     startedAt: round.startedAt ?? null,
     completedAt: round.completedAt ?? null,
   }
@@ -50,6 +60,7 @@ export const presentRoom = (room, messages = [], assignments = [], events = []) 
     chatHost,
     hiddenBaseMessages,
     webhook,
+    goalProjection = null,
     ...visibleRoom
   } = room
   // 附件标记只给模型看；界面和生成出来的标题都不该带着它。
@@ -83,7 +94,7 @@ export const presentRoom = (room, messages = [], assignments = [], events = []) 
   const baseDelivery = presentation?.deliveryOf?.(deliveryInput, messages) ?? null
   const prDraft = baseDelivery === null ? null : prDraftOf(view, messages, baseDelivery)
   const delivery = baseDelivery === null ? null : { ...baseDelivery, prDraft }
-  const goalState = goalStateOf(view)
+  const goalState = goalStateOf(view, goalProjection)
   return {
     ...view,
     // 令牌是凭证，只留在库里；界面和事件流只看到“开没开”，路径由 webhook 动作当场给。

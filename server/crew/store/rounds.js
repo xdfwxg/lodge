@@ -2,7 +2,7 @@ import { ROOM_STATE, ROUND_STATUS, TERMINAL_ROUND_STATUSES, WORK_ITEM_STATUS } f
 import { ROUND_FIELDS } from '../../../shared/work-round.js'
 
 // work_round 的持久读写：一轮的目标、阶段、决策、费用和终态。
-export const createRoundStore = ({ db }) => {
+export const createRoundStore = ({ db, goals = null }) => {
   const nextWorkRoundOrdinal = roomId => Number(
     db.prepare('SELECT COALESCE(MAX(ordinal), 0) + 1 AS next FROM work_round WHERE room_id = ?').get(roomId)?.next ?? 1,
   )
@@ -18,11 +18,12 @@ export const createRoundStore = ({ db }) => {
       version: Number(round.version ?? 1),
     }
     db.prepare(
-      'INSERT INTO work_round (id, room_id, project_id, ordinal, status, payload, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET project_id = excluded.project_id, ordinal = excluded.ordinal, status = excluded.status, payload = excluded.payload, version = excluded.version, updated_at = excluded.updated_at',
+      'INSERT INTO work_round (id, room_id, project_id, goal_id, ordinal, status, payload, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET project_id = excluded.project_id, goal_id = excluded.goal_id, ordinal = excluded.ordinal, status = excluded.status, payload = excluded.payload, version = excluded.version, updated_at = excluded.updated_at',
     ).run(
-      stored.id, stored.roomId, stored.projectId ?? null, stored.ordinal, stored.status,
+      stored.id, stored.roomId, stored.projectId ?? null, stored.goalId ?? null, stored.ordinal, stored.status,
       JSON.stringify(stored), stored.version, stored.createdAt, stored.updatedAt,
     )
+    if (goals !== null) goals.writeGoalForRound(stored)
     return stored
   }
 
@@ -56,11 +57,12 @@ export const createRoundStore = ({ db }) => {
       round.version = version
       round.updatedAt = Date.now()
       db.prepare(
-        'UPDATE work_round SET project_id = ?, ordinal = ?, status = ?, payload = ?, version = ?, updated_at = ? WHERE id = ? AND version = ?',
+        'UPDATE work_round SET project_id = ?, goal_id = ?, ordinal = ?, status = ?, payload = ?, version = ?, updated_at = ? WHERE id = ? AND version = ?',
       ).run(
-        round.projectId ?? null, round.ordinal ?? 1, round.status ?? 'planning',
+        round.projectId ?? null, round.goalId ?? null, round.ordinal ?? 1, round.status ?? 'planning',
         JSON.stringify(round), version, round.updatedAt, id, row.version,
       )
+      if (goals !== null) goals.writeGoalForRound(round)
       db.exec('COMMIT')
       return round
     } catch (error) {

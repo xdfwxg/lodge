@@ -71,6 +71,33 @@ test('a studio round exposes its goal identity and derived status', () => {
   assert.equal(presentRoom({ ...room, workRound: { ...room.workRound, status: 'superseded' } }, []).goalState.status, 'cancelled')
 })
 
+test('the goal projection wins over deriving from the current round', () => {
+  const presented = presentRoom({
+    id: 'room-1',
+    roomType: 'studio',
+    state: 'idle',
+    stages: [],
+    workRound: { id: 'round-1', goalId: 'goal-1', status: 'active', goal: '旧标题', startedAt: 12 },
+    goalProjection: {
+      id: 'goal-1',
+      roomId: 'room-1',
+      title: '跨轮目标',
+      status: 'done',
+      startedAt: 5,
+      completedAt: 30,
+    },
+  }, [])
+  assert.deepEqual(presented.goalState, {
+    id: 'goal-1',
+    roomId: 'room-1',
+    title: '跨轮目标',
+    status: 'done',
+    startedAt: 5,
+    completedAt: 30,
+  })
+  assert.equal('goalProjection' in presented, false)
+})
+
 test('a studio room exposes one items chain with the handoff card attached to its step', () => {
   const room = {
     id: 'room-1',

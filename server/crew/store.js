@@ -9,6 +9,7 @@ import { ROUND_STATUS } from '../../shared/states.js'
 import { createWorkStore } from './store/work.js'
 import { createRoundLifecycleStore, createRoundStore } from './store/rounds.js'
 import { createProjectStore } from './store/projects.js'
+import { createGoalStore } from './store/goals.js'
 import { createAssignmentStore } from './store/assignments.js'
 import { createTimelineStore } from './store/timeline.js'
 import { createFactsStore } from './store/facts.js'
@@ -69,6 +70,7 @@ const SCHEMA_SQL = `
     id TEXT PRIMARY KEY,
     room_id TEXT NOT NULL,
     project_id TEXT,
+    goal_id TEXT,
     ordinal INTEGER NOT NULL,
     status TEXT NOT NULL,
     payload TEXT NOT NULL,
@@ -79,6 +81,18 @@ const SCHEMA_SQL = `
   );
   CREATE INDEX IF NOT EXISTS work_round_room ON work_round(room_id, ordinal);
   CREATE INDEX IF NOT EXISTS work_round_project ON work_round(project_id, updated_at);
+  CREATE INDEX IF NOT EXISTS work_round_goal ON work_round(goal_id, ordinal);
+  -- 目标是读模型：身份/标题落表，状态由 work_round 投影，不存第二份状态。
+  CREATE TABLE IF NOT EXISTS goal (
+    id TEXT PRIMARY KEY,
+    room_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    applied_seq INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS goal_room ON goal(room_id, created_at);
   CREATE UNIQUE INDEX IF NOT EXISTS work_round_one_open ON work_round(room_id) WHERE status IN ('planning', 'active');
   CREATE TABLE IF NOT EXISTS room_event (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -199,9 +213,15 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
   if (!roundColumns.includes('applied_seq')) {
     db.exec('ALTER TABLE work_round ADD COLUMN applied_seq INTEGER NOT NULL DEFAULT 0')
   }
+  if (!roundColumns.includes('goal_id')) {
+    db.exec('ALTER TABLE work_round ADD COLUMN goal_id TEXT')
+  }
   db.exec(`UPDATE work_round
     SET applied_seq = COALESCE((SELECT MAX(seq) FROM room_event WHERE room_id = work_round.room_id), 0)
     WHERE applied_seq = 0`)
+  db.exec(`UPDATE work_round
+    SET goal_id = json_extract(payload, '$.goalId')
+    WHERE goal_id IS NULL AND json_extract(payload, '$.goalId') IS NOT NULL`)
   // 租约围栏：老库补一列。每次领取一个 token，旧处理器晚到的完成/失败/推迟改不动新一次尝试。
   const workColumns = db.prepare('PRAGMA table_info(work_item)').all().map(column => column.name)
   if (!workColumns.includes('lease_token')) {
@@ -211,7 +231,9 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
   if (integrity !== 'ok') throw new Error(`数据库损坏：${integrity ?? '未知错误'}`)
 
   const work = createWorkStore({ db })
-  const rounds = createRoundStore({ db })
+  const goals = createGoalStore({ db })
+  goals.backfillFromRounds()
+  const rounds = createRoundStore({ db, goals })
   const projects = createProjectStore({ db })
 
   const backup = file => {
@@ -257,6 +279,8 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     }
     view.workRound = workRound
     view.workRoundId = workRound.id
+    // 目标身份/状态是投影；房间视图只多这一份只读结果，不复制进 room payload。
+    view.goalProjection = goals.readGoal(workRound.goalId, room.id)
     return view
   }
 
@@ -524,6 +548,7 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
       db.prepare('DELETE FROM message_fts WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM assignment WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM work_round WHERE room_id = ?').run(id)
+      db.prepare('DELETE FROM goal WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM room_event WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM contract_revision WHERE room_id = ?').run(id)
       db.prepare('DELETE FROM work_obligation WHERE room_id = ?').run(id)
@@ -565,6 +590,7 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     latestFactSeq: factsStore.latestFactSeq,
     ...rounds,
     ...roundLifecycle,
+    ...goals,
     ...projects,
     ...assignments,
     ...timeline,

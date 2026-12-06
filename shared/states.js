@@ -22,6 +22,14 @@ export const ROUND_STATUS = Object.freeze({
   stopped: 'stopped',
 })
 
+// 目标跨轮存在；状态只由它下面的轮次投影出来，不手写。
+export const GOAL_STATUS = Object.freeze({
+  open: 'open',
+  done: 'done',
+  blocked: 'blocked',
+  cancelled: 'cancelled',
+})
+
 export const ROUND_EVENT = Object.freeze({
   activate: 'activate',
   complete: 'complete',
@@ -212,6 +220,7 @@ export const STATE_GROUPS = Object.freeze({
   roomStatus: ROOM_STATUS,
   roundStatus: ROUND_STATUS,
   roundEvent: ROUND_EVENT,
+  goalStatus: GOAL_STATUS,
   stageState: STAGE_STATE,
   stageStatus: STAGE_STATUS,
   chatPhase: CHAT_PHASE,

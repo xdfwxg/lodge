@@ -444,6 +444,7 @@ Agent 平台的目标只有三条：
 ### 长任务身份与窗口
 
 - **目标给一条链划边界**。`goal` 是独立投影，不拥有写状态：`id / roomId / title / status(open|done|blocked|cancelled) / createdAt / completedAt`；`work_round.goal_id` 指向它。用户开始一件事时建 goal；说“继续”、暂停后恢复、返工都沿用同一个 goal；用户提出新任务才建新 goal。`goal.status` 由 step 终态和目标 result 投影出来，不手写。主链只展示当前 goal，旧 goal 折叠成一行目标 + 它的结果。
+- **第一小步已落地（2026-12-06）**：新增 `goal` 表和 `work_round.goal_id`；轮次写入时同步 goal 身份/标题，`readGoal` 从指向它的轮次投影状态，房间视图带 `goalState`。旧轮在打开时回填 goal。跨轮继承、goal 级分页和 lastSeen 还没接。
 - **步骤用 `stepId`，不用阶段序号**。`stepId` 随阶段 / 工作包持久化；计划改版保留已有阶段的 `stepId`，新增阶段才发新 id；改标题不改 id；拆 / 并阶段必须显式给出旧 → 新映射。分组键是 `goalId + stepId`，`semanticKey` 只服务义务，不承担展示分组。
 - **尝试**：一次 dispatch assignment 是一个 attempt；resume 同一会话不新增 attempt；重新派发才新增。一个 step 下的多个 attempt 折叠，不另起步骤。
 - **交接卡始终显性**：当前 step 展开；过去 step 只收起工作、聊天和过程组，交接卡仍直接显示，不折进详情，也不把 `@` 药丸降级；未来 step 只给数量。
