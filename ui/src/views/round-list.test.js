@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import test from 'node:test'
-import { RoundList, goalGroupsOf, goalStatusTextOf } from './round-list.js'
+import { RoundList, goalGroupsOf, goalGroupsOfQuery, goalStatusTextOf } from './round-list.js'
 
 const round = (id, ordinal, goalId, over = {}) => ({
   id,
@@ -92,6 +92,24 @@ test('a long-running goal shows its latest runs first and folds the rest', () =>
   assert.match(more, /第 2 轮/)
   assert.doesNotMatch(more, /第 7 轮/)
   assert.ok(html.indexOf('第 7 轮') < html.indexOf('第 3 轮'), 'latest run comes first')
+})
+
+test('history search matches a goal or a round title', () => {
+  const rounds = [
+    round('r1', 1, 'goal-1', { goal: '修登录' }),
+    round('r2', 2, 'goal-2', { goal: '导出报告' }),
+    round('r3', 3, 'goal-1', { goal: '修登录' }),
+  ]
+  assert.equal(goalGroupsOfQuery(rounds, '修登录').length, 1)
+  assert.equal(goalGroupsOfQuery(rounds, '导出').length, 1)
+  assert.equal(goalGroupsOfQuery(rounds, '不存在').length, 0)
+  const html = renderToStaticMarkup(h(RoundList, {
+    rounds,
+    onOpenRound: () => {},
+    query: '导出',
+  }))
+  assert.match(html, /导出报告/)
+  assert.doesNotMatch(html, /修登录/)
 })
 
 test('a multi-run goal renders as one group with its runs', () => {

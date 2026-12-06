@@ -55,6 +55,20 @@ export const goalGroupsOf = rounds => {
 
 export const goalStatusTextOf = rounds => GOAL_STATE_WORD[goalStatusOf(rounds)] ?? ''
 
+export const matchesGoalGroup = (group, query = '') => {
+  const needle = String(query ?? '').trim().toLowerCase()
+  if (needle === '') return true
+  const haystack = [
+    group?.title ?? '',
+    ...(Array.isArray(group?.rounds) ? group.rounds : []).flatMap(round => [round?.name ?? '', round?.goal ?? '']),
+  ].join(' ').toLowerCase()
+  return haystack.includes(needle)
+}
+
+export const goalGroupsOfQuery = (rounds, query = '') => (
+  goalGroupsOf(rounds).filter(group => matchesGoalGroup(group, query))
+)
+
 const goalToneOf = rounds => {
   const status = goalStatusOf(rounds)
   if (status === GOAL_STATUS.done) return 'done'
@@ -125,13 +139,13 @@ const goalGroupRow = (group, onOpenRound, currentGoalId = null) => {
         ...runs))
 }
 
-export const RoundList = ({ rounds = [], onOpenRound, label = '轮次', currentGoalId = null }) => {
+export const RoundList = ({ rounds = [], onOpenRound, label = '轮次', currentGoalId = null, query = '' }) => {
   const ordered = orderedRounds(rounds)
   const indexById = new Map(ordered.map((round, index) => [round.id, index]))
   return h('ol', {
     className: 'crew-project-phases',
     'aria-label': label,
-  }, goalGroupsOf(ordered).map(group => (
+  }, goalGroupsOf(ordered).filter(group => matchesGoalGroup(group, query)).map(group => (
     group.rounds.length === 1
       ? roundRow(group.rounds[0], indexById.get(group.rounds[0].id) ?? 0, onOpenRound, currentGoalId)
       : goalGroupRow(group, onOpenRound, currentGoalId)

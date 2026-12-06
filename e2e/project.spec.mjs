@@ -269,6 +269,37 @@ test('an earlier message window can be loaded from the room', async ({ page, req
   await expect(page.getByText('更早的记录')).toBeVisible()
 })
 
+test('history search narrows a long round list', async ({ page, request }) => {
+  const base = await (await request.get('/api/state')).json()
+  const goals = ['修登录', '导出报告', '修登录', '做首页', '导出报告', '做首页']
+  const rounds = goals.map((goal, index) => ({
+    ...completedRound,
+    id: `round-${index + 1}`,
+    goalId: `goal-${goal}`,
+    ordinal: index + 1,
+    name: goal,
+    goal,
+    startedAt: Date.now() - (6 - index) * 60_000,
+    completedAt: Date.now() - (6 - index) * 50_000,
+  }))
+  const current = rounds[rounds.length - 1]
+  const state = {
+    ...base,
+    rooms: [studio({ goal: current.goal, workRound: current, rounds, delivery: null })],
+    projects: [],
+  }
+  await page.route('**/api/state', route => route.fulfill({ json: state }))
+  await page.goto('/')
+
+  await page.getByRole('button', { name: /长期工作间/ }).first().click()
+  await openHistory(page)
+  const search = page.getByRole('searchbox', { name: '搜索历史' })
+  await expect(search).toBeVisible()
+  await search.fill('导出')
+  await expect(page.getByText('导出报告').first()).toBeVisible()
+  await expect(page.getByText('修登录')).toHaveCount(0)
+})
+
 test('history opens for a room that is not the currently selected one', async ({ page, request }) => {
   const base = await (await request.get('/api/state')).json()
   const state = {
