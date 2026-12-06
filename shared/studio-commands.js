@@ -1,7 +1,7 @@
 // 工作室的业务命令目录：谁、在什么房间状态、对哪种阶段做什么，只在这里写一遍。
 // 入口（人、规划师、验收回合）只负责取参数和写副作用，状态/角色判断都问这张表。
 // 拒绝必须带原因；同一个原因不换词，产品文案按命令写在这张表里。
-import { ROOM_STATE, ROUND_STATUS, STAGE_STATE } from './states.js'
+import { ROOM_STATE, ROUND_EVENT, ROUND_STATUS, STAGE_STATE, roundTransitionOf } from './states.js'
 
 export const COMMAND_BY = Object.freeze({ YOU: 'you', LEAD: 'lead', SYSTEM: 'system' })
 
@@ -95,18 +95,18 @@ export const STUDIO_COMMANDS = Object.freeze([
     id: 'stop_round',
     // 规划师可以建议停；评测/平台也可以真的停同一轮，身份不同、状态条件相同。
     by: [COMMAND_BY.LEAD, COMMAND_BY.SYSTEM],
-    // 停/继续看的是轮次状态：规划中或进行中的这一轮都能停，停下的是这一轮。
-    round: [ROUND_STATUS.planning, ROUND_STATUS.active],
+    // 停/继续看的是轮次状态：状态转移只问 ROUND_TRANSITIONS。
+    event: ROUND_EVENT.stop,
     kind: null,
     state: null,
-    transition: { round: ROUND_STATUS.stopped },
+    transition: {},
     copy: { missing: '', kind: '', state: '', round: '这一轮已经停了', role: '只有规划师能停这一轮' },
   },
   {
     id: 'reject_plan',
     by: [COMMAND_BY.YOU, COMMAND_BY.SYSTEM],
     room: [ROOM_STATE.active],
-    round: [ROUND_STATUS.active],
+    event: ROUND_EVENT.reject,
     kind: null,
     state: null,
     transition: {},
@@ -116,7 +116,7 @@ export const STUDIO_COMMANDS = Object.freeze([
     id: 'fail_round',
     by: [COMMAND_BY.SYSTEM],
     room: [ROOM_STATE.active],
-    round: [ROUND_STATUS.active],
+    event: ROUND_EVENT.fail,
     kind: null,
     state: null,
     transition: {},
@@ -126,7 +126,7 @@ export const STUDIO_COMMANDS = Object.freeze([
     id: 'supersede_round',
     by: [COMMAND_BY.YOU, COMMAND_BY.SYSTEM],
     room: [ROOM_STATE.active],
-    round: [ROUND_STATUS.active],
+    event: ROUND_EVENT.supersede,
     kind: null,
     state: null,
     transition: {},
@@ -135,10 +135,10 @@ export const STUDIO_COMMANDS = Object.freeze([
   {
     id: 'resume_round',
     by: [COMMAND_BY.LEAD],
-    round: [ROUND_STATUS.stopped],
+    event: ROUND_EVENT.resume,
     kind: null,
     state: null,
-    transition: { round: ROUND_STATUS.active },
+    transition: {},
     copy: { missing: '', kind: '', state: '', round: '这一轮没有停着', role: '只有规划师能接着做' },
   },
   // 系统侧动作：和人的命令共用同一张表，入口不再各判一次房间/阶段状态。
@@ -287,6 +287,10 @@ export const commandRefusal = ({ command, room, by = COMMAND_BY.YOU, stageIndex 
     const roundStatus = room?.workRound?.status ?? room?.status ?? null
     if (!row.round.includes(roundStatus)) return { code: 'conflict', reason: 'round', text: row.copy.round }
   }
+  // 生命周期命令不另抄状态：直接问唯一的轮次转移表。
+  if (row.event !== undefined && roundTransitionOf(room?.workRound?.status ?? null, row.event) === null) {
+    return { code: 'conflict', reason: 'round', text: row.copy.round }
+  }
   // 队列里的旧动作带着当时的轮次：换了一轮就不能再执行。
   if (typeof roundId === 'string' && roundId !== '' &&
     typeof room?.workRound?.id === 'string' && room.workRound.id !== roundId) {
@@ -358,7 +362,6 @@ export const applyTransition = ({ command, room, stageIndex = null }) => {
   const row = TABLE.get(command)
   if (row === undefined || room?.stages === undefined) return room
   const next = structuredClone(room)
-  if (row.transition.round !== undefined) next.state = row.transition.round
   if (row.transition.stage !== undefined && Number.isInteger(stageIndex)) {
     next.stages[stageIndex].state = row.transition.stage
     if (row.transition.after !== undefined) {

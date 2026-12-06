@@ -62,6 +62,12 @@ export const ROUND_TRANSITIONS = Object.freeze({
   [ROUND_STATUS.stopped]: Object.freeze({ [ROUND_EVENT.resume]: ROUND_STATUS.active }),
 })
 
+// 某个状态收到某个事件会去哪：唯一的轮次转移表只在这里被读。
+export const roundTransitionOf = (status, event) => {
+  const row = ROUND_TRANSITIONS[status]
+  return row === undefined ? null : (row[event] ?? null)
+}
+
 // 某个事件把轮次带到哪个状态：从唯一的转移表派生，不另维护一份“事件→终态”。
 export const roundTargetOf = event => {
   for (const row of Object.values(ROUND_TRANSITIONS)) {
