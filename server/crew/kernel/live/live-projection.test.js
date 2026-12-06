@@ -143,6 +143,24 @@ test('a reviewed turn stays out even after the review window closes', () => {
   }).text, '我的看法。')
 })
 
+test('an unmatched author borrows the member lane, never a fake role name', () => {
+  const laneProjector = createMessageProjector({
+    store: {
+      readRoom: () => ({
+        members: [{ id: 'worker', name: '执行官', body: { kind: 'base', ref: 'bot-w', name: '执行官' } }],
+        hiddenBaseMessages: [],
+      }),
+    },
+  })
+  const chat = { id: 'x1', kind: 'text', role: 'bot', authorRef: 'sandbox-audit', text: 'file-read-metadata /tmp' }
+  // 群线程认不出是谁时宁可丢掉，也不能编一个房间成员里不存在的 executor。
+  assert.equal(laneProjector.toStored('room-1', chat), null)
+  assert.equal(laneProjector.toStored('room-1', chat, 'worker').authorId, 'worker')
+  const activity = { id: 'a1', kind: 'activity', role: 'bot', authorRef: 'sandbox-audit', text: 'bash' }
+  assert.equal(laneProjector.toStored('room-1', activity), null)
+  assert.equal(laneProjector.toStored('room-1', activity, 'worker').authorId, 'worker')
+})
+
 test('member messages keep their member author', () => {
   const stored = projector.toStored('room-1', { id: 'm1', kind: 'text', role: 'bot', authorRef: 'bot-1', text: '在' })
   assert.equal(stored.kind, 'chat')

@@ -46,7 +46,9 @@ export const createMessageProjector = ({ store }) => {
     if (rows.size > 2000) rows.clear()
     rows.set(key, id)
   }
-  const toStored = (roomId, message) => {
+  // 作者引用只认得成员身体上的 ref；成员线程里的消息由调用方把这一位成员一起交进来。
+  // 认不出是谁的消息不能编一个角色名当作者（旧代码写死 'executor'，界面只会显示一个“—”）。
+  const toStored = (roomId, message, fallbackMemberId = null) => {
     const room = store.readRoom(roomId)
     if (room?.hiddenBaseMessages?.includes(message.id) === true) return null
     // 房型决定哪些基座消息不是发言（例如聊天室的结论复核回复）。
@@ -59,6 +61,7 @@ export const createMessageProjector = ({ store }) => {
     ) return null
     if (isInternalPrompt(message.text)) return null
     const memberId = memberForRef(room, message.authorRef)
+      ?? (typeof fallbackMemberId === 'string' && fallbackMemberId !== '' ? fallbackMemberId : null)
     const common = { id: message.id, roomId, ts: message.at }
     // 保险丝断掉的消息：基座给的 text 是空的，句子由产品从事实渲染。
     const limitText = message.limit === undefined ? '' : limitCopyOf(message.limit)
@@ -90,11 +93,12 @@ export const createMessageProjector = ({ store }) => {
       const previous = key === '' ? undefined : toolRowsByRoom.get(roomId)?.get(key)
       const id = previous ?? message.id
       if (key !== '') rememberToolRow(roomId, key, id)
+      if (memberId === null) return null
       return {
         ...common,
         id,
         kind: 'activity',
-        authorId: memberId ?? 'executor',
+        authorId: memberId,
         text,
         meta: {
           // 还没结束的调用没有 ok：界面据此知道它还在跑。
@@ -118,10 +122,11 @@ export const createMessageProjector = ({ store }) => {
         messages: store.readMessages?.(roomId) ?? [],
         memberId,
       })
+      if (memberId === null) return null
       return {
         ...common,
         kind: 'question',
-        authorId: memberId ?? 'executor',
+        authorId: memberId,
         text,
         meta: { card: { ...message.card, scope } },
       }
@@ -163,10 +168,11 @@ export const createMessageProjector = ({ store }) => {
         ...(typeof message.turnFinal === 'boolean' ? { turnFinal: message.turnFinal } : {}),
       }
       : null
+    if (memberId === null) return null
     return {
       ...common,
       kind: 'chat',
-      authorId: memberId ?? 'executor',
+      authorId: memberId,
       text,
       ...(turnMeta === null ? {} : { meta: turnMeta }),
     }

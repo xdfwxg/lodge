@@ -11,12 +11,13 @@ const memberFailureOf = message => {
 }
 
 // 引擎级错误（余额、鉴权、限流）不是普通命令失败；房间要停下来等人处理。
-export const pauseForMemberFailure = (store, entry, message) => {
+export const pauseForMemberFailure = (store, entry, message, fallbackMemberId = null) => {
   const text = memberFailureOf(message)
   if (text === null) return
   const room = store.readRoom(entry.roomId)
   if (room === null) return
-  const memberId = memberForRef(room, message.authorRef) ?? 'executor'
+  const memberId = memberForRef(room, message.authorRef)
+    ?? (typeof fallbackMemberId === 'string' && fallbackMemberId !== '' ? fallbackMemberId : null)
   const kind = memberFailureKind(text)
   const updated = store.updateRoom(entry.roomId, current => {
     if (current.state !== ROOM_STATE.active) return null
@@ -63,9 +64,9 @@ export const createMemberSync = ({ store, engine, projector, onHeartbeat = null,
             })
           }
         } else if (message.kind !== 'text') {
-          const stored = projector.toStored(entry.roomId, message)
+          const stored = projector.toStored(entry.roomId, message, memberId)
           if (stored !== null) store.upsertMessage(stored)
-          pauseForMemberFailure(store, entry, message)
+          pauseForMemberFailure(store, entry, message, memberId)
         }
       }
     } finally {
@@ -118,9 +119,9 @@ export const createMemberSync = ({ store, engine, projector, onHeartbeat = null,
           })
           refresh(entry, { force: true })
         } else if (message.kind !== 'text') {
-          const stored = projector.toStored(entry.roomId, message)
+          const stored = projector.toStored(entry.roomId, message, memberId)
           if (stored !== null) store.upsertMessage(stored)
-          pauseForMemberFailure(store, entry, message)
+          pauseForMemberFailure(store, entry, message, memberId)
           refresh(entry)
         }
       },

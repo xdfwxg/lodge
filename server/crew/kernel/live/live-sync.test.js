@@ -69,6 +69,43 @@ test('an engine-level member error pauses the room and marks its assignment fail
   assert.equal(messages.some(message => /recent-work/.test(message.text ?? '')), false)
 })
 
+test('a member-lane message with an unknown author still belongs to that member', async () => {
+  let room = {
+    id: 'room-1',
+    state: 'active',
+    roomType: 'studio',
+    members: [
+      { id: 'worker', role: 'worker', name: '执行者', roleKind: 'executor', body: { kind: 'base', ref: 'bot-w', name: '执行者' } },
+    ],
+    hiddenBaseMessages: [],
+  }
+  const messages = []
+  const store = withAssignments({
+    readRoom: () => room,
+    updateRoom: () => room,
+    upsertMessage: message => messages.push(message),
+    appendMessage: (_id, message) => messages.push(message),
+  })
+  const projector = createMessageProjector({ store })
+  const sync = createMemberSync({
+    store,
+    engine: {
+      history: async () => ({
+        messages: [{ id: 'a1', kind: 'activity', ok: true, authorRef: 'sandbox-audit', text: 'bash', tool: { name: 'bash' } }],
+      }),
+    },
+    projector,
+  })
+  const entry = {
+    roomId: 'room-1',
+    members: new Map([['worker', { sessionRef: 's' }]]),
+    syncing: new Set(),
+    turns: { trackTool: () => {}, captureTurn: () => {} },
+  }
+  await sync.syncMember(entry, 'worker')
+  assert.equal(messages.at(-1).authorId, 'worker')
+})
+
 test('ordinary activity is not treated as an engine failure', async () => {
   let room = {
     id: 'room-1',
