@@ -2,8 +2,9 @@
 import { realpathSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ensureDirInside, isWithin } from '../workspace/paths.js'
 import { createInterface } from 'node:readline'
 import { normalizeAskDecision } from '../../../shared/decision.js'
 import { verdictDecisionOf, verdictInputError } from '../../../shared/judgment.js'
@@ -12,8 +13,8 @@ import { normalizeCrewProposal } from '../../../shared/crew-proposal.js'
 import { normalizeProof, proofSupported } from '../../../shared/proof.js'
 import { randomUUID } from 'node:crypto'
 
-// 房间内置的判定工具：只接结构化字段，不碰文件、网络或外部服务。
-// Lodge 从回合活动里读取工具入参，因此这里只负责校验并回执。
+// 房间内置工具：判定类只接结构化字段；渲染/比较只碰成员自己的工作区，渲染器由基座声明。
+// Lodge 从回合活动里读取判定工具入参，因此那部分只负责校验并回执。
 // 复核上下文由 Lodge 写在验收员自己的副本里（.crew/gate-context.json）：这一阶段要覆盖的契约要求。
 // 有了它，覆盖表写错 clauseId 能在同一个回合里被当场退回，不用等回合结束、房间再起一回合。
 const gateContextOf = () => {
@@ -27,6 +28,67 @@ const gateContextOf = () => {
   }
 }
 
+
+// 成员环境里的事实：基座声明的地址和渲染器。工具只读它，不猜端口或路径。
+const memberEnvOf = () => {
+  const values = {}
+  try {
+    const text = readFileSync(join(process.cwd(), '.lodge', 'env'), 'utf8')
+    for (const line of text.split('\n')) {
+      if (line.startsWith('#') || !line.includes('=')) continue
+      const at = line.indexOf('=')
+      values[line.slice(0, at).trim()] = line.slice(at + 1).trim()
+    }
+  } catch {}
+  return values
+}
+
+// 工具的路径只在成员自己的工作区里：输入必须存在且真实路径在根内；输出目录建之前也先验。
+const workspacePathOf = (value, { mustExist = false } = {}) => {
+  if (typeof value !== 'string' || value.trim() === '') return null
+  const root = process.cwd()
+  const absolute = resolve(root, value.trim())
+  if (!isWithin(root, absolute)) return null
+  if (mustExist && !existsSync(absolute)) return null
+  return absolute
+}
+
+const tailOf = text => String(text ?? '').trim().split('\n').slice(-3).join('\n').slice(-600)
+
+const parseFacts = text => {
+  const line = String(text ?? '').trim().split('\n').filter(Boolean).at(-1) ?? ''
+  try {
+    return JSON.parse(line)
+  } catch {
+    return null
+  }
+}
+
+const renderBinOf = () => {
+  const bin = memberEnvOf().LODGE_RENDER_BIN
+  return typeof bin === 'string' && bin !== '' && existsSync(bin) ? bin : null
+}
+
+const runRender = (bin, args, timeoutMs = 120_000) => spawnSync(bin, args, {
+  cwd: process.cwd(),
+  encoding: 'utf8',
+  timeout: timeoutMs,
+  maxBuffer: 4 * 1024 * 1024,
+})
+
+// 基座入口的同步桥在适配层（server/base-capture-bridge.mjs）；这里只交地址和请求。
+const CAPTURE_BRIDGE = fileURLToPath(new URL('../../base-capture-bridge.mjs', import.meta.url))
+const postCapture = (baseUrl, payload, timeoutMs = 120_000) => {
+  const result = spawnSync(process.execPath, [CAPTURE_BRIDGE], {
+    input: JSON.stringify({ baseUrl, payload }),
+    encoding: 'utf8',
+    timeout: timeoutMs + 5_000,
+    maxBuffer: 4 * 1024 * 1024,
+  })
+  const parsed = parseFacts(result.stdout)
+  if (parsed === null) return { status: 0, error: tailOf(result.stderr || result.stdout) }
+  return parsed
+}
 
 const claimFileOf = () => join(process.cwd(), '.crew', 'claim.json')
 const normalizeClaimFile = value => String(value ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '')
@@ -520,6 +582,40 @@ export const GATE_TOOLS = Object.freeze([
       additionalProperties: false,
     },
   },
+  {
+    name: 'render_image',
+    description: '把工作区里的 HTML 或 SVG 渲成 PNG：SVG 由基座的渲染器渲染，HTML 由基座的浏览器入口渲染（整轮不出网）。source 写相对工作区/仓库根的路径；out 默认 .lodge/preview/<文件名>.png。可以给 width/height（逻辑像素）、scale（1–3，2x/3x 导出）、background（#RRGGBB 或 transparent）、clip（输出像素里的 x,y,w,h）。返回 out、尺寸和 sha256；要亲眼看图时再用 Read 打开 out。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        source: { type: 'string', minLength: 1, maxLength: 400 },
+        out: { type: 'string', maxLength: 400 },
+        width: { type: 'integer', minimum: 1, maximum: 3840 },
+        height: { type: 'integer', minimum: 1, maximum: 3840 },
+        scale: { type: 'number', minimum: 1, maximum: 3 },
+        background: { type: 'string', maxLength: 20 },
+        clip: { type: 'array', minItems: 4, maxItems: 4, items: { type: 'integer' } },
+        timeoutMs: { type: 'integer', minimum: 1_000, maximum: 120_000 },
+      },
+      required: ['source'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'compare_images',
+    description: '比较两张 PNG：返回 changed / total / ratio / maxDelta / meanDelta；给 out 时再写一张差异图（不同像素标红）。改图、修图前后对比用这个。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        a: { type: 'string', minLength: 1, maxLength: 400 },
+        b: { type: 'string', minLength: 1, maxLength: 400 },
+        out: { type: 'string', maxLength: 400 },
+        threshold: { type: 'integer', minimum: 0, maximum: 255 },
+      },
+      required: ['a', 'b'],
+      additionalProperties: false,
+    },
+  },
 ])
 
 const reply = (id, result) => ({ jsonrpc: '2.0', id, result })
@@ -705,8 +801,11 @@ const callTool = (id, params) => {
     const why = String(args.why ?? '').trim().slice(0, 200)
     return toolOk(id, `已申请：${path.slice(0, 120)}${why === '' ? '' : `（${why}）`}。平台会放行不属于别人的文件；先改再申请会被当场停下。`, { ok: true, kind: 'scope', path: path.slice(0, 200), why })
   }
-  const reason = String(args.reason ?? args.note ?? '').trim()
-  if (reason === '') return toolFailure(id, '缺少 reason：请用一句话说明判定依据。')
+  // 只有判定/决定/退回/停止这些动作需要理由；渲染和比较不需要，别被这条闸挡住。
+  const reasonTools = new Set(['submit_verdict', 'submit_decision', 'rewind_stage', 'stop_round', 'ask_decision'])
+  const needsReason = reasonTools.has(name)
+  const reason = needsReason ? String(args.reason ?? args.note ?? '').trim() : ''
+  if (needsReason && reason === '') return toolFailure(id, '缺少 reason：请用一句话说明判定依据。')
   if (name === 'submit_verdict') {
     const reviewContext = gateContextOf()
     if (reviewContext !== null && reviewContext.review !== true) {
@@ -794,6 +893,117 @@ const callTool = (id, params) => {
     const why = String(args.reason ?? '').trim()
     if (why === '') return toolFailure(id, '写一句为什么停。')
     return toolOk(id, '已收到停止请求。', { ok: true, reason: why })
+  }
+  if (name === 'render_image') {
+    const source = workspacePathOf(args.source, { mustExist: true })
+    if (source === null) return toolFailure(id, 'source 要是工作区里存在的文件，写相对路径。')
+    const ext = extname(source).toLowerCase()
+    if (!['.svg', '.html', '.htm'].includes(ext)) {
+      return toolFailure(id, 'render_image 只支持 .svg / .html / .htm。')
+    }
+    const timeoutMs = Number.isInteger(args.timeoutMs)
+      ? Math.min(120_000, Math.max(1_000, args.timeoutMs))
+      : 120_000
+    const width = Number.isInteger(args.width) ? Math.min(3840, Math.max(1, args.width)) : null
+    const height = Number.isInteger(args.height) ? Math.min(3840, Math.max(1, args.height)) : null
+    const scale = typeof args.scale === 'number' && args.scale >= 1 && args.scale <= 3 ? args.scale : null
+    const background = typeof args.background === 'string' && args.background.trim() !== ''
+      ? args.background.trim().slice(0, 20)
+      : null
+    const clip = Array.isArray(args.clip) && args.clip.length === 4 && args.clip.every(Number.isInteger)
+      ? args.clip
+      : null
+    if (args.clip !== undefined && clip === null) return toolFailure(id, 'clip 要写成 [x, y, w, h] 四个整数。')
+    const stem = basename(source, ext)
+    const outValue = typeof args.out === 'string' && args.out.trim() !== ''
+      ? args.out.trim()
+      : join('.lodge', 'preview', `${stem}.png`)
+    const out = workspacePathOf(outValue)
+    if (out === null) return toolFailure(id, 'out 要在工作区里，写相对路径。')
+    try {
+      ensureDirInside(process.cwd(), dirname(out))
+    } catch {
+      return toolFailure(id, '输出目录不在工作区里。')
+    }
+    if (ext === '.svg') {
+      const bin = renderBinOf()
+      if (bin === null) return toolFailure(id, '这台机器的基座没有声明 SVG 渲染器。')
+      const argv = [source, out]
+      if (width !== null) argv.push('--width', String(width))
+      if (height !== null) argv.push('--height', String(height))
+      if (scale !== null) argv.push('--scale', String(scale))
+      if (background !== null) argv.push('--background', background)
+      if (clip !== null) argv.push('--clip', clip.join(','))
+      argv.push('--json')
+      const result = runRender(bin, argv, timeoutMs)
+      if (result.status !== 0) return toolFailure(id, `渲染失败：${tailOf(result.stderr || result.stdout)}`)
+      const facts = parseFacts(result.stdout)
+      if (facts?.ok !== true) return toolFailure(id, `渲染没有返回结果：${tailOf(result.stdout)}`)
+      const relativeOut = relative(process.cwd(), out)
+      return toolOk(id, `渲染好了：${relativeOut}`, {
+        ...facts,
+        kind: 'image',
+        out: relativeOut,
+      })
+    }
+    const baseUrl = memberEnvOf().LODGE_BASE_URL
+    if (typeof baseUrl !== 'string' || baseUrl === '') {
+      return toolFailure(id, '这台机器没有声明基座地址，HTML 渲染不了。')
+    }
+    const payload = {
+      file: source,
+      out,
+      roots: [process.cwd()],
+      timeoutMs,
+      ...(width === null ? {} : { width }),
+      ...(height === null ? {} : { height }),
+      ...(scale === null ? {} : { scale }),
+      ...(background === null ? {} : { background }),
+      ...(clip === null ? {} : { clip }),
+    }
+    const captured = postCapture(baseUrl, payload, timeoutMs)
+    if (captured.status === 0) return toolFailure(id, `渲染失败：${captured.error ?? '基座连不上'}`)
+    if (captured.status !== 200) return toolFailure(id, `渲染失败：${tailOf(captured.body)}`)
+    const facts = parseFacts(captured.body)
+    if (facts === null || facts.out === null || facts.out === undefined) {
+      return toolFailure(id, `渲染没有产出图：${facts?.reason ?? '未知原因'}`)
+    }
+    const relativeOut = relative(process.cwd(), facts.out)
+    return toolOk(id, `渲染好了：${relativeOut}`, {
+      ...facts,
+      kind: 'image',
+      out: relativeOut,
+    })
+  }
+  if (name === 'compare_images') {
+    const a = workspacePathOf(args.a, { mustExist: true })
+    const b = workspacePathOf(args.b, { mustExist: true })
+    if (a === null || b === null) return toolFailure(id, 'a 和 b 都要是工作区里存在的 PNG，写相对路径。')
+    const bin = renderBinOf()
+    if (bin === null) return toolFailure(id, '这台机器的基座没有声明图片比较器。')
+    const outValue = typeof args.out === 'string' && args.out.trim() !== '' ? args.out.trim() : null
+    const out = outValue === null ? null : workspacePathOf(outValue)
+    if (outValue !== null && out === null) return toolFailure(id, 'out 要在工作区里，写相对路径。')
+    if (out !== null) {
+      try {
+        ensureDirInside(process.cwd(), dirname(out))
+      } catch {
+        return toolFailure(id, '差异图目录不在工作区里。')
+      }
+    }
+    const threshold = Number.isInteger(args.threshold) ? Math.min(255, Math.max(0, args.threshold)) : 0
+    const argv = ['compare', a, b, '--threshold', String(threshold)]
+    if (out !== null) argv.push('--out', out)
+    argv.push('--json')
+    const result = runRender(bin, argv, 120_000)
+    if (result.status !== 0) return toolFailure(id, `比较失败：${tailOf(result.stderr || result.stdout)}`)
+    const facts = parseFacts(result.stdout)
+    if (facts?.ok !== true) return toolFailure(id, `比较没有返回结果：${tailOf(result.stdout)}`)
+    return toolOk(
+      id,
+      `比较完成：${facts.changed}/${facts.total} 个像素不同（${(facts.ratio * 100).toFixed(2)}%）。`,
+      { ...facts, ...(out === null ? {} : { out: relative(process.cwd(), out) }) },
+    )
   }
   return toolFailure(id, `未知工具：${name}`)
 }

@@ -20,6 +20,7 @@ export const createCrewPorts = ({
   runGitSync = null,
   capture = null,
   render = null,
+  baseUrl = '',
 } = {}) => {
   // 平台执行 agent 写的命令只有一个出口：基座的受限执行。
   if (typeof runSandboxed === 'function') {
@@ -57,6 +58,7 @@ export const createCrewPorts = ({
     writeMemberEnv: async options => writeMemberEnv({
       ...options,
       render: typeof render === 'function' ? await render() : render,
+      baseUrl,
     }),
     exists: path => existsSync(path),
     remove: path => rmSync(path, { recursive: true, force: true }),

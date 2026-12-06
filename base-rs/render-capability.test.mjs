@@ -26,6 +26,7 @@ const svg = `<?xml version="1.0" encoding="UTF-8"?>
 mkdirSync(join(root, 'art'), { recursive: true })
 mkdirSync(join(root, 'out'), { recursive: true })
 writeFileSync(join(root, 'art', 'bird.svg'), svg)
+writeFileSync(join(root, 'art', 'blue.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#0000ff"/></svg>')
 
 const run = (args, options = {}) => execFileSync(renderBin, args, {
   encoding: 'utf8',
@@ -86,6 +87,37 @@ const clipped = JSON.parse(run([
 assert.equal(clipped.width, 60)
 assert.equal(clipped.height, 60)
 assert.deepEqual(pngSize(join(root, 'out', 'circle.png')), { width: 60, height: 60 })
+
+// 比较两张图：同尺寸给出 changed / ratio / 差异图；同一张图必须是 0。
+const blue = JSON.parse(run([
+  join(root, 'art', 'blue.svg'),
+  join(root, 'out', 'blue.png'),
+  '--width', '120',
+  '--scale', '2',
+  '--json',
+]))
+assert.equal(blue.ok, true)
+const same = JSON.parse(run([
+  'compare',
+  join(root, 'out', 'bird@2x.png'),
+  join(root, 'out', 'bird@2x.png'),
+  '--json',
+]))
+assert.equal(same.changed, 0)
+assert.equal(same.ratio, 0)
+const different = JSON.parse(run([
+  'compare',
+  join(root, 'out', 'bird@2x.png'),
+  join(root, 'out', 'blue.png'),
+  '--out', join(root, 'out', 'diff.png'),
+  '--json',
+]))
+assert.equal(different.width, 240)
+assert.equal(different.height, 160)
+assert.ok(different.changed > 0)
+assert.ok(different.ratio > 0)
+assert.match(different.sha256, /^[0-9a-f]{64}$/)
+assert.equal(existsSync(join(root, 'out', 'diff.png')), true)
 
 // 解析不了要明确失败，不产出空图。
 let failed = false

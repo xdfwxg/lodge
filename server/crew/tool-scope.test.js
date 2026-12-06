@@ -27,6 +27,15 @@ test('the executor only keeps submit_work; chat members hide the whole gate', ()
   assert.deepEqual(toolScopeFor({ roleKind: 'participant' }).deny, ['mcp:agents:*', 'mcp:lodge_gate:*'])
 })
 
+test('render and compare are workspace tools for every working role', () => {
+  for (const roleKind of ['planner', 'executor', 'verifier']) {
+    for (const tool of ['render_image', 'compare_images']) {
+      assert.equal(gateToolAllowed({ roleKind }, tool), true, `${roleKind} ${tool}`)
+    }
+  }
+  assert.equal(gateToolAllowed({ roleKind: 'participant' }, 'render_image'), false)
+})
+
 test('only the executor can ask to widen its step', () => {
   // 扩包申请是执行官在回合里唯一能改边界的路：规划师和验收员都不该拿到。
   assert.equal(gateToolAllowed({ roleKind: 'executor' }, 'request_scope'), true)

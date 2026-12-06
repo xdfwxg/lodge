@@ -161,7 +161,133 @@ fn font_fingerprint(fontdb: &usvg::fontdb::Database) -> serde_json::Value {
     })
 }
 
+fn compare_main(argv: &[String]) -> ExitCode {
+    let mut files = Vec::new();
+    let mut out: Option<PathBuf> = None;
+    let mut threshold: u8 = 0;
+    let mut json = false;
+    let mut index = 0;
+    while index < argv.len() {
+        let item = argv[index].as_str();
+        let mut value = || -> Result<String, String> {
+            index += 1;
+            argv.get(index)
+                .cloned()
+                .ok_or_else(|| format!("{item} 缺少值"))
+        };
+        match item {
+            "--out" => out = Some(PathBuf::from(value().unwrap_or_default())),
+            "--threshold" => {
+                let raw = value().unwrap_or_default();
+                threshold = raw
+                    .parse::<u8>()
+                    .map_err(|_| format!("--threshold 要是 0–255：{raw}"))
+                    .unwrap_or(0);
+            }
+            "--json" => json = true,
+            "-h" | "--help" => {
+                print!("用法：{TOOL} compare <a.png> <b.png> [--out diff.png] [--threshold 0-255] [--json]\n");
+                return ExitCode::SUCCESS;
+            }
+            other if other.starts_with('-') => return fail(format!("不认识的选项：{other}")),
+            other => files.push(PathBuf::from(other)),
+        }
+        index += 1;
+    }
+    if files.len() != 2 {
+        return fail("compare 要两张 PNG：lodge-render compare a.png b.png");
+    }
+    let load = |path: &PathBuf| -> Result<tiny_skia::Pixmap, String> {
+        let bytes = std::fs::read(path).map_err(|error| format!("读不到 {}：{error}", path.display()))?;
+        tiny_skia::Pixmap::decode_png(&bytes).map_err(|error| format!("解不开 {}：{error}", path.display()))
+    };
+    let a = match load(&files[0]) { Ok(a) => a, Err(reason) => return fail(reason) };
+    let b = match load(&files[1]) { Ok(b) => b, Err(reason) => return fail(reason) };
+    if a.width() != b.width() || a.height() != b.height() {
+        return fail(format!(
+            "两张图尺寸不同：{}×{} 对 {}×{}",
+            a.width(), a.height(), b.width(), b.height()
+        ));
+    }
+    let (width, height) = (a.width(), a.height());
+    let total = width as u64 * height as u64;
+    let mut changed = 0u64;
+    let mut max_delta = 0u8;
+    let mut sum_delta = 0u64;
+    let mut diff = match tiny_skia::Pixmap::new(width, height) {
+        Some(diff) => diff,
+        None => return fail("差异画布建不起来"),
+    };
+    diff.fill(tiny_skia::Color::from_rgba8(255, 255, 255, 255));
+    for (index, (left, right)) in a.pixels().iter().zip(b.pixels()).enumerate() {
+        let left = left.demultiply();
+        let right = right.demultiply();
+        let deltas = [
+            left.red().abs_diff(right.red()),
+            left.green().abs_diff(right.green()),
+            left.blue().abs_diff(right.blue()),
+            left.alpha().abs_diff(right.alpha()),
+        ];
+        let delta = *deltas.iter().max().unwrap_or(&0);
+        max_delta = max_delta.max(delta);
+        sum_delta += deltas.iter().map(|value| *value as u64).sum::<u64>();
+        if delta > threshold {
+            changed += 1;
+            let at = index * 4;
+            diff.data_mut()[at] = 255;
+            diff.data_mut()[at + 1] = 0;
+            diff.data_mut()[at + 2] = 0;
+            diff.data_mut()[at + 3] = 255;
+        }
+    }
+    let ratio = if total == 0 { 0.0 } else { changed as f64 / total as f64 };
+    let mean_delta = if total == 0 { 0.0 } else { sum_delta as f64 / (total as f64 * 4.0) };
+    let mut facts = serde_json::json!({
+        "ok": true,
+        "width": width,
+        "height": height,
+        "total": total,
+        "changed": changed,
+        "ratio": ratio,
+        "maxDelta": max_delta,
+        "meanDelta": mean_delta,
+        "threshold": threshold,
+        "a": files[0].display().to_string(),
+        "b": files[1].display().to_string(),
+    });
+    if let Some(path) = out {
+        let png = match diff.encode_png() {
+            Ok(bytes) => bytes,
+            Err(error) => return fail(format!("差异图编码失败：{error}")),
+        };
+        if let Some(parent) = path.parent() {
+            if let Err(error) = std::fs::create_dir_all(parent) {
+                return fail(format!("输出目录建不起来：{}（{error}）", parent.display()));
+            }
+        }
+        if let Err(error) = std::fs::write(&path, &png) {
+            return fail(format!("写不了差异图：{}（{error}）", path.display()));
+        }
+        let digest = Sha256::digest(&png);
+        facts["out"] = serde_json::Value::String(path.display().to_string());
+        facts["sha256"] = serde_json::Value::String(format!("{digest:x}"));
+    }
+    if json {
+        println!("{facts}");
+    } else {
+        println!(
+            "changed {changed}/{total} ({:.4}%) maxDelta={max_delta} meanDelta={mean_delta:.3}",
+            ratio * 100.0
+        );
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.first().map(String::as_str) == Some("compare") {
+        return compare_main(&argv[1..]);
+    }
     let args = match parse_args() {
         Ok(args) => args,
         Err(reason) => {

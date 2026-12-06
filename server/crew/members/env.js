@@ -21,7 +21,7 @@ const installRenderBin = ({ path, lodge, render }) => {
 
 // 成员环境预置：应用可以读取 .lodge/env 与 .lodge/member-data；
 // 它不是 OS 级沙箱，不能阻止应用无视这些变量。
-export const writeMemberEnv = async ({ room, memberId, path, port, render = null }) => {
+export const writeMemberEnv = async ({ room, memberId, path, port, render = null, baseUrl = '' }) => {
   if (typeof path !== 'string' || path === '') return null
   const lodge = join(path, '.lodge')
   // 先确认 .lodge 本身在工作区里，再创建子目录；仓库里的软链不能把写入带出去。
@@ -37,6 +37,8 @@ export const writeMemberEnv = async ({ room, memberId, path, port, render = null
     LODGE_PORT: port === undefined ? '' : String(port),
     PORT: port === undefined ? '' : String(port),
     LODGE_WORKSPACE: path,
+    // 渲染工具通过基座的截图入口跑浏览器；地址是基座声明的事实，成员只读。
+    ...(typeof baseUrl === 'string' && baseUrl !== '' ? { LODGE_BASE_URL: baseUrl } : {}),
     // 专业预览/切图：把 SVG 渲成 PNG，再交给视觉模型或人看。参数见二进制 --help。
     ...(renderBin === '' ? {} : { LODGE_RENDER_BIN: renderBin }),
   }

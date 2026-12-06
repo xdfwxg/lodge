@@ -219,6 +219,8 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     capture: payload => baseForAttachments.capture(payload),
     // 渲染能力也由基座声明：产品把路径转进成员环境，不自己实现渲染。
     render: () => baseForAttachments.renderInfo(),
+    // 成员工具要调基座的浏览器渲染入口，地址随环境交进去。
+    baseUrl: baseForAttachments.baseUrl,
   })
   // progress.md 是给人看的镜像：每次房间事件都写一遍 + fsync 没必要，合并到 1.5 秒一次。
   let progressTimer = null

@@ -13,6 +13,7 @@ test('a member gets its own env file, data directory and port', async () => {
       memberId: 'verifier-2',
       path: root,
       port: 4321,
+      baseUrl: 'http://127.0.0.1:8799',
     })
     assert.equal(result.file, join(root, '.lodge', 'env'))
     assert.equal(memberEnvFile(root), result.file)
@@ -23,6 +24,7 @@ test('a member gets its own env file, data directory and port', async () => {
     assert.match(text, /LODGE_MEMBER_ID=verifier-2/)
     assert.match(text, /PORT=4321/)
     assert.match(text, /LODGE_MEMBER_DATA_DIR=\.lodge\/member-data/)
+    assert.match(text, /LODGE_BASE_URL=http:\/\/127\.0\.0\.1:8799/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

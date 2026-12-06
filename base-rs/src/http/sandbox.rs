@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 use axum::response::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::Digest;
 use tokio::io::AsyncReadExt;
 
 use super::{fail, ApiError};
@@ -273,9 +274,29 @@ pub struct CaptureRequest {
     pub height: Option<u32>,
     #[serde(default, rename = "timeoutMs")]
     pub timeout_ms: Option<u64>,
+    /// 设备倍率：逻辑视口 × 倍率就是输出像素，设计稿的 2x/3x 图靠它。
+    #[serde(default)]
+    pub scale: Option<f32>,
+    /// 默认背景：`transparent` 或 `#RRGGBB` / `#RRGGBBAA`。
+    #[serde(default)]
+    pub background: Option<String>,
+    /// 输出像素坐标里的裁剪：x, y, w, h。
+    #[serde(default)]
+    pub clip: Option<[i32; 4]>,
     /// 这次调用要碰的目录：页面和输出都在调用方自己的副本里时由它声明。
     #[serde(default)]
     pub roots: Vec<String>,
+}
+
+fn normalize_background(value: &str) -> Result<String, String> {
+    let raw = value.trim().trim_start_matches('#');
+    if raw.eq_ignore_ascii_case("transparent") || raw.eq_ignore_ascii_case("none") {
+        return Ok("00000000".to_string());
+    }
+    if !matches!(raw.len(), 6 | 8) || !raw.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return Err(format!("背景颜色要 #RRGGBB、#RRGGBBAA 或 transparent：{value}"));
+    }
+    Ok(if raw.len() == 6 { format!("{raw}FF") } else { raw.to_string() })
 }
 
 pub async fn capture(
@@ -313,8 +334,16 @@ pub async fn capture(
         Some(name) if !name.is_empty() => out_dir.join(name),
         _ => return Err(fail(StatusCode::BAD_REQUEST, "输出路径缺少文件名")),
     };
-    let width = body.width.unwrap_or(1200).clamp(200, 3840);
-    let height = body.height.unwrap_or(900).clamp(200, 3840);
+    let width = body.width.unwrap_or(1200).clamp(1, 3840);
+    let height = body.height.unwrap_or(900).clamp(1, 3840);
+    let scale = body.scale.unwrap_or(1.0).clamp(1.0, 3.0);
+    let background = match body.background.as_deref() {
+        None => None,
+        Some(value) => match normalize_background(value) {
+            Ok(color) => Some(color),
+            Err(reason) => return Err(fail(StatusCode::BAD_REQUEST, &reason)),
+        },
+    };
     let timeout = Duration::from_millis(body.timeout_ms.unwrap_or(30_000).clamp(5_000, 120_000));
     // 没有浏览器不是错误：如实说没有图，视觉证据跳过。
     let Some(browser) = crate::render::browser() else {
@@ -355,7 +384,16 @@ pub async fn capture(
         .allow_mach_register(&["com.google.Chrome.".to_string()])
         // 渲染器要整套 Mach 服务（窗口服务器、CoreDisplay 等）；普通回合仍只给最小集合。
         .allow_broad_mach();
-    let mut command = match crate::render::command(&browser, &file, &out, &profile, width, height) {
+    let mut command = match crate::render::command(
+        &browser,
+        &file,
+        &out,
+        &profile,
+        width,
+        height,
+        scale,
+        background.as_deref(),
+    ) {
         Ok(command) => command,
         Err(reason) => {
             let _ = std::fs::remove_dir_all(&profile);
@@ -387,9 +425,58 @@ pub async fn capture(
             "reason": if tail.trim().is_empty() { "渲染没有产出文件".to_string() } else { tail },
         })));
     }
-    let bytes = std::fs::metadata(&out).map(|meta| meta.len()).unwrap_or(0);
+    let raw = std::fs::read(&out)
+        .map_err(|error| fail(StatusCode::INTERNAL_SERVER_ERROR, &format!("读不到渲染结果：{error}")))?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::decode_png(&raw)
+        .map_err(|error| fail(StatusCode::INTERNAL_SERVER_ERROR, &format!("渲染结果不是 PNG：{error}")))?;
+    let mut cropped = false;
+    // headless Chrome 在 macOS 上把窗口高度钳到 200 逻辑像素：请求的视口更小时先裁回
+    // 调用方要的那块，别把一张 200 高的图当成 100 高交回去。
+    let expected_w = (width as f32 * scale).round().max(1.0) as u32;
+    let expected_h = (height as f32 * scale).round().max(1.0) as u32;
+    if pixmap.width() > expected_w || pixmap.height() > expected_h {
+        let crop_w = expected_w.min(pixmap.width());
+        let crop_h = expected_h.min(pixmap.height());
+        let rect = resvg::tiny_skia::IntRect::from_xywh(0, 0, crop_w, crop_h)
+            .ok_or_else(|| fail(StatusCode::INTERNAL_SERVER_ERROR, "视口裁剪失败"))?;
+        pixmap = pixmap
+            .clone_rect(rect)
+            .ok_or_else(|| fail(StatusCode::INTERNAL_SERVER_ERROR, "视口裁剪失败"))?;
+        cropped = true;
+    }
+    if let Some([x, y, width, height]) = body.clip {
+        let x = x.max(0) as u32;
+        let y = y.max(0) as u32;
+        let width = (width.max(0) as u32).min(pixmap.width().saturating_sub(x));
+        let height = (height.max(0) as u32).min(pixmap.height().saturating_sub(y));
+        let rect = resvg::tiny_skia::IntRect::from_xywh(x as i32, y as i32, width, height)
+            .ok_or_else(|| fail(StatusCode::BAD_REQUEST, "裁剪区域无效"))?;
+        pixmap = pixmap
+            .clone_rect(rect)
+            .ok_or_else(|| fail(StatusCode::BAD_REQUEST, "裁剪区域在画布外"))?;
+        cropped = true;
+    }
+    let bytes = if cropped {
+        pixmap
+            .encode_png()
+            .map_err(|error| fail(StatusCode::INTERNAL_SERVER_ERROR, &format!("裁剪结果编码失败：{error}")))?
+    } else {
+        raw
+    };
+    if cropped {
+        std::fs::write(&out, &bytes)
+            .map_err(|error| fail(StatusCode::INTERNAL_SERVER_ERROR, &format!("裁剪结果写不回去：{error}")))?;
+    }
+    let digest = sha2::Sha256::digest(&bytes);
     // 回给调用方它给的路径：写入用的是同一份文件的真实路径（/var 与 /private/var 是同一处）。
-    Ok(Json(json!({ "out": body.out, "bytes": bytes })))
+    Ok(Json(json!({
+        "out": body.out,
+        "bytes": bytes.len(),
+        "width": pixmap.width(),
+        "height": pixmap.height(),
+        "scale": scale,
+        "sha256": format!("{digest:x}"),
+    })))
 }
 
 /// 受控 git：克隆、worktree、快照、回退、提交都走这里。

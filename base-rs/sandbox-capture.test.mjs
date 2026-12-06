@@ -161,6 +161,34 @@ try {
   assert.equal(skipped.payload.out, null)
   assert.match(String(skipped.payload.reason ?? ''), /超过/)
 
+  // 6. 设计稿导出：逻辑视口 × 倍率是输出像素；裁剪在输出像素坐标里；事实一起回。
+  const design = join(root, 'design.html')
+  writeFileSync(design, page('<div style="width:300px;height:120px;background:#3366ff"></div>'))
+  const scaledOut = join(root, 'shots', 'design@2x.png')
+  const scaled = await capture({ file: design, out: scaledOut, width: 300, height: 120, scale: 2 })
+  assert.equal(scaled.status, 200, scaled.payload.reason)
+  assert.equal(scaled.payload.width, 600)
+  assert.equal(scaled.payload.height, 240)
+  assert.equal(scaled.payload.scale, 2)
+  assert.match(scaled.payload.sha256, /^[0-9a-f]{64}$/)
+  const clipped = await capture({
+    file: design,
+    out: join(root, 'shots', 'design-clip.png'),
+    width: 300,
+    height: 120,
+    scale: 2,
+    clip: [10, 20, 60, 40],
+  })
+  assert.equal(clipped.status, 200, clipped.payload.reason)
+  assert.equal(clipped.payload.width, 60)
+  assert.equal(clipped.payload.height, 40)
+  const badBackground = await capture({
+    file: design,
+    out: join(root, 'shots', 'bad-bg.png'),
+    background: 'not-a-color',
+  })
+  assert.equal(badBackground.status, 400)
+
   console.log('base-rs sandbox capture: ok')
 } finally {
   child.kill('SIGTERM')

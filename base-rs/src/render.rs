@@ -49,6 +49,8 @@ pub fn command(
     profile: &Path,
     width: u32,
     height: u32,
+    scale: f32,
+    background: Option<&str>,
 ) -> Result<tokio::process::Command, String> {
     let bytes = std::fs::read(file).map_err(|error| format!("读不到要截的页面：{error}"))?;
     if bytes.len() > MAX_HTML {
@@ -80,6 +82,12 @@ pub fn command(
         "--virtual-time-budget=1500",
         &page,
     ]);
+    if (scale - 1.0).abs() > f32::EPSILON {
+        command.arg(format!("--force-device-scale-factor={scale}"));
+    }
+    if let Some(color) = background {
+        command.arg(format!("--default-background-color={color}"));
+    }
     Ok(command)
 }
 
@@ -119,14 +127,25 @@ mod tests {
         let file = dir.join("page.html");
         std::fs::write(&file, "<h1>hi</h1>").expect("write");
         let browser = PathBuf::from("/bin/echo");
-        let command = command(&browser, &file, &dir.join("out.png"), &dir.join("profile"), 900, 700)
-            .expect("command");
+        let command = command(
+            &browser,
+            &file,
+            &dir.join("out.png"),
+            &dir.join("profile"),
+            900,
+            700,
+            2.0,
+            Some("00000000"),
+        )
+        .expect("command");
         // 调试表示里有完整的 argv；data: 来源和死代理都在。
         let text = format!("{command:?}");
         assert!(text.contains("data:text/html;base64,"));
         assert!(text.contains("--host-resolver-rules=MAP * ~NOTFOUND"));
         assert!(text.contains("--proxy-server=http://127.0.0.1:9"));
         assert!(text.contains("--window-size=900,700"));
+        assert!(text.contains("--force-device-scale-factor=2"));
+        assert!(text.contains("--default-background-color=00000000"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
