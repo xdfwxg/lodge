@@ -1,4 +1,5 @@
 import { createElement as h, useEffect, useState } from 'react'
+import { goalIdOf } from '../../../shared/goal.js'
 import { RoundList, goalGroupsOfQuery } from './round-list.js'
 
 const SEARCH_MIN_ROUNDS = 6
@@ -6,7 +7,7 @@ const SEARCH_MIN_ROUNDS = 6
 // 工作室自己的历史：只列轮次，不引入项目分组。
 export function RoomRoundsView({ room, onClose, onOpenRound }) {
   const rounds = room.rounds ?? []
-  const currentGoalId = room.goalState?.id ?? room.workRound?.goalId ?? null
+  const currentGoalId = goalIdOf(room)
   const [query, setQuery] = useState('')
   const showSearch = rounds.length >= SEARCH_MIN_ROUNDS
   const matched = showSearch && query.trim() !== '' ? goalGroupsOfQuery(rounds, query) : null

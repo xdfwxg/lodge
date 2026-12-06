@@ -1,4 +1,5 @@
 import { createElement as h, useEffect, useMemo, useState } from 'react'
+import { goalIdOf } from '../../../shared/goal.js'
 
 // 读游标是用户自己的，不是房间事实：只存在本机，不写回房间，也不影响任何判定。
 // items 里事件和消息的 seq 是两套自增序列，不能横向比较；`at` 是同一把服务端时钟，用它做读标记。
@@ -61,7 +62,7 @@ export const lastSeenSummaryOf = ({ items = [], cursor = null } = {}) => {
 }
 
 export function LastSeenLine({ room }) {
-  const goalId = room?.goalState?.id ?? room?.workRound?.goalId ?? room?.workRound?.id ?? room?.id ?? ''
+  const goalId = goalIdOf(room) ?? ''
   const key = lastSeenKeyOf(room?.id ?? '', goalId)
   const items = Array.isArray(room?.items) ? room.items : []
   const maxAt = maxAtOf(items)

@@ -1,4 +1,5 @@
 import { Fragment, createElement as h, useMemo } from 'react'
+import { goalIdOf } from '../../../../shared/goal.js'
 import { buildTimeline, dedupeChatStreams } from '../timeline-model.js'
 import { humanNoteKeys, isDuplicateHumanRework } from '../human-note.js'
 import { downloadDeliveryRecord } from './delivery-record.js'
@@ -207,7 +208,7 @@ export function StudioTranscript({
   const hidden = useMemo(() => new Set(hideKinds), [hideKinds])
   const finished = stagesCompletedOf(room)
   // 链的最前面留一行指向历史：同一目标做过几次，或者之前还有别的目标。
-  const goalId = room?.workRound?.goalId ?? room?.goalState?.id ?? null
+  const goalId = goalIdOf(room)
   const currentRoundId = room?.workRound?.id ?? null
   const rounds = Array.isArray(room?.rounds) ? room.rounds : []
   const earlierRuns = goalId === null
