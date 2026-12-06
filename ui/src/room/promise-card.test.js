@@ -52,6 +52,14 @@ test('a stopped promise can start again', () => {
   assert.doesNotMatch(html, /crew-promise-menu/)
 })
 
+test('the promise card can open the goal history even after it stops', () => {
+  const html = render(room(), { onHistory: () => {} })
+  assert.match(html, />历史</)
+  assert.doesNotMatch(render(room()), />历史</)
+  const stopped = render(room({ promise: { ...room().promise, status: 'stopped' } }), { onHistory: () => {} })
+  assert.match(stopped, />历史</)
+})
+
 test('a delivered issue says whether it changed', () => {
   const html = render(room({
     promise: { ...room().promise, lastChange: 'no', lastRunAt: Date.now() },

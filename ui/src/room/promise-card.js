@@ -23,7 +23,7 @@ const statusTextOf = promise => {
 
 // 说好的一件事只占一行：它答应什么、下次什么时候、上次做到没有。
 // 结果仍在时间线里；这里只负责“这件事还在不在”。
-export function PromiseCard({ room, onRun, onResume, onStop, onUpdate = null }) {
+export function PromiseCard({ room, onRun, onResume, onStop, onUpdate = null, onHistory = null }) {
   const [moreOpen, setMoreOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const promise = room?.promise ?? null
@@ -64,6 +64,9 @@ export function PromiseCard({ room, onRun, onResume, onStop, onUpdate = null }) 
       active
         ? h('button', { type: 'button', className: 'crew-link', onClick: onRun }, '现在做一次')
         : h('button', { type: 'button', className: 'crew-link', onClick: onResume }, promise.status === 'stopped' ? '重新开始' : '恢复'),
+      onHistory === null
+        ? null
+        : h('button', { type: 'button', className: 'crew-link', onClick: onHistory }, '历史'),
       promise.status === 'stopped'
         ? null
         : h('div', { className: 'crew-promise-more' },

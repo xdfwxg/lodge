@@ -109,6 +109,7 @@ export const studioView = {
         onResume: () => actions.updatePromise({ status: 'active' }),
         onStop: () => actions.updatePromise({ status: 'stopped' }),
         onUpdate: input => actions.updatePromise(input),
+        onHistory: actions.openHistory,
       }))
   },
   activity: () => null,
