@@ -453,6 +453,9 @@ body.is-mac-shell[data-side=rail] .crew-island-wrap{padding-top:36px}
 /* 只读合同页：目标、要交什么、每条要求的例子和检查状态；不提供决定。 */
 .crew-dialog.crew-contract-view{width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 48px)}
 .crew-contract-view .crew-contract-body{display:flex;flex-direction:column;gap:18px;padding:4px 24px 20px}
+.crew-contract-picker-row{display:flex;align-items:center;gap:10px}
+.crew-contract-picker-row span{flex:none;font-size:var(--bt-text-helper);color:var(--bt-ink-3)}
+.crew-contract-picker{flex:1;min-width:0;max-width:none;height:var(--bt-control-h-lg)}
 .crew-contract-section{display:flex;flex-direction:column;gap:6px}
 .crew-contract-section h3{margin:0;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);font-weight:600;letter-spacing:var(--bt-tracking-meta);color:var(--bt-ink-3)}
 .crew-contract-goal{margin:0;font-size:var(--bt-text-label);line-height:var(--bt-leading-label);color:var(--bt-ink)}

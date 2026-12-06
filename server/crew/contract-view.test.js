@@ -133,6 +133,35 @@ test('one passing verdict does not mark the step passed before quorum', () => {
   assert.equal(view.outcome, null)
 })
 
+test('a round keeps every stage contract and selects the active one', () => {
+  const second = manifest({
+    taskContentHash: `sha256:${'c'.repeat(64)}`,
+    content: {
+      ...content,
+      stageIndex: 2,
+      stage: { index: 2, title: '发布', deliverable: '上线', kind: 'deliverable' },
+      acceptance: [],
+    },
+  })
+  const view = contractViewOf({
+    room: {
+      ...room,
+      stages: [...room.stages, { title: '发布', kind: 'deliverable', state: 'pending' }],
+    },
+    events: [manifest(), second],
+  })
+  assert.equal(view.stageIndex, 1)
+  assert.deepEqual(view.contracts.map(contract => contract.stageIndex), [1, 2])
+  assert.equal(contractViewOf({
+    room: {
+      ...room,
+      stages: [...room.stages, { title: '发布', kind: 'deliverable', state: 'pending' }],
+    },
+    events: [manifest(), second],
+    stageIndex: 2,
+  }).stageIndex, 2)
+})
+
 test('a verdict from another round does not decide this one', () => {
   const view = contractViewOf({
     room,

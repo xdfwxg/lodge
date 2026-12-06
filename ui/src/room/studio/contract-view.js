@@ -109,9 +109,12 @@ export function ContractPanel({ contract, stages = [] }) {
 
 export function ContractDialog({ contract, stages = [], onClose }) {
   const overlay = useOverlay({ label: '这一步要交什么', onClose, active: true })
+  const contracts = Array.isArray(contract?.contracts) ? contract.contracts : []
+  const [selectedIndex, setSelectedIndex] = useState(contract?.stageIndex ?? null)
   if (contract === null || contract === undefined) return null
-  const step = stepTextOf({ contract, stages })
-  const state = stateTextOf(contract)
+  const selected = contracts.find(item => item.stageIndex === selectedIndex) ?? contract
+  const step = stepTextOf({ contract: selected, stages })
+  const state = stateTextOf(selected)
   const subtitle = [step, state].filter(text => text !== '').join(' · ')
   return h('div', {
     className: 'crew-overlay crew-overlay-center',
@@ -134,18 +137,31 @@ export function ContractDialog({ contract, stages = [], onClose }) {
       onClick: onClose,
     }, '×')),
   h('div', { className: 'crew-dialog-body crew-contract-body' },
-    h(ContractPanel, { contract, stages })),
+    contracts.length <= 1
+      ? null
+      : h('label', { className: 'crew-contract-picker-row' },
+        h('span', null, '看哪一步'),
+        h('select', {
+          className: 'crew-member-menu crew-contract-picker',
+          value: String(selectedIndex),
+          onChange: event => setSelectedIndex(Number(event.target.value)),
+        },
+        contracts.map(item => h('option', {
+          key: item.stageIndex,
+          value: String(item.stageIndex),
+        }, stepTextOf({ contract: item, stages }) || `第 ${item.stageIndex + 1} 步`)))),
+    h(ContractPanel, { contract: selected, stages })),
   h('div', { className: 'crew-dialog-foot' },
-    contract.shortHash === ''
+    selected.shortHash === ''
       ? null
       : h('span', {
         className: 'crew-contract-meta',
-        title: contract.taskContentHash ?? '',
+        title: selected.taskContentHash ?? '',
       }, [
-        `内容 ${contract.shortHash}`,
-        contract.packageSchemaVersion === null || contract.packageSchemaVersion === undefined
+        `内容 ${selected.shortHash}`,
+        selected.packageSchemaVersion === null || selected.packageSchemaVersion === undefined
           ? ''
-          : ` · 格式 v${contract.packageSchemaVersion}`,
+          : ` · 格式 v${selected.packageSchemaVersion}`,
       ].join('')),
     h('button', {
       type: 'button',

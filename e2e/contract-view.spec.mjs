@@ -80,18 +80,36 @@ test('a historical round opens the contract it was dispatched with', async ({ pa
     completedAt: 2,
     completedCommit: 'abc12345',
   }
-  const historyContract = {
+  const firstContract = {
     ...contract,
+    stageIndex: 0,
     goal: '把旧导出做出来',
     taskContentHash: `sha256:${'b'.repeat(64)}`,
     shortHash: 'bbbbbbbb',
     stageState: 'passed',
     outcome: { pass: true, at: 2, reason: '' },
   }
+  const secondContract = {
+    ...contract,
+    stageIndex: 1,
+    stage: { index: 1, title: '发布', deliverable: '上线', kind: 'deliverable' },
+    goal: '把旧导出发布',
+    taskContentHash: `sha256:${'c'.repeat(64)}`,
+    shortHash: 'cccccccc',
+    stageState: 'passed',
+    outcome: { pass: true, at: 2, reason: '' },
+  }
+  const historyContract = {
+    ...secondContract,
+    contracts: [firstContract, secondContract],
+  }
   const historyRoom = {
     ...room,
     workRound: round,
-    stages: [{ ...contract.stage, state: 'passed' }],
+    stages: [
+      { ...contract.stage, state: 'passed' },
+      { index: 1, title: '发布', kind: 'deliverable', state: 'passed' },
+    ],
     contract: historyContract,
     messages: [],
   }
@@ -114,6 +132,9 @@ test('a historical round opens the contract it was dispatched with', async ({ pa
   await page.getByRole('button', { name: '这一步', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '这一步要交什么' })
   await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('把旧导出发布')).toBeVisible()
+  await expect(dialog.getByText('内容 cccccccc · 格式 v1')).toBeVisible()
+  await page.selectOption('.crew-contract-picker', '0')
   await expect(dialog.getByText('把旧导出做出来')).toBeVisible()
   await expect(dialog.getByText('内容 bbbbbbbb · 格式 v1')).toBeVisible()
 })
