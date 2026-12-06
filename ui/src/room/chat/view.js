@@ -1,6 +1,7 @@
 import { Fragment, createElement as h } from 'react'
 import { GoalIslandHeader } from '../../goal-island/adapter.js'
 import { chatIslandGoal } from './island.js'
+import { petLineOf } from '../../goal-island/pet-line.js'
 import { ReceiptIntake } from './receipt-intake.js'
 import { Timeline } from './timeline.js'
 import { hostLabelOf } from '../host.js'
@@ -18,7 +19,7 @@ export const chatView = {
     const island = h(GoalIslandHeader, {
       room,
       goal: chatIslandGoal(room),
-      say: state?.phase === 'reconnecting' ? '连接中断，正在重连…' : '',
+      say: petLineOf(room, state),
       onOpenRoom: actions.selectRoom,
       onSignalAction: signal => {
         if (signal?.needs !== 'connection' && signal?.needs !== 'mcp' && signal?.needs !== 'supervisor') return false

@@ -4,6 +4,7 @@ import { idleDelivered, roomStatusOf, roundStatusOf } from '../../../../shared/r
 import { ROUND_STATUS } from '../../../../shared/states.js'
 import { PausedPanel } from '../paused-panel.js'
 import { StudioTranscript } from './transcript.js'
+import { petLineOf } from '../../goal-island/pet-line.js'
 import { StudioCommandPalette } from './command-palette.js'
 import { StudioContextDock } from './context-dock.js'
 import { returnToChatSeed } from '../../room-seeds.js'
@@ -37,8 +38,8 @@ export const studioView = {
     const openActions = () => {
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('lodge:open-actions'))
     }
-    // 连接状态由灵宠自己说，不再多占一行。
-    const say = state?.phase === 'reconnecting' ? '连接中断，正在重连…' : ''
+    // 灵宠只说白名单里的环境状态；需要人处理的事留给卡片。
+    const say = petLineOf(room, state)
     return h(Fragment, null,
       h('div', { className: 'studio-topbar' },
         h('div', { className: 'studio-topbar-nav' },
