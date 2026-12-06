@@ -9,7 +9,6 @@ const ACTIVE = [STAGE_STATE.active]
 const DELIVERABLE = ['deliverable']
 const DECISION = ['decision']
 
-// transition 只描述“允许之后状态怎么变”，给矩阵测试和模拟器用；真正的副作用还在入口里。
 export const STUDIO_COMMANDS = Object.freeze([
   {
     id: 'submit_plan',
@@ -18,7 +17,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     room: [ROOM_STATE.active],
     kind: DECISION,
     state: ACTIVE,
-    transition: { stage: STAGE_STATE.passed },
     copy: { missing: '没有这一步', kind: '这里不是收方案的一步', state: '这一步不在等方案', room: '先让房间继续，再提交方案', role: '只有规划师能提交方案' },
   },
   {
@@ -38,7 +36,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     kind: ['deliverable', 'decision'],
     state: ACTIVE,
     // 签掉这一步；下一步（如果有）接着开始。
-    transition: { stage: STAGE_STATE.passed, next: STAGE_STATE.active },
     copy: { missing: '没有这一步', kind: '这一步不能签收', state: '这一步已经不在等你确认了', room: '先让房间继续，再确认这一步', role: '这一步不能由这个身份确认' },
   },
   {
@@ -71,7 +68,6 @@ export const STUDIO_COMMANDS = Object.freeze([
     state: [STAGE_STATE.active, STAGE_STATE.passed],
     requires: ['idle-room', 'review-idle'],
     // 退回这一步；后面的步骤全部重来。
-    transition: { stage: STAGE_STATE.active, after: STAGE_STATE.pending },
     copy: { missing: '没有这一步', kind: '只有步骤能退回', state: '这一步还没开始，不能退回', room: '先让房间继续，再退回这一步', role: '这一步不能由这个身份退回', busy: '房间还有回合在跑；先等这一回合结束', review: '验收员还在看，等结论出来再继续' },
   },
   {

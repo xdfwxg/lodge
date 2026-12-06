@@ -5,11 +5,16 @@ import { STAGE_STATE } from '../../../../../shared/states.js'
 import { invariantViolations } from '../runtime/state-guard.js'
 
 // 只给随机序列测试用的模拟器；生产的命令表不带“执行效果”的实现。
+const TRANSITIONS = Object.freeze({
+  submit_plan: { stage: STAGE_STATE.passed },
+  accept: { stage: STAGE_STATE.passed, next: STAGE_STATE.active },
+  rewind: { stage: STAGE_STATE.active, after: STAGE_STATE.pending },
+})
 const applyTransition = ({ command, room, stageIndex = null }) => {
   const row = STUDIO_COMMANDS.find(item => item.id === command)
   if (row === undefined || room?.stages === undefined) return room
   const next = structuredClone(room)
-  const transition = row.transition ?? {}
+  const transition = TRANSITIONS[command] ?? {}
   if (transition.stage !== undefined && Number.isInteger(stageIndex)) {
     next.stages[stageIndex].state = transition.stage
     if (transition.after !== undefined) {
