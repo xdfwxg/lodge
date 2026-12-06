@@ -15,8 +15,12 @@ const load = async () => {
     external: ['react'],
   })
   const react = {
+    createContext: () => ({ Provider: 'provider' }),
+    useContext: () => false,
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
     Fragment: 'fragment',
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useRef: () => ({ current: null }),
   }
   const module = { exports: {} }
   runInNewContext(bundle.outputFiles[0].text, {
@@ -88,9 +92,9 @@ test('the approval card leads with the target, hides the command, and keeps one 
   assert.match(text(tree), /请确认一下/)
   assert.match(text(tree), /看命令/)
   assert.match(text(tree), /--force/)
-  assert.deepEqual(buttons(tree).map(button => text(button)), ['先别做', '可以做'])
-  buttons(tree)[0].props.onClick()
+  assert.deepEqual(buttons(tree).map(button => text(button)), ['复制', '先别做', '可以做'])
   buttons(tree)[1].props.onClick()
+  buttons(tree)[2].props.onClick()
   assert.deepEqual(calls, ['deny', 'allow'])
 })
 

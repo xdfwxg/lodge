@@ -15,6 +15,16 @@ const extensionOf = path => {
   return dot <= 0 ? '' : base.slice(dot).toLowerCase()
 }
 
+// 界面把本机家目录折成 ~ 显示；打开前要还原，否则路径不存在。
+export const expandHomePath = (target, home) => {
+  if (typeof target !== 'string') return target
+  const path = target.trim()
+  const root = String(home ?? '').replace(/[\\/]+$/, '')
+  if (root === '') return path
+  if (path === '~') return root
+  return path.startsWith('~/') ? `${root}/${path.slice(2)}` : path
+}
+
 // 只允许打开普通文件或文件夹；可执行文件和可启动包交给系统不是“查看”。
 export const openablePath = (target, { stat, realpath } = {}) => {
   if (typeof target !== 'string' || target.trim() === '') return { ok: false, error: '缺少路径' }

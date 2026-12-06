@@ -24,14 +24,15 @@ test('the card builds pills and step from the item, not from the summary', () =>
   const html = renderToStaticMarkup(h(HandoffCard, {
     room,
     byId,
-    message: {
+    item: {
       id: 'h1',
-      kind: 'system',
-      authorId: 'planner',
-      ts: 1,
+      kind: 'handoff',
+      from: 'planner',
+      to: ['worker'],
+      stepId: 'goal-1:step-0',
       stepTitle: '第 1 步：写 hello.txt',
+      at: 1,
       text: '@执行官 第 2 步「第 1 步：写 hello.txt」交给你。',
-      meta: { kind: 'handoff', from: 'planner', to: ['worker'], stage: 1 },
     },
   }))
   assert.match(html, /crew-handoff-card/)
@@ -43,18 +44,35 @@ test('the card builds pills and step from the item, not from the summary', () =>
   assert.equal((html.match(/@执行官/g) ?? []).length, 1)
 })
 
+test('the engine sits beside the member name as secondary info', () => {
+  const html = renderToStaticMarkup(h(HandoffCard, {
+    room,
+    byId: { ...byId, planner: { ...byId.planner, engineLabel: 'Claude' } },
+    item: {
+      id: 'h3',
+      kind: 'handoff',
+      from: 'planner',
+      to: ['worker'],
+      at: 1,
+      text: '交给你。',
+    },
+  }))
+  assert.match(html, /crew-speaker-name[^>]*>规划师</)
+  assert.match(html, /crew-speaker-engine[^>]*>Claude</)
+})
+
 test('a handoff with no @ in its text still gets pills from to', () => {
   const html = renderToStaticMarkup(h(HandoffCard, {
     room,
     byId,
-    message: {
+    item: {
       id: 'h2',
-      kind: 'system',
-      authorId: 'planner',
-      ts: 1,
+      kind: 'handoff',
+      from: 'planner',
+      to: ['worker', 'verifier'],
       stepTitle: '写 hello.txt',
+      at: 1,
       text: '这一步交给你。',
-      meta: { kind: 'handoff', from: 'planner', to: ['worker', 'verifier'], stage: 1 },
     },
   }))
   assert.match(html, /@执行官/)

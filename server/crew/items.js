@@ -62,6 +62,7 @@ const item = ({
     actorName,
     ...(from === null ? {} : { from }),
     ...(to === null ? {} : { to }),
+    stageIndex: Number.isInteger(stageIndex) ? stageIndex : null,
     stepId: stage?.stepId ?? null,
     stepTitle: stage?.title ?? null,
     goalId: room?.goalState?.id ?? room?.workRound?.goalId ?? room?.workRound?.id ?? null,
@@ -119,7 +120,7 @@ export const roomItemsOf = ({ room, messages = [], events = [], delivery = null 
   for (const event of scopedEvents) {
     const payload = event.payload ?? {}
     const at = Number.isFinite(event.at) ? event.at : null
-    if (event.type === 'handoff.message') {
+    if (event.type === 'handoff.recorded') {
       const from = typeof payload.from === 'string' ? payload.from : null
       const to = Array.isArray(payload.to)
         ? payload.to.filter(value => typeof value === 'string' && value !== '')
@@ -129,7 +130,7 @@ export const roomItemsOf = ({ room, messages = [], events = [], delivery = null 
       if (actor === null) continue
       items.push(item({
         room,
-        id: typeof payload.messageId === 'string' ? payload.messageId : event.id,
+        id: event.id,
         kind: 'handoff',
         status: 'done',
         at,
@@ -224,25 +225,6 @@ export const roomItemsOf = ({ room, messages = [], events = [], delivery = null 
         ...actor, stageIndex: stage,
         summary: message.text ?? '',
         detailRef: { kind: 'message', id },
-        source: { kind: 'message', id },
-        seq: message.seq ?? 0,
-      }))
-      continue
-    }
-
-    if (message?.kind === 'system' && meta.kind === 'handoff') {
-      if (fromEvents) continue
-      const from = typeof meta.from === 'string' ? meta.from : null
-      const to = Array.isArray(meta.to)
-        ? meta.to.filter(value => typeof value === 'string' && value !== '')
-        : (typeof meta.to === 'string' && meta.to !== '' ? [meta.to] : [])
-      if (from === null || to.length === 0) continue
-      const actor = actorOf(room, from)
-      if (actor === null) continue
-      items.push(item({
-        room, id, kind: 'handoff', status: 'done', at,
-        ...actor, from, to, stageIndex: stage,
-        summary: message.text ?? '',
         source: { kind: 'message', id },
         seq: message.seq ?? 0,
       }))

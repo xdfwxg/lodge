@@ -1,6 +1,7 @@
 import { createElement as h } from 'react'
 import { renderSharedMessage, resolveMember } from '../message-view.js'
 import { ChatLine, Speaker } from '../../message-cards.js'
+import { CodePanel, FilePathText } from '../../primitives.js'
 import { HandoffCard } from './handoff-card.js'
 import { QuestionCard } from '../question-card.js'
 import { splitVerdictText } from './verdict-text.js'
@@ -8,6 +9,8 @@ import { ChecksLine } from './checks-view.js'
 import { cardStateOf } from '../../../../shared/attempt.js'
 import { judgmentOf } from '../../../../shared/judgment.js'
 import { homeRelative } from '../../home-path.js'
+import { fileOpenerOf } from '../../file-links.js'
+import { firstResultOf } from '../../../../shared/result-text.js'
 import { DenialAllow } from './denial-allow.js'
 
 const SEVERITY_LABEL = { blocker: '阻断', major: '重要', minor: '次要' }
@@ -23,12 +26,12 @@ const clipVerdictSummary = value => {
 }
 
 // 工作室就是聊天：成员说什么就是一条消息，细节（命令、输出、改动）折在消息下面。
-const fold = (label, text) => (
+const fold = (label, text, key = null) => (
   typeof text !== 'string' || text.trim() === ''
     ? null
-    : h('details', { className: 'crew-fold crew-msg-fold' },
+    : h('details', { className: 'crew-fold crew-msg-fold', ...(key === null ? {} : { key }) },
       h('summary', null, label),
-      h('pre', { className: 'crew-code' }, text))
+      h(CodePanel, { label: '内容', text, wrap: true, copyAriaLabel: '复制内容' }))
 )
 
 export const renderStudioMessage = ({
@@ -36,13 +39,17 @@ export const renderStudioMessage = ({
   byId,
   message,
   timeline,
+  grouped = false,
   onAnswerCard = null,
   onCancelQueue = null,
   onSteerQueue = null,
   onOpenRoom = null,
   onAllowSite = null,
+  onNotice = null,
 }) => {
   const member = resolveMember(room, byId, message)
+  const fileRoot = typeof room?.repoPath === 'string' ? room.repoPath : ''
+  const onOpenFile = fileOpenerOf(room, onNotice)
 
   if (message.kind === 'verdict' && message.meta?.human === true) return null
 
@@ -51,24 +58,19 @@ export const renderStudioMessage = ({
       message: { ...message, text, ...(fromId === null ? {} : { authorId: fromId }) },
       member: fromId === null ? member : byId[fromId] ?? member,
       humanName: typeof room?.humanName === 'string' ? room.humanName : '',
+      grouped,
+      onOpenFile,
+      fileRoot,
     }),
     extra)
 
   // 规划师的排期是一条消息，步骤直接读得出来。
   if (message.kind === 'plan') return chat(message.text)
 
-  // 交接卡是结构化视图：头部的 @ 和步骤来自 from/to/step，不从正文猜。
-  if (message.kind === 'system' && message.meta?.kind === 'handoff') {
-    const fromId = typeof message.meta?.from === 'string' && byId[message.meta.from] !== undefined
-      ? message.meta.from
-      : null
+  // 交接卡是 items 的视图：头部的 @ 和步骤来自 from/to/step，不从正文猜。
+  if (message.kind === 'handoff') {
     return h('div', { key: message.id, className: 'crew-msg-wrap' },
-      h(HandoffCard, {
-        room,
-        byId,
-        message,
-        member: fromId === null ? member : byId[fromId],
-      }))
+      h(HandoffCard, { room, byId, item: message, grouped, onOpenFile, fileRoot }))
   }
 
   if (message.kind === 'question') {
@@ -88,10 +90,12 @@ export const renderStudioMessage = ({
     const detail = typeof meta.diff === 'string' ? meta.diff : ''
     if (message.authorId === 'system') {
       return h('div', { key: message.id, className: 'crew-msg-wrap' },
-        h('div', { className: 'crew-system' }, homeRelative(message.text ?? '')),
+        h('div', { className: 'crew-system' },
+          h(FilePathText, { text: homeRelative(message.text ?? ''), onOpenFile, fileRoot })),
         fold('改动明细', detail))
     }
-    return chat(message.text ?? '', fold('改动明细', detail))
+    const { lead, rest } = firstResultOf(message.text)
+    return chat(lead, [rest === '' ? null : fold('详细说明', rest, 'why'), fold('改动明细', detail, 'diff')])
   }
 
   if (message.kind === 'verdict') {
@@ -106,17 +110,18 @@ export const renderStudioMessage = ({
     const action = String(judgment?.actionRequired ?? '').trim()
     const protectedFiles = Array.isArray(judgment?.protectedFiles) ? judgment.protectedFiles : []
     const needsAction = action !== '' && !/^(无|none|n\/a|null)$/i.test(action)
-    return h('div', { key: message.id, className: 'crew-msg crew-msg-chat' },
+    return h('div', { key: message.id, className: `crew-msg crew-msg-chat${grouped ? ' crew-msg-grouped' : ''}` },
       h('div', { className: 'crew-msg-body' },
-        h(Speaker, { member, ts: message.ts, time: false, station: false }),
+        grouped ? null : h(Speaker, { member, ts: message.ts, time: false, station: false }),
         h('div', { className: 'crew-verdict-card', 'data-pass': passed ? 'true' : 'false' },
           h('div', { className: 'crew-verdict-head' },
             h('span', { className: 'crew-verdict-tag' }, passed ? '通过' : '退回'),
-            h('span', { className: 'crew-verdict-text' }, text,
+            h('span', { className: 'crew-verdict-text' },
+              h(FilePathText, { text, onOpenFile, fileRoot }),
               findings.length === 0
                 ? null
                 : h('span', { className: 'crew-verdict-findings' },
-                  findings.slice(0, 3).map(finding => h('span', {
+                  findings.map(finding => h('span', {
                     key: `${finding.title}-${finding.severity}`,
                     className: 'crew-verdict-finding',
                   }, `${SEVERITY_LABEL[finding.severity] ?? finding.severity} · ${finding.title}`))),
@@ -132,12 +137,20 @@ export const renderStudioMessage = ({
   if (message.kind === 'activity_steps' || message.kind === 'activity') return null
 
   if (message.kind === 'chat' && message.authorId !== 'you') {
-    return h(ChatLine, {
+    const executor = member?.roleKind === 'executor' || member?.roleKind === 'worker'
+    const { lead, rest } = executor ? firstResultOf(message.text) : { lead: message.text, rest: '' }
+    const line = h(ChatLine, {
       key: message.id,
-      message,
+      message: rest === '' ? message : { ...message, text: lead },
       member,
       humanName: typeof room?.humanName === 'string' ? room.humanName : '',
+      grouped,
+      onOpenFile,
+      fileRoot,
     })
+    return rest === ''
+      ? line
+      : h('div', { key: message.id, className: 'crew-msg-wrap' }, line, fold('详细说明', rest))
   }
 
   // 出网被清单挡住：拒绝旁边只有一个动作——把这个网站加进这间房，再跑这一步。
@@ -148,11 +161,29 @@ export const renderStudioMessage = ({
     const stage = Number.isInteger(room?.needsYou?.stage)
       ? room.needsYou.stage
       : (Array.isArray(room?.stages) ? room.stages.findIndex(item => item.state === 'active') : -1)
-    const line = renderSharedMessage({ room, byId, message, onAnswerCard, onCancelQueue, onSteerQueue })
+    const line = renderSharedMessage({
+      room,
+      byId,
+      message,
+      onAnswerCard,
+      onCancelQueue,
+      onSteerQueue,
+      onOpenFile,
+      fileRoot,
+    })
     if (host === '' || stage < 0 || room?.needsYou === null || room?.needsYou === undefined) return line
     return h('div', { key: message.id, className: 'crew-system-wrap' },
       line,
       h(DenialAllow, { host, onAllow: reason => onAllowSite(host, reason, stage) }))
   }
-  return renderSharedMessage({ room, byId, message, onAnswerCard, onCancelQueue, onSteerQueue })
+  return renderSharedMessage({
+    room,
+    byId,
+    message,
+    onAnswerCard,
+    onCancelQueue,
+    onSteerQueue,
+    onOpenFile,
+    fileRoot,
+  })
 }

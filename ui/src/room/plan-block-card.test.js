@@ -17,6 +17,8 @@ const load = async () => {
     external: ['react'],
   })
   const react = {
+    createContext: () => ({ Provider: 'provider' }),
+    useContext: () => false,
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
     Fragment: 'fragment',
   }

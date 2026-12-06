@@ -258,6 +258,15 @@ Agent 平台的目标只有三条：
 - 基准形态（验收时按这张卡看）：`执行官 → @验收员 第 2 步「造 hello.txt 与检查器」结果好了，请复核。`
 - `@` 只给房间里的真实成员做药丸，用 `ui/src/room/message-view.js` 的 `MentionText`，样式在 `ui/src/crew.css` 的 `.crew-mention`；不认识的名字保持普通文字。
 - 交接卡进主链，不进后台账本。后台账本只留阶段回执、自动重试、没有动作的运行提示。
+- 交付后首屏只给结果：结果名、内容、验收通过/退回和一个打开动作；目标、检查、边界、出口主机、验收理由都在「详情」里。上方的过程就是证据，不再汇总到结果卡，卡片正面保持干净。边界卡折成一行（这一轮的边界 · 本机保护齐全）；执行官的结果气泡只留结果句，后续解释折进「详细说明」。
+- 目标是用户说的话：作为右侧用户气泡放在这一轮最前面，不画成系统目标栏。房间由 API、定时任务或评测创建、本身没有这条用户消息时，界面补这一条；用户自己已经说过同一句就不重复。
+- 正文排版按 Claude：16px / 24px，段间 16px，列表项间 4px；正文 400，名字和真正强调处 600，不用 700。行内代码和代码块 13px / 20px，文件路径显示成行内代码。正文不自动加粗，粗体只来自成员自己写的 `**`。
+- 行内代码里的文件路径可点；判定结论、交接句和系统提示这类纯文本里的路径也按同一份解析识别。点开交给系统默认程序，相对路径以房间工作文件夹为根，`~/` 在打开前还原。命令、URL、包名和 `owner/repo` 这类标识符保持文字。解析在 `shared/file-path.js`，打开入口仍是 `ui/src/system.js` 的 `openPath`。
+- 所有代码块共用一条头：Markdown 围栏显示语言，命令、证据、合并冲突、交付说明和产物内容显示用途；右边是复制，复制的是块里的原文，成功后按钮短暂显示「已复制」并播报状态。实现只有 `ui/src/primitives.js` 的 `CodePanel` 一份，样式在 `ui/src/crew.css` 的 `.code-panel-*`。
+- `Cmd+K`（Windows/Linux 是 `Ctrl+K`）打开一个动作面板：一个输入框搜「复制结果」「退回重做」「重试这一步」和房间里的文件路径；上下选、回车执行、ESC 关闭。工作室顶栏也有一个「动作」入口，带当前平台快捷键，触屏也能打开同一个面板。输入框按标准 combobox 暴露（`aria-expanded` / `aria-controls` / `aria-activedescendant`），上下键时读屏跟着当前项。文件项按来源带根（消息用房间工作文件夹，交付物和改动用交付工作文件夹），最多 60 条。「复制结果」只复制第一句结果，后面的过程解释留在消息和证据里；判定规则在 `shared/result-text.js`。已交付房间没有单独的「重试」，搜「重试」会落到「退回重做」，避免把已完成的一步说成能原地重跑。动作投影在 `ui/src/room/studio/command-palette.js` 的 `commandItemsOf`，只对工作室开放。
+- 窄屏（≤760px）不弹预览/边界模态：两者收进输入条上方的 `.studio-context-dock`，各自展开；时间线里的同一份预览和边界在窄屏隐藏，宽屏保持原位置。预览与结果卡读同一份产物和读取缓存（`ui/src/room/studio/preview-data.js`）。
+- 同一个成员的连续消息只画一次说话人；中间夹过程组、换人，或隔了五分钟，就重新起一块。
+- 结果卡状态只有三种：有验收且全过写「验收通过」，有验收没过写「有验收没通过」，没有验收写「已交付 · 未验收」；后两种不带绿色勾。「退回重做」和「以后每周也这样」常显，下载/聊天等图标动作悬停出现。
 - 主链每条内容都有归属：成员或平台。没有归属的聊天不进主链；运行限制归到触发它的成员 / 回合，进交付卡，不生成匿名气泡或“—”。例：`file-write-create ...` 是某个执行官回合的运行限制，应该归到该成员 / 回合并进交付卡；不能变成中间一枚无主气泡，也不能显示“—”。这由 items 适配器一次解决，不单独打补丁；重构完成后这类气泡不会进入主链。
 - 一条链不按轮次切章节；长任务用目标、步骤、尝试分组，仍在同一条链上。
 
@@ -274,9 +283,7 @@ Agent 平台的目标只有三条：
 | `handoffText` / `handoffSentenceOf` | 完整文本供消息、导出、回放；卡片只取人话 | 不决定卡片结构 |
 | 聊天渲染 | 普通成员消息里的 `@` 保持普通文字；蓝色药丸只表示系统交接 | 不把 `@` 当路由 |
 
-当前（L1）：`handoff.message` 事件和 system message 双写仍在；UI 读 item，不再解析 `@`。
-
-下一步（L2，样式验收后）：handoff 只留事件，不再写 system message；导出、回放、时间线都读同一事件；`passedNext`、`missingCheck` 这类系统转场也发同一形状的 handoff 事件。责任：projection / assignment 写事件，items 投影 view model，`HandoffCard` 渲染，`handoffText` 只生成人话；旧消息不留兼容 shim。
+当前：handoff 只写 `handoff.recorded` 事件，不写 system message；时间线、导出、回放都读同一事件。`passedNext`、`missingCheck`、`allPassed`、`exampleMismatch` 这类系统转场走同一形状。责任：projection / assignment 写事件，items 投影 view model，transcript 把 item 交给 `HandoffCard`，`handoffText` 只生成人话；旧消息不留兼容 shim。
 
 ### 事件语言
 
@@ -342,7 +349,7 @@ Agent 平台的目标只有三条：
 ### 适配器与身份
 
 - `presentRoom` 产出 `items`。主链、岛、决定卡只读 `items`；适配器读 `room_event` 和投影，`messages` 只留给聊天室、旧记录和账本，UI 不再自己解析消息。
-- 结构化 item 读事实：`handoff.message` / `evidence.recorded` / `verdict.recorded`；`talk` 读聊天消息；plan / decision / result 读轮次投影。
+- 结构化 item 读事实：`handoff.recorded` / `evidence.recorded` / `verdict.recorded`；`talk` 读聊天消息；plan / decision / result 读轮次投影。
 - `items` 是 step 账本 + 事件的展示投影；它不新增写状态，也不和 step 账本各存一份事实。
 - 适配器先解析归属再产出 item：base `authorRef` / `turnId` → 成员；解析不到成员的运行事实（如 `file-write-create ...`）不进主链，归到交付卡的“运行限制”或账本，不能变成 `—` 聊天气泡。
 - item 字段：`id / kind / status / startedAt / updatedAt / completedAt / at / actor / from / to / stepId / stepTitle / goalId / attemptId / contractRevision / summary / detailRef / action / links / source / revision / seq`。大对象放 `detailRef`，不复制进 item。
@@ -622,7 +629,7 @@ Agent 平台的目标只有三条：
 ### 规则
 
 1. 发现本机找到的引擎，全部进清单；装了但没接入的，第一次要用时自动检查/登记，设置里也可主动接入；产品不提供安装入口。规划师从这间房能用的清单里出人、点名引擎；平台按房间等级和角色做结构适配（换身体，并说清换了谁、为什么）；用户可改。
-2. 成员 = 名字 + 角色；身体 = 引擎。换引擎是换身体，不换成员、不新开义务。
+2. 成员 = 名字 + 角色；身体 = 引擎。换引擎是换身体，不换成员、不新开义务。成员名不自动取引擎名：规划师没写名字时用角色名（执行官），引擎只决定谁来干；界面上引擎放在成员名旁边作次级信息（如「执行官 · Pi」），不替代名字。
 3. 派活就直接派；要用时先查这次需要的几项便宜事实（本地、不跑模型）：装没装/已接入是前提，登录不知道可以试，边界不知道不放行；已知不行就自动登记/开卡/适配。不做就绪判定。
 4. 失败原因翻成人话，挂在义务上；给一个动作。动作做完，同一条义务继续；不新开一拍。换身体/换引擎不算新开。
 5. 换身体/换成员可以；规划师点名优先，平台在清单里适配，不按分数。

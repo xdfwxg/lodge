@@ -34,11 +34,6 @@ const room = {
 
 const messages = [
   {
-    id: 'h1', kind: 'system', authorId: 'planner', seq: 1, ts: 2,
-    text: '@执行官 第 2 步「实现」交给你。',
-    meta: { kind: 'handoff', stage: 1, from: 'planner', to: ['worker'] },
-  },
-  {
     id: 'e1', kind: 'evidence', authorId: 'worker', seq: 2, ts: 3,
     text: '交回 hello.txt',
     meta: { kind: 'result', stage: 1, assignmentId: 'as-1', changedFiles: ['hello.txt'] },
@@ -68,12 +63,20 @@ test('the plan starts the chain with its owner and goal id', () => {
 })
 
 test('a handoff keeps who, to whom, which step and the card text', () => {
-  const handoff = items.find(item => item.id === 'h1')
+  const handoff = roomItemsOf({
+    room,
+    messages: [],
+    events: [{
+      id: 'ev-h', roundId: 'round-1', type: 'handoff.recorded', seq: 1, at: 2,
+      payload: { from: 'planner', to: ['worker'], stage: 1, text: '@执行官 第 2 步「实现」交给你。' },
+    }],
+  }).find(item => item.id === 'ev-h')
   assert.equal(handoff.kind, 'handoff')
   assert.equal(handoff.actor, 'planner')
   assert.equal(handoff.actorName, '规划师')
   assert.equal(handoff.from, 'planner')
   assert.deepEqual(handoff.to, ['worker'])
+  assert.equal(handoff.stageIndex, 1)
   assert.equal(handoff.stepId, 'goal-1:step-0')
   assert.equal(handoff.stepTitle, '实现')
   assert.equal(handoff.contractRevision, 2)
@@ -145,8 +148,8 @@ test('room events drive the structured items; messages only add talk', () => {
     ],
     events: [
       {
-        id: 'ev-h', roundId: 'round-1', type: 'handoff.message', seq: 1, at: 2,
-        payload: { messageId: 'h1', from: 'planner', to: ['worker'], stage: 1, text: '@执行官 第 2 步「实现」交给你。' },
+        id: 'ev-h', roundId: 'round-1', type: 'handoff.recorded', seq: 1, at: 2,
+        payload: { from: 'planner', to: ['worker'], stage: 1, text: '@执行官 第 2 步「实现」交给你。' },
       },
       {
         id: 'ev-e', roundId: 'round-1', type: 'evidence.recorded', seq: 2, at: 3,
@@ -166,11 +169,11 @@ test('room events drive the structured items; messages only add talk', () => {
     ],
   })
   const handoff = fromEvents.find(item => item.kind === 'handoff')
-  assert.equal(handoff.id, 'h1')
+  assert.equal(handoff.id, 'ev-h')
   assert.equal(handoff.actor, 'planner')
   assert.deepEqual(handoff.to, ['worker'])
   assert.equal(handoff.source.kind, 'event')
-  assert.equal(fromEvents.filter(item => item.id === 'h1').length, 1)
+  assert.equal(fromEvents.filter(item => item.id === 'ev-h').length, 1)
   assert.equal(fromEvents.find(item => item.id === 'e1').source.kind, 'event')
   assert.equal(fromEvents.find(item => item.id === 'v1').source.kind, 'event')
   const block = fromEvents.find(item => item.id === 'b1')

@@ -1,15 +1,15 @@
 import { createElement as h, useEffect, useState } from 'react'
-import { Markdown } from '../../message-cards.js'
 import { openPath as openTarget } from '../../system.js'
 import { dateTimeOf } from '../../view-format.js'
 import { errorSuffix } from '../../error-text.js'
-import { artifactKindOf } from '../../../../shared/artifact.js'
 import { ChecksLine, uniqueChecksOf } from './checks-view.js'
-import { stripAttachmentTags } from '../../../../shared/attachments.js'
 import { stepLabelAt, stepNumberAt, stepTitleOf } from '../../../../shared/step-label.js'
-import { IconAction } from '../../primitives.js'
+import { CodePanel, IconAction } from '../../primitives.js'
+import { DeliveryPreview, kindOf, usePrimaryPreview } from './preview-data.js'
 import { ChatIcon } from '../type-icons.js'
-import { DownloadIcon, MoreIcon } from '../../icons.js'
+import { DownloadIcon } from '../../icons.js'
+
+export { DeliveryPreview }
 
 // 改版影响面：这一版改了什么、落在哪些步骤、几条旧检查作废。没有改版就不占一行。
 const traceImpactLine = trace => {
@@ -49,23 +49,6 @@ h('path', {
   strokeWidth: 1.4,
   strokeLinejoin: 'round',
 }))
-
-export function DeliveryPreview({ kind, content, image, alt }) {
-  if (image !== null) {
-    return h('div', { className: 'studio-delivery-preview studio-delivery-preview-image' },
-      h('img', { className: 'studio-delivery-image', src: image, alt }))
-  }
-  if (content === '') return null
-  return h('div', {
-    className: 'studio-delivery-preview',
-    role: 'region',
-    tabIndex: 0,
-    'aria-label': '交付结果预览',
-  },
-  kind === 'document'
-    ? h(Markdown, { text: content })
-    : h('pre', { className: 'crew-code studio-delivery-text' }, content))
-}
 
 // 一套图的结果直接摆出来：小图横排，名字放悬停，尺寸交给上面那行验收结论。
 function ArtifactThumb({ roomId, artifact, onRead, onOpen }) {
@@ -145,18 +128,8 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
   const [rewindOpen, setRewindOpen] = useState(false)
   const [rewindNote, setRewindNote] = useState('')
   const [openNotice, setOpenNotice] = useState(null)
-  const [moreOpen, setMoreOpen] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const [prCopied, setPrCopied] = useState(false)
   const prDraft = delivery.prDraft ?? null
-  const copyPrDraft = async () => {
-    if (prDraft === null || typeof navigator === 'undefined' || navigator.clipboard === undefined) return
-    try {
-      await navigator.clipboard.writeText(prDraft.body)
-      setPrCopied(true)
-      setTimeout(() => setPrCopied(false), 2000)
-    } catch {}
-  }
   const open = async target => {
     try {
       setOpenError(null)
@@ -167,14 +140,12 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
       setOpenError(`没能打开${errorSuffix(error)}`)
     }
   }
-  const goalText = typeof delivery.goal === 'string' ? stripAttachmentTags(delivery.goal).replace(/\*\*/g, '').trim() : ''
   const artifacts = delivery.artifacts ?? []
   const primaryArtifactPath = artifacts[0]?.relativePath ?? artifacts[0]?.path ?? ''
   const artifactLabel = typeof primaryArtifactPath === 'string' && primaryArtifactPath !== ''
     ? `${primaryArtifactPath.split('/').pop()}${artifacts.length > 1 ? ` 等 ${artifacts.length} 个文件` : ''}`
     : ''
   const nameText = artifactLabel || (typeof delivery.name === 'string' ? delivery.name.trim() : '')
-  const kindOf = artifact => artifact?.kind ?? artifactKindOf(artifact?.path)
   const artifactPaths = new Set(artifacts.map(artifact => artifact.relativePath ?? artifact.path))
   const changedFiles = delivery.changedFiles ?? []
   const otherChangedFiles = changedFiles.filter(file => !artifactPaths.has(file))
@@ -191,30 +162,9 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
   const metrics = fileCount > 0 ? `${fileCount} 个文件` : ''
   const signoff = delivery.independenceLabel ?? ''
   // 平台截的渲染图优先上桌：先看结果，再看文件和规格。
-  const primaryArtifact = artifacts.find(artifact => artifact.role === 'render') ??
-    artifacts.find(artifact => kindOf(artifact) !== 'file') ?? artifacts[0] ?? null
-  const primaryKind = primaryArtifact === null ? null : kindOf(primaryArtifact)
-  const embeddedContent = typeof primaryArtifact?.content === 'string' ? primaryArtifact.content : ''
-  const [loaded, setLoaded] = useState(null)
-  useEffect(() => {
-    if (primaryArtifact === null || primaryKind === 'file' || embeddedContent !== '' || typeof onRead !== 'function') {
-      return undefined
-    }
-    let active = true
-    void Promise.resolve(onRead(delivery.roomId, primaryArtifact.path))
-      .then(result => {
-        if (active && (typeof result?.text === 'string' || typeof result?.base64 === 'string')) setLoaded(result)
-      })
-      .catch(() => {})
-    return () => { active = false }
-  }, [delivery.roomId, primaryArtifact?.path, primaryKind, embeddedContent, onRead])
-  const primaryContent = primaryKind === 'document' || primaryKind === 'text'
-    ? (embeddedContent !== '' ? embeddedContent : (loaded?.text ?? ''))
-    : ''
-  const primaryImage = primaryKind === 'image' && typeof loaded?.base64 === 'string' && loaded.base64 !== ''
-    ? `data:${loaded.mime ?? 'application/octet-stream'};base64,${loaded.base64}`
-    : null
-  const hasPreview = primaryContent !== '' || primaryImage !== null
+  const preview = usePrimaryPreview(delivery, onRead)
+  const primaryArtifact = preview.artifact
+  const hasPreview = preview.hasPreview
   const primaryTarget = primaryArtifact === null
     ? null
     : isAbsolutePath(primaryArtifact.path)
@@ -229,84 +179,69 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
   )
   const imageArtifacts = artifacts.filter(artifact => kindOf(artifact) === 'image')
   const gallery = imageArtifacts.length > 1 ? imageArtifacts.slice(0, 8) : []
-  const showProof = verdicts.length > 0 || !hasPreview
   const prDraftNode = prDraft === null ? null : h('div', { className: 'studio-delivery-more-block' },
-    h('p', { className: 'studio-delivery-more-title' }, '交付说明'),
-    h('pre', { className: 'crew-code studio-pr-draft-body' }, prDraft.body),
+    h(CodePanel, {
+      label: '交付说明',
+      text: prDraft.body,
+      wrap: true,
+      bodyClassName: 'studio-pr-draft-body',
+      copyAriaLabel: '复制交付说明',
+    }),
     h('div', { className: 'studio-pr-draft-actions' },
-      h('button', { type: 'button', className: 'crew-link', onClick: copyPrDraft }, prCopied ? '已复制' : '复制交付说明'),
       h('span', { className: 'crew-field-hint' }, '不会自动发到远端；确认后再走外部动作。')))
-  const moreNode = prDraftNode === null
+  // 结果卡只说结果；过程、证据、边界和检查都在“详情”里，不再汇总到卡片正面。
+  const vision = delivery.vision ?? null
+  const visionCaveat = vision === null
+    ? ''
+    : vision.missing === true
+      ? '这次验收只看了文字，效果图没有核对。'
+      : vision.checked === true && vision.seen === false
+        ? '验收员这次没有看到效果图，结论来自截图比对。'
+        : ''
+  const acceptanceNode = acceptanceText === ''
     ? null
-    : h('details', {
-      className: 'crew-fold studio-delivery-more',
-      open: moreOpen || undefined,
-      onToggle: event => setMoreOpen(event.currentTarget.open),
-    },
-    h('summary', { className: 'visually-hidden' }, '交付说明'),
-    prDraftNode)
-  const footerIcon = (Icon, label, open, toggle) => h('button', {
-    type: 'button',
-    className: 'crew-icon-action',
-    'aria-label': label,
-    title: label,
-    'aria-expanded': open ? 'true' : 'false',
-    onClick: toggle,
-  }, h(Icon))
+    : h('div', { className: 'studio-delivery-audit' },
+      h('p', { className: 'studio-delivery-more-title' }, acceptanceText),
+      h('ul', null, residualJudgments.map(item => h('li', { key: item.id || item.statement },
+        item.why === '' ? item.statement : `${item.statement}：${item.why}`))))
+  const boundaryNode = boundaryText === ''
+    ? null
+    : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, boundaryText)
+  const egressNode = egressText === ''
+    ? null
+    : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, egressText)
+  const denialsNode = deliveredDenials.length === 0
+    ? null
+    : h('details', { className: 'crew-fold' },
+      h('summary', null, `中途被运行限制挡住 ${deliveredDenials.length} 次`),
+      h('ul', null, deliveredDenials.map(fact => h('li', { key: fact.id }, fact.text))))
+  const gapsNode = grantGaps.length === 0
+    ? null
+    : h('details', { className: 'crew-fold' },
+      h('summary', null, '哪些保护不完整'),
+      h('ul', null, grantGaps.map(gap => h('li', { key: gap.id ?? gap.label }, gap.label ?? gap.id))))
+  const metricsNode = metrics === '' || hasPreview
+    ? null
+    : h('p', { className: 'crew-delivery-metrics' }, metrics)
+  const verdictNode = firstVerdict === null
+    ? null
+    : h('details', { className: 'crew-fold studio-delivery-verdict-note' },
+      h('summary', null, '验收理由'),
+      h('p', { className: 'crew-field-hint' }, `验收：${firstVerdict.text}`))
   return h('div', { className: 'crew-msg-conclusion', 'data-outcome': 'delivery' },
     h('div', { className: 'crew-card crew-conclusion', 'data-settled': 'true', 'aria-label': '结果' },
       h('div', { className: 'crew-card-body' },
         h('div', { className: 'studio-delivery-head' },
           h('span', { className: 'studio-delivery-kicker' }, '结果'),
-          Number.isFinite(delivery.completedAt)
-            ? h('span', { className: 'studio-delivery-at' }, dateTimeOf(delivery.completedAt))
-            : null,
           delivery.sample === true ? h('span', { className: 'studio-delivery-sample' }, '示例') : null),
         h('h3', { className: 'studio-delivery-name' }, nameText === '' ? '这次做出来的' : nameText),
-        goalText === ''
-          ? null
-          : h('details', { className: 'crew-fold studio-delivery-goal' },
-            h('summary', null, '目标'),
-            h('p', { className: 'crew-field-hint' }, goalText)),
-        showProof
-          ? h('div', { className: 'studio-delivery-proof', role: 'group', 'aria-label': '验收' },
-            verdicts.length > 0
-              ? h('p', {
-                className: 'studio-delivery-proof-summary',
-                'data-pass': failedVerdicts.length === 0,
-              }, failedVerdicts.length === 0
-                ? `${passedVerdicts.length} 位验收通过`
-                : '有验收没通过')
-              : h('span', { className: 'crew-field-hint' }, primaryArtifact !== null
-                ? `结果在 ${primaryArtifact.relativePath ?? primaryArtifact.path}。`
-                : '结果已交付'),
-            h(ChecksLine, { checks: deliveredChecks }))
-          : null,
-        acceptanceText === '' ? null : h('details', { className: 'crew-fold studio-delivery-residual' },
-          h('summary', null, acceptanceText),
-          h('ul', null, residualJudgments.map(item => h('li', { key: item.id || item.statement },
-            item.why === '' ? item.statement : `${item.statement}：${item.why}`)))),
-        boundaryText === '' ? null : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, boundaryText),
-        egressText === '' ? null : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, egressText),
-        deliveredDenials.length === 0 ? null : h('details', { className: 'crew-fold' },
-          h('summary', null, `中途被运行限制挡住 ${deliveredDenials.length} 次`),
-          h('ul', null, deliveredDenials.map(fact => h('li', { key: fact.id }, fact.text)))),
-        grantGaps.length === 0 ? null : h('details', { className: 'crew-fold' },
-          h('summary', null, '哪些保护不完整'),
-          h('ul', null, grantGaps.map(gap => h('li', { key: gap.id ?? gap.label }, gap.label ?? gap.id)))),
-        metrics === '' || hasPreview ? null : h('p', { className: 'crew-delivery-metrics' }, metrics),
-        (() => {
-          const vision = delivery.vision ?? null
-          if (vision === null) return null
-          const text = vision.missing === true
-            ? '这次验收只看了文字，效果图没有核对。'
-            : vision.declared !== true
-              ? '这间房没有能看图的验收员，效果图只做了截图比对。'
-              : vision.checked === true && vision.seen === false
-                ? '验收员这次没有看到效果图，结论来自截图比对。'
-                : ''
-          return text === '' ? null : h('p', { className: 'crew-field-hint' }, text)
-        })(),
+        h('p', {
+          className: 'studio-delivery-status',
+          ...(verdicts.length === 0 ? {} : { 'data-pass': failedVerdicts.length === 0 }),
+        }, verdicts.length === 0
+          ? '已交付 · 未验收'
+          : failedVerdicts.length === 0 ? '验收通过' : '有验收没通过'),
+        visionCaveat === '' ? null : h('p', { className: 'studio-delivery-qualified crew-field-hint' }, visionCaveat),
         gallery.length > 0
           ? h('div', { className: 'studio-delivery-gallery', role: 'group', 'aria-label': '结果图片' },
             gallery.map(artifact => h(ArtifactThumb, {
@@ -323,12 +258,7 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
               ? h('span', { className: 'crew-field-hint' }, `还有 ${imageArtifacts.length - gallery.length} 个，在文件夹里`)
               : null)
           : hasPreview
-            ? h(DeliveryPreview, {
-              kind: primaryKind,
-              content: primaryContent,
-              image: primaryImage,
-              alt: primaryArtifact.relativePath ?? primaryArtifact.path,
-            })
+            ? h(DeliveryPreview, preview)
             : primaryArtifact !== null
             ? h('div', { className: 'studio-delivery-file' },
               h('span', { className: 'studio-delivery-file-icon' }, h(FileIcon)),
@@ -349,15 +279,8 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
               onClick: () => void open(delivery.workspacePath),
             }, '在文件夹打开'))
           : null,
-        firstVerdict === null ? null : h('details', { className: 'crew-fold studio-delivery-verdict-note' },
-          h('summary', null, '验收理由'),
-          h('p', { className: 'crew-field-hint' }, `验收：${firstVerdict.text}`)),
         openNotice === null ? null : h('p', { className: 'crew-field-hint', role: 'status' }, openNotice),
         openError === null ? null : h('p', { className: 'crew-field-hint', role: 'alert' }, openError),
-        onKeepPromise === null
-          ? null
-          : h('button', { type: 'button', className: 'crew-link studio-delivery-keep', onClick: onKeepPromise }, '以后每周也这样'),
-        moreNode,
         h('details', {
           className: 'crew-fold studio-delivery-details',
           open: detailsOpen || undefined,
@@ -365,6 +288,17 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
         },
           // 详情是卡上的普通折叠，不藏在 hover 才出现的图标后面：复现包在这里。
           h('summary', null, '详情'),
+          acceptanceNode,
+          deliveredChecks.length === 0 ? null : h('div', { className: 'studio-delivery-audit' },
+            h('p', { className: 'studio-delivery-more-title' }, '检查'),
+            h(ChecksLine, { checks: deliveredChecks })),
+          verdictNode,
+          boundaryNode,
+          egressNode,
+          denialsNode,
+          gapsNode,
+          metricsNode,
+          prDraftNode,
           delivery.completedAt || delivery.commit || cost !== '' || delivery.workspacePath || signoff !== ''
             ? h('div', { className: 'studio-delivery-detail-meta' },
               delivery.completedAt
@@ -411,7 +345,12 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
                   content !== null
                     ? h('details', { className: 'crew-fold studio-delivery-file-view' },
                       h('summary', { 'aria-label': `查看 ${artifact.path}` }, '查看'),
-                      h('pre', { className: 'crew-code' }, content))
+                      h(CodePanel, {
+                        label: artifact.path.split(/[/\\]/).pop() || '内容',
+                        text: content,
+                        wrap: true,
+                        copyAriaLabel: '复制文件内容',
+                      }))
                     : target === null
                       ? null
                       : h('div', { className: 'crew-hover-actions' },
@@ -516,6 +455,7 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
         ? h('div', { className: 'studio-delivery-rewind-form' },
           h('input', {
             type: 'text',
+            autoFocus: true,
             value: rewindNote,
             placeholder: '要改什么？',
             'aria-label': '要改什么',
@@ -529,13 +469,7 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
           }, '退回这一步'))
         : null,
       h('div', { className: 'crew-card-foot crew-delivery-foot' },
-        h('div', { className: 'crew-hover-actions crew-delivery-actions' },
-          onDownload === null
-            ? null
-            : h(IconAction, { icon: DownloadIcon, label: '下载交付记录', onClick: onDownload }),
-          onDiscussChat === null
-            ? null
-            : h(IconAction, { icon: ChatIcon, label: '聊一聊这次成果', onClick: onDiscussChat }),
+        h('div', { className: 'crew-delivery-actions crew-delivery-actions-visible' },
           onRewind === null
             ? null
             : h('button', {
@@ -543,8 +477,19 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
               className: 'crew-link studio-delivery-rewind',
               onClick: () => setRewindOpen(value => !value),
             }, '退回重做'),
-          moreNode === null
+          onKeepPromise === null
             ? null
-            : footerIcon(MoreIcon, '交付说明', moreOpen, () => setMoreOpen(value => !value)))))
+            : h('button', {
+              type: 'button',
+              className: 'crew-link studio-delivery-keep',
+              onClick: onKeepPromise,
+            }, '以后每周也这样')),
+        h('div', { className: 'crew-hover-actions crew-delivery-actions' },
+          onDownload === null
+            ? null
+            : h(IconAction, { icon: DownloadIcon, label: '下载交付记录', onClick: onDownload }),
+          onDiscussChat === null
+            ? null
+            : h(IconAction, { icon: ChatIcon, label: '聊一聊这次成果', onClick: onDiscussChat }))))
   )
 }

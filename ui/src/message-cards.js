@@ -8,8 +8,8 @@ import { homeRelative } from './home-path.js'
 
 // 两种房型共用的消息呈现：说话人、正文、活动行。房型专属卡片各自留在 room/<mode>/。
 
-function Markdown({ text, variant, mentions = null }) {
-  return h(MarkdownText, { text, labels: MD, variant, mentions })
+function Markdown({ text, variant, mentions = null, onOpenFile = null, fileRoot = '' }) {
+  return h(MarkdownText, { text, labels: MD, variant, mentions, onOpenFile, fileRoot })
 }
 
 function Speaker({ member, ts, time = true, station = true }) {
@@ -17,6 +17,9 @@ function Speaker({ member, ts, time = true, station = true }) {
   return h('div', { className: 'crew-speaker' },
     member === undefined || member === null ? null : h(RoleIcon, { member }),
     h('span', { className: 'crew-speaker-name' }, member?.name ?? '—'),
+    typeof member?.engineLabel === 'string' && member.engineLabel !== ''
+      ? h('span', { className: 'crew-speaker-engine' }, member.engineLabel)
+      : null,
     stance === '' ? null : h('span', { className: 'crew-speaker-stance' }, stance),
     station ? h('span', { className: 'crew-speaker-station' }, member?.title ?? '') : null,
     time ? h('span', { className: 'crew-speaker-time' }, timeOf(ts)) : null)
@@ -46,10 +49,10 @@ const splitTopic = text => {
   return match === null ? null : { before: match[1], topic: match[2], after: match[3] }
 }
 
-function ChatTopicText({ text, topic = false, mentions = null }) {
+function ChatTopicText({ text, topic = false, mentions = null, onOpenFile = null, fileRoot = '' }) {
   const parts = topic ? splitTopic(text) : null
   return parts === null
-    ? h(Markdown, { text, mentions })
+    ? h(Markdown, { text, mentions, onOpenFile, fileRoot })
     : h('span', null, parts.before, h('strong', { className: 'crew-chat-topic' }, parts.topic), parts.after)
 }
 
@@ -60,7 +63,15 @@ const planBreaks = value => (
     : value
 )
 
-function ChatLine({ message, member, mentions = null, humanName = '' }) {
+function ChatLine({
+  message,
+  member,
+  mentions = null,
+  humanName = '',
+  grouped = false,
+  onOpenFile = null,
+  fileRoot = '',
+}) {
   const streaming = message.meta?.streaming === true
   const raw = streaming ? String(message.text ?? '') : emphasizeImportant(message.text)
   const text = homeRelative(planBreaks(humanMentionText(raw, humanName)))
@@ -68,12 +79,18 @@ function ChatLine({ message, member, mentions = null, humanName = '' }) {
   const pending = message.meta?.pending === true
     ? { text: '排队中', tone: 'wait' }
     : message.meta?.sendFailed === true ? { text: '没发出去', tone: 'bad' } : null
-  return h('div', { className: 'crew-msg crew-msg-chat' },
+  return h('div', { className: `crew-msg crew-msg-chat${grouped ? ' crew-msg-grouped' : ''}` },
     h('div', { className: 'crew-msg-body' },
-      h(Speaker, { member, ts: message.ts, time: false, station: false }),
+      grouped ? null : h(Speaker, { member, ts: message.ts, time: false, station: false }),
       h('div', {
         className: streaming ? 'bt-bubble crew-streaming' : 'bt-bubble',
-      }, h(ChatTopicText, { text, topic: message.meta?.opening === true, mentions })),
+      }, h(ChatTopicText, {
+        text,
+        topic: message.meta?.opening === true,
+        mentions,
+        onOpenFile,
+        fileRoot,
+      })),
       pending === null
         ? null
         : h('div', { className: 'crew-msg-pending', role: 'status', 'data-tone': pending.tone }, pending.text)))

@@ -6,7 +6,10 @@ import { renderStudioMessage } from './message-view.js'
 
 const render = message => renderToStaticMarkup(renderStudioMessage({
   room: { id: 'room-1', messages: [] },
-  byId: { v1: { id: 'v1', name: '验收员', roleKind: 'verifier' } },
+  byId: {
+    v1: { id: 'v1', name: '验收员', roleKind: 'verifier' },
+    w1: { id: 'w1', name: '执行官', roleKind: 'executor' },
+  },
   message,
   timeline: {},
   onAccept: () => {},
@@ -41,6 +44,81 @@ test('a structured verdict shows its reason and findings', () => {
   assert.match(html, /退回/)
   assert.match(html, /缺 beta/)
   assert.match(html, /阻断 · shared\.txt 只有 alpha/)
+})
+
+test('an executor narrative keeps the result paragraph and folds the rest', () => {
+  const html = render({
+    id: 'c1',
+    kind: 'chat',
+    authorId: 'w1',
+    ts: 1,
+    text: 'hello.txt 已经建好了，内容是 hello。\n\n有一点需要说明：工作区不是 git 仓库。',
+  })
+  assert.match(html, /已经建好了/)
+  assert.match(html, /详细说明/)
+  assert.match(html, /工作区不是 git 仓库/)
+  assert.match(html, /class="code-panel"/)
+  assert.match(html, /class="code-panel-label"[^>]*>内容</)
+  assert.match(html, /class="code-panel-copy"/)
+})
+
+test('a short opener is not treated as the whole result', () => {
+  const html = render({
+    id: 'e2',
+    kind: 'evidence',
+    authorId: 'w1',
+    ts: 1,
+    text: '好的。hello.txt 已经建好了，内容为 hello。',
+    meta: { stage: 0, kind: 'result' },
+  })
+  assert.match(html, /已经建好了/)
+  assert.doesNotMatch(html, /详细说明/)
+})
+
+test('an executor result keeps the result sentence and folds the explanation', () => {
+  const html = render({
+    id: 'e1',
+    kind: 'evidence',
+    authorId: 'w1',
+    ts: 1,
+    text: '新建 hello.txt，内容为 hello。工作区不是 git 仓库，改用文件清单代替检查。',
+    meta: { stage: 0, kind: 'result' },
+  })
+  assert.match(html, /新建/)
+  assert.match(html, /详细说明/)
+  assert.match(html, /工作区不是 git 仓库/)
+})
+
+test('all findings are shown, not only the first three', () => {
+  const findings = Array.from({ length: 5 }, (_, index) => ({
+    title: `问题 ${index + 1}`,
+    severity: 'major',
+    evidence: 'cat',
+  }))
+  const html = render({
+    id: 'v5',
+    kind: 'verdict',
+    authorId: 'v1',
+    ts: 1,
+    text: 'REJECT 还有问题',
+    meta: {
+      pass: false,
+      judgment: {
+        version: 1,
+        type: 'verdict',
+        decision: 'reject',
+        reason: '还有问题',
+        findings,
+        actionRequired: '',
+        stage: 0,
+        evidenceId: 'e1',
+        actorId: 'v1',
+        at: 1,
+        source: 'gate',
+      },
+    },
+  })
+  assert.match(html, /问题 5/)
 })
 
 test('a verdict without a contract still renders from its text', () => {
@@ -110,11 +188,11 @@ test('a handoff is the sender speaking to the next member', () => {
     byId,
     message: {
       id: 'h1',
-      kind: 'system',
-      authorId: 'planner',
-      ts: 1,
+      kind: 'handoff',
+      from: 'planner',
+      to: ['executor'],
+      at: 1,
       text: '@执行官 第 1 步「改标题」交给你。',
-      meta: { kind: 'handoff', stage: 0, from: 'planner', to: ['executor'] },
     },
     timeline: {},
     onAccept: () => {},

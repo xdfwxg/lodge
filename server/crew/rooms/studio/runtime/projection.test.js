@@ -13,14 +13,14 @@ const room = {
 }
 
 const storeOf = () => {
-  const messages = []
+  const events = []
   return {
-    messages,
-    readMessages: () => messages,
-    appendMessage: (_roomId, message) => {
-      const stored = { id: `m-${messages.length + 1}`, ...message }
-      messages.push(stored)
-      return stored
+    events,
+    appendEvent: (_roomId, type, payload, { idempotencyKey = null } = {}) => {
+      if (idempotencyKey !== null && events.some(event => event.idempotencyKey === idempotencyKey)) return null
+      const event = { id: `e-${events.length + 1}`, type, payload, idempotencyKey, at: Date.now() }
+      events.push(event)
+      return event
     },
   }
 }
@@ -34,19 +34,22 @@ test('projection filters self, unknown targets and non-studio rooms', () => {
 
 test('one projection carries every real target and never self', () => {
   const store = storeOf()
-  const message = appendHandoffProjection({
+  const event = appendHandoffProjection({
     store,
     roomId: room.id,
     room,
     from: 'lead',
     targets: ['worker', 'verifier', 'lead'],
     message: to => `@${to.join('、@')} 开工`,
-    meta: { stage: 0, dedupeKey: 'dispatch:1' },
+    meta: { stage: 0, reason: 'dispatch', dedupeKey: 'dispatch:1' },
   })
-  assert.equal(message.text, '@worker、@verifier 开工')
-  assert.deepEqual(message.meta.to, ['worker', 'verifier'])
-  assert.equal(message.meta.authorKind, 'system')
-  assert.equal(message.meta.dedupeKey, 'dispatch:1')
+  assert.equal(event.type, 'handoff.recorded')
+  assert.equal(event.payload.text, '@worker、@verifier 开工')
+  assert.deepEqual(event.payload.to, ['worker', 'verifier'])
+  assert.equal(event.payload.from, 'lead')
+  assert.equal(event.payload.reason, 'dispatch')
+  assert.equal(event.idempotencyKey, 'handoff:dispatch:1')
+  assert.equal(store.events.length, 1)
 })
 
 test('the same beat is projected once', () => {
@@ -54,5 +57,6 @@ test('the same beat is projected once', () => {
   const meta = { stage: 0, dedupeKey: 'dispatch:1' }
   assert.notEqual(appendHandoffProjection({ store, roomId: room.id, room, from: 'lead', targets: ['worker'], message: '第一次', meta }), null)
   assert.equal(appendHandoffProjection({ store, roomId: room.id, room, from: 'lead', targets: ['worker'], message: '第二次', meta }), null)
-  assert.equal(store.messages.length, 1)
+  assert.equal(store.events.length, 1)
+  assert.equal(store.events[0].payload.text, '第一次')
 })

@@ -4,6 +4,8 @@ import { idleDelivered, roomStatusOf, roundStatusOf } from '../../../../shared/r
 import { ROUND_STATUS } from '../../../../shared/states.js'
 import { PausedPanel } from '../paused-panel.js'
 import { StudioTranscript } from './transcript.js'
+import { StudioCommandPalette } from './command-palette.js'
+import { StudioContextDock } from './context-dock.js'
 import { returnToChatSeed } from '../../room-seeds.js'
 import { TypingLine } from '../typing-line.js'
 import { PromiseCard } from '../promise-card.js'
@@ -31,12 +33,24 @@ export const studioView = {
         }, `← ${room.sourceName}`)
         : null,
     ].filter(Boolean)
+    const shortcut = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
+    const openActions = () => {
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('lodge:open-actions'))
+    }
     return h(Fragment, null,
       h('div', { className: 'studio-topbar' },
         h('div', { className: 'studio-topbar-nav' },
           nav.flatMap((node, index) => (index === 0
             ? [node]
-            : [h('span', { key: `dot-${index}`, className: 'studio-topbar-dot', 'aria-hidden': 'true' }, '·'), node])))),
+            : [h('span', { key: `dot-${index}`, className: 'studio-topbar-dot', 'aria-hidden': 'true' }, '·'), node]))),
+        h('div', { className: 'studio-topbar-actions' },
+          h('button', {
+            type: 'button',
+            className: 'studio-actions-open',
+            title: `打开动作面板（${shortcut}）`,
+            'aria-keyshortcuts': 'Meta+K Control+K',
+            onClick: openActions,
+          }, '动作', h('kbd', { className: 'studio-actions-key', 'aria-hidden': 'true' }, shortcut)))),
       h(GoalIslandHeader, {
         room,
         onOpenRoom: actions.selectRoom,
@@ -90,12 +104,15 @@ export const studioView = {
       }))
   },
   activity: () => null,
-  transcript: ({ room, members, actions }) => {
+  // 窄屏把预览和边界放到输入条上方；宽屏它们仍在时间线/结果卡里。
+  context: ({ room, actions }) => h(StudioContextDock, { room, onRead: actions.readArtifact }),
+  transcript: ({ room, members, actions, state }) => {
     return h(Fragment, null,
       h(StudioTranscript, {
         key: `transcript-${room.id}`,
         room,
       members,
+      engines: state?.engines ?? [],
       hideKinds: [],
       delivery: room.delivery ?? null,
       onDecision: actions.answerDecision,
@@ -116,6 +133,7 @@ export const studioView = {
         return actions.retry(stage, '')
       },
       onForgetMemory: actions.forgetMemory,
+      onNotice: actions.notice,
       onAnswerCard: actions.answerCard,
       onCancelQueue: actions.cancelQueue,
       onSteerQueue: actions.steerQueue,
@@ -132,6 +150,7 @@ export const studioView = {
         return seed === null ? null : () => actions.startChat(seed)
       })(),
       }),
+      h(StudioCommandPalette, { key: `palette-${room.id}`, room, actions }),
     )
   },
   presence: () => null,

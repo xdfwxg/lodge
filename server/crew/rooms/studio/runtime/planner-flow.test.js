@@ -660,8 +660,8 @@ test('a review request always gets one system handoff, even if the executor wrot
   })
   await review.request(0)
   assert.deepEqual(sent.map(item => item.memberId), ['verifier'])
-  assert.equal(store.messages.filter(message => (
-    message.meta?.kind === 'handoff' && message.meta?.reason === 'review'
+  assert.equal(store.events.filter(event => (
+    event.type === 'handoff.recorded' && event.payload.reason === 'review'
   )).length, 1)
 })
 
@@ -832,8 +832,8 @@ test('a single worker stage sends the prompt and posts the handoff projection', 
   assert.match(prompts[0].prompt, /这一步要交付：ship it/)
   assert.match(prompts[0].prompt, /当前步骤：第 1 步「impl」/)
   assert.match(prompts[0].prompt, /\[run\]/)
-  const handoff = store.messages.find(message => message.meta?.kind === 'handoff')
-  assert.match(handoff.text, /@执行官 第 1 步「impl」交给你/)
+  const handoff = store.events.find(event => event.type === 'handoff.recorded')
+  assert.match(handoff.payload.text, /@执行官 第 1 步「impl」交给你/)
   const assignment = store.readAssignments('room-1')[0]
   assert.equal(typeof assignment.sentAt, 'number')
   assert.deepEqual(assignment.context.clauseIds, ['run'])
@@ -972,12 +972,11 @@ test('a verifier pass hands the summary to the planner', async () => {
   assert.ok(summary, 'pass leaves a summary handoff to the planner')
   assert.equal(summary.toMemberId, 'planner')
   assert.equal(typeof summary.sentAt, 'number')
-  const projection = store.messages.find(message => (
-    message.meta?.kind === 'handoff' && message.meta?.reason === 'summary'
+  const projection = store.events.find(event => (
+    event.type === 'handoff.recorded' && event.payload.reason === 'summary'
   ))
   assert.ok(projection)
-  assert.notEqual(projection.meta.show, false)
-  assert.match(projection.text, /@\S+/)
+  assert.match(projection.payload.text, /@\S+/)
 })
 
 test('an intermediate stage advances by itself instead of asking the planner to hand off', async () => {

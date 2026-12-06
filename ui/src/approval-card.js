@@ -1,5 +1,6 @@
 import { createElement as h } from 'react'
 import { cardActionsOf } from '../../shared/attempt.js'
+import { CodePanel } from './primitives.js'
 
 const CONSEQUENCE = {
   install: '会安装到这台电脑',
@@ -54,7 +55,7 @@ export function ApprovalCard({ approval, onDecide, state = 'pending' }) {
       showCommand
         ? h('details', { className: 'crew-fold crew-approval-more' },
           h('summary', null, '看命令'),
-          h('pre', { className: 'crew-code' }, command))
+          h(CodePanel, { label: '命令', text: command, wrap: true, copyAriaLabel: '复制命令' }))
         : null),
     h('div', { className: 'crew-approval-foot' },
       actions.length === 0

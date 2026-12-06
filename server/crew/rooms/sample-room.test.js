@@ -34,7 +34,8 @@ test('the sample room is a finished studio that shows the whole handoff', () => 
 
     const room = store.readRoom(SAMPLE_ROOM_ID)
     const messages = store.readMessages(SAMPLE_ROOM_ID)
-    const view = presentRoom(room, messages)
+    const events = store.readEvents(SAMPLE_ROOM_ID)
+    const view = presentRoom(room, messages, [], events)
     assert.equal(view.roomType, 'studio')
     assert.equal(view.state, 'idle')
     assert.equal(view.workRound.status, 'completed')
@@ -44,7 +45,13 @@ test('the sample room is a finished studio that shows the whole handoff', () => 
     assert.equal(room.stages.every(stage => stage.state === 'passed'), true)
     assert.match(room.plan.prose, /我分两步/)
     assert.ok(messages.some(message => message.kind === 'plan' && message.authorId === 'planner'))
-    assert.ok(messages.some(message => message.meta?.kind === 'handoff' && message.authorId === 'executor'))
+    assert.ok(messages.every(message => message.meta?.kind !== 'handoff'))
+    assert.ok(events.some(event => (
+      event.type === 'handoff.recorded' && event.payload.from === 'executor'
+    )))
+    assert.ok(view.items.some(item => (
+      item.kind === 'handoff' && item.actor === 'executor'
+    )))
     assert.ok(messages.some(message => message.kind === 'verdict' && message.meta?.pass === true))
   } finally {
     rmSync(dataDir, { recursive: true, force: true })

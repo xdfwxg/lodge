@@ -57,9 +57,9 @@ test('a missing proof only retries when the room has a repository path', () => {
 })
 
 const messages = overrides => overrides
-const handoff = seq => ({ seq, kind: 'system', meta: { kind: 'handoff', reason: 'review' } })
+const handoff = at => ({ type: 'handoff.recorded', at, payload: { reason: 'review' } })
 const verdict = (seq, pass) => ({ seq, kind: 'verdict', meta: { stage: 0, pass } })
-const prior = overrides => ({ seq: 10, meta: { kind: 'result', candidate: 'c1' }, ...overrides })
+const prior = overrides => ({ seq: 10, ts: 100, meta: { kind: 'result', candidate: 'c1' }, ...overrides })
 
 test('a new result is sent to review', () => {
   const decision = decideResultReview({ messages: messages([]), stageIndex: 0, floor: 0, prior: undefined, worked: true, acceptedRef: 'c1' })
@@ -68,7 +68,8 @@ test('a new result is sent to review', () => {
 
 test('the same covered result is not sent again once review was requested', () => {
   const decision = decideResultReview({
-    messages: [prior(), handoff(11)],
+    messages: [prior()],
+    events: [handoff(101)],
     stageIndex: 0,
     floor: 5,
     prior: prior(),

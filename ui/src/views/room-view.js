@@ -376,6 +376,7 @@ function RoomView({ state, room, store, onStartStudio, onStartChat }) {
             h('span', { className: 'crew-open-question-kicker' }, '规划师在等你的回答'),
             h('p', { className: 'crew-open-question-text' }, room.openQuestion))
           : null,
+      mode.context?.(viewCtx) ?? null,
       h('div', { ref: composerRef, className: 'dsb-composer' },
         h(Composer, {
           members: mentionMembers,

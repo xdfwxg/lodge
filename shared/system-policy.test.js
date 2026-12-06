@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { openablePath } from './system-policy.js'
+import { expandHomePath, openablePath } from './system-policy.js'
 
 // 判据是纯的：读文件系统的两件事由调用方注入，这里用假的替身。
 const fs = ({ dir = false, file = false, exec = false } = {}) => ({
@@ -20,6 +20,13 @@ test('only plain files and folders can be handed to the system', () => {
 test('a missing path or empty input is refused with a reason', () => {
   assert.equal(openablePath('/nope', { stat: statOf, realpath: path => path }).error, '路径不存在')
   assert.equal(openablePath('   ', fs({ file: true })).error, '缺少路径')
+})
+
+test('the displayed home shortcut is expanded before opening', () => {
+  assert.equal(expandHomePath('~/work/notes.md', '/Users/me'), '/Users/me/work/notes.md')
+  assert.equal(expandHomePath('~', '/Users/me'), '/Users/me')
+  assert.equal(expandHomePath('/tmp/notes.md', '/Users/me'), '/tmp/notes.md')
+  assert.equal(expandHomePath('~/notes.md', ''), '~/notes.md')
 })
 
 test('a symlink that resolves to an app bundle is still refused', () => {

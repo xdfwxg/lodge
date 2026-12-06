@@ -8,6 +8,7 @@ import { isChainMessage, renderSharedMessage } from '../message-view.js'
 import { buildTimeline, dedupeChatStreams } from '../timeline-model.js'
 import { hostLabelOf } from '../host.js'
 import { chatStudioSeed } from '../../room-seeds.js'
+import { fileOpenerOf } from '../../file-links.js'
 import { ChatOpeningCard } from './opening-card.js'
 import { scopeIsValid } from '../../../../shared/attempt.js'
 
@@ -31,11 +32,14 @@ function Timeline({
   onStartStudio = null,
   onExecute = null,
   onOpenRoom = null,
+  onNotice = null,
   hideKinds = [],
 }) {
   const byId = useMemo(() => Object.fromEntries(members.map(member => [member.id, member])), [members])
   const messages = useMemo(() => dedupeChatStreams(room.messages), [room.messages])
   const timeline = useMemo(() => buildTimeline(messages), [messages])
+  const fileRoot = typeof room?.repoPath === 'string' ? room.repoPath : ''
+  const onOpenFile = fileOpenerOf(room, onNotice)
 
   const timeMarks = new Map()
   let previousTs = null
@@ -51,6 +55,8 @@ function Timeline({
         h(ChatLine, {
           message,
           member: byId[message.authorId] ?? { id: 'lodge', name: hostLabelOf(room), title: '' },
+          onOpenFile,
+          fileRoot,
         }),
         h('div', { className: 'crew-hover-actions crew-conclusion-actions' },
           // 真实房间：结论卡上只有一个下一步——在同一间房里开始执行。
@@ -93,6 +99,8 @@ function Timeline({
             h(ChatLine, {
               message,
               member: byId[message.authorId] ?? { id: 'lodge', name: hostLabelOf(room), title: '' },
+              onOpenFile,
+              fileRoot,
             }),
             typeof onOpenRoom === 'function'
               ? h('button', {
@@ -101,7 +109,7 @@ function Timeline({
                 onClick: () => onOpenRoom(message.meta.openRoomId),
               }, message.meta.openRoomName === undefined ? '打开这间房' : `打开：${message.meta.openRoomName}`)
               : null)
-          : renderSharedMessage({ room, byId, message, onAnswerCard, onCancelQueue, onSteerQueue })
+          : renderSharedMessage({ room, byId, message, onAnswerCard, onCancelQueue, onSteerQueue, onOpenFile, fileRoot })
     if (content === null) return null
     const mark = timeMarks.get(message.id)
     return mark === undefined

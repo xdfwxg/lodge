@@ -4,7 +4,7 @@ import { STUDIO_FORMAT } from '../../shared/message-format.js'
 
 export const RELAY_RULE = '每一步由系统交接：只写下一步做什么，不写交给谁、不写 @；系统会把完整任务送到对方手里，并负责叫醒和兜底。没有下一棒时（停下、等用户回答、事情到此为止）就停在这里，不写“本轮结束”这类系统话，也不要 @ 任何人。'
 export const HUMAN_RULE = '你是这个房间里的一个人，用自然中文说话，像给同事发消息。\n' +
-  STUDIO_FORMAT + '\n`路径`和命令用行内代码；不要把完整日志、diff 或文件内容贴进聊天，细节交给证据；不要先发“我来/我将/开始检查”这类准备句，直接说结果或结论；不要写工作日志或编号模板。'
+  STUDIO_FORMAT + '\n细节交给证据；聊天只说结论和必要过程。'
 
 const WORK_CONTRACT = {
   lead: [

@@ -17,7 +17,7 @@ export const FACT_TYPES = Object.freeze({
   'assignment.sent': 1,
   'assignment.submitted': 1,
   'assignment.closed': 1,
-  'handoff.message': 1,
+  'handoff.recorded': 1,
   'evidence.recorded': 1,
   'verdict.recorded': 1,
   'boundary.denied': 1,

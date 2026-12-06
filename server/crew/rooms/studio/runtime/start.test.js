@@ -17,10 +17,16 @@ test('a direct studio dispatch projects the @ handoff into the room', async () =
     constraints: [],
   }
   const messages = []
+  const events = []
   const store = {
     readRoom: () => room,
     readMessages: () => messages,
     appendMessage: (_roomId, message) => { messages.push(message); return message },
+    appendEvent: (_roomId, type, payload, options = {}) => {
+      const event = { type, payload, ...options }
+      events.push(event)
+      return event
+    },
     updateRound: () => room,
   }
   const sent = []
@@ -44,11 +50,10 @@ test('a direct studio dispatch projects the @ handoff into the room', async () =
     verify: 'test',
   })
   assert.equal(sent[0].memberId, 'executor')
-  const handoff = messages.find(message => message.meta?.kind === 'handoff')
-  assert.equal(handoff.text, '@执行官 第 1 步「改标题」交给你。')
-  assert.equal(handoff.authorId, 'planner')
-  assert.equal(handoff.meta.from, 'planner')
-  assert.deepEqual(handoff.meta.to, ['executor'])
+  const handoff = events.find(event => event.type === 'handoff.recorded')
+  assert.equal(handoff.payload.text, '@执行官 第 1 步「改标题」交给你。')
+  assert.equal(handoff.payload.from, 'planner')
+  assert.deepEqual(handoff.payload.to, ['executor'])
 })
 
 test('a model-written @ does not replace the system handoff line', async () => {
@@ -66,10 +71,16 @@ test('a model-written @ does not replace the system handoff line', async () => {
     constraints: [],
   }
   const messages = [{ kind: 'chat', authorId: 'planner', text: '计划写好了\n@执行官 这版你来做' }]
+  const events = []
   const store = {
     readRoom: () => room,
     readMessages: () => messages,
     appendMessage: (_roomId, message) => { messages.push(message); return message },
+    appendEvent: (_roomId, type, payload, options = {}) => {
+      const event = { type, payload, ...options }
+      events.push(event)
+      return event
+    },
     updateRound: () => room,
   }
   const live = { sendToMember: async () => ({ messageId: null }) }
@@ -86,9 +97,9 @@ test('a model-written @ does not replace the system handoff line', async () => {
     goal: room.goal,
     verify: 'test',
   })
-  const handoff = messages.find(message => message.meta?.kind === 'handoff')
-  assert.equal(handoff.text, '@执行官 第 1 步「改标题」交给你。')
-  assert.deepEqual(handoff.meta.to, ['executor'])
+  const handoff = events.find(event => event.type === 'handoff.recorded')
+  assert.equal(handoff.payload.text, '@执行官 第 1 步「改标题」交给你。')
+  assert.deepEqual(handoff.payload.to, ['executor'])
 })
 
 test('the alignment turn has no next baton and no handoff projection', async () => {
@@ -106,10 +117,16 @@ test('the alignment turn has no next baton and no handoff projection', async () 
     constraints: [],
   }
   const messages = []
+  const events = []
   const store = {
     readRoom: () => room,
     readMessages: () => messages,
     appendMessage: (_roomId, message) => { messages.push(message); return message },
+    appendEvent: (_roomId, type, payload, options = {}) => {
+      const event = { type, payload, ...options }
+      events.push(event)
+      return event
+    },
     updateRound: () => room,
   }
   const sent = []
@@ -128,7 +145,7 @@ test('the alignment turn has no next baton and no handoff projection', async () 
     verify: 'test',
   })
   assert.equal(sent[0].memberId, 'planner')
-  assert.equal(messages.some(message => message.meta?.kind === 'handoff'), false)
+  assert.equal(events.some(event => event.type === 'handoff.recorded'), false)
 })
 
 test('an align turn records which history it was given', async () => {

@@ -17,14 +17,19 @@ const CHAIN_KINDS = new Set(['gate', 'handoff', 'stage'])
 // 单回合的停止记录仍留在账本里，不单独占一行。
 const RECEIPT_KINDS = new Set(['review_timeout'])
 
+// 验收通过后结果卡接手；收尾回执只留在账本里，不重复占一行。
+export const isSummaryReceiptOf = ({ to, text } = {}) => {
+  const targets = Array.isArray(to) ? to : (typeof to === 'string' && to !== '' ? [to] : [])
+  return targets.includes('planner') && /^(全部验收员通过|验收通过：)/.test(String(text ?? ''))
+}
+
 export const isChainMessage = message => {
   // 交接是系统发的，落库时会带 authorKind；新入口按这个标记判，不靠猜。
   if (message?.kind !== 'system' && message?.meta?.authorKind !== 'system') return false
   // 显式标了不展示的账本消息，不进时间线。
   if (message?.meta?.show === false) return false
-  // 验收通过后结果卡接手；这条收尾回执只是账本投影，不重复进时间线。
-  if (message?.meta?.kind === 'handoff' && message?.meta?.to === 'planner'
-    && /^(全部验收员通过|验收通过：)/.test(String(message?.text ?? ''))) return false
+  if (message?.meta?.kind === 'handoff'
+    && isSummaryReceiptOf({ to: message?.meta?.to, text: message?.text })) return false
   if (CHAIN_KINDS.has(message?.meta?.kind)) return true
   if (RECEIPT_KINDS.has(message?.meta?.kind)) return true
   // 需要人处理的错误要看得见；自动重试和后台噪音不显示。
@@ -52,6 +57,8 @@ export const renderSharedMessage = ({
   onAnswerCard = null,
   onCancelQueue = null,
   onSteerQueue = null,
+  onOpenFile = null,
+  fileRoot = '',
 }) => {
   const member = resolveMember(room, byId, message)
   const mentionNames = mentionNamesOf(room)
@@ -123,7 +130,15 @@ export const renderSharedMessage = ({
                 h('span', { className: 'crew-attachment-dot', 'aria-hidden': 'true' }),
                 h('span', { className: 'crew-attachment-name' }, item.title ?? item.name),
                 item.bytes === undefined ? null : h('span', { className: 'crew-attachment-size' }, formatAttachmentBytes(item.bytes))))),
-        parsed.text === '' ? null : h(Markdown, { text: parsed.text, variant: 'compact', mentions: mentionNames })),
+        parsed.text === ''
+          ? null
+          : h(Markdown, {
+            text: parsed.text,
+            variant: 'compact',
+            mentions: mentionNames,
+            onOpenFile,
+            fileRoot,
+          })),
       message.meta?.queueId === undefined
         ? null
         : h('div', { className: 'crew-queue-actions' },
@@ -148,5 +163,7 @@ export const renderSharedMessage = ({
     member,
     mentions: mentionNames,
     humanName: typeof room?.humanName === 'string' ? room.humanName : '',
+    onOpenFile,
+    fileRoot,
   })
 }

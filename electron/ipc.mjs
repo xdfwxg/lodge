@@ -1,5 +1,7 @@
+import { homedir } from 'node:os'
 import { openablePath } from './policy.mjs'
 import { RUNTIME_ID } from './launch.mjs'
+import { expandHomePath } from '../shared/system-policy.js'
 
 // 渲染层能要求主进程做的两件事：打开一个路径、发起一次终端登录。
 // 两者都先校验再执行，返回值就是界面能看到的全部结果。
@@ -21,8 +23,8 @@ export const runtimeLogin = async ({ id, baseUrl, fetchImpl = fetch, open, timeo
   }
 }
 
-export const openPath = async (target, { open }) => {
-  const verdict = openablePath(target)
+export const openPath = async (target, { open, home = homedir() }) => {
+  const verdict = openablePath(expandHomePath(target, home))
   if (verdict.ok !== true) return verdict
   const error = await open(verdict.path)
   return error === '' ? { ok: true } : { ok: false, error }

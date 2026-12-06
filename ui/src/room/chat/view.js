@@ -67,6 +67,7 @@ export const chatView = {
       onStartStudio: actions.reviewAndStartStudio ?? actions.startStudio,
       onExecute: actions.execute,
       onOpenRoom: actions.selectRoom,
+      onNotice: actions.notice,
     }))
   },
   presence: () => null,

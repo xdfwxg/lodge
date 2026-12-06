@@ -20,6 +20,8 @@ const load = async () => {
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
     Fragment: 'fragment',
     useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    createContext: () => ({ Provider: 'provider' }),
+    useContext: () => false,
     useMemo: factory => factory(),
     useRef: () => ({ current: null }),
     useEffect: () => {},
@@ -194,6 +196,7 @@ test('the round boundary sits above the timeline and reads the round facts', asy
   }
   const tree = render(StudioTranscript({ room, members, delivery }))
   assert.equal(hasClass(tree, 'studio-boundary'), true)
+  assert.equal(hasClass(tree, 'studio-boundary-collapsed'), true)
   assert.match(text(tree), /这一轮的边界/)
   assert.match(text(tree), /只写方案里的工作包 · 能读仓库 · 只走代理/)
   assert.match(text(tree), /本机保护齐全/)
@@ -247,6 +250,7 @@ test('a one-click rework reads as the room acting, not as words the user typed',
   const room = {
     ...finishedRoom(),
     state: 'active',
+    goal: '',
     stages: [{ ...finishedRoom().stages[0], state: 'active' }],
     messages: [{
       id: 'm2',
@@ -284,15 +288,16 @@ test('a studio room shows the pending approval instead of only a badge', async (
   assert.match(text(tree), /访问网络/)
 })
 
-test('a system handoff is the sender speaking to the next member', async () => {
+test('a handoff item is the sender speaking to the next member', async () => {
   const { StudioTranscript } = await load()
   const room = {
     ...finishedRoom(),
     state: 'active',
     stages: [{ ...finishedRoom().stages[0], state: 'active' }],
-    messages: [
-      { kind: 'system', id: 'h1', authorId: 'lead', text: '@执行官 第 1 步「姓名缩写」交给你。', ts: 1, seq: 1, meta: { kind: 'handoff', stage: 0, from: 'lead', to: ['worker'], authorKind: 'system' } },
+    items: [
+      { id: 'h1', kind: 'handoff', from: 'lead', to: ['worker'], text: '@执行官 第 1 步「姓名缩写」交给你。', at: 1, seq: 1, status: 'done' },
     ],
+    messages: [],
   }
   const roster = [
     { id: 'lead', name: '规划师', role: 'lead', roleKind: 'planner' },
@@ -302,6 +307,65 @@ test('a system handoff is the sender speaking to the next member', async () => {
   assert.equal(hasClass(tree, 'crew-process-line'), false)
   assert.ok(countClass(tree, 'crew-msg-wrap') > 0)
   assert.equal(hasClass(tree, 'crew-system'), false)
+})
+
+test('consecutive messages from one member share one speaker line', async () => {
+  const { StudioTranscript } = await load()
+  const room = {
+    ...finishedRoom(),
+    state: 'active',
+    stages: [{ ...finishedRoom().stages[0], state: 'active' }],
+    messages: [
+      { id: 'c1', kind: 'chat', authorId: 'worker', text: '第一句', ts: 1, seq: 1 },
+      { id: 'c2', kind: 'chat', authorId: 'worker', text: '第二句', ts: 2, seq: 2 },
+    ],
+  }
+  const roster = [...members, { id: 'worker', name: '执行官', role: 'worker', roleKind: 'executor' }]
+  const tree = render(StudioTranscript({ room, members: roster, delivery: null }))
+  assert.equal(countClass(tree, 'crew-speaker'), 1)
+  assert.equal(countClass(tree, 'crew-msg'), 2)
+})
+
+test('the room goal is the user speaking on the right', async () => {
+  const { StudioTranscript } = await load()
+  const room = {
+    ...finishedRoom(),
+    state: 'active',
+    goal: '在项目根目录新建 hello.txt',
+    workRound: { id: 'round-1', goal: '在项目根目录新建 hello.txt', startedAt: 1 },
+    stages: [{ ...finishedRoom().stages[0], state: 'active' }],
+    messages: [],
+  }
+  const tree = render(StudioTranscript({ room, members, delivery: null }))
+  assert.equal(hasClass(tree, 'crew-human'), true)
+  assert.equal(hasClass(tree, 'bt-ububble'), true)
+})
+
+test('the engine sits beside the member name, not in place of it', async () => {
+  const { StudioTranscript } = await load()
+  const room = {
+    ...finishedRoom(),
+    state: 'active',
+    stages: [{ ...finishedRoom().stages[0], state: 'active' }],
+    items: [
+      { id: 'h1', kind: 'handoff', from: 'lead', to: ['worker'], text: '@执行官 交给你。', at: 1, seq: 1, status: 'done' },
+    ],
+    messages: [],
+  }
+  const roster = [
+    { id: 'lead', name: '规划师', role: 'lead', roleKind: 'planner', body: { engine: 'pi' } },
+    { id: 'worker', name: '执行官', role: 'worker', roleKind: 'executor', body: { engine: 'claude' } },
+  ]
+  const tree = render(StudioTranscript({
+    room,
+    members: roster,
+    engines: [{ id: 'pi', name: 'Pi' }, { id: 'claude', name: 'Claude' }],
+    delivery: null,
+  }))
+  const shown = text(tree)
+  assert.match(shown, /规划师/)
+  assert.match(shown, /Pi/)
+  assert.match(shown, /执行官/)
 })
 
 test('the item chain drives the timeline and drops a message without an item', async () => {
@@ -321,7 +385,6 @@ test('the item chain drives the timeline and drops a message without an item', a
       { id: 'v1', kind: 'review', actor: 'verifier', detailRef: { kind: 'message', id: 'v1' }, at: 5, seq: 5, status: 'done' },
     ],
     messages: [
-      { id: 'h1', kind: 'system', authorId: 'lead', text: '@执行官 第 1 步「实现」交给你。', ts: 2, seq: 2, meta: { kind: 'handoff', from: 'lead', to: ['worker'], authorKind: 'system' } },
       { id: 'a1', kind: 'activity', authorId: 'worker', text: 'bash', ts: 3, seq: 3, ok: true, tool: { name: 'bash' } },
       { id: 'e1', kind: 'evidence', authorId: 'worker', text: '交回 hello.txt', ts: 3, seq: 3, meta: { stage: 0, kind: 'result' } },
       { id: 'v1', kind: 'verdict', authorId: 'verifier', text: 'PASS', ts: 5, seq: 5, meta: { stage: 0, pass: true } },
@@ -382,7 +445,6 @@ test('a past handoff stays visible while its other records fold', async () => {
       { id: 'w1', kind: 'work', actor: 'worker', stepId: 'step-1', detailRef: { kind: 'message', id: 'm1' }, at: 4, seq: 4, status: 'done' },
     ],
     messages: [
-      { id: 'h0', kind: 'system', authorId: 'worker', text: '@执行官 第 1 步「实现」交给你。', ts: 1, seq: 1, meta: { kind: 'handoff', from: 'worker', to: ['worker'] } },
       { id: 'm0', kind: 'chat', authorId: 'worker', text: '过去的工作', ts: 2, seq: 2, meta: { stage: 0 } },
       { id: 'm1', kind: 'chat', authorId: 'worker', text: '当前步骤', ts: 4, seq: 4, meta: { stage: 1 } },
     ],
@@ -412,12 +474,10 @@ test('a late activity stays after the handoff that called it', async () => {
     ...finishedRoom(),
     state: 'active',
     stages: [{ ...finishedRoom().stages[0], state: 'active' }],
+    items: [
+      { id: 'h1', kind: 'handoff', from: 'lead', to: ['verifier'], text: '@验收员 第 1 步「实现」结果好了，请复核。', at: 1, seq: 1, status: 'done' },
+    ],
     messages: [
-      {
-        kind: 'system', id: 'h1', authorId: 'lead', seq: 1, ts: 200,
-        text: '@验收员 第 1 步「实现」结果好了，请复核。',
-        meta: { kind: 'handoff', from: 'lead', to: ['verifier'], authorKind: 'system' },
-      },
       {
         kind: 'activity', id: 'a1', authorId: 'verifier', seq: 2, ts: 100, ok: true,
         text: "验收员's recent-work brief", tool: { name: "验收员's recent-work brief" },

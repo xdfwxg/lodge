@@ -57,7 +57,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     return
   }
   let instances = await instancesAtNeed(engine)
-  let byId = new Map(instances.map(item => [item.id, item]))
   // 退回时说清这台机器上能用什么：只说“找不到”会让同一个错再犯一次。
   // 只讲引擎：模型是引擎自己的事，列出来只会让它再写一遍。
   const offered = () => instances
@@ -206,7 +205,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       return
     }
     instances = await engine.instances()
-    byId = new Map(instances.map(item => [item.id, item]))
   }
 
   const decision = decidePlan({
@@ -245,10 +243,10 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       } catch {}
     }
   }
-  // 名字是给人看的标签：规划师不写时用引擎自己的名字；重名加序号，房间才分得清谁是谁。
+  // 名字是给人看的标签：规划师不写时用角色名，引擎只决定谁来干，不变成成员名。
   const takenNames = new Set((store.readRoom(roomId)?.members ?? []).map(member => String(member.name ?? '').toLowerCase()))
   const nameFor = executor => {
-    const base = String(executor.name ?? '').trim() || String(byId.get(executor.engine)?.name ?? executor.engine)
+    const base = String(executor.name ?? '').trim() || '执行官'
     let name = base
     let index = 2
     while (takenNames.has(name.toLowerCase())) {

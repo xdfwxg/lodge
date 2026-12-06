@@ -20,6 +20,8 @@ const load = async () => {
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
     Fragment: 'fragment',
     useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    createContext: () => ({ Provider: 'provider' }),
+    useContext: () => false,
     useMemo: factory => factory(),
     useEffect: () => {},
     useRef: () => ({ current: null }),

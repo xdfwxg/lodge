@@ -153,23 +153,25 @@ export const seedSampleMessages = ({ store, room } = {}) => {
     authorId: 'planner',
     text: room.plan.prose,
   })
-  append({
-    kind: 'system',
-    authorId: 'planner',
+  store.appendEvent(room.id, 'handoff.recorded', {
+    from: 'planner',
+    to: ['executor'],
+    stage: 1,
+    reason: 'dispatch',
     text: '@执行官 第 2 步「写一段试写」交给你：把结尾改成动作，让读者自己看见她留下；写完把段落发出来。',
-    meta: { kind: 'handoff', stage: 1, reason: 'dispatch', from: 'planner', to: ['executor'], authorKind: 'system' },
-  })
+  }, { idempotencyKey: 'handoff:sample:dispatch' })
   append({
     kind: 'chat',
     authorId: 'executor',
     text: '改好了，只动结尾：她把羽衣叠好放回箱里，却把兰香囊解下来，挂到了门外。这样读者能看见她留下，不用旁白解释。',
   })
-  append({
-    kind: 'system',
-    authorId: 'executor',
+  store.appendEvent(room.id, 'handoff.recorded', {
+    from: 'executor',
+    to: ['verifier'],
+    stage: 1,
+    reason: 'review',
     text: '@验收员 第 2 步做完了，帮我对照原文看一下。',
-    meta: { kind: 'handoff', stage: 1, reason: 'review', from: 'executor', to: ['verifier'], authorKind: 'system' },
-  })
+  }, { idempotencyKey: 'handoff:sample:review' })
   append({
     kind: 'verdict',
     authorId: 'verifier',

@@ -21,6 +21,8 @@ const load = async () => {
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
     Fragment: 'fragment',
     useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    createContext: () => ({ Provider: 'provider' }),
+    useContext: () => false,
     useMemo: factory => factory(),
     useEffect: () => {},
     useRef: () => ({ current: null }),
@@ -116,7 +118,7 @@ test('the delivery sheet shows goal, stages, verdicts and files', async () => {
   assert.match(text(tree), /复核二/)
   assert.match(text(tree), /src\/a\.js/)
   assert.doesNotMatch(text(tree), /2 步/)
-  assert.match(text(tree), /2 位验收通过/)
+  assert.match(text(tree), /验收通过/)
   assert.match(text(tree), /npm test/)
   // 结果卡只说“结果 + 凭什么是这个结果”，不出现验收机器的词。
   assert.match(text(tree), /检查/)
@@ -124,6 +126,28 @@ test('the delivery sheet shows goal, stages, verdicts and files', async () => {
   assert.doesNotMatch(text(tree), /证明/)
   assert.equal(copyIssueOf(text(tree)), null)
   assert.match(text(tree), /在文件夹打开/)
+})
+
+test('the goal is the user message, not repeated on the result card', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      goal: '保存后刷新仍生效',
+      stages: [],
+      changedFiles: [],
+    },
+  }))
+  assert.doesNotMatch(text(tree), /保存后刷新仍生效/)
+})
+
+test('a delivery without a verdict is not shown as verified', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: { name: '零准备', stages: [], changedFiles: [] },
+  }))
+  assert.match(text(tree), /已交付 · 未验收/)
+  assert.doesNotMatch(text(tree), /验收通过/)
 })
 
 test('the result card states the limits the work actually ran in', async () => {
@@ -413,9 +437,8 @@ test('the delivery card says what is left for a person to judge', async () => {
       },
     },
   }))
-  const summary = find(tree, node => node.type === 'summary' && text(node).includes('件事要你判断'))
-  assert.ok(summary)
-  assert.match(text(summary), /2 项已由平台检查/)
+  assert.match(text(tree), /件事要你判断/)
+  assert.match(text(tree), /2 项已由平台检查/)
   assert.match(text(tree), /文案读起来像人话/)
   assert.match(text(tree), /没有可执行的判断/)
 })

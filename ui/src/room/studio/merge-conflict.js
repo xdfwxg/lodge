@@ -1,6 +1,7 @@
 import { createElement as h, useState } from 'react'
 import { MERGE_STATE, mergeStateOf } from '../../../../shared/merge-state.js'
 import { stepLabelAt } from '../../../../shared/step-label.js'
+import { CodePanel } from '../../primitives.js'
 
 export const mergeConflictOf = room => {
   const merge = mergeStateOf(room)
@@ -49,8 +50,12 @@ export function MergeConflictCard({ room, onRework = null }) {
           ['成员改动', version.theirs],
           ['共同基准', version.base],
         ].map(([label, text]) => h('div', { key: `${version.path}-${label}`, className: 'crew-merge-version-part' },
-          h('span', null, label),
-          h('pre', { className: 'crew-code' }, text === '' ? '（这一边没有内容）' : text))))))
+          h(CodePanel, {
+            label,
+            text: text === '' ? '（这一边没有内容）' : text,
+            wrap: true,
+            copyAriaLabel: `复制${label}`,
+          }))))))
     : null,
   h('div', { className: 'crew-merge-actions' },
     h('button', {

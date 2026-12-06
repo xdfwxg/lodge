@@ -266,6 +266,15 @@ test('a valid plan opens the crew and starts the first work stage', async () => 
   assert.deepEqual(ctx.room.workRound.boundary.gaps, [])
 })
 
+test('an executor without a name is labelled by role, not by its engine', async () => {
+  // 引擎是身体，不是成员名：规划师没写名字时，界面仍显示“执行官”，不把 Pi 这类引擎名漏给用户。
+  const ctx = setup()
+  await ctx.applier('room-1', proposal({ crew: { executors: [{ engine: 'pi' }] } }))
+  const executor = ctx.room.members.find(member => member.role === 'worker')
+  assert.equal(executor.name, '执行官')
+  assert.equal(executor.body.engine, 'pi')
+})
+
 test('a human-approval room applies the plan but waits for the person before starting', async () => {
   const ctx = setup()
   ctx.room.approval = 'human'

@@ -19,28 +19,15 @@ export const appendHandoffProjection = ({
 }) => {
   const to = projectionTargetsOf({ room, from, targets })
   if (to.length === 0) return null
-  const dedupeKey = typeof meta.dedupeKey === 'string' ? meta.dedupeKey : ''
-  if (dedupeKey !== '' && store.readMessages(roomId).some(item => item.meta?.dedupeKey === dedupeKey)) {
-    return null
-  }
   const text = typeof message === 'function' ? message(to) : String(message ?? '')
   if (text.trim() === '') return null
-  const stored = store.appendMessage(roomId, {
-    kind: 'system',
-    authorId: from,
+  const dedupeKey = typeof meta.dedupeKey === 'string' ? meta.dedupeKey : ''
+  // 交接只写事件：时间线、导出、回放读同一份事实，不再同时写一条 system message。
+  return store.appendEvent(roomId, 'handoff.recorded', {
+    from,
+    to,
+    stage: Number.isInteger(meta.stage) ? meta.stage : null,
+    reason: typeof meta.reason === 'string' ? meta.reason : '',
     text,
-    meta: { ...meta, kind: 'handoff', from, to, authorKind: 'system', ...(dedupeKey === '' ? {} : { dedupeKey }) },
-  })
-  if (stored !== null && stored !== undefined) {
-    // 交接卡的事实进房间事件：items 从这里读，不再把消息当第二真相。
-    store.appendEvent?.(roomId, 'handoff.message', {
-      messageId: stored.id,
-      from,
-      to,
-      stage: Number.isInteger(meta.stage) ? meta.stage : null,
-      reason: typeof meta.reason === 'string' ? meta.reason : '',
-      text,
-    })
-  }
-  return stored
+  }, dedupeKey === '' ? {} : { idempotencyKey: `handoff:${dedupeKey}` })
 }

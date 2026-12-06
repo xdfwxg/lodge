@@ -146,7 +146,14 @@ export const fakeStore = room => {
 
     },
 
-    appendEvent: (_roomId, type, payload) => events.push({ type, payload }),
+    appendEvent: (_roomId, type, payload, { idempotencyKey = null } = {}) => {
+      if (idempotencyKey !== null && events.some(event => event.idempotencyKey === idempotencyKey)) return null
+      const event = { id: `ev${events.length + 1}`, type, payload, idempotencyKey, at: Date.now() }
+      events.push(event)
+      return event
+    },
+
+    readEvents: () => events,
 
     messages,
 

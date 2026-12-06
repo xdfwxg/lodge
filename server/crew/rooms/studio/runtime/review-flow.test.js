@@ -54,12 +54,12 @@ test('a verifier reply without a verdict is nudged, then expires the review', as
     updateTasks: () => {},
   })
   await review.request(0)
-  const projection = store.messages.find(message => (
-    message.meta?.kind === 'handoff' && message.meta?.reason === 'review'
+  const projection = store.events.find(event => (
+    event.type === 'handoff.recorded' && event.payload.reason === 'review'
   ))
-  assert.match(projection.text, /@验收员 第 1 步「impl」结果好了，请复核/)
-  // 系统发的交接带着身份标记：它写着执行官的名字，但说话的是系统。
-  assert.equal(projection.meta.authorKind, 'system')
+  assert.match(projection.payload.text, /@验收员 第 1 步「impl」结果好了，请复核/)
+  // 交接只落事件，不再写一条 system message。
+  assert.equal(store.messages.some(message => message.meta?.kind === 'handoff'), false)
   assert.equal(await review.consume({
     turn: { reply: '我看了证据，还需要再看看' },
     memberId: 'verifier',
@@ -904,7 +904,10 @@ test('review request and verdict consumption update the round without crossing t
   assert.equal(await review.consume({ turn: { reply }, memberId: 'verifier', turnId: 't1', room, calls: [proofCall] }), true)
   assert.equal(review.isBusy(), false)
   assert.ok(store.messages.some(message => message.kind === 'verdict' && message.meta.pass === true))
-  assert.ok(store.messages.some(message => /全部验收员通过/.test(message.text ?? '')))
+  assert.ok(store.events.some(event => (
+    event.type === 'handoff.recorded' && /全部验收员通过/.test(event.payload.text ?? '')
+  )))
+  assert.equal(store.messages.some(message => /全部验收员通过/.test(message.text ?? '')), false)
 })
 
 test('a gate tool call supplies the verdict without parsing the reply', async () => {
@@ -1125,15 +1128,15 @@ test('an intermediate pass hands the result from the verifier to the planner', a
     }, proofCall],
   })
   await new Promise(resolve => setImmediate(resolve))
-  const handoff = store.readMessages().find(message => (
-    message.meta?.kind === 'handoff'
-    && message.meta?.from === 'verifier'
-    && Array.isArray(message.meta?.to)
-    && message.meta.to.includes('planner')
+  const handoff = store.events.find(event => (
+    event.type === 'handoff.recorded'
+    && event.payload.from === 'verifier'
+    && Array.isArray(event.payload.to)
+    && event.payload.to.includes('planner')
   ))
   assert.ok(handoff)
-  assert.match(handoff.text, /@规划师/)
-  assert.match(handoff.text, /验收通过/)
+  assert.match(handoff.payload.text, /@规划师/)
+  assert.match(handoff.payload.text, /验收通过/)
 })
 
 test('auto delivery closes the round when the verifier passes', async () => {

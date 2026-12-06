@@ -308,6 +308,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     const prior = evidenceView(messages).resultForStage(stageIndex)
     const resend = decideResultReview({
       messages,
+      events: typeof store.readEvents === 'function' ? store.readEvents(roomId, 5000) : [],
       stageIndex,
       floor,
       prior,

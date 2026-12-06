@@ -95,10 +95,9 @@ test('a studio room exposes one items chain with the handoff card attached to it
       startedAt: 1,
     },
   }
-  const presented = presentRoom(room, [{
-    id: 'h1', kind: 'system', authorId: 'planner', seq: 1, ts: 2,
-    text: '@执行官 第 2 步「实现」交给你。',
-    meta: { kind: 'handoff', stage: 1, from: 'planner', to: ['worker'] },
+  const presented = presentRoom(room, [], [], [{
+    id: 'h1', roundId: 'round-1', type: 'handoff.recorded', seq: 1, at: 2,
+    payload: { from: 'planner', to: ['worker'], stage: 1, text: '@执行官 第 2 步「实现」交给你。' },
   }])
   const handoff = presented.items.find(item => item.kind === 'handoff')
   assert.equal(handoff.actor, 'planner')

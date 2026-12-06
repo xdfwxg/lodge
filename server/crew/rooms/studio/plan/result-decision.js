@@ -56,6 +56,7 @@ export const decideSelfCheckRetry = ({
 // 退回后只有重做账（规划师改契约、执行官补检查）才按新判据再复核。
 export const decideResultReview = ({
   messages = [],
+  events = [],
   stageIndex,
   floor,
   prior,
@@ -75,10 +76,13 @@ export const decideResultReview = ({
   if (afterRework) {
     if (!recheck && covered !== null && acceptedRef !== null && covered === acceptedRef) {
       // 同一份结果已经真的送过复核，才算覆盖：复核入口退回（没认领、没检查）时交接没发生。
-      const requested = messages.some(message => (
-        message.meta?.kind === 'handoff' &&
-        message.meta?.reason === 'review' &&
-        (message.seq ?? 0) > (prior?.seq ?? 0)
+      // 复核请求现在是 handoff 事件，用事件时间对结果消息的时间判先后。
+      const priorAt = Number(prior?.ts ?? 0)
+      const requested = events.some(event => (
+        event?.type === 'handoff.recorded' &&
+        event?.payload?.reason === 'review' &&
+        Number.isFinite(event.at) &&
+        event.at >= priorAt
       ))
       if (requested) return { send: false, recheck }
     }

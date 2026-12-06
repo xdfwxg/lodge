@@ -18,6 +18,8 @@ const load = async () => {
     external: ['react'],
   })
   const react = {
+    createContext: () => ({ Provider: 'provider' }),
+    useContext: () => false,
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
     Fragment: 'fragment',
   }
@@ -83,6 +85,19 @@ test('the boundary card states what this round can touch', async () => {
   assert.match(text(tree), /没有点名的文件/)
   assert.match(text(tree), /本机保护齐全/)
   assert.equal(copyIssueOf(text(tree)), null)
+})
+
+test('a delivered round folds the boundary into one quiet line', async () => {
+  const { BoundaryCard } = await load()
+  const tree = render(BoundaryCard({
+    boundary: { steps: [], reads: 'repo', network: 'proxy', sites: [], checked: true, gaps: [] },
+    collapsed: true,
+  }))
+  assert.equal(tree.type, 'details')
+  assert.match(String(tree.props.className), /studio-boundary-collapsed/)
+  assert.equal(tree.children[0].type, 'summary')
+  assert.match(text(tree.children[0]), /这一轮的边界/)
+  assert.match(text(tree.children[0]), /本机保护齐全/)
 })
 
 test('the card keeps the engine own network apart from the work sites', async () => {

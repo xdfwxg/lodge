@@ -14,6 +14,8 @@ const load = async () => {
     external: ['react'],
   })
   const react = {
+    createContext: () => ({ Provider: 'provider' }),
+    useContext: () => false,
     createElement: () => null,
     useState: initial => [initial, () => {}],
   }

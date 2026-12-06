@@ -4,7 +4,7 @@ import { humanNoteKeys, isDuplicateHumanRework } from '../human-note.js'
 import { downloadDeliveryRecord } from './delivery-record.js'
 import { downloadReproBundle } from './repro-bundle.js'
 import { renderStudioMessage } from './message-view.js'
-import { isChainMessage } from '../message-view.js'
+import { isChainMessage, isSummaryReceiptOf } from '../message-view.js'
 import { HumanGateCard, humanGateOf } from './human-gate.js'
 import { PendingDecisionCard } from './pending-decision.js'
 import { ContractCard } from './contract-card.js'
@@ -56,23 +56,17 @@ const itemsTimelineOf = ({ items, messages, stages = [] }) => {
         ? item.to.filter(value => typeof value === 'string' && value !== '')
         : (typeof item.to === 'string' && item.to !== '' ? [item.to] : [])
       if (from === null || to.length === 0) continue
-      const stageIndex = typeof item.stepId === 'string'
-        ? stages.findIndex(stage => stage?.stepId === item.stepId)
-        : -1
+      // 收尾回执由结果卡接手，不再占一条交接卡。
+      if (isSummaryReceiptOf({ to, text: item.summary })) continue
       add({
         id: item.id,
-        kind: 'system',
-        authorId: from,
+        kind: 'handoff',
+        from,
+        to,
         text: item.summary ?? '',
         ts: item.at ?? 0,
         seq: item.seq ?? 0,
-        meta: {
-          kind: 'handoff',
-          from,
-          to,
-          authorKind: 'system',
-          ...(stageIndex >= 0 ? { stage: stageIndex } : {}),
-        },
+        stageIndex: Number.isInteger(item.stageIndex) ? item.stageIndex : null,
       }, item.stepId ?? null, item.stepTitle ?? null)
       continue
     }
@@ -83,13 +77,15 @@ const itemsTimelineOf = ({ items, messages, stages = [] }) => {
   }
   for (const message of messages) {
     if (seen.has(message.id)) continue
+    // 交接只认 item 事件；旧 system message 不再参与主链。
+    if (message.meta?.kind === 'handoff') continue
     const stage = stageOf(message.meta?.stage)
     if (message.kind === 'activity' || message.kind === 'rework' || message.kind === 'question') {
       add(message, stage?.stepId ?? null, stage?.title ?? null)
       continue
     }
-    // 阶段回执和需要人看的系统提示仍进主链；交接由 items 自己生成，避免重复。
-    if (message.kind === 'system' && message.meta?.kind !== 'handoff' && isChainMessage(message)) {
+    // 阶段回执和需要人看的系统提示仍进主链；交接由 items 提供，不再从消息里补。
+    if (message.kind === 'system' && isChainMessage(message)) {
       add(message, stage?.stepId ?? null, stage?.title ?? null)
     }
   }
@@ -132,6 +128,7 @@ export const decisionQueueOf = ({
 export function StudioTranscript({
   room,
   members,
+  engines = [],
   onDecision = null,
   onApproveContract = null,
   onAnswerCard = null,
@@ -148,16 +145,40 @@ export function StudioTranscript({
   onApproval = null,
   onAllowSite = null,
   onForgetMemory = null,
+  onNotice = null,
   hideKinds = [],
   delivery = null,
 }) {
-  const byId = useMemo(() => Object.fromEntries(members.map(member => [member.id, member])), [members])
-  const rawMessages = useMemo(
-    () => dedupeSystemNotices(
+  // 引擎是成员名旁边的次级信息，不替代名字；示例房不摆这一层。
+  const byId = useMemo(() => {
+    const labels = new Map((engines ?? []).map(item => [item.id, item.name ?? item.id]))
+    return Object.fromEntries(members.map(member => {
+      const engine = member?.body?.engine
+      const label = room?.demo === true || typeof engine !== 'string' || engine === ''
+        ? ''
+        : labels.get(engine) ?? engine
+      return [member.id, label === '' ? member : { ...member, engineLabel: label }]
+    }))
+  }, [members, engines, room?.demo])
+  const rawMessages = useMemo(() => {
+    const list = dedupeSystemNotices(
       dedupeChatStreams(room.messages).slice().sort((a, b) => messageOrderOf(a) - messageOrderOf(b)),
-    ),
-    [room.messages],
-  )
+    )
+    // 目标是用户说的话：房间从 API、定时任务或评测创建时没有这条消息，补一条放在最前面。
+    // 用户自己说过同一句就不再补，避免重复。
+    const goal = String(room.workRound?.goal ?? room.goal ?? '').trim()
+    if (goal === '') return list
+    if (list.some(message => message.authorId === 'you' && String(message.text ?? '').trim() === goal)) return list
+    return [{
+      id: `goal:${room.workRound?.id ?? room.id}`,
+      kind: 'chat',
+      authorId: 'you',
+      text: goal,
+      ts: Number.isFinite(room.workRound?.startedAt) ? room.workRound.startedAt : 0,
+      seq: 0,
+      meta: { goal: true },
+    }, ...list]
+  }, [room.messages, room.workRound?.goal, room.workRound?.startedAt, room.workRound?.id, room.goal, room.id])
   const roomItems = Array.isArray(room.items) ? room.items : null
   const currentStepId = useMemo(() => {
     const stages = Array.isArray(room.stages) ? room.stages : []
@@ -212,7 +233,8 @@ export function StudioTranscript({
       if (conclusionIndex >= 0 && index > conclusionIndex) return false
       // 结论就是下面那张结果卡；不再用一条同目标的气泡说第二遍。
       if (finished && message.kind === 'conclusion') return false
-      // 工作式聊天只留人和成员说的话；交接链上的系统消息例外。
+      // 工作式聊天只留人和成员说的话；交接卡和交接链上的系统消息例外。
+      if (message.kind === 'handoff') return true
       if (message.kind === 'system' || message.authorId === 'system' || message.meta?.authorKind === 'system') return isChainMessage(message)
       if (isDuplicateHumanRework(message, humanNotes)) return false
       if (message.kind === 'chat' && evidenceAuthors.has(message.authorId) && !keepChats.has(message.id)) return false
@@ -230,22 +252,33 @@ export function StudioTranscript({
     })
   }, [messages, byId, finished])
 
-  const send = message => renderStudioMessage({
+  const send = (message, grouped = false) => renderStudioMessage({
     room,
     byId,
     message,
     timeline,
+    grouped,
     onAnswerCard,
     onCancelQueue,
     onSteerQueue,
     onOpenRoom,
     onAllowSite,
+    onNotice,
   })
+  // 目标是用户说的话，放在这一轮最前面；它是用户消息，不是系统标题。
+  const goalMessage = rawMessages.find(message => message.meta?.goal === true) ?? null
+  const goalNode = goalMessage === null
+    ? null
+    : h('div', { key: 'room-goal', className: 'studio-timeline' }, send(goalMessage))
   // 系统交接和阶段回执留在后台账本，不进房间；房间里只有三个角色和结果卡。
   const lastActivityId = [...messages].reverse().find(message => message.kind === 'activity')?.id ?? null
   const renderMessages = list => {
     const rendered = []
     let pending = []
+    // 同一个人的连续输出合成一个说话块：只画一次名字，多出来的消息接着往下排。
+    // 中间夹着过程组、换人、或者隔了五分钟，就重新起一块。
+    let lastAuthor = null
+    let lastAt = null
     const flush = () => {
       if (pending.length === 0) return
       rendered.push(h(ProcessGroup, {
@@ -257,6 +290,8 @@ export function StudioTranscript({
         onForgetMemory,
       }))
       pending = []
+      lastAuthor = null
+      lastAt = null
     }
     for (const message of list) {
       if (isProcessMessage(message)) continue
@@ -267,8 +302,18 @@ export function StudioTranscript({
         continue
       }
       flush()
-      const content = send(message)
-      if (content !== null && content !== undefined) rendered.push(content)
+      const author = typeof message.authorId === 'string'
+        ? message.authorId
+        : (typeof message.from === 'string' ? message.from : null)
+      const at = Number.isFinite(message.ts) ? message.ts : null
+      const grouped = author !== null && author === lastAuthor
+        && (at === null || lastAt === null || at - lastAt <= 5 * 60_000)
+      const content = send(message, grouped)
+      if (content !== null && content !== undefined) {
+        rendered.push(content)
+        lastAuthor = author
+        lastAt = at
+      }
     }
     flush()
     return rendered
@@ -328,8 +373,8 @@ export function StudioTranscript({
       const title = step?.title ?? list[0]?.stepTitle ?? '这一步'
       const heading = stepHeadingAt(stages, index, { title }) || '这一步'
       // 交接卡是链的骨架，任何一步都不折；只收起工作、聊天和过程组。
-      const handoffs = list.filter(message => message.kind === 'system' && message.meta?.kind === 'handoff')
-      const rest = list.filter(message => !(message.kind === 'system' && message.meta?.kind === 'handoff'))
+      const handoffs = list.filter(message => message.kind === 'handoff')
+      const rest = list.filter(message => message.kind !== 'handoff')
       if (handoffs.length > 0) items.push(...renderMessages(handoffs))
       if (rest.length > 0) {
         items.push(h('details', {
@@ -373,29 +418,31 @@ export function StudioTranscript({
     : null
   // 结果就是这一轮时间线的最后一条；看完结果可以直接在下面开下一轮。
   if (finished) {
-    return h('div', { className: 'studio-timeline studio-result-timeline' },
-      boundary === null ? null : h(BoundaryCard, { key: 'boundary', boundary }),
-      ...items,
-      h(RoomReview, { key: 'room-review', room, finished: true }),
-      h('div', { key: 'room-closing', className: 'studio-result' },
-        delivery === null
-          ? closingActions
-          : h('div', { className: 'studio-room-closing-wrap crew-msg-wrap' },
-            h(DeliveryCard, {
-              delivery,
-              onDiscussChat,
-              onKeepPromise,
-              onDownload: () => { downloadDeliveryRecord(room) },
-              // 交付卡代表最后一份交付：退回的是最后一个交付步骤，不是收尾的结论步骤。
-              onRewind: (() => {
-                if (typeof onRewind !== 'function') return null
-                const stages = room.stages ?? []
-                const at = stages.map(stage => stage.kind).lastIndexOf('deliverable')
-                return at < 0 ? null : note => onRewind(at, note)
-              })(),
-              onRead: onReadArtifact,
-              onDownloadRepro: () => { downloadReproBundle(room, delivery) },
-            }))))
+    return h(Fragment, null,
+      goalNode,
+      h('div', { className: 'studio-timeline studio-result-timeline' },
+        boundary === null ? null : h(BoundaryCard, { key: 'boundary', boundary, collapsed: true }),
+        ...items,
+        h(RoomReview, { key: 'room-review', room, finished: true }),
+        h('div', { key: 'room-closing', className: 'studio-result' },
+          delivery === null
+            ? closingActions
+            : h('div', { className: 'studio-room-closing-wrap crew-msg-wrap' },
+              h(DeliveryCard, {
+                delivery,
+                onDiscussChat,
+                onKeepPromise,
+                onDownload: () => { downloadDeliveryRecord(room) },
+                // 交付卡代表最后一份交付：退回的是最后一个交付步骤，不是收尾的结论步骤。
+                onRewind: (() => {
+                  if (typeof onRewind !== 'function') return null
+                  const stages = room.stages ?? []
+                  const at = stages.map(stage => stage.kind).lastIndexOf('deliverable')
+                  return at < 0 ? null : note => onRewind(at, note)
+                })(),
+                onRead: onReadArtifact,
+                onDownloadRepro: () => { downloadReproBundle(room, delivery) },
+              })))))
   }
   // 一次只推一张要人拍的卡；其余只报数量，处理完眼前这张下一张自然出现。
   const decisionQueue = decisionQueueOf({
@@ -421,6 +468,7 @@ export function StudioTranscript({
             ? h(PendingDecisionCard, { key: 'pending-decision', room, onAnswer: onDecision })
             : null
   return h(Fragment, null,
+    goalNode,
     boundary === null ? null : h('div', { className: 'studio-timeline' }, h(BoundaryCard, { key: 'boundary', boundary })),
     h('div', { className: 'studio-timeline' }, ...items),
     primaryDecisionCard,

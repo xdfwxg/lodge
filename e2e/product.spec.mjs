@@ -92,7 +92,7 @@ test('opening a detail keeps the reading position', async ({ page, request }) =>
 
   const scroller = page.locator('.dsb-scroll')
   // 详情是卡上的普通折叠，不用先 hover 才出现。
-  const summary = page.locator('.studio-delivery-details summary')
+  const summary = page.locator('.studio-delivery-details > summary')
   await expect(summary).toBeVisible()
   // 不同平台的字体和行高不同；先把摘要滚到视口中央，再量展开前后的滚动位置，
   // 否则点击本身会把摘要带进视口，测到的不是“展开改变了阅读位置”。
@@ -115,7 +115,7 @@ test('expanding the delivery details keeps the reading position', async ({ page,
   await page.waitForTimeout(50)
   const before = await details.boundingBox()
   const scrollBefore = await scroller.evaluate(node => node.scrollTop)
-  await page.locator('.studio-delivery-details summary').click()
+  await page.locator('.studio-delivery-details > summary').click()
   await page.waitForTimeout(120)
   const after = await details.boundingBox()
   const scrollAfter = await scroller.evaluate(node => node.scrollTop)
@@ -130,6 +130,52 @@ test('a narrow dark window still renders the room without horizontal overflow', 
   await page.goto('/')
   await page.getByRole('button', { name: /^示例：把《羽仙记》的结尾改得更看得见，已交付$/ }).click()
   await expect(page.locator('.studio-delivery-name')).toBeVisible()
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(1)
+})
+
+test('Cmd+K searches room actions in one place', async ({ page, request }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  expect((await request.post('/api/rooms/sample')).ok()).toBe(true)
+  await page.goto('/')
+  await page.getByRole('button', { name: /^示例：把《羽仙记》的结尾改得更看得见，已交付$/ }).click()
+  await expect(page.locator('.studio-delivery-name')).toBeVisible()
+
+  await page.getByRole('button', { name: '动作', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '动作' })
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
+  await page.keyboard.press('Control+k')
+  await expect(dialog).toBeVisible()
+  const search = page.getByRole('combobox', { name: '搜索动作' })
+  await expect(search).toHaveAttribute('aria-expanded', 'true')
+  await search.fill('复制')
+  await expect(page.getByRole('option', { name: /复制结果/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(search).toHaveAttribute('aria-activedescendant', /^crew-command-option-\d+$/)
+  await page.getByRole('option', { name: /复制结果/ }).click()
+  await expect(dialog.getByRole('status')).toHaveText('已复制')
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  expect(copied.trim().length).toBeGreaterThan(0)
+  await search.fill('没有这个动作')
+  await expect(page.getByText('没有匹配的动作')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+})
+
+test('a narrow window keeps preview and boundary above the composer, not in a dialog', async ({ page, request }) => {
+  expect((await request.post('/api/rooms/sample')).ok()).toBe(true)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await page.getByRole('button', { name: /^示例：把《羽仙记》的结尾改得更看得见，已交付$/ }).click()
+  await expect(page.locator('.studio-delivery-name')).toBeVisible()
+
+  const dock = page.locator('.studio-context-dock')
+  await expect(dock).toBeVisible()
+  await expect(page.locator('.crew-overlay')).toHaveCount(0)
+  await page.locator('.studio-context-preview > summary').click()
+  await expect(dock.locator('.studio-context-preview .studio-context-body')).toBeVisible()
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow).toBeLessThanOrEqual(1)
 })

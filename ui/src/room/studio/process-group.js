@@ -72,7 +72,8 @@ export function ProcessGroup({ room, activities, member, isLatest = false, onFor
   const what = parts.length > 0
     ? parts.join('，')
     : labels.length === 1 ? labels[0] : `${labels.length} 次操作 · ${labels[labels.length - 1]}`
-  const elapsed = live ? elapsedOf(last?.ts, now) : ''
+  const doneElapsed = live ? '' : elapsedOf(activities[0]?.ts, last?.ts)
+  const elapsed = live ? elapsedOf(last?.ts, now) : (doneElapsed === '' ? '' : `用时 ${doneElapsed}`)
   const metrics = isLatest && metricsOf !== null
     ? [
       metricsOf.usage,
