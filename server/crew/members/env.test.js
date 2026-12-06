@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { memberEnvFile, writeMemberEnv } from './env.js'
 
-test('a member gets its own env file, data directory and port', () => {
+test('a member gets its own env file, data directory and port', async () => {
   const root = mkdtempSync(join(tmpdir(), 'lodge-member-env-'))
   try {
-    const result = writeMemberEnv({
+    const result = await writeMemberEnv({
       room: { id: 'room-1' },
       memberId: 'verifier-2',
       path: root,
@@ -25,5 +25,31 @@ test('a member gets its own env file, data directory and port', () => {
     assert.match(text, /LODGE_MEMBER_DATA_DIR=\.lodge\/member-data/)
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a declared render binary lands inside the member workspace', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'lodge-member-env-'))
+  const binDir = mkdtempSync(join(tmpdir(), 'lodge-render-bin-'))
+  try {
+    const source = join(binDir, 'lodge-render')
+    writeFileSync(source, '#!/bin/sh\necho render\n')
+    chmodSync(source, 0o755)
+    const result = await writeMemberEnv({
+      room: { id: 'room-1' },
+      memberId: 'worker',
+      path: root,
+      render: { svg: true, bin: source },
+    })
+    const dest = join(root, '.lodge', 'bin', 'lodge-render')
+    assert.equal(existsSync(dest), true)
+    assert.notEqual(statSync(dest).mode & 0o111, 0)
+    assert.match(readFileSync(result.file, 'utf8'), new RegExp(`LODGE_RENDER_BIN=${dest.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+    // 不是可声明的事实就不写这一行：成员不会拿到一个假命令。
+    const plain = await writeMemberEnv({ room: { id: 'room-1' }, memberId: 'worker', path: root })
+    assert.doesNotMatch(readFileSync(plain.file, 'utf8'), /LODGE_RENDER_BIN/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(binDir, { recursive: true, force: true })
   }
 })

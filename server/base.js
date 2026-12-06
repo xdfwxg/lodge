@@ -59,6 +59,23 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
     baseUrl,
     bootstrap: () => json('/api/bots?messages=0'),
     health: () => json('/api/health'),
+    // 基座自带哪些渲染能力（SVG → PNG 的二进制路径随健康检查回来）。短缓存：建房时才用，
+    // 基座晚起来也不会把一次失败记成“没有这个能力”。
+    renderInfo: (() => {
+      let cached = null
+      let at = 0
+      return async () => {
+        if (cached !== null && Date.now() - at < 5_000) return cached
+        try {
+          const health = await json('/api/health')
+          cached = health?.render ?? null
+          at = Date.now()
+          return cached
+        } catch {
+          return cached
+        }
+      }
+    })(),
     // 发现只读记录；要跑探针必须显式开口——列表不会替用户执行程序。
     probeInstances: (kinds = []) => json('/api/instances/probe', {
       method: 'POST',

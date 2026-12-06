@@ -211,7 +211,7 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       }
       await retireRoomResources({ engine, room: intoRoom })
     }
-    workspaces = prepareWorkspace({ provider, sourceRepo, short, roster, workspacePort: ports.workspace })
+    workspaces = await prepareWorkspace({ provider, sourceRepo, short, roster, workspacePort: ports.workspace })
     const goalTitle = shortTitleOf(goal)
     const deliveryTitle = deliveryTitleFor(goalTitle, handoffBrief)
     const title = name === '' ? goalTitle : name

@@ -16,6 +16,8 @@ pub async fn health(State(app): State<Arc<App>>) -> Json<Value> {
         "box": crate::sandbox::state(),
         // 房间能选哪些上网方式：旧基座没有这一项，房间就不能设“只连模型”。
         "network_modes": ["proxy", "model", "none"],
+        // 基座自带的专业渲染能力：SVG → PNG，尺寸/倍率/背景/裁剪都在工具参数里。
+        "render": crate::render::capability(),
         "egress": if app.egress.is_some() { "proxy" } else { "off" },
         // 沙箱能力三态：由基准算出、落盘；没有报告（或报告来自别的后端）就是 null，不猜。
         "sandbox_backend": crate::sandbox::backend(),

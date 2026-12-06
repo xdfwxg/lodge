@@ -12,6 +12,7 @@ export const packageLayout = ({ app }) => {
       'app/shared/system-policy.js',
       'app/ui/dist/index.html',
       'base-rs/lodge-base-slice',
+      'base-rs/lodge-render',
       'runtimes/pi/pi',
       'licenses/third_party/OpenMausBot-LICENSE.txt',
     ],

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { prepareWorkspace } from './workspace.js'
 
-test('a provider that cannot give every member a workspace is cleaned up', () => {
+test('a provider that cannot give every member a workspace is cleaned up', async () => {
   let cleaned = null
   const provider = {
     prepareRoom: () => ({
@@ -12,8 +12,8 @@ test('a provider that cannot give every member a workspace is cleaned up', () =>
     }),
     cleanupRoom: payload => { cleaned = payload },
   }
-  assert.throws(
-    () => prepareWorkspace({
+  await assert.rejects(
+    prepareWorkspace({
       provider,
       sourceRepo: '/src',
       short: 'abc',

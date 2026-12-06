@@ -31,7 +31,7 @@ export const resolveWorkspaceProvider = ({ body, workspace, requestedRepo, sourc
   return { provider }
 }
 
-export const prepareWorkspace = ({ provider, sourceRepo, short, roster, workspacePort }) => {
+export const prepareWorkspace = async ({ provider, sourceRepo, short, roster, workspacePort }) => {
   let workspaces
   try {
     workspaces = provider.prepareRoom({ source: sourceRepo, short, members: roster })
@@ -46,10 +46,10 @@ export const prepareWorkspace = ({ provider, sourceRepo, short, roster, workspac
       if (typeof memberPath !== 'string' || memberPath === '') {
         throw new Error(`工作文件夹没有为「${member.name ?? member.id}」准备好`)
       }
-      workspacePort.writeMemberEnv({ room: { id: roomId }, memberId: member.id, path: memberPath, port: workspaces.ports?.[member.id] })
+      await workspacePort.writeMemberEnv({ room: { id: roomId }, memberId: member.id, path: memberPath, port: workspaces.ports?.[member.id] })
     }
     if (workspaces.integration?.path !== undefined) {
-      workspacePort.writeMemberEnv({ room: { id: roomId }, memberId: 'integration', path: workspaces.integration.path, port: workspaces.ports?.integration })
+      await workspacePort.writeMemberEnv({ room: { id: roomId }, memberId: 'integration', path: workspaces.integration.path, port: workspaces.ports?.integration })
     }
   } catch (error) {
     try { provider.cleanupRoom?.({ source: sourceRepo, workspaces }) } catch {}

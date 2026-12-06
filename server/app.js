@@ -217,6 +217,8 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     runGitSync: payload => baseForAttachments.runGitSync(payload),
     // 截图渲染由基座登记的执行者跑；产品只说截哪份、放哪里。
     capture: payload => baseForAttachments.capture(payload),
+    // 渲染能力也由基座声明：产品把路径转进成员环境，不自己实现渲染。
+    render: () => baseForAttachments.renderInfo(),
   })
   // progress.md 是给人看的镜像：每次房间事件都写一遍 + fsync 没必要，合并到 1.5 秒一次。
   let progressTimer = null

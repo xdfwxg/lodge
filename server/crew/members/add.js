@@ -146,7 +146,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
         ...incarnation.body,
         capabilities: { ...(incarnation.body.capabilities ?? {}), scope: instance.capabilities?.scope },
       }
-      workspace.writeMemberEnv({ room: { id: room.id }, memberId: id, path: memberWorkspace.path, port: memberWorkspace.port })
+      await workspace.writeMemberEnv({ room: { id: room.id }, memberId: id, path: memberWorkspace.path, port: memberWorkspace.port })
       const refs = [...(room.members ?? []).map(member => member.body?.ref), incarnation.body.ref]
       sharedUpdated = await bodies.join({ room, refs })
 

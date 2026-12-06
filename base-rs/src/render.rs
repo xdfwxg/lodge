@@ -23,6 +23,24 @@ pub fn browser() -> Option<PathBuf> {
     BINARIES.iter().map(PathBuf::from).find(|path| path.is_file())
 }
 
+/// 基座自带的 SVG 渲染器：和基座二进制放在同一目录，由健康检查如实声明。
+/// 产品只把这个事实转给成员（路径进成员环境），渲染本身仍在基座边界里。
+pub fn capability() -> serde_json::Value {
+    let bin = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(format!("lodge-render{}", std::env::consts::EXE_SUFFIX))))
+        .filter(|path| path.is_file());
+    match bin {
+        Some(path) => serde_json::json!({
+            "svg": true,
+            "formats": ["png"],
+            "bin": path.display().to_string(),
+            "renderer": "resvg 0.50",
+        }),
+        None => serde_json::json!({ "svg": false, "reason": "lodge-render 不在基座二进制旁边" }),
+    }
+}
+
 /// 渲染命令只有这一种拼法：固定参数、页面走 data:、输出落在声明过的路径。
 pub fn command(
     browser: &Path,

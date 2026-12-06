@@ -19,6 +19,7 @@ export const createCrewPorts = ({
   runSandboxed = null,
   runGitSync = null,
   capture = null,
+  render = null,
 } = {}) => {
   // 平台执行 agent 写的命令只有一个出口：基座的受限执行。
   if (typeof runSandboxed === 'function') {
@@ -52,7 +53,11 @@ export const createCrewPorts = ({
     byId: workspaceById,
     default: defaultWorkspace,
     root: workspaceRoot,
-    writeMemberEnv,
+    // 渲染能力是基座声明的事实；写成员环境时再问一次，基座晚起来也能拿到。
+    writeMemberEnv: async options => writeMemberEnv({
+      ...options,
+      render: typeof render === 'function' ? await render() : render,
+    }),
     exists: path => existsSync(path),
     remove: path => rmSync(path, { recursive: true, force: true }),
     // 真实路径：符号链接要落到它指向的地方，读文件前的包含关系判断才靠得住。
