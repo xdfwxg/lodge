@@ -142,7 +142,8 @@ export const studioView = {
       },
       onForgetMemory: actions.forgetMemory,
       onHistory: actions.openHistory,
-      onContinue: actions.continueGoal,
+      // 示例房是给人看的成品，不接“接着做”这种会开真一轮的动作。
+      onContinue: room.demo === true ? null : actions.continueGoal,
       hasEarlier: room.window?.hasEarlier === true,
       onLoadEarlier: () => actions.loadEarlier?.(),
       onNotice: actions.notice,

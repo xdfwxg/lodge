@@ -123,6 +123,14 @@ test('expanding the delivery details keeps the reading position', async ({ page,
   expect(Math.abs(after.y - before.y)).toBeLessThan(1)
 })
 
+test('a sample result does not offer 接着做', async ({ page, request }) => {
+  expect((await request.post('/api/rooms/sample')).ok()).toBe(true)
+  await page.goto('/')
+  await page.getByRole('button', { name: /^示例：把《羽仙记》的结尾改得更看得见，已交付$/ }).click()
+  await expect(page.locator('.studio-result')).toBeVisible()
+  await expect(page.getByRole('button', { name: '接着做' })).toHaveCount(0)
+})
+
 test('a narrow dark window still renders the room without horizontal overflow', async ({ page, request }) => {
   expect((await request.post('/api/rooms/sample')).ok()).toBe(true)
   await page.setViewportSize({ width: 390, height: 844 })
