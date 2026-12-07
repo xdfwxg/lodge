@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildRound, buildRoundFromRoom, roundSummaryOf } from './record.js'
+import { buildRound, buildRoundFromRoom, previousDeliveryOf, roundSummaryOf } from './record.js'
 
 const room = { id: 'room-1', goal: '保存后刷新仍生效', name: '设置页保存' }
 
@@ -36,4 +36,26 @@ test('work stages get a step id and contract revision at round build', () => {
   assert.equal(round.stages[0].contractRevision, 2)
   assert.equal(round.stages[1].stepId, undefined)
   assert.equal(round.stages[1].contractRevision, undefined)
+})
+
+test('a finished round leaves a small summary the next delivery can compare against', () => {
+  const previous = previousDeliveryOf({
+    status: 'completed',
+    startedAt: 1_000,
+    completedAt: 151_000,
+    usage: { turns: 5, costMicroUsd: 12_000, costStatus: 'reported' },
+    deliverySnapshot: {
+      stages: [
+        { passed: true, ncrCount: 1, changedFiles: ['a.js', 'b.js'] },
+        { passed: true, ncrCount: 0, changedFiles: ['b.js'] },
+      ],
+    },
+  })
+  assert.equal(previous.files, 2)
+  assert.equal(previous.reworks, 1)
+  assert.equal(previous.turns, 5)
+  assert.equal(previous.costMicroUsd, 12_000)
+  assert.equal(previous.durationMs, 150_000)
+  assert.equal(previous.passed, true)
+  assert.equal(previousDeliveryOf(null), null)
 })

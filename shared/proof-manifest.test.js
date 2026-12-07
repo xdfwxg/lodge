@@ -21,3 +21,9 @@ test('a proof manifest is refused when its entry or a step reads VCS state', () 
   assert.match(proofManifestProblem({ entry: 'npm test', steps: ['git diff'] }), /工作区状态/)
   assert.equal(proofManifestProblem({ entry: 'npm test', steps: ['node check.mjs'] }), '')
 })
+
+test('a proof that references the member private directory is refused', () => {
+  assert.match(proofManifestProblem({ entry: 'node .lodge/work/check.mjs', steps: [] }), /私有目录/)
+  assert.match(proofManifestProblem({ entry: 'npm test', steps: ['cat .lodge/env'] }), /私有目录/)
+  assert.equal(proofManifestProblem({ entry: 'node tools/check.mjs', steps: ['npm test'] }), '')
+})

@@ -408,3 +408,30 @@ test('a bottom-screen preview is named instead of pretending the page fits one s
   })
   assert.match(prompt, /一张首屏、一张页底/)
 })
+
+test('prompt variants remove coaching but keep facts and the verdict format', () => {
+  const base = {
+    room,
+    stage: room.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence: { id: 'e1' },
+    meta: { diff: '', changedFiles: [] },
+    messages: [],
+  }
+  const full = verifierPromptOf({ ...base, variant: 'full' })
+  const domain = verifierPromptOf({ ...base, variant: 'domain' })
+  const minimal = verifierPromptOf({ ...base, variant: 'minimal' })
+  // 三种变体都保留任务事实和判定格式。
+  for (const prompt of [full, domain, minimal]) {
+    assert.match(prompt, /房间目标（整轮方向）：把导出按钮做出来/)
+    assert.match(prompt, /如果工具列表里有 submit_verdict/)
+  }
+  // domain 去掉通用复核教练，minimal 再去掉任务级帮助。
+  assert.match(full, /通过之前必须亲手验过/)
+  assert.doesNotMatch(domain, /通过之前必须亲手验过/)
+  assert.match(domain, /通过还要带至少一条 falsify/)
+  assert.doesNotMatch(minimal, /通过还要带至少一条 falsify/)
+})

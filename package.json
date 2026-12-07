@@ -26,6 +26,8 @@
     "eval:rooms": "node evals/rooms/run.mjs",
     "eval:metrics": "node evals/rooms/metrics.mjs",
     "eval:chat": "node scripts/eval-chat.mjs",
+    "text:usage": "node scripts/agent-text-usage.mjs",
+    "eval:ablation": "node scripts/prompt-ablation.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:unused": "knip --no-progress",
     "check:deps": "depcruise . --config .dependency-cruiser.cjs --output-type err",

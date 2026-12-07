@@ -740,6 +740,11 @@ export const createLiveRooms = ({
     const current = store.readRoom(room.id) ?? room
     // 等待到期只说一次：写一条事实和一句人话，不自动停、不自动重试。
     sweepOverdueWaits({ store, roomId: room.id, room: current })
+    // 慢一步是房间自己的事实（工作室），调度器只负责每拍问一次。
+    try {
+      const entry = entries.get(room.id)
+      await entry?.strategy?.checkSlow?.(entry, current)
+    } catch {}
     const idle = idleRoundOf({ room: current })
     if (idle === null) return false
     store.appendMessage(room.id, { kind: 'system', text: '这一步没有在跑，也没有人在等；已记下，稍后处理。' })

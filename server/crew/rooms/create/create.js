@@ -51,6 +51,7 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     bootstrap,
     policy,
     verifier,
+    verifierPrompt,
     budgetMicroUsd,
     budgetTokens,
   } = request
@@ -319,6 +320,8 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
         humanReviewed: handoffBriefReviewed,
       }),
     })
+    // 盲测变体只给评测用；产品默认不写，验收提示词走 full。
+    if (verifierPrompt !== null && verifierPrompt !== undefined) room = { ...room, verifierPrompt }
     // 渲染能力是建房时的基座事实：任务包、成员环境和验收预览读同一份声明。
     // 路径和二进制不进房间；房间只记“能不能渲染什么”。
     try {

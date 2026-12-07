@@ -329,7 +329,9 @@ function NewRoomDialog({
     ? '高级选项'
     : `高级选项 · 权限：${trustLevel?.name ?? '标准'}${desktop ? ' · 在这台电脑上干活' : ''}`
   const advancedField = h('details', { className: 'crew-advanced' },
-    h('summary', null, advancedSummary),
+    h('summary', null,
+      h('span', { className: 'crew-advanced-chevron', 'aria-hidden': 'true' }, h(ChevronDownIcon)),
+      advancedSummary),
     h('div', { className: 'crew-advanced-body' },
       nameField,
       isChat ? null : desktopField,

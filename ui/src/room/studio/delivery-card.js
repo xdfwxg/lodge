@@ -161,6 +161,20 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
       ? '未知'
       : usage.costStatus === 'partial' ? `至少 ${money}` : money
   const metrics = fileCount > 0 ? `${fileCount} 个文件` : ''
+  // 上一轮只给四组事实；说清差在哪，不让用户自己算。
+  const previousText = (() => {
+    const previous = delivery.previous
+    if (previous === null || previous === undefined) return ''
+    const parts = []
+    if (previous.status !== null && previous.status !== undefined && previous.status !== 'completed') parts.push('上次没做完')
+    if (Number(previous.files) > 0) parts.push(`${previous.files} 个文件`)
+    if (Number(previous.reworks) > 0) parts.push(`重做 ${previous.reworks} 次`)
+    if (Number(previous.durationMs) > 0) parts.push(`用时 ${Math.max(1, Math.round(previous.durationMs / 60_000))} 分钟`)
+    if (previous.costStatus !== 'unknown' && Number(previous.costMicroUsd) > 0) {
+      parts.push(`$${(Number(previous.costMicroUsd) / 1_000_000).toFixed(4)}`)
+    }
+    return parts.join(' · ')
+  })()
   const signoff = delivery.independenceLabel ?? ''
   // 平台截的渲染图优先上桌：先看结果，再看文件和规格。
   const preview = usePrimaryPreview(delivery, onRead)
@@ -304,17 +318,24 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
           gapsNode,
           metricsNode,
           prDraftNode,
-          delivery.completedAt || delivery.commit || cost !== '' || delivery.workspacePath || signoff !== ''
+          delivery.completedAt || delivery.commit || cost !== '' || delivery.workspacePath || signoff !== '' || previousText !== ''
             ? h('div', { className: 'studio-delivery-detail-meta' },
               delivery.completedAt
                 ? h('div', { className: 'crew-kv' }, h('span', null, '完成时间'), h('span', null, dateTimeOf(delivery.completedAt)))
                 : null,
+              previousText === ''
+                ? null
+                : h('div', { className: 'crew-kv' }, h('span', null, '上次'), h('span', null, previousText)),
               delivery.commit
                 ? h('div', { className: 'crew-kv' }, h('span', null, '版本'), h('code', null, String(delivery.commit).slice(0, 8)))
                 : null,
               cost === ''
                 ? null
                 : h('div', { className: 'crew-kv' }, h('span', null, '费用'), h('span', null, cost)),
+              Number(delivery.summary?.durationMs) > 0
+                ? h('div', { className: 'crew-kv' }, h('span', null, '用时'), h('span', null, `${Math.max(1, Math.round(delivery.summary.durationMs / 60_000))} 分钟`))
+
+                : null,
               delivery.workspacePath
                 ? h('div', { className: 'studio-delivery-row' },
                   h('span', { className: 'studio-delivery-label' }, '位置'),
@@ -417,7 +438,10 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
               h('div', { className: 'crew-delivery-stage-head' },
                 h('span', { className: 'crew-delivery-stage-index' }, stepNumberAt(stages, stage.index) ?? ''),
                 h('b', null, stepTitleOf(stage.title)),
-                h('span', { className: 'crew-delivery-stage-kind' }, '已完成')),
+                h('span', { className: 'crew-delivery-stage-kind' },
+                  Number(stage.passedAt) > Number(stage.activatedAt)
+                    ? `用时 ${Math.max(1, Math.round((stage.passedAt - stage.activatedAt) / 60_000))} 分钟`
+                    : '已完成')),
               h('div', { className: 'crew-delivery-stage-body' },
                 stage.deliverable
                   ? h('p', { className: 'crew-field-hint' }, `交付物：${stage.deliverable}`)

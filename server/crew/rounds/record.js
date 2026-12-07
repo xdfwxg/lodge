@@ -1,11 +1,43 @@
 import { randomUUID } from 'node:crypto'
 import { ROUND_FIELDS } from '../../../shared/work-round.js'
-import { ROOM_STATE, ROUND_STATUS } from '../../../shared/states.js'
+import { ROOM_STATE, ROUND_STATUS, STAGE_STATE } from '../../../shared/states.js'
 import { DEFAULT_ROUND_BUDGET_MICRO_USD, DEFAULT_ROUND_TOKEN_BUDGET } from '../../../shared/usage.js'
 import { withStepIdentity } from './step-identity.js'
 
 export const newRoundId = () => `round-${randomUUID().slice(0, 8)}`
 export const newGoalId = () => `goal-${randomUUID().slice(0, 8)}`
+
+// 上一轮交付的四组事实：文件、重做、回合/费用、用时。交付卡只拿这份摘要，
+// 不把上一轮的完整轮次塞进房间视图。
+export const previousDeliveryOf = round => {
+  if (round === null || round === undefined) return null
+  const trace = round.deliverySnapshot ?? null
+  const stages = Array.isArray(trace?.stages) ? trace.stages : (Array.isArray(round.stages) ? round.stages : [])
+  const files = new Set()
+  let reworks = 0
+  for (const stage of stages) {
+    for (const file of Array.isArray(stage?.changedFiles) ? stage.changedFiles : []) files.add(file)
+    reworks += Number(stage?.ncrCount) || 0
+  }
+  const passed = trace === null
+    ? stages.length > 0 && stages.every(stage => stage?.state === STAGE_STATE.passed)
+    : stages.every(stage => stage?.passed === true)
+  const startedAt = Number(round.startedAt)
+  const completedAt = Number(round.completedAt)
+  return {
+    completedAt: Number.isFinite(completedAt) && completedAt > 0 ? completedAt : null,
+    status: typeof round.status === 'string' ? round.status : null,
+    files: files.size,
+    reworks,
+    turns: Number(round.usage?.turns) || 0,
+    costMicroUsd: Number(round.usage?.costMicroUsd) || 0,
+    costStatus: typeof round.usage?.costStatus === 'string' ? round.usage.costStatus : null,
+    durationMs: Number.isFinite(startedAt) && Number.isFinite(completedAt) && completedAt > startedAt
+      ? completedAt - startedAt
+      : null,
+    passed: stages.length === 0 ? null : passed,
+  }
+}
 
 // 列表只带回答问题需要的字段；完整轮次只在当前视图或只读详情里给。
 export const roundSummaryOf = round => ({

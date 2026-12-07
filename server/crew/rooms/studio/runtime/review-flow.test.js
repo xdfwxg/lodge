@@ -572,8 +572,8 @@ test('a deliverable review is blind to the executor narrative by default', async
   // 盲评是投递边界：复核信只进验收员自己的线程，群里的执行对话不会顺手进上下文。
   assert.equal(sent.at(-1).options.privateRoom, true)
   assert.match(sent.at(-1).prompt, /对抗复核/)
-  assert.match(sent.at(-1).prompt, /先核对结果是否成立/)
-  assert.match(sent.at(-1).prompt, /目标之外的重构/)
+  assert.match(sent.at(-1).prompt, /复核：以本轮结果/)
+  assert.match(sent.at(-1).prompt, /执行对话不提供/)
   assert.doesNotMatch(sent.at(-1).prompt, /证据摘要|进度：/)
 })
 
@@ -947,8 +947,8 @@ test('review request and verdict consumption update the round without crossing t
   assert.equal(review.isBusy(), true)
   assert.equal(sent[0].memberId, 'verifier')
   assert.match(sent[0].prompt, /房间目标（整轮方向/)
-  assert.match(sent[0].prompt, /硬要求/)
-  assert.match(sent[0].prompt, /要求原文的标准/)
+  assert.match(sent[0].prompt, /这一步的交付物/)
+  assert.match(sent[0].prompt, /如果工具列表里有 submit_verdict/)
   const reply = [
     'PASS 符合目标',
     '```json',

@@ -164,6 +164,9 @@ export const buildDelivery = (room, messages = []) => {
       title: stage.title,
       kind: stage.kind,
       state: stage.state,
+      // 每一步用了多久是事实：过程组看实时，交付卡看最终。
+      activatedAt: Number.isFinite(stage.activatedAt) ? stage.activatedAt : null,
+      passedAt: Number.isFinite(stage.passedAt) ? stage.passedAt : null,
       deliverable: stage.deliverable ?? null,
       results,
       verdicts,
@@ -212,6 +215,23 @@ export const buildDelivery = (room, messages = []) => {
     }
   const lastAt = messages.reduce((latest, message) => Math.max(latest, message.ts ?? 0), 0)
   const completedAt = room.completedAt ?? (lastAt > 0 ? lastAt : null)
+  // 当前这一轮的同类事实：和上一轮的摘要用同一组字段，卡上直接对比。
+  const startedAt = Number(room.workRound?.startedAt)
+  const verifiedStages = stages.filter(stage => stage.kind === 'deliverable' && stage.verdicts.length > 0)
+  const summary = {
+    completedAt,
+    files: changedFiles.length,
+    reworks: messages.filter(message => message.kind === 'rework').length,
+    turns: Number(room.usage?.turns) || 0,
+    costMicroUsd: Number(room.usage?.costMicroUsd) || 0,
+    costStatus: typeof room.usage?.costStatus === 'string' ? room.usage.costStatus : null,
+    durationMs: Number.isFinite(startedAt) && Number.isFinite(completedAt) && completedAt > startedAt
+      ? completedAt - startedAt
+      : null,
+    passed: verifiedStages.length === 0
+      ? null
+      : verifiedStages.every(stage => stage.verdicts.every(verdict => verdict.pass === true)),
+  }
   // 常驻承诺每周都会产出一次；标题应该是这一期，不是把同一句目标再抄一遍。
   const periodOf = ts => {
     if (typeof ts !== 'number' || !Number.isFinite(ts)) return ''
@@ -254,6 +274,8 @@ export const buildDelivery = (room, messages = []) => {
     // 复现包和界面只拿摘要；完整命令输出仍在收据事实里。
     receipts: Array.isArray(room.receipts) ? room.receipts : [],
     changedFiles,
+    previous: room.previousRound ?? null,
+    summary,
     denials,
     visualMissing,
     vision,

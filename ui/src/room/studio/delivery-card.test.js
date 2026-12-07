@@ -559,3 +559,53 @@ test('the sheet says previews may miss external assets', async () => {
   assert.match(text(tree), /效果图有 2 个外部资源没有加载/)
   assert.equal(copyIssueOf(text(tree)), null)
 })
+
+test('the sheet says how this delivery compares with the last one', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      stages: [],
+      changedFiles: ['a.js'],
+      summary: { durationMs: 240_000 },
+      previous: {
+        completedAt: Date.UTC(2026, 10, 10, 4, 0),
+        status: 'completed',
+        files: 3,
+        reworks: 1,
+        turns: 4,
+        costMicroUsd: 12_000,
+        costStatus: 'reported',
+        durationMs: 150_000,
+        passed: true,
+      },
+    },
+  }))
+  assert.match(text(tree), /用时4 分钟/)
+  assert.match(text(tree), /上次/)
+  assert.match(text(tree), /3 个文件 · 重做 1 次 · 用时 3 分钟/)
+  assert.equal(copyIssueOf(text(tree)), null)
+})
+
+test('each delivered step shows how long it took', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      changedFiles: [],
+      stages: [{
+        index: 0,
+        title: '实现',
+        kind: 'deliverable',
+        state: 'passed',
+        activatedAt: 1_000,
+        passedAt: 121_000,
+        results: [],
+        verdicts: [],
+        changedFiles: [],
+      }],
+    },
+  }))
+  assert.match(text(tree), /用时 2 分钟/)
+  assert.equal(copyIssueOf(text(tree)), null)
+})

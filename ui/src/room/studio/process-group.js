@@ -1,6 +1,6 @@
 import { createElement as h, useEffect, useState } from 'react'
 import { timeOf } from '../../view-format.js'
-import { runMetricsOf, toolLabelOf } from '../run-metrics.js'
+import { runMetricsOf, stepTimeTextOf, toolLabelOf } from '../run-metrics.js'
 
 const KIND_LABEL = { read: '读', write: '写', exec: '跑', gate: '判' }
 
@@ -32,7 +32,8 @@ const diffStatOf = diff => {
 // 一次工具调用不是一条发言；连着的几次调用收成时间线里的一行，收起时也能看到刚做了什么。
 // 折起来是“执行官 · 跑了 5 条命令，改了 3 个文件 +22 −4”，展开才是每一步。
 export function ProcessGroup({ room, activities, member, isLatest = false, onForgetMemory = null, showMember = true }) {
-  const metricsOf = isLatest ? runMetricsOf(room) : null
+  const [now, setNow] = useState(Date.now())
+  const metricsOf = isLatest ? runMetricsOf(room, now) : null
   const last = activities[activities.length - 1] ?? null
   // 这位成员此刻还在不在做，只问服务端的投影；卡住、交回、丢掉的派工都不算在跑，
   // 否则上一次工具活动会把计时器永远留着。
@@ -42,12 +43,13 @@ export function ProcessGroup({ room, activities, member, isLatest = false, onFor
     : work?.phase === 'waiting' ? work.waitingOn?.memberId : null
   const open = isLatest && typeof workingMemberId === 'string' && workingMemberId === last?.authorId
   const live = isLatest && room?.state === 'active' && room?.needsYou == null && (open || Date.now() - (last?.ts ?? 0) < 5 * 60_000)
-  const [now, setNow] = useState(Date.now())
+  // 这一步的耗时要在房间里有人、没人时都往前走：慢是事实，不能只在成员有活动时计时。
+  const ticking = isLatest && room?.state === 'active'
   useEffect(() => {
-    if (!live) return undefined
+    if (!ticking) return undefined
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [live])
+  }, [ticking])
   const labels = activities.map(toolLabelOf)
   const commands = activities.filter(activity => activity.meta?.action === 'exec').length
   const writes = uniqueTargetsOf(activities, 'write').size || activities.filter(activity => activity.meta?.action === 'write').length
@@ -76,6 +78,7 @@ export function ProcessGroup({ room, activities, member, isLatest = false, onFor
   const elapsed = live ? elapsedOf(last?.ts, now) : (doneElapsed === '' ? '' : `用时 ${doneElapsed}`)
   const metrics = isLatest && metricsOf !== null
     ? [
+      stepTimeTextOf(metricsOf.stepElapsedMs),
       metricsOf.usage,
       metricsOf.reworks > 0 ? `重做 ${metricsOf.reworks} 次` : '',
       metricsOf.human > 0 ? `你介入 ${metricsOf.human} 次` : '',

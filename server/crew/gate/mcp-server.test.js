@@ -605,3 +605,62 @@ test('a dispatched executor must claim with the dispatch claim id before submitt
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('submit_work refuses an html deliverable that still depends on external resources', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-offline-'))
+  const cwd = process.cwd()
+  try {
+    writeFileSync(join(dir, 'page.html'), '<link rel="stylesheet" href="https://cdn.example.com/app.css"><img src="photo.png">')
+    writeFileSync(join(dir, 'local.html'), '<img src="photo.png">')
+    process.chdir(dir)
+    const remote = handleMessage({
+      jsonrpc: '2.0',
+      id: 41,
+      method: 'tools/call',
+      params: { name: 'submit_work', arguments: { summary: '交回设计稿', files: ['page.html'] } },
+    })
+    assert.equal(remote.result.isError, true)
+    assert.match(remote.result.content[0].text, /离线打开/)
+    assert.match(remote.result.content[0].text, /https:\/\/cdn\.example\.com\/app\.css/)
+
+    const local = handleMessage({
+      jsonrpc: '2.0',
+      id: 42,
+      method: 'tools/call',
+      params: { name: 'submit_work', arguments: { summary: '交回设计稿', files: ['local.html'] } },
+    })
+    assert.equal(local.result.structuredContent.ok, true)
+  } finally {
+    process.chdir(cwd)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('submit_work refuses a proof that reads VCS state before the platform runs it', () => {
+  const refused = handleMessage({
+    jsonrpc: '2.0',
+    id: 43,
+    method: 'tools/call',
+    params: {
+      name: 'submit_work',
+      arguments: {
+        summary: '交回',
+        files: ['a.txt'],
+        proof: { kind: 'command', entry: 'npm test', steps: [{ run: 'git status --porcelain' }] },
+      },
+    },
+  })
+  assert.equal(refused.result.isError, true)
+  assert.match(refused.result.content[0].text, /工作区状态/)
+
+  const accepted = handleMessage({
+    jsonrpc: '2.0',
+    id: 44,
+    method: 'tools/call',
+    params: {
+      name: 'submit_work',
+      arguments: { summary: '交回', files: ['a.txt'], proof: { kind: 'command', entry: 'npm test', steps: [] } },
+    },
+  })
+  assert.equal(accepted.result.structuredContent.ok, true)
+})

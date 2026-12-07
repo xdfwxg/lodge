@@ -641,10 +641,13 @@ body.is-mac-shell[data-side=rail] .crew-island-wrap{padding-top:36px}
 .crew-field-head b{font-size:var(--bt-text-label);font-weight:600}
 .crew-field-hint{margin:0;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-3)}
 .crew-advanced{border-top:1px solid var(--bt-line);padding-top:14px}
-.crew-advanced>summary{display:flex;align-items:center;gap:6px;list-style:none;cursor:pointer;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-3)}
+.crew-advanced>summary{display:flex;align-items:center;gap:6px;list-style:none;cursor:pointer;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-2)}
 .crew-advanced>summary::-webkit-details-marker{display:none}
-.crew-advanced>summary::before{content:"＋";font-weight:600}
-.crew-advanced[open]>summary::before{content:"－"}
+.crew-advanced>summary::marker{content:""}
+.crew-advanced-chevron{display:inline-flex;flex:none;color:var(--bt-ink-3);transform:rotate(-90deg);transition:transform .15s ease}
+.crew-advanced[open]>summary .crew-advanced-chevron{transform:rotate(0)}
+.crew-advanced>summary:hover{color:var(--bt-ink)}
+.crew-advanced>summary:focus-visible{outline:2px solid var(--bt-accent);outline-offset:3px;border-radius:4px}
 .crew-advanced-body{display:flex;flex-direction:column;gap:16px;padding-top:16px}
 .crew-workspace-memory .crew-field-hint{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px}
 .crew-workspace-memory .crew-link{font-size:inherit}

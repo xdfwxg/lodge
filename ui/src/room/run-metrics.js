@@ -13,7 +13,7 @@ const usageText = usage => {
   return `本房 ${turns} 个回合 · ${cost}`
 }
 
-export const runMetricsOf = room => {
+export const runMetricsOf = (room, now = Date.now()) => {
   const stages = Array.isArray(room?.stages) ? room.stages : []
   const index = stages.findIndex(stage => stage.state === 'active')
   if (index < 0) return null
@@ -21,13 +21,26 @@ export const runMetricsOf = room => {
   const stageOf = message => message?.meta?.stage
   const reworks = messages.filter(message => message.kind === 'rework' && stageOf(message) === index).length
   const human = messages.filter(message => message.kind === 'human-context' && stageOf(message) === index).length
+  // 这一步从置为 active 起用了多久：慢是事实，不是感觉。
+  const activatedAt = Number(stages[index]?.activatedAt)
+  const stepElapsedMs = Number.isFinite(activatedAt) && activatedAt > 0
+    ? Math.max(0, now - activatedAt)
+    : null
   return {
     usage: usageText(room?.usage),
     reworks,
     human,
     memoryCount: Array.isArray(room?.sharedMemory) ? room.sharedMemory.length : 0,
+    stepElapsedMs,
   }
 }
+
+// 不到一分钟不占地方；慢的事实用分钟说。
+export const stepTimeTextOf = elapsedMs => (
+  Number.isFinite(elapsedMs) && elapsedMs >= 60_000
+    ? `这一步 ${Math.max(1, Math.round(elapsedMs / 60_000))} 分钟`
+    : ''
+)
 
 const firstLine = text => String(text ?? '').split('\n').map(line => line.trim()).find(Boolean) ?? ''
 const clip = (text, max = 40) => {

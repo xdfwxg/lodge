@@ -5,13 +5,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ensureDirInside, isWithin } from '../workspace/paths.js'
-import { bundleHtml } from '../html-bundle.js'
+import { bundleHtml, remoteResourceRefsOf } from '../html-bundle.js'
 import { createInterface } from 'node:readline'
 import { normalizeAskDecision } from '../../../shared/decision.js'
 import { verdictDecisionOf, verdictInputError } from '../../../shared/judgment.js'
 import { CONTRACT_EXAMPLE_RULE, MAX_EXAMPLE_FIELD, clauseIdOf, coverageTextMatches } from '../../../shared/contract.js'
 import { normalizeCrewProposal } from '../../../shared/crew-proposal.js'
 import { normalizeProof, proofSupported } from '../../../shared/proof.js'
+import { proofManifestProblem } from '../../../shared/proof-manifest.js'
 import { randomUUID } from 'node:crypto'
 
 // 房间内置工具：判定类只接结构化字段；渲染/比较只碰成员自己的工作区，渲染器由基座声明。
@@ -52,6 +53,26 @@ const workspacePathOf = (value, { mustExist = false } = {}) => {
   if (!isWithin(root, absolute)) return null
   if (mustExist && !existsSync(absolute)) return null
   return absolute
+}
+
+// 交回的 HTML 要能离线打开：样式、字体、图片放在工作区里（或内联），不依赖 CDN。
+// 这不是提示词，是提交门：有外链就退回去，执行官在还能改的时候看到。
+const offlineVisualIssuesOf = files => {
+  const issues = []
+  for (const file of files) {
+    if (!/\.html?$/i.test(file)) continue
+    const path = workspacePathOf(file, { mustExist: true })
+    if (path === null) continue
+    let html = ''
+    try {
+      html = readFileSync(path, 'utf8')
+    } catch {
+      continue
+    }
+    const remote = remoteResourceRefsOf(html).slice(0, 6)
+    if (remote.length > 0) issues.push({ file, remote })
+  }
+  return issues
 }
 
 const tailOf = text => String(text ?? '').trim().split('\n').slice(-3).join('\n').slice(-600)
@@ -537,7 +558,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'ask_decision',
-    description: '遇到会改变结果、且你无法从目标推断用户偏好的关键分叉时，用它给用户一张决策卡：2–3 条具体路径，每条写清选完会发生什么，再推荐一条。这是建议：由人做选择，暂停、恢复和能不能现在出卡由系统决定。不要用聊天提问代替这张卡；不影响结果的细节自己写死继续。',
+    description: '遇到会改变结果、且你无法从目标推断用户偏好的关键分叉时，用它给用户一张决策卡：2–3 条具体路径，每条写清选完会发生什么，再推荐一条。问题、标题和后果都用普通人的话说清要决定什么；不写内部词（契约、阶段、gate、验收员、模型）。这是建议：由人做选择，暂停、恢复和能不能现在出卡由系统决定。不要用聊天提问代替这张卡；不影响结果的细节自己写死继续。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -810,6 +831,11 @@ const callTool = (id, params) => {
     if (args.proof !== undefined && args.proof !== null && proof === null) {
       return toolFailure(id, 'proof 格式不对：kind 写 "command"，entry 写一条能重跑的命令，steps 可写 [{run, outcomes}]；其他类型写 kind 和一句 summary。')
     }
+    // 结构规则在交回这一秒就判：读 VCS 状态、引用私有目录的证明，不用等平台跑一遍再退回。
+    if (proof !== null) {
+      const problem = proofManifestProblem(proof)
+      if (problem !== '') return toolFailure(id, `${problem}。换一条只看文件和行为的命令，再交回。`)
+    }
     const context = gateContextOf()
     if (context?.claim !== undefined && context?.claim !== null) {
       const claim = readClaim()
@@ -821,6 +847,14 @@ const callTool = (id, params) => {
       if (dispatchId !== '' && (claimId === '' || claimId !== dispatchId || claim.claimId !== dispatchId)) {
         return toolFailure(id, `submit_work 要带上这一次派发的 claimId：${dispatchId}`)
       }
+    }
+    const offline = offlineVisualIssuesOf(files)
+    if (offline.length > 0) {
+      return toolFailure(id, [
+        '视觉交付要能离线打开，这次还引用了外部资源：',
+        ...offline.map(item => `- ${item.file}：${item.remote.join('、')}`),
+        '把样式、字体和图片放进工作区（本地文件或 data: 内联），改完再交回。',
+      ].join('\n'))
     }
     return toolOk(id, [
       `已交回：${summary.slice(0, 80)}${claimed.length === 0 ? '' : `（认领 ${claimed.length} 条要求）`}`,

@@ -10,6 +10,7 @@ import { queueGateOf } from '../round-gate.js'
 import { busyBaseDeferral } from '../../../base-busy.js'
 import { applyRoundChange } from '../../../rounds/command.js'
 import { refreshRenderCapability } from '../../render-capability.js'
+import { slowStageCandidateOf, slowStageOf, slowStageTextOf } from './slow-stage.js'
 
 export { busyBaseDeferral } from '../../../base-busy.js'
 
@@ -251,6 +252,26 @@ export const createStudioRuntime = ({
     requestReview: async (entry, stage) => entry.turns.requestReview(stage),
     resolveMerged: async (entry, stage) => entry.turns.resolveMerged(stage),
     startStage: (entry, room, index, options = {}) => startStageFresh(entry, room, index, options),
+    // 调度器每拍问一次：这一步是不是比预期慢。只报一条事实，不自动停人。
+    checkSlow: (entry, room) => {
+      const current = store.readRoom(room.id) ?? room
+      // 先做便宜的阈值判断；没到阈值就不读消息。
+      if (slowStageCandidateOf(current, Date.now()) === null) return false
+      const slow = slowStageOf({
+        room: current,
+        messages: typeof store.readMessages === 'function' ? store.readMessages(current.id) : [],
+        now: Date.now(),
+      })
+      if (slow === null) return false
+      systemNotice({
+        store,
+        roomId: current.id,
+        text: slowStageTextOf(slow.elapsedMs),
+        meta: { slowStage: slow.index, slowFrom: slow.startedAt },
+      })
+      store.appendEvent?.(current.id, 'stage.slow', { stage: slow.index, elapsedMs: slow.elapsedMs })
+      return true
+    },
     sendToMember: (entry, room, memberId, text, options = {}) => sendMember(room.id, room, memberId, text, options),
 
     // 持久队列到期后执行的工作室效果；调度器不认识阶段，只按 kind 交回来。

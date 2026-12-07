@@ -37,6 +37,12 @@ const engines = list(option('--engine', ''))
 // 点名验收员：默认由平台按阶段结构挑，评测想固定一台引擎时才传。
 // 模型不在这层：每台引擎用自己的默认模型，评测不替它选。
 const verifierEngine = option('--verifier-engine', '')
+// 盲测用：验收提示词的变体。产品默认 full；评测只按条件显式传。
+const verifierPrompt = option('--verifier-prompt', '')
+if (verifierPrompt !== '' && !['full', 'domain', 'minimal'].includes(verifierPrompt)) {
+  console.error('--verifier-prompt 只接受 full、domain 或 minimal')
+  process.exit(2)
+}
 const memories = list(option('--memory', 'off'))
 const dataDir = resolve(option('--data-dir', process.env.CREW_DATA_DIR ?? join(root, '..', '..', '.data')))
 const baselinePath = option('--baseline', '')
@@ -293,7 +299,12 @@ const waitForRoom = async roomId => {
     }
     // 房间亮着“等你处理”的卡不是空转：先让停因逻辑（下面）按稳定拍数收口。
     const stopSignal = roomStop(room)
-    if (!busy && stopSignal === null && Date.now() - quietSince > quietLimitMs) {
+    // 还没到期的平台等待（例如验收员的五分钟）不是空转：等它到期再判，别比产品自己的超时更早收摊。
+    const waitLive = room?.wait !== null && room?.wait !== undefined &&
+      room.wait.overdue !== true &&
+      Number.isFinite(Number(room.wait.deadline)) &&
+      Number(room.wait.deadline) > Date.now()
+    if (!busy && stopSignal === null && !waitLive && Date.now() - quietSince > quietLimitMs) {
       return { room, timedOut: false, stalled: true, quietMs: Date.now() - quietSince, rescues }
     }
     // 评测房只替 /tmp 下的清理拍板；其他动作仍停着等真人，不在无人值守时绕过门禁。
@@ -486,6 +497,7 @@ const runOne = async ({ testCase, variant, run }) => {
           acceptance: testCase.acceptance,
           repoPath: repo,
           ...(verifierEngine === '' ? {} : { verifier: { engine: verifierEngine } }),
+          ...(verifierPrompt === '' ? {} : { verifierPrompt }),
         }
         const members = membersOf(variant)
         if (members !== undefined) body.members = members

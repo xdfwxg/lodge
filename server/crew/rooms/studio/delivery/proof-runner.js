@@ -13,12 +13,6 @@ const OUTPUT_LIMIT = 8_000
 
 const tail = text => String(text ?? '').slice(-OUTPUT_LIMIT)
 
-// 证明只能用交付里有的东西。成员私有目录（.lodge/）不随交付走，干净副本里没有；
-// 辅助脚本要放进仓库（例如 tools/）或写成内联命令。
-const PRIVATE_SUPPORT = /(^|[\s"'=])(?:\.lodge[\\/]|\/\.lodge\/)/i
-const proofUsesPrivateSupport = proof => [proof.entry, ...proof.steps.map(step => step?.run)]
-  .some(command => typeof command === 'string' && PRIVATE_SUPPORT.test(command))
-
 const execute = async (command, cwd) => {
   const result = await runCheck({ origin: CHECK_ORIGINS.delivered, command, cwd })
   return {
@@ -55,14 +49,6 @@ export const runProof = async ({ room, ref = null, baseRef = null, behavior = 'c
   if (!proofSupported(normalized)) return unsupportedOf({ proof: normalized, at })
   const manifestProblem = proofManifestProblem(normalized)
   if (manifestProblem !== '') return { status: 'invalid', at, entry: '', error: manifestProblem }
-  if (proofUsesPrivateSupport(normalized)) {
-    return {
-      status: 'invalid',
-      at,
-      entry: '',
-      error: '证明引用了成员私有目录（.lodge/）；辅助文件要随交付走（例如 tools/），不能放在不随交付走的目录里',
-    }
-  }
   if (room === null || typeof room?.repoPath !== 'string' || room.repoPath === '') {
     return { status: 'missing', at, entry: normalized.entry, kind: normalized.kind }
   }

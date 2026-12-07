@@ -14,6 +14,7 @@ import { createAssignmentStore } from './store/assignments.js'
 import { createTimelineStore } from './store/timeline.js'
 import { createFactsStore } from './store/facts.js'
 import { createRoundProjector } from './rounds/project.js'
+import { previousDeliveryOf } from './rounds/record.js'
 
 export const SCHEMA_VERSION = 10
 
@@ -282,6 +283,11 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     view.workRoundId = workRound.id
     // 目标身份/状态是投影；房间视图只多这一份只读结果，不复制进 room payload。
     view.goalProjection = goals.readGoal(workRound.goalId, room.id)
+    // 上一轮只给交付卡需要的摘要：同一句再来时能说清和上次差在哪。
+    view.previousRound = workRound.status === ROUND_STATUS.completed &&
+      typeof workRound.previousRoundId === 'string' && workRound.previousRoundId !== ''
+      ? previousDeliveryOf(rounds.readWorkRound(workRound.previousRoundId, room.id))
+      : null
     return view
   }
 

@@ -32,7 +32,7 @@ import { activeDispatchAssignments } from '../../../../assignments.js'
 import { memberDisplayName } from '../../../../members/labels.js'
 import { REVIEW_STATE } from '../../../../../../shared/states.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../../shared/studio-commands.js'
-import { verifierPromptOf } from '../../acceptance/review-prompts.js'
+import { DEFAULT_VERIFIER_VARIANT, verifierPromptOf } from '../../acceptance/review-prompts.js'
 import { systemNotice } from '../../../../notices.js'
 import { claimsOf } from '../../acceptance/claims.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
@@ -523,6 +523,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     const protectedFiles = protectedAll
     const prompt = verifierPromptOf({
       room,
+      variant: room.verifierPrompt ?? DEFAULT_VERIFIER_VARIANT,
       stage,
       stageIndex,
       verifier,

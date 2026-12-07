@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { runMetricsOf, toolLabelOf } from './run-metrics.js'
+import { runMetricsOf, stepTimeTextOf, toolLabelOf } from './run-metrics.js'
 
 const room = over => ({
   stages: [
@@ -25,6 +25,18 @@ test('run metrics read the active stage, usage and interventions', () => {
 
 test('a room without an active stage has no run metrics', () => {
   assert.equal(runMetricsOf(room({ stages: [{ title: '对齐', state: 'passed' }] })), null)
+})
+
+test('the active step carries how long it has been running', () => {
+  const metrics = runMetricsOf(room({
+    stages: [
+      { title: '对齐', state: 'passed', activatedAt: 1, passedAt: 2 },
+      { title: '实现', state: 'active', activatedAt: 1_000 },
+    ],
+  }), 1_000 + 7 * 60_000)
+  assert.equal(metrics.stepElapsedMs, 7 * 60_000)
+  assert.equal(stepTimeTextOf(metrics.stepElapsedMs), '这一步 7 分钟')
+  assert.equal(stepTimeTextOf(30_000), '')
 })
 
 test('an unknown cost reads as unknown, not zero', () => {

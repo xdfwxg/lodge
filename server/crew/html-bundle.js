@@ -63,6 +63,44 @@ const attributeOf = (tag, name) => {
   return match === null ? null : (match[2] ?? match[3] ?? match[4] ?? '')
 }
 
+const RESOURCE_TAGS = /<(?:link|script|img|source|video|audio|input|object)\b[^>]*>/gi
+const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)/gi
+const CSS_IMPORT = /@import\s+(?:url\(\s*)?(['"])([^'"]+)\1/gi
+
+// 只认资源地址，不认普通链接：<a href> 是用户点开的外链，不算页面资源。
+const remoteOf = value => {
+  const raw = String(value ?? '').trim()
+  if (raw === '' || /^data:/i.test(raw) || raw.startsWith('#')) return null
+  return /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(raw) ? raw : null
+}
+
+// 交付的 HTML 里还引用了哪些外部资源（CDN 样式/字体/图片/脚本）。
+// 和预览的内联规则共用同一份标签/属性清单；返回去重后的地址。
+export const remoteResourceRefsOf = html => {
+  const text = typeof html === 'string' ? html : ''
+  const found = []
+  const push = value => {
+    const remote = remoteOf(value)
+    if (remote !== null) found.push(remote)
+  }
+  for (const match of text.matchAll(RESOURCE_TAGS)) {
+    for (const name of ['href', 'src', 'poster', 'data']) {
+      const value = attributeOf(match[0], name)
+      if (value !== null) push(value)
+    }
+    const srcset = attributeOf(match[0], 'srcset')
+    if (srcset !== null) {
+      for (const candidate of srcset.split(',')) {
+        const url = candidate.trim().split(/\s+/)[0]
+        if (url !== undefined) push(url)
+      }
+    }
+  }
+  for (const match of text.matchAll(CSS_URL)) push(match[2])
+  for (const match of text.matchAll(CSS_IMPORT)) push(match[2])
+  return [...new Set(found)]
+}
+
 export const bundleHtml = ({ file, root, maxTotalBytes = 5_000_000, maxAssetBytes = 4_000_000 } = {}) => {
   if (typeof file !== 'string' || typeof root !== 'string' || !isWithin(root, file)) {
     return { html: '', assets: 0, missing: [], truncated: false }

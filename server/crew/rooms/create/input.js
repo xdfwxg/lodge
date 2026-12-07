@@ -26,6 +26,8 @@ const normalizeVerifier = value => {
   return { engine, ...(model === '' ? {} : { model }) }
 }
 
+const VERIFIER_PROMPT_VARIANTS = new Set(['full', 'domain', 'minimal'])
+
 const normalizeProject = value => {
   if (value === null || typeof value !== 'object') return null
   const northStar = cleanText(value.northStar, 1000)
@@ -41,6 +43,10 @@ export const normalizeRequest = body => {
   if (roomType === null) return { error: '未知的房间类型' }
   // 工作室不再在建房时选成员：没有成员、没有方案，就先只带规划师开工。
   const isStudio = roomType.id === 'studio'
+  const verifierPrompt = body.verifierPrompt === undefined || body.verifierPrompt === null ? null : body.verifierPrompt
+  if (verifierPrompt !== null && !VERIFIER_PROMPT_VARIANTS.has(verifierPrompt)) {
+    return { error: '验收员提示词变体只能是 full、domain 或 minimal' }
+  }
   const requested = Array.isArray(body.members) ? body.members : []
   const hasMembers = requested.length > 0
   const hasPlan = body.plan !== undefined && body.plan !== null
@@ -81,6 +87,7 @@ export const normalizeRequest = body => {
     bootstrap,
     policy,
     verifier: normalizeVerifier(body.verifier),
+    ...(verifierPrompt === null ? {} : { verifierPrompt }),
     ...(Number.isFinite(budgetMicroUsd) && budgetMicroUsd > 0 ? { budgetMicroUsd } : {}),
     ...(Number.isFinite(budgetTokens) && budgetTokens > 0 ? { budgetTokens } : {}),
   }

@@ -78,3 +78,9 @@ test('a studio room can start with a chosen planner and no crew', () => {
   assert.equal(members.lead.model, undefined)
   assert.equal(members.bootstrap, true)
 })
+
+test('the verifier prompt variant is eval-only and validated', () => {
+  const accepted = normalizeRequest({ goal: '做导出', roomType: 'studio', verify: 'manual', verifierPrompt: 'minimal' })
+  assert.equal(accepted.verifierPrompt, 'minimal')
+  assert.match(normalizeRequest({ goal: '做导出', roomType: 'studio', verify: 'manual', verifierPrompt: 'tiny' }).error, /full、domain 或 minimal/)
+})

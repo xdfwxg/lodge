@@ -1,5 +1,4 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../internal-prompts.js'
-import { VISUAL_OFFLINE_RULE } from '../../../visual-deliverable.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { stageGuidance } from '../../../prompt-modes.js'
 import { contractLimitsOf, taskPackageOf } from '../../../task-package.js'
@@ -113,7 +112,6 @@ export const studioWorkerPrompt = ({
     '开工前读工作区里的 .crew/gate-context.json：验收例子、边界、proof 格式和 claim 都在这里。按其中的 claim 调用 lodge_gate_claim_task 认领，做完用 lodge_gate_submit_work 交回，字段按工具说明；没有认领或 claimId 对不上会被拒。',
     // 视觉类交付要让引擎看见自己的结果：基座已经提供渲染能力，先把工具摆到它面前。
     '要看渲染结果、切图或比较改图前后，用 lodge_gate 的 render_image / compare_images：前者把 HTML/SVG 渲成 PNG（可给尺寸、倍率、背景、裁剪），后者给像素差异和差异图；出了 PNG 再用 Read 看。',
-    VISUAL_OFFLINE_RULE,
     ...(hasContract ? ['边界、非目标和假设在 gate-context 的 contract 里；哪条假设不成立就停下来说明。'] : []),
     'proof 只放进 submit_work，不是工作区文件；辅助脚本要作为工作包文件随交付走，不要用 .lodge/、临时目录或工作区外的文件。',
     preserve

@@ -335,6 +335,40 @@ test('a completed round stays readable after the studio goes idle', () => {
   }
 })
 
+test('a completed round carries a small previous-round summary for the delivery card', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({ id: 'room-1', name: '工作室', state: 'idle', lastRoundId: 'round-2' })
+    store.writeWorkRound({
+      id: 'round-1',
+      roomId: 'room-1',
+      goal: '修登录超时',
+      status: 'completed',
+      startedAt: 1_000,
+      completedAt: 61_000,
+      usage: { turns: 2, costMicroUsd: 1_000, costStatus: 'reported' },
+      deliverySnapshot: { stages: [{ passed: true, ncrCount: 0, changedFiles: ['a.js'] }] },
+    })
+    store.writeWorkRound({
+      id: 'round-2',
+      roomId: 'room-1',
+      goal: '修登录超时',
+      status: 'completed',
+      previousRoundId: 'round-1',
+      startedAt: 70_000,
+      completedAt: 90_000,
+    })
+    const view = store.readRoom('room-1')
+    assert.equal(view.previousRound.files, 1)
+    assert.equal(view.previousRound.reworks, 0)
+    assert.equal(view.previousRound.durationMs, 60_000)
+    assert.equal(view.previousRound.passed, true)
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('messages and assignments default to the active round', () => {
   const { dir, store } = temp()
   try {

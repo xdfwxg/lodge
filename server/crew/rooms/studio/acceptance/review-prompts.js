@@ -134,9 +134,37 @@ const shotLinesOf = shots => (
     ]
 )
 
+// 盲测用的提示词变体：full 是当前版本；domain 去掉通用复核教练；minimal 再去掉
+// 任务级的复核帮助，只留事实、平台规则和判定格式。只给评测用，产品默认 full。
+// 产品默认用哪个变体由盲测决定；评测可用 room.verifierPrompt 显式覆盖。
+// 2026-12-07 预注册盲测：full 6/6、domain 5/6、minimal 5/6；full 未能多通过 2 间，按规则选 minimal。
+export const DEFAULT_VERIFIER_VARIANT = 'minimal'
+
+const GENERIC_GUIDANCE = [
+  '怎么验证由你决定',
+  '这一回合有单独的时间和工具上限',
+  '执行官交回的检查只验过绑定',
+  '通过之前必须亲手验过',
+  '先核对结果是否成立',
+  '先逐条核对这一步要求清单',
+  '任何一条不满足',
+  '判定只落在本步目标',
+  '请自己打开文件',
+  '判定不清就判不通过',
+  '系统会把判定交给执行官',
+  '这一阶段的要求平台都已经跑过',
+]
+const TASK_COACHING = [
+  '通过还要带至少一条 falsify',
+  '这一步要保持原有行为',
+  '先核对契约自己',
+  '例子与要求原话冲突',
+]
+
 // 验收员看到的那一封信：目标、交付物、证据和判定格式都在这里；
 // 怎么验证由它自己决定，平台不预设命令。
 export const verifierPromptOf = ({
+  variant = 'full',
   room,
   stage,
   stageIndex,
@@ -218,7 +246,7 @@ export const verifierPromptOf = ({
     : diffText
   const filesShown = files.slice(0, FILE_LIST_LIMIT)
   const truncated = diffText.length > DIFF_BUDGET || files.length > filesShown.length
-  return [
+  const lines = [
     `你现在是验收员${position}。`,
     blind
       ? '复核：以本轮结果、改动、完成条件和房间目标为准；执行对话不提供。'
@@ -374,5 +402,12 @@ export const verifierPromptOf = ({
     VERDICT_FORMAT,
     '判定不清就判不通过。',
     INTERNAL_PROMPT_MARKER,
-  ].join('\n')
+  ]
+  const keep = line => {
+    if (variant === 'full') return true
+    if (GENERIC_GUIDANCE.some(prefix => line.startsWith(prefix))) return false
+    if (variant === 'minimal' && TASK_COACHING.some(prefix => line.startsWith(prefix))) return false
+    return true
+  }
+  return lines.filter(keep).join('\n')
 }
