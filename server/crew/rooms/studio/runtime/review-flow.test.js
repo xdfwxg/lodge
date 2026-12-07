@@ -1625,6 +1625,61 @@ test('a reject that is only a coverage gap goes to the planner, not back to the 
   assert.ok(store.events.some(event => event.type === 'review.contract_gap_routed'))
 })
 
+test('a coverage gap waits while a rework is already pending', async () => {
+  const room = makeRoom({
+    verifiers: ['verifier'],
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', role: 'lead', roleKind: 'planner', body: { kind: 'base', name: 'Planner' } },
+      { id: 'executor', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
+      { id: 'verifier', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Verifier' } },
+    ],
+    plan: {
+      contract: {
+        outcomes: [{ id: 'c3', statement: '语气自然', acceptance: { kind: 'judgment', why: '读起来像人' } }],
+      },
+    },
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    authorId: 'executor',
+    meta: { stage: 0, kind: 'result', resultText: '', diff: '' },
+  })
+  const sent = []
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    updateTasks: () => {},
+  })
+  await review.request(0)
+  // 复核期间上一拍已经排了重做，还没交回：规划师不该同时被叫去改验收方式。
+  store.appendMessage('room-1', { kind: 'rework', authorId: 'planner', text: '退回重做', meta: { stage: 0 } })
+  await review.consume({
+    turn: { reply: '' },
+    memberId: 'verifier',
+    turnId: 't-gap-defer',
+    room,
+    calls: [{
+      name: 'mcp__lodge_gate__submit_verdict',
+      input: JSON.stringify({
+        decision: 'REJECT',
+        reason: 'c3 没有被检查盯住',
+        coverageGaps: [{ clauseId: 'c3', why: '没有命令能判断语气是否自然' }],
+      }),
+    }],
+  })
+  assert.equal(sent.some(item => item.memberId === 'planner'), false)
+  assert.equal(sent.some(item => item.memberId === 'executor'), false)
+  assert.ok(store.events.some(event => event.type === 'review.gap_deferred'))
+})
+
 test('a gap plus a checked blocker finding goes back to the executor', async () => {
   const room = makeRoom({
     verifiers: ['verifier'],

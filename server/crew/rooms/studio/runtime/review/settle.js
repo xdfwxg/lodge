@@ -10,6 +10,7 @@ import { memberDisplayName } from '../../../../members/labels.js'
 import { relayAfterVerdict } from '../../delivery/relay.js'
 import { ROOM_STATE } from '../../../../../../shared/states.js'
 import { stopForReworkBudget } from './rework-budget.js'
+import { reworkPendingOf } from '../../plan/rework-pending.js'
 import { decideSettlement } from '../../plan/settlement-decision.js'
 import { rememberAcceptanceChecks } from '../suite.js'
 import { systemNotice } from '../../../../notices.js'
@@ -345,6 +346,20 @@ export const settleReview = ({
       : ownerOfFacts(facts)
     // 缺口是契约问题：只要这一拍没有交付本身的事实，就由规划师改契约。
     const gapOnly = owner === OWNER.planner && facts.includes('coverage-gap') && !facts.includes('example-mismatch')
+    // 重做已经在跑时，别同时叫规划师改验收方式：两边会抢同一个回合，
+    // 规划师看起来在替执行官干活。缺口留给重做回来后的下一次复核。
+    if ((gapOnly || (owner === OWNER.planner && facts.includes('example-mismatch'))) &&
+      reworkPendingOf({ messages: store.readMessages(roomId), stageIndex: pending.stage })) {
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: '重做还在跑；检查的缺口等它回来再补。',
+      })
+      store.appendEvent(roomId, 'review.gap_deferred', {
+        stage: pending.stage,
+        gaps: gaps.map(gap => gap.clauseId ?? ''),
+      })
+      return true
+    }
     if (gapOnly) {
       const lead = leadMemberOf(room)?.id
       if (typeof lead === 'string' && lead !== '') {
