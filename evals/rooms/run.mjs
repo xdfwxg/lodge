@@ -12,6 +12,7 @@ import { isTempDeleteApproval } from './approvals.mjs'
 import { terminalRoom } from './lifecycle.mjs'
 import { compareRuns } from './compare.mjs'
 import { rowOutcome, stopKeyOf } from './row-outcome.mjs'
+import { costCellOf, costOfUsage, costSummaryOf, costTextOf } from './costs.mjs'
 import { pooledMap } from './pool.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
@@ -590,7 +591,7 @@ const runOne = async ({ testCase, variant, run }) => {
           checkedAt: check.repo,
           elapsedMs: Date.now() - startedAt,
           usage: room.usage ?? null,
-          costUsd: Number.isFinite(room.usage?.costMicroUsd) ? room.usage.costMicroUsd / 1_000_000 : null,
+          ...costOfUsage(room.usage),
           warning: created.warning ?? null,
           cleanupErrors: [],
         }
@@ -617,7 +618,7 @@ const runOne = async ({ testCase, variant, run }) => {
           checkedAt: null,
           elapsedMs: Date.now() - startedAt,
           usage: null,
-          costUsd: null,
+          ...costOfUsage(null),
           warning: null,
           cleanupErrors: [],
           error: String(error?.message ?? error),
@@ -657,7 +658,7 @@ const durations = results.map(item => item.elapsedMs).sort((a, b) => a - b)
 const percentile = p => durations.length === 0
   ? 0
   : durations[Math.min(durations.length - 1, Math.max(0, Math.ceil(durations.length * p) - 1))]
-const costs = results.map(item => item.costUsd).filter(value => Number.isFinite(value))
+const costSummary = costSummaryOf(results)
 const byVariant = [...new Set(results.map(item => item.variant))].map(variant => {
   const rows = results.filter(item => item.variant === variant)
   return {
@@ -701,11 +702,7 @@ const summary = {
   reworkedRuns: reworked,
   reworkTotal: results.reduce((total, item) => total + item.rework, 0),
   durationMs: { p50: percentile(0.5), p95: percentile(0.95), max: durations.at(-1) ?? 0 },
-  costUsd: {
-    total: costs.reduce((total, value) => total + value, 0),
-    mean: costs.length === 0 ? null : costs.reduce((total, value) => total + value, 0) / costs.length,
-    unknownRuns: results.length - costs.length,
-  },
+  costUsd: costSummary,
   byVariant,
   ...(comparison === null ? {} : { comparison }),
   results,
@@ -723,7 +720,7 @@ const lines = [
   `- 人工救: ${rescuedRuns} 次运行 · 空转: ${idleRooms} 间 · 停在卡上: ${humanStops} 次运行`,
   `- rework: ${summary.reworkTotal} 次，涉及 ${reworked}/${results.length} 次运行`,
   `- 墙钟: p50 ${summary.durationMs.p50}ms · p95 ${summary.durationMs.p95}ms · max ${summary.durationMs.max}ms`,
-  `- 成本: ${summary.costUsd.mean === null ? '未知' : `平均 $${summary.costUsd.mean.toFixed(4)}`} · 合计 $${summary.costUsd.total.toFixed(4)} · 未知 ${summary.costUsd.unknownRuns} 次`,
+  `- 成本: ${costTextOf(summary.costUsd)}`,
   '',
   '| case | variant | run | result | delivered | verdict | needs | rescues | idle | rework | ms | cost | check |',
   '|---|---|---:|---|---|---|---|---|---|---|---:|---:|---:|---|',
@@ -741,7 +738,7 @@ const lines = [
     row.idle === true ? 'yes' : '—',
     row.rework,
     row.elapsedMs,
-    Number.isFinite(row.costUsd) ? `$${row.costUsd.toFixed(4)}` : '—',
+    costCellOf(row),
     row.pass ? 'ok' : (row.check?.detail ?? row.error ?? '—'),
   ].map(value => String(value).replaceAll('|', '\\|').replaceAll('\n', ' ')).join(' | ').replace(/^/, '| ').replace(/$/, ' |')),
   '',
