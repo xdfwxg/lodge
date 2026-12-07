@@ -156,6 +156,7 @@ test('an output file too large to hash is reported as skipped, not dropped', asy
     changes: async () => ({ files: ['src/big.bin'], diff: 'diff', status: '' }),
   })
   try {
+    ctx.room.stages[0].packages[0].files.push('src/big.bin')
     mkdirSync(join(ctx.source, 'src'), { recursive: true })
     writeFileSync(join(ctx.source, 'src/big.bin'), Buffer.alloc(8 * 1024 * 1024 + 1))
     await ctx.marker.markResultReady(ctx.room, 0, 't-big', true, 'done', 'executor')
@@ -193,7 +194,8 @@ test('a worker proof is carried into the delivered evidence as commands', async 
   }
 })
 
-test('a non-git workspace reports out-of-package changes from the stage manifest', async () => {
+test('a non-git workspace returns out-of-package changes before review', async () => {
+  const retries = []
   const ctx = setup({
     entry: 'node ok.mjs',
     steps: ['node ok.mjs'],
@@ -203,13 +205,15 @@ test('a non-git workspace reports out-of-package changes from the stage manifest
       { path: 'src/export.js', sha256: 'a' },
       { path: 'src/other.js', sha256: 'b' },
     ],
+    retryStage: async (room, stage, options) => { retries.push(options) },
   })
   try {
     ctx.room.stageBaseManifests = { 0: [{ path: 'src/export.js', sha256: 'a' }] }
     await ctx.marker.markResultReady(ctx.room, 0, 't3', true, 'done', 'executor')
-    const evidence = ctx.messages.find(message => message.kind === 'evidence')
-    assert.deepEqual(evidence.meta.outOfBounds.files, ['src/other.js'])
-    assert.deepEqual(evidence.meta.outOfBounds.reverted, [])
+    assert.equal(retries.length, 1)
+    assert.match(retries[0].note, /工作包之外的改动/)
+    assert.match(retries[0].note, /src\/other\.js/)
+    assert.equal(ctx.messages.some(message => message.kind === 'evidence'), false)
   } finally {
     rmSync(ctx.source, { recursive: true, force: true })
   }
@@ -445,17 +449,34 @@ test('a missing proof goes back to the executor with the requirement, not to rev
   }
 })
 
-test('a committed out-of-package change is still reported to review', async () => {
+test('a committed out-of-package change goes back to the executor before review', async () => {
+  const retries = []
+  const ctx = setup({ entry: 'node ok.mjs', steps: [] }, {
+    changes: async () => ({ files: [], diff: '', status: '' }),
+    filesInCommit: () => ['src/export.js', 'test/a.test.js'],
+    retryStage: async (room, stage, options) => { retries.push(options) },
+  })
+  try {
+    await ctx.marker.markResultReady(ctx.room, 0, 't-committed', true, 'done', 'executor')
+    assert.equal(retries.length, 1)
+    assert.match(retries[0].note, /test\/a\.test\.js/)
+    assert.equal(ctx.messages.some(message => message.kind === 'evidence'), false)
+  } finally {
+    rmSync(ctx.source, { recursive: true, force: true })
+  }
+})
+
+test('a repeated out-of-package change stops with a boundary reason, not a signoff', async () => {
   const ctx = setup({ entry: 'node ok.mjs', steps: [] }, {
     changes: async () => ({ files: [], diff: '', status: '' }),
     filesInCommit: () => ['src/export.js', 'test/a.test.js'],
   })
   try {
-    await ctx.marker.markResultReady(ctx.room, 0, 't-committed', true, 'done', 'executor')
-    const evidence = ctx.messages.find(message => message.kind === 'evidence')
-    assert.ok(evidence)
-    assert.deepEqual(evidence.meta.outOfBounds?.files, ['test/a.test.js'])
-    assert.deepEqual(evidence.meta.outOfBounds?.reverted, [])
+    await ctx.marker.markResultReady(ctx.room, 0, 't-once', true, 'done', 'executor')
+    assert.equal(ctx.messages.some(message => message.kind === 'evidence'), false)
+    assert.equal(ctx.room.blocked?.reason, 'boundary')
+    assert.equal(ctx.room.blocked?.source, 'out-of-bounds')
+    assert.match(ctx.messages.at(-1).text, /仍有工作包之外的改动/)
   } finally {
     rmSync(ctx.source, { recursive: true, force: true })
   }

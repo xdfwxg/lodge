@@ -226,6 +226,62 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
         })
       }
     }
+    // 包外改动没有全部退回时，结果不能进复核：验收员可能判 PASS，平台收口再拒绝，
+    // 房间就停在一张没有动作的签收卡上。先交回执行官退回；再犯就停成一个明确的停因。
+    const boundaryFiles = [...new Set([
+      ...(Array.isArray(outOfBounds?.files) ? outOfBounds.files : []),
+      ...(committedOutOfBounds === null ? [] : committedOutOfBounds.files),
+    ])]
+    const revertedFiles = new Set(Array.isArray(outOfBounds?.reverted) ? outOfBounds.reverted : [])
+    const unresolvedBoundary = boundaryFiles.filter(file => !revertedFiles.has(file))
+    if (unresolvedBoundary.length > 0) {
+      const retryKey = `${stageIndex}:${reworkFloor(store.readMessages(roomId), stageIndex)}`
+      const usedRetry = Number(room.boundaryRetries?.[retryKey] ?? 0)
+      const retryNote = [
+        `提交里有工作包之外的改动：${unresolvedBoundary.join('、')}。`,
+        '先把这些文件退回（保持工作包内的交付不变），再重新调用 lodge_gate_submit_work；不要把它们算进交付。',
+      ].join('')
+      if (typeof retryStage === 'function' && usedRetry < 1) {
+        applyRoundChange(store, roomId, current => {
+          current.boundaryRetries = {
+            ...(current.boundaryRetries ?? {}),
+            [retryKey]: usedRetry + 1,
+          }
+          return { events: [{ type: 'stage.boundary_retry', payload: { stage: stageIndex, files: unresolvedBoundary.slice(0, 10) } }] }
+        })
+        const notice = store.appendMessage(roomId, {
+          kind: 'system',
+          text: `提交里有工作包之外的改动：${unresolvedBoundary.slice(0, 5).join('、')}；已经交回执行官先退回，再重新交回。`,
+        })
+        try {
+          await retryStage(store.readRoom(roomId) ?? room, stageIndex, {
+            only: [memberId],
+            rework: false,
+            retry: true,
+            note: retryNote,
+            beat: { message: notice.id },
+          })
+          return
+        } catch (error) {
+          systemNotice({ store, roomId, text: '越界改动没能交回执行官；房间先停在这里。', error })
+        }
+      }
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: `提交里仍有工作包之外的改动：${unresolvedBoundary.slice(0, 5).join('、')}；房间停在这里，等重做或放行。`,
+      })
+      applyRoundChange(store, roomId, current => {
+        current.blocked = {
+          stage: stageIndex,
+          reason: BLOCKED_REASON.boundary,
+          source: 'out-of-bounds',
+          files: unresolvedBoundary.slice(0, 10),
+          at: Date.now(),
+        }
+        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'out-of-bounds' } }] }
+      })
+      return
+    }
     const missingSubmittedFiles = missingSubmittedFilesOf({
       submitted: submission?.files,
       commands: proofCommandsOf(submission?.proof),
