@@ -316,7 +316,7 @@ export const verifierPromptOf = ({
         ...handCheckItems.map(item => (
           typeof item === 'string'
             ? `- ${sanitizeUntrusted(item, 300)}`
-            : `- [${sanitizeUntrusted(item.id, 40)}] ${sanitizeUntrusted(item.statement, 300)}（看到什么算做到：${sanitizeUntrusted(item.observable, 300)}${item.acceptance?.examples === undefined ? '' : `；契约给的期望：${examplesText(item.acceptance)}`}）`
+            : `- [${sanitizeUntrusted(item.id, 40)}] ${sanitizeUntrusted(item.statement, 300)}（看到什么算做到：${sanitizeUntrusted(item.observable, 300)}${Array.isArray(item.covers) && item.covers.length > 0 ? `；目标原话：${item.covers.map(quote => sanitizeUntrusted(quote, 300)).join(' / ')}` : ''}${item.acceptance?.examples === undefined ? '' : `；契约给的期望：${examplesText(item.acceptance)}`}）`
         )),
         '先核对契约自己：期望能不能从要求原话推出来；说不清是契约问题，写进 coverageGaps。',
         '例子与要求原话冲突时，以要求原话为准；把冲突写进 coverageGaps，不能拿例子当通过理由。',

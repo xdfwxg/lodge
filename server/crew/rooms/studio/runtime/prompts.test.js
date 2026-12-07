@@ -14,6 +14,7 @@ const room = {
           id: 'export',
           statement: '导出按钮能用',
           observable: '点导出会下载 CSV',
+          covers: ['把导出做出来'],
           acceptance: { kind: 'evidence', examples: [{ input: '点导出', expect: '下载 CSV' }] },
         },
         { id: 'docs', statement: '有一页说明', observable: 'README 能照着做' },
@@ -45,6 +46,8 @@ test('a worker is told which clauses its package owns and where the proof submis
     workspace: {},
   })
   assert.match(prompt, /你这个包负责的契约要求：\[export\]/)
+  // 执行官看不到整段目标；契约里的原话要跟着要求一起到它手里。
+  assert.match(prompt, /目标原话：把导出做出来/)
   assert.match(prompt, /lodge_gate_submit_work/)
   assert.match(prompt, /proof 只放进 submit_work/)
   assert.match(prompt, /\.crew\/gate-context\.json/)

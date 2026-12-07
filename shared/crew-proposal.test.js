@@ -342,6 +342,20 @@ test('absolute runtime inputs are not mistaken for repository files', () => {
   )
 })
 
+test('every outcome has to quote the goal when the goal is provided', () => {
+  const goal = '把导出按钮做出来，别的先不动'
+  const withoutCovers = normalizeCrewProposal(proposal(), { goal })
+  assert.match(withoutCovers.error, /没有引用目标原文/)
+  const invented = normalizeCrewProposal(proposal({
+    contract: { ...contract, outcomes: [{ ...contract.outcomes[0], covers: ['把登录按钮做出来'] }] },
+  }), { goal })
+  assert.match(invented.error, /在目标里找不到/)
+  const covered = normalizeCrewProposal(proposal({
+    contract: { ...contract, outcomes: [{ ...contract.outcomes[0], covers: ['把导出按钮做出来'] }] },
+  }), { goal })
+  assert.equal(covered.error, undefined)
+})
+
 test('a package may cover a directory, not just an exact path', () => {
   const result = normalizeCrewProposal({
     contract: {

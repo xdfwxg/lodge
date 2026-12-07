@@ -472,6 +472,7 @@ test('the verifier sees how many requirements have checks and how many need judg
             id: 'c2',
             statement: '按钮看起来协调',
             observable: '视觉上协调',
+            covers: ['把导出按钮做出来'],
             acceptance: { kind: 'judgment', why: '视觉只能人判断' },
           },
         ],
@@ -496,4 +497,6 @@ test('the verifier sees how many requirements have checks and how many need judg
     messages: [],
   })
   assert.match(prompt, /2 条契约要求：1 条有可重跑检查，1 条只能由你判断/)
+  // 目标原话跟着要求一起给验收员：判的是目标那句话，不是契约改写后的说法。
+  assert.match(prompt, /目标原话：把导出按钮做出来/)
 })

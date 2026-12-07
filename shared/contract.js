@@ -41,6 +41,38 @@ export const CONTRACT_EXAMPLE_RULE = '例子必须能从要求原话直接推出
 // 例子的 input 也是一条要原样跑的命令：200 字装不下一次像素比对或一条管道，
 // 而截断后的命令平台照样会拿去跑，只会判出一个假的“没做到”。上限只留这一份。
 export const MAX_EXAMPLE_FIELD = 500
+// 目标引用：每条要求把它接住的目标原话逐字抄进来。平台只做子串核对，
+// 不做语义理解——它防的是漏句和凭空加要求，不替规划师判断“理解对不对”。
+export const MAX_COVERS = 3
+export const MAX_COVER_CHARS = 300
+export const CONTRACT_COVERS_RULE = '每条要求带 covers：把目标里对应的一句原样抄进去，平台按原文核对。'
+
+const coversOf = value => (Array.isArray(value) ? value : [])
+  .map(item => text(item, MAX_COVER_CHARS))
+  .filter(item => item !== '')
+  .slice(0, MAX_COVERS)
+
+const coverKeyOf = value => String(value ?? '').normalize('NFKC').replace(/\s+/g, '')
+
+// 新契约的引用必须能在目标原文里逐字找到；老契约没有 covers，不在这里补写。
+export const contractCoversProblemOf = (contract, goal) => {
+  const goalKey = coverKeyOf(goal)
+  if (goalKey === '') return ''
+  for (const outcome of Array.isArray(contract?.outcomes) ? contract.outcomes : []) {
+    const covers = Array.isArray(outcome?.covers) ? outcome.covers : []
+    if (covers.length === 0) {
+      return `契约要求「${outcome.id}」没有引用目标原文：加 covers，把目标里对应的一句话原样抄进去（1–3 句，不改写、不补写）。`
+    }
+    const invented = covers.find(quote => {
+      const key = coverKeyOf(quote)
+      return key.length < 2 || !goalKey.includes(key)
+    })
+    if (invented !== undefined) {
+      return `契约要求「${outcome.id}」的 covers 有一句在目标里找不到：「${invented}」。原样抄目标里的句子，不要改写或补写。`
+    }
+  }
+  return ''
+}
 
 const exampleOf = item => {
   const input = text(item?.input, MAX_EXAMPLE_FIELD)
@@ -115,7 +147,14 @@ export const normalizeContract = value => {
     while (used.has(id)) id = `${id}-${index + 1}`
     used.add(id)
     const acceptance = acceptanceOf(item.acceptance)
-    outcomes.push({ id, statement, observable, ...(acceptance === null ? {} : { acceptance }) })
+    const covers = coversOf(item.covers)
+    outcomes.push({
+      id,
+      statement,
+      observable,
+      ...(covers.length === 0 ? {} : { covers }),
+      ...(acceptance === null ? {} : { acceptance }),
+    })
     if (outcomes.length >= 6) break
   }
   if (outcomes.length === 0) return null

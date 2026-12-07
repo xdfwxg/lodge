@@ -95,6 +95,7 @@ export const taskPackageOf = ({
         id: outcome?.id ?? '',
         statement: outcome?.statement ?? '',
         observable: outcome?.observable ?? '',
+        ...(Array.isArray(outcome?.covers) && outcome.covers.length > 0 ? { covers: outcome.covers } : {}),
         acceptance: outcome?.acceptance ?? null,
         ...(measured.length === 0 ? {} : { lastChecks: measured }),
       }
@@ -193,6 +194,7 @@ export const taskPackageOf = ({
       id: item.id,
       statement: item.statement,
       observable: item.observable,
+      ...(Array.isArray(item.covers) ? { covers: item.covers } : {}),
       acceptance: item.acceptance,
     })),
     contract: pkg.contract,

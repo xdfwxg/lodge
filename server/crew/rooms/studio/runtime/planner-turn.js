@@ -143,6 +143,7 @@ export const handlePlannerTurn = async (deps) => {
       roomId,
       roundId: room.activeRoundId ?? null,
       stage: activeIndex >= 0 ? activeIndex : null,
+      goal: room.goal ?? '',
       at: Number.isFinite(turn?.at) ? turn.at : Date.now(),
     },
   })

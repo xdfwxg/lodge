@@ -175,13 +175,13 @@ export const claimIdOf = calls => {
 }
 
 // 规划师提交方案和队伍：保留最后一次 plan 调用的归一化结果和错误，平台再校验策略。
-export const submitPlanOf = calls => {
+export const submitPlanOf = (calls, { goal = '' } = {}) => {
   if (!Array.isArray(calls)) return null
   for (const call of [...calls].reverse()) {
     if (toolKind(call?.name) !== 'plan') continue
     const input = parseInput(call?.input)
     if (input === null) return { error: '方案的 JSON 读不出来' }
-    return normalizeCrewProposal(input)
+    return normalizeCrewProposal(input, { goal })
   }
   return null
 }

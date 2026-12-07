@@ -277,7 +277,7 @@ test('a lead plan call hands the proposal to the platform without an @', async (
       name: 'mcp__lodge_gate__submit_plan',
       input: JSON.stringify({
         contract: {
-          outcomes: [{ id: 'run', statement: '能跑', observable: '测试退出码为 0', acceptance: { kind: 'evidence', example: { input: 'a b', expect: 'a-b' } } }],
+          outcomes: [{ id: 'run', statement: '能跑', observable: '测试退出码为 0', covers: ['ship it'], acceptance: { kind: 'evidence', example: { input: 'a b', expect: 'a-b' } } }],
           boundaries: ['不改接口'],
           nonGoals: ['不加新功能'],
         },

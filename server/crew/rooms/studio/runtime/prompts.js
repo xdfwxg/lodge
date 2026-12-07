@@ -96,6 +96,9 @@ export const studioWorkerPrompt = ({
         '这一步要对上的契约：',
         ...clauses.map(outcome => [
           `- [${sanitizeUntrusted(outcome.id, 40)}] ${sanitizeUntrusted(outcome.statement, 300)}（看到什么算做到：${sanitizeUntrusted(outcome.observable, 300)}）`,
+          ...(Array.isArray(outcome.covers) && outcome.covers.length > 0
+            ? [`  目标原话：${outcome.covers.map(item => sanitizeUntrusted(item, 300)).join(' / ')}`]
+            : []),
           ...(outcome.acceptance?.kind === 'evidence'
             ? ['  交回时在 proof 里给这条要求一条检查命令：在改动前会失败、在交付上通过；平台两边各跑一次，起点也绿的不算。']
             : []),

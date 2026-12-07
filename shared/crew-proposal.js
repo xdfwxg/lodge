@@ -1,6 +1,6 @@
 // 规划师提交的“方案 + 队伍”只在这里归一化形状；模型是否存在、厂商是否独立、
 // 工作区能不能并行，都由服务端再校验，不把 structuredContent 当授权。
-import { MAX_EXAMPLE_FIELD, clauseIdOf, contractExampleTooLongOf, normalizeContract } from './contract.js'
+import { MAX_EXAMPLE_FIELD, clauseIdOf, contractCoversProblemOf, contractExampleTooLongOf, normalizeContract } from './contract.js'
 import { isProofPath } from './proof.js'
 import { isTestPath } from './test-paths.js'
 
@@ -62,7 +62,7 @@ const memberOf = raw => {
   return { engine, ...(text(raw?.name, 32) === '' ? {} : { name: text(raw?.name, 32) }) }
 }
 
-export const normalizeCrewProposal = input => {
+export const normalizeCrewProposal = (input, { goal = '' } = {}) => {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return { error: '方案格式不对' }
   // 超长的例子在归一化时会被截断，截断后的命令平台照样会拿去跑——先拒，并说清怎么改。
   const tooLong = contractExampleTooLongOf(input.contract)
@@ -83,6 +83,10 @@ export const normalizeCrewProposal = input => {
   const noExample = contract.outcomes.find(item => item.acceptance?.kind === 'evidence' && item.acceptance.examples === undefined)
   if (noExample !== undefined) {
     return { error: `契约要求「${noExample.id}」是能亲眼看到的，但没有给例子：acceptance 写成 {kind:"evidence", examples:[{input:"一条能原样重跑的命令", expect:"它应得的输出"}, {input:"一个边界输入", expect:"它应得的输出"}]}` }
+  }
+  if (goal !== '') {
+    const coversProblem = contractCoversProblemOf(contract, goal)
+    if (coversProblem !== '') return { error: coversProblem }
   }
   const rawStages = Array.isArray(input.plan?.stages) ? input.plan.stages : []
   if (rawStages.length > 3) return { error: '方案最多拆成 3 步' }

@@ -41,7 +41,7 @@ export const decidePlannerIntent = ({
   if ((amend.amendments.length > 0 || amend.errors.length > 0) && amendAvailable === true) {
     return { action: 'amend', amendments: amend.amendments, amendErrors: amend.errors }
   }
-  const proposal = submitPlanOf(calls)
+  const proposal = submitPlanOf(calls, { goal: decisionContext.goal ?? '' })
   if (proposal !== null && planAvailable === true) return { action: 'plan', proposal }
   const ask = askDecisionOf(calls, decisionContext)
   if (ask !== null) return { action: 'decision', ask }

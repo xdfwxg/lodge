@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CONTRACT_EXAMPLE_RULE, evidenceExamplesOf, invalidatesChecks, normalizeContract } from './contract.js'
+import { CONTRACT_EXAMPLE_RULE, contractCoversProblemOf, evidenceExamplesOf, invalidatesChecks, normalizeContract } from './contract.js'
 
 test('a contract keeps observable outcomes and stable ids', () => {
   const contract = normalizeContract({
@@ -16,6 +16,22 @@ test('a contract keeps observable outcomes and stable ids', () => {
   assert.deepEqual(contract.outcomes.map(item => item.id), ['export', 'o2'])
   assert.equal(contract.outcomes[0].observable, '点导出会下载 CSV')
   assert.deepEqual(contract.boundaries, ['只改导出'])
+})
+
+test('target quotes are kept verbatim and checked against the goal', () => {
+  const contract = normalizeContract({
+    outcomes: [{
+      id: 'export',
+      statement: '导出按钮能用',
+      observable: '点导出会下载 CSV',
+      covers: [' 把导出按钮做出来 ', '', '别的先不动'],
+    }],
+  })
+  assert.deepEqual(contract.outcomes[0].covers, ['把导出按钮做出来', '别的先不动'])
+  assert.equal(contractCoversProblemOf(contract, '给应用把导出按钮做出来，别的先不动'), '')
+  assert.match(contractCoversProblemOf(contract, '把登录按钮做出来'), /在目标里找不到/)
+  const noCovers = normalizeContract({ outcomes: [{ id: 'c1', statement: '能跑', observable: '退出码 0' }] })
+  assert.match(contractCoversProblemOf(noCovers, '让测试能跑'), /没有引用目标原文/)
 })
 
 test('the example rule separates deleting from replacing', () => {

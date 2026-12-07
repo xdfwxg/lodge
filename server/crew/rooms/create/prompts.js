@@ -1,5 +1,5 @@
 import { handoffBriefGoalText } from '../../../../shared/handoff-brief.js'
-import { CONTRACT_EXAMPLE_RULE } from '../../../../shared/contract.js'
+import { CONTRACT_COVERS_RULE, CONTRACT_EXAMPLE_RULE } from '../../../../shared/contract.js'
 
 const briefSection = handoffBrief => {
   const text = handoffBriefGoalText(handoffBrief)
@@ -70,12 +70,12 @@ export const alignmentPrompt = (task = null) => {
       : []),
     ...priorContractsSection(priorContracts),
     '如果目标里有一个只有用户能拍板、且会改变结果的分叉，先调用 lodge_gate_ask_decision 提交决策卡（2–3 条路 + 推荐）；这一回合不要写计划、不要派活、不要 @ 任何人。没有这种分叉再往下走。',
-    '你的工作目录就是这次任务的仓库副本，等同仓库根；按它工作，不要问仓库根在哪，也不要因为目录看起来空就停下来。',
-    `没有分叉就调用 lodge_gate_submit_plan 提交契约、方案和队伍；字段、数量和格式按工具说明。契约写 1–6 条可观察结果，每条给 acceptance：能亲眼看到的写 evidence 和输入 → 输出例子（例子是期望，平台不执行），只能人判断的写 judgment 和理由；边界、非目标、假设写全。${CONTRACT_EXAMPLE_RULE}每个阶段写清交付物、工作包和执行官。检查命令由执行官交回，你不写。`,
+    '你的工作目录就是仓库副本（等同仓库根）；不要问它在哪，也不要因为目录看起来空就停下来。',
+    `没有分叉就调用 lodge_gate_submit_plan 提交契约、方案和队伍；字段、数量和格式按工具说明。契约写 1–6 条可观察结果，每条给 acceptance：能亲眼看到的写 evidence 和输入 → 输出例子（例子是期望，平台不执行），只能人判断的写 judgment 和理由；边界、非目标、假设写全。${CONTRACT_COVERS_RULE}${CONTRACT_EXAMPLE_RULE}每个阶段写清交付物、工作包和执行官；检查命令由执行官交回。`,
     '行为要变的步骤默认 behavior: change；重构或保持行为不变写 behavior: preserve。',
     '你负责拆解：顺序、依赖、并行、风险、每一步交付什么，以及每条结果怎么算做到。不写实现步骤，不猜代码命令。',
     '队伍：你只写执行官（engine 从上面选，不写模型）；验收员由平台按风险开。工作包文件不能重叠；独立包开多位执行官（最多 3）；同文件或互相依赖并成一个包；给代码的测试和代码同包；工作区不能合并时只开一位。方案不合规自己改一版，不要问用户。',
-    '先在回复里用两三句人话说清为什么这么拆、这次不做什么；不要复述目标，不要贴 JSON。',
+    '先在回复里用两三句人话说清为什么这么拆、这次不做什么；不要复述目标或贴 JSON。',
     '这一回合只提交方案和队伍：不要 @ 任何人，不要自己派活；平台会校验、开通成员并开始第一步。',
     ...(pkg.history?.notes === '' || pkg.history?.notes === undefined ? [] : [pkg.history.notes]),
     ...(pkg.history?.brief === '' || pkg.history?.brief === undefined ? [] : [pkg.history.brief]),
