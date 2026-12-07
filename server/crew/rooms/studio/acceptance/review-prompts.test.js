@@ -455,3 +455,45 @@ test('input reference images are called out so they are not mistaken for the del
   assert.match(prompt, /先附的 1 张是任务给定的输入参考图/)
   assert.match(prompt, /输入 · assets\/ref\.png/)
 })
+
+test('the verifier sees how many requirements have checks and how many need judgment', () => {
+  const contractRoom = {
+    ...room,
+    plan: {
+      contract: {
+        outcomes: [
+          {
+            id: 'c1',
+            statement: '导出按钮能导出文件',
+            observable: '点一下得到文件',
+            acceptance: { kind: 'evidence', examples: [{ input: 'node check.mjs', expect: 'ok' }] },
+          },
+          {
+            id: 'c2',
+            statement: '按钮看起来协调',
+            observable: '视觉上协调',
+            acceptance: { kind: 'judgment', why: '视觉只能人判断' },
+          },
+        ],
+      },
+    },
+    stages: [{
+      title: '实现',
+      kind: 'deliverable',
+      state: 'active',
+      deliverable: '导出按钮能用',
+      clauseIds: ['c1', 'c2'],
+    }],
+  }
+  const prompt = verifierPromptOf({
+    room: contractRoom,
+    stage: contractRoom.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence: { id: 'e1' },
+    messages: [],
+  })
+  assert.match(prompt, /2 条契约要求：1 条有可重跑检查，1 条只能由你判断/)
+})

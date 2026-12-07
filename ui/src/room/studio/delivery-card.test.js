@@ -453,8 +453,8 @@ test('the delivery card says what is left for a person to judge', async () => {
       },
     },
   }))
-  assert.match(text(tree), /件事要你判断/)
-  assert.match(text(tree), /2 项已由平台检查/)
+  assert.match(text(tree), /1 条只能人判断/)
+  assert.match(text(tree), /2 条可重跑检查/)
   assert.match(text(tree), /文案读起来像人话/)
   assert.match(text(tree), /没有可执行的判断/)
 })

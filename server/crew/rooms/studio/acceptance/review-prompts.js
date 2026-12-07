@@ -240,6 +240,19 @@ export const verifierPromptOf = ({
   const priorReworks = (Array.isArray(messages) ? messages : [])
     .filter(message => message?.kind === 'rework' && (message.meta?.stage ?? 0) === stageIndex)
     .slice(-3)
+  // 契约强度是一行事实：这一步有几条要求靠检查、几条只能靠判断。
+  // 验收员据此分配注意力，不用自己从整份契约里数。
+  const requirementItems = (Array.isArray(pkg.requirements) ? pkg.requirements : [])
+    .filter(item => item !== null && typeof item === 'object')
+  const strengthLine = requirementItems.length === 0
+    ? []
+    : [
+      `这一步有 ${requirementItems.length} 条契约要求：${
+        requirementItems.filter(item => item.acceptance?.kind === 'evidence').length
+      } 条有可重跑检查，${
+        requirementItems.filter(item => item.acceptance?.kind === 'judgment').length
+      } 条只能由你判断。`,
+    ]
   const files = Array.isArray(meta.changedFiles) && meta.changedFiles.length > 0
     ? meta.changedFiles
     : (Array.isArray(meta.files) ? meta.files : [])
@@ -274,6 +287,7 @@ export const verifierPromptOf = ({
     ...(typeof pkg.stage?.deliverable === 'string' && pkg.stage.deliverable.trim() !== ''
       ? [`这一步的交付物：${sanitizeUntrusted(pkg.stage.deliverable, 500)}`]
       : []),
+    ...strengthLine,
     blind ? blindBrief : pkg.history.brief,
     ...contractLimits,
     // 契约里能机器判定的部分已经定死了判分标准；这里把平台跑出来的事实交给验收员，

@@ -93,9 +93,13 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
   // 交付时把“平台能自己判的”和“还要人判断的”分开说；数字只来自契约，不另算一份。
   const acceptance = delivery.acceptance ?? null
   const residualJudgments = Array.isArray(acceptance?.residual) ? acceptance.residual : []
-  const acceptanceText = residualJudgments.length === 0
+  const acceptanceTotal = Number.isFinite(acceptance?.total)
+    ? acceptance.total
+    : (Number(acceptance?.machine ?? 0) + Number(acceptance?.judgment ?? residualJudgments.length))
+  // 契约强度只读这四个数：几条靠检查、几条只能人判断。
+  const acceptanceText = acceptanceTotal === 0
     ? ''
-    : `${acceptance.machine ?? 0} 项已由平台检查 · ${residualJudgments.length} 件事要你判断`
+    : `${acceptance?.machine ?? 0} 条可重跑检查 · ${acceptance?.judgment ?? residualJudgments.length} 条只能人判断`
   // 这一轮实际跑在什么限制里：结果卡只说用户能感知的三件事。
   const deliveredResult = (deliveredStage?.results ?? []).at(-1) ?? null
   const deliveredGrant = deliveredResult?.grant ?? null
