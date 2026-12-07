@@ -422,6 +422,13 @@ export const GATE_TOOLS = Object.freeze([
                   id: { type: 'string', maxLength: 40 },
                   statement: { type: 'string', maxLength: 300 },
                   observable: { type: 'string', maxLength: 300 },
+                  covers: {
+                    type: 'array',
+                    minItems: 1,
+                    maxItems: 3,
+                    items: { type: 'string', minLength: 1, maxLength: 300 },
+                    description: '目标里对应的一到三句原话，逐字抄，不改写。',
+                  },
                   acceptance: {
                     type: 'object',
                     properties: {
@@ -446,7 +453,7 @@ export const GATE_TOOLS = Object.freeze([
                     additionalProperties: false,
                   },
                 },
-                required: ['statement', 'observable'],
+                required: ['statement', 'observable', 'covers'],
                 additionalProperties: false,
               },
             },
