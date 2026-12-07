@@ -362,6 +362,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     }
   }
   // 平台先把交付渲染成图；验收员先看图，再回代码核对。
+  // 任务里作为输入的原图也一起附上，验收员不用自己去找参照物。
+  const previewTask = taskPackageOf({ room, messages, stage, stageIndex })
   const shots = await ensurePreviews({
     room,
     stageIndex,
@@ -369,6 +371,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     capture: previews?.capture,
     render: previews?.render,
     attachments,
+    inputs: previewTask.inputs,
     updateRound: (roomId, mutate, options) => applyRoundChange(store, roomId, mutate, options),
   })
   const reviewGuidance = reviewGuidanceFor(room)

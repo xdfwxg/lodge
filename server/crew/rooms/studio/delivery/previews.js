@@ -27,10 +27,18 @@ const bottomVariantOf = html => {
   return at < 0 ? `${html}${script}` : `${html.slice(0, at)}${script}${html.slice(at)}`
 }
 
+// 任务里作为输入交给成员的图片也是事实：和交付渲染并排交给验收员和人，
+// 不要求模型自己去找原图。最多两张，避免附件和 token 膨胀。
+const INPUT_VISUAL = /\.(?:png|jpe?g|webp|svg)$/i
+export const inputVisualsOf = inputs => (Array.isArray(inputs) ? inputs : [])
+  .map(value => (typeof value === 'string' ? value.trim() : ''))
+  .filter(value => value !== '' && INPUT_VISUAL.test(value))
+  .slice(0, 2)
+
 // 视觉类交付在复核前由平台自己变成一张图：HTML 走浏览器截图，SVG 走基座渲染器，
 // 位图交付直接用原图。验收员和人先看图；执行官想迭代时仍可自己调用渲染工具。
 // 同一个证据只做一次；没有渲染器或上传失败就安静跳过，不能让复核因此开不了场。
-export const ensurePreviews = async ({ room, stageIndex, evidence, capture, render, attachments, updateRound }) => {
+export const ensurePreviews = async ({ room, stageIndex, evidence, capture, render, attachments, updateRound, inputs = [] }) => {
   const stage = Number(stageIndex)
   const existing = (room.previews ?? []).filter(item => item.stage === stage && item.evidenceId === evidence.id)
   if (existing.length > 0) return existing
@@ -143,14 +151,55 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
       // 预览是可选的；一种格式失败不影响其它交付物，也不影响验收本身。
     }
   }
+  // 输入参考图只跟着这次交付一起挂：交付图都没出来的话，单独挂原图没有意义。
+  const references = []
+  if (previews.length > 0) {
+    for (const relative of inputVisualsOf(inputs)) {
+      const kind = kindOf(relative)
+      const source = join(root, relative)
+      if (kind === null || kind === 'html' || !existsSync(source)) continue
+      const label = `输入 · ${relative}`
+      const fileLabel = basename(relative).replace(/[^\w.-]+/g, '-')
+      try {
+        let local = source
+        let mime = MIME[extname(relative).toLowerCase()] ?? 'image/png'
+        if (kind === 'svg') {
+          if (typeof render !== 'function') continue
+          local = join(dir, `stage-${stage + 1}-input-${fileLabel}.png`)
+          const facts = await render({ root, file: source, out: local, width: 1200, background: 'checker', timeoutMs: 30_000 })
+          if (facts?.out === undefined || !existsSync(facts.out)) continue
+          local = facts.out
+          mime = 'image/png'
+        }
+        const bytes = readFileSync(local)
+        const saved = await attachments.uploadImage(bytes, mime)
+        const name = basename(saved?.path ?? '')
+        if (name === '') continue
+        references.push({
+          stage,
+          evidenceId: evidence.id,
+          label,
+          reference: true,
+          local,
+          path: saved.path,
+          name,
+          mime,
+          bytes: bytes.length,
+        })
+      } catch {
+        // 输入图只是对照材料；一种格式失败不影响交付预览和验收。
+      }
+    }
+  }
   if (previews.length === 0) return []
   const saved = updateRound(room.id, current => {
     // 同一阶段可能有多份证据（并行）：只替换这份证据自己的预览，别把别人的删掉。
     current.previews = [
       ...(current.previews ?? []).filter(item => !(item.stage === stage && item.evidenceId === evidence.id)),
+      ...references,
       ...previews,
     ]
     return { events: [] }
   })
-  return (saved?.previews ?? previews).filter(item => item.stage === stage)
+  return (saved?.previews ?? [...references, ...previews]).filter(item => item.stage === stage)
 }

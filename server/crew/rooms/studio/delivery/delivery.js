@@ -60,9 +60,12 @@ const previewArtifacts = room => {
     if (roots.length > 0 && root === undefined) return []
     return [{
       path,
-      relativePath: root === undefined || path === root ? path : path.slice(root.length + 1),
+      // 输入参考图用原路径当标签，不进“交付文件”计数；交付渲染仍是主预览。
+      relativePath: preview.reference === true
+        ? String(preview.label ?? '输入')
+        : (root === undefined || path === root ? path : path.slice(root.length + 1)),
       kind: 'image',
-      role: 'render',
+      role: preview.reference === true ? 'reference' : 'render',
       bytes: Number.isFinite(preview.bytes) ? preview.bytes : null,
     }]
   })

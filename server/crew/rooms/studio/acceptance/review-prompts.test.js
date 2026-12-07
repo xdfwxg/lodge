@@ -435,3 +435,23 @@ test('prompt variants remove coaching but keep facts and the verdict format', ()
   assert.match(domain, /通过还要带至少一条 falsify/)
   assert.doesNotMatch(minimal, /通过还要带至少一条 falsify/)
 })
+
+test('input reference images are called out so they are not mistaken for the delivery', () => {
+  const prompt = verifierPromptOf({
+    room,
+    stage: room.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence: { id: 'e1' },
+    meta: { diff: '', changedFiles: [] },
+    messages: [],
+    shots: [
+      { path: '/tmp/attachments/in.png', name: 'in.png', label: '输入 · assets/ref.png', reference: true },
+      { path: '/tmp/attachments/out.png', name: 'out.png', label: 'out/page.html' },
+    ],
+  })
+  assert.match(prompt, /先附的 1 张是任务给定的输入参考图/)
+  assert.match(prompt, /输入 · assets\/ref\.png/)
+})

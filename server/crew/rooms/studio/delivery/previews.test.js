@@ -242,3 +242,42 @@ test('a tall html deliverable also gets a bottom-screen preview', async () => {
     rmSync(repo, { recursive: true, force: true })
   }
 })
+
+test('an input image is attached as a reference next to the delivered preview', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'lodge-preview-'))
+  try {
+    mkdirSync(join(repo, 'out'), { recursive: true })
+    mkdirSync(join(repo, 'assets'), { recursive: true })
+    writeFileSync(join(repo, 'out', 'page.html'), '<html><body>hi</body></html>')
+    writeFileSync(join(repo, 'assets', 'ref.png'), Buffer.from([9, 9, 9]))
+    const room = { id: 'room-p', repoPath: repo, previews: [] }
+    const uploads = []
+    const result = await ensurePreviews({
+      room,
+      stageIndex: 0,
+      evidence: { id: 'ev-i', meta: { changedFiles: ['out/page.html'] } },
+      capture: async ({ out }) => {
+        writeFileSync(out, Buffer.from([1, 2, 3]))
+        return out
+      },
+      attachments: {
+        uploadImage: async bytes => {
+          uploads.push(bytes.length)
+          return { path: `/tmp/attachments/00000000-0000-4000-8000-00000000000${uploads.length}.png`, mime: 'image/png' }
+        },
+      },
+      updateRound: (id, mutate) => {
+        mutate(room)
+        return room
+      },
+      inputs: ['assets/ref.png'],
+    })
+    assert.equal(result.length, 2)
+    assert.equal(result[0].reference, true)
+    assert.equal(result[0].label, '输入 · assets/ref.png')
+    assert.equal(result[1].reference, undefined)
+    assert.equal(uploads.length, 2)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
