@@ -207,6 +207,8 @@ export const buildDelivery = (room, messages = []) => {
       seen: typeof lastVisual?.seen === 'boolean' ? lastVisual.seen : null,
       numbers: lastVisual === null ? null : { colors: lastVisual.colors ?? null, contrast: lastVisual.contrast ?? null },
       missing: visualMissing,
+      // 预览没内联的外部资源（CDN、module 脚本）：图可能缺样式，人要知道。
+      unloaded: unique(previews.flatMap(item => (Array.isArray(item.missing) ? item.missing : []))).length,
     }
   const lastAt = messages.reduce((latest, message) => Math.max(latest, message.ts ?? 0), 0)
   const completedAt = room.completedAt ?? (lastAt > 0 ? lastAt : null)

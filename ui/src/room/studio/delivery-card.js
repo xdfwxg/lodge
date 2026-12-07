@@ -196,9 +196,13 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
     ? ''
     : vision.missing === true
       ? '这次验收只看了文字，效果图没有核对。'
-      : vision.checked === true && vision.seen === false
-        ? '验收员这次没有看到效果图，结论来自截图比对。'
-        : ''
+      : vision.declared === false
+        ? '这间房的验收员看不到图，效果图没有核对。'
+        : vision.checked === true && vision.seen === false
+          ? '验收员这次没有看到效果图，结论只按文字和检查数据。'
+          : vision.unloaded > 0
+            ? `效果图有 ${vision.unloaded} 个外部资源没有加载，可能缺样式或字体。`
+            : ''
   const acceptanceNode = acceptanceText === ''
     ? null
     : h('div', { className: 'studio-delivery-audit' },

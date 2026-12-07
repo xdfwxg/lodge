@@ -136,3 +136,25 @@ test('a model written in the pin does not change who verifies', () => {
   })
   assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
 })
+
+test('between equally independent verifiers, the one that can see images goes first', () => {
+  const crew = planVerifierCrew({
+    stages: stages(['src/a.js']),
+    executors,
+    instances: [
+      instance('pi', 'pi', 'y'),
+      { ...instance('kimi', 'kimi', 'z'), capabilities: { tools: true, contracts: true, images: true } },
+    ],
+  })
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['kimi'])
+  // 独立性仍然优先：同厂商的视觉引擎不能挤掉独立的普通引擎。
+  const other = planVerifierCrew({
+    stages: stages(['src/a.js']),
+    executors,
+    instances: [
+      { ...instance('claude', 'claude', 'x'), capabilities: { tools: true, contracts: true, images: true } },
+      instance('pi', 'pi', 'y'),
+    ],
+  })
+  assert.deepEqual(other.verifiers.map(item => item.engine), ['pi'])
+})

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -199,6 +199,45 @@ test('a capture that fails is a skipped preview, not a blocked review', async ()
       updateRound: () => room,
     })
     assert.deepEqual(result, [])
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('a tall html deliverable also gets a bottom-screen preview', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'lodge-preview-'))
+  try {
+    mkdirSync(join(repo, 'out'), { recursive: true })
+    writeFileSync(join(repo, 'out', 'long.html'), '<html><body><div style="height:2000px">x</div></body></html>')
+    const room = { id: 'room-p', repoPath: repo, previews: [] }
+    const seen = []
+    const result = await ensurePreviews({
+      room,
+      stageIndex: 0,
+      evidence: { id: 'ev-b', meta: { changedFiles: ['out/long.html'] } },
+      capture: async ({ file, out }) => {
+        seen.push(readFileSync(file, 'utf8'))
+        writeFileSync(out, Buffer.from(seen.length === 1 ? [1, 2, 3] : [4, 5, 6]))
+        return out
+      },
+      attachments: {
+        uploadImage: async bytes => ({
+          path: `/tmp/attachments/00000000-0000-4000-8000-00000000000${bytes[0]}.png`,
+          mime: 'image/png',
+          bytes: bytes.length,
+        }),
+      },
+      updateRound: (id, mutate) => {
+        mutate(room)
+        return room
+      },
+    })
+    assert.equal(seen.length, 2)
+    // 首屏不动；页底副本在同一份布局里把 body 上移，窗口高度不变。
+    assert.doesNotMatch(seen[0], /margin-top/)
+    assert.match(seen[1], /margin-top/)
+    assert.equal(result.length, 2)
+    assert.equal(result[1].view, 'bottom')
   } finally {
     rmSync(repo, { recursive: true, force: true })
   }

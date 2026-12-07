@@ -9,6 +9,7 @@ import { foreignReadsOf } from '../acceptance/read-boundary.js'
 import { queueGateOf } from '../round-gate.js'
 import { busyBaseDeferral } from '../../../base-busy.js'
 import { applyRoundChange } from '../../../rounds/command.js'
+import { refreshRenderCapability } from '../../render-capability.js'
 
 export { busyBaseDeferral } from '../../../base-busy.js'
 
@@ -59,6 +60,18 @@ export const createStudioRuntime = ({
       })
     }
     return delivered
+  }
+
+  // 派发前对一次基座能力：房间生命周期里基座可能装了浏览器或换了机器。
+  // 读不到就保留旧事实；变了才写回，任务包和提示词读到的就是这一轮的事实。
+  const startStageFresh = async (entry, room, index, options = {}) => {
+    let fresh = store.readRoom(room.id) ?? room
+    try {
+      if (typeof ports.renderInfo === 'function') {
+        fresh = refreshRenderCapability({ store, room: fresh, info: await ports.renderInfo() }) ?? fresh
+      }
+    } catch {}
+    return entry.turns.startStage(fresh, index, options)
   }
 
   return {
@@ -143,7 +156,7 @@ export const createStudioRuntime = ({
             return true
           }
           try {
-            await entry.turns.startStage(store.readRoom(room.id) ?? current, stageIndex, rework
+            await startStageFresh(entry, store.readRoom(room.id) ?? current, stageIndex, rework
               ? { rework: true, note, ...(Array.isArray(only) && only.length > 0 ? { only } : {}) }
               : {})
             store.completeWork?.(claimed.id, { leaseToken: claimed.leaseToken })
@@ -237,7 +250,7 @@ export const createStudioRuntime = ({
 
     requestReview: async (entry, stage) => entry.turns.requestReview(stage),
     resolveMerged: async (entry, stage) => entry.turns.resolveMerged(stage),
-    startStage: async (entry, room, index, options = {}) => entry.turns.startStage(room, index, options),
+    startStage: (entry, room, index, options = {}) => startStageFresh(entry, room, index, options),
     sendToMember: (entry, room, memberId, text, options = {}) => sendMember(room.id, room, memberId, text, options),
 
     // 持久队列到期后执行的工作室效果；调度器不认识阶段，只按 kind 交回来。
@@ -276,7 +289,8 @@ export const createStudioRuntime = ({
         const rework = event.payload?.rework === true
         const note = typeof event.payload?.note === 'string' ? event.payload.note : ''
         const only = Array.isArray(event.payload?.only) && event.payload.only.length > 0 ? event.payload.only : null
-        return runEffect(() => entry.turns.startStage(
+        return runEffect(() => startStageFresh(
+          entry,
           room,
           stageIndex,
           rework ? { rework: true, note, ...(only === null ? {} : { only }) } : {},

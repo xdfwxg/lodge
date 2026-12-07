@@ -19,6 +19,7 @@ import { engineFitsRoom } from '../../../../shared/engine-fit.js'
 import { uniqueRoomShort } from './short-id.js'
 import { buildRoundFromRoom, composeRoundView, shortTitleOf, studioFromRoom } from '../../rounds/record.js'
 import { retireRoomResources } from '../live/retire.js'
+import { renderFactsOf } from '../render-capability.js'
 
 const deliveryTitleFor = (goalTitle, handoffBrief) => {
   if (handoffBrief === null || handoffBrief === undefined) return goalTitle
@@ -322,14 +323,8 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     // 路径和二进制不进房间；房间只记“能不能渲染什么”。
     try {
       const render = typeof ports.renderInfo === 'function' ? await ports.renderInfo() : null
-      if (render !== null && render !== undefined) {
-        const facts = {
-          svg: render.svg === true,
-          html: render.html === true,
-          raster: render.raster === true,
-        }
-        if (facts.svg || facts.html || facts.raster) room = { ...room, render: facts }
-      }
+      const facts = renderFactsOf(render)
+      if (facts !== undefined && facts !== null) room = { ...room, render: facts }
     } catch {}
     // 没选文件夹时源目录是平台生成的；删房时只有这种源目录能一起删。
     if (requestedRepo === '') room = { ...room, workspace: { ...room.workspace, sourceGenerated: true } }

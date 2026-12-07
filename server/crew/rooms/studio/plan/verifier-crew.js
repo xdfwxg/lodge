@@ -23,13 +23,18 @@ export const planVerifierCrew = ({ stages, executors = [], instances = [], prefe
   const byId = new Map(instances.map(item => [item.id, item]))
   const executorVendors = new Set(executors.map(member => vendorOf(byId.get(member.engine) ?? member)))
   const independent = item => !executorVendors.has(item.vendor)
+  // 独立优先；同样独立时先选声明能看图的——视觉交付的预览要一双眼睛。
+  const seesImages = item => item?.capabilities?.images === true
   const candidates = instances
     .filter(item => item?.available !== false && typeof item?.id === 'string' && item.id !== '')
     .filter(item => engineReady(item, { requireActing: true }))
     // 验收员只连模型：自己的控制面放不进来、或没声明控制面的，都开不了这个位置。
     .filter(item => engineFitsRoom(item, null, { role: 'verifier' }))
-    .map(item => ({ engine: item.id, vendor: vendorOf(item) }))
-    .sort((left, right) => Number(independent(right)) - Number(independent(left)))
+    .map(item => ({ engine: item.id, vendor: vendorOf(item), vision: seesImages(item) }))
+    .sort((left, right) => (
+      Number(independent(right)) - Number(independent(left)) ||
+      Number(right.vision) - Number(left.vision)
+    ))
   if (candidates.length === 0) {
     return { error: '这台机器上没有可用的验收员模型；先装一个能读文件、跑命令的 Agent。' }
   }

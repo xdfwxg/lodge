@@ -531,3 +531,31 @@ test('a contract clause expands to the evidence behind it', async () => {
   assert.match(body, /按钮可见/)
   assert.match(body, /检查 1 条通过/)
 })
+
+test('the sheet says when this room has no verifier that can see images', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      stages: [],
+      changedFiles: [],
+      vision: { needed: true, declared: false, checked: false, seen: null, numbers: null, missing: false },
+    },
+  }))
+  assert.match(text(tree), /这间房的验收员看不到图，效果图没有核对/)
+  assert.equal(copyIssueOf(text(tree)), null)
+})
+
+test('the sheet says previews may miss external assets', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      stages: [],
+      changedFiles: [],
+      vision: { needed: true, declared: true, checked: true, seen: true, numbers: null, missing: false, unloaded: 2 },
+    },
+  }))
+  assert.match(text(tree), /效果图有 2 个外部资源没有加载/)
+  assert.equal(copyIssueOf(text(tree)), null)
+})

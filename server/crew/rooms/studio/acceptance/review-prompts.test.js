@@ -373,3 +373,38 @@ test('the verifier sees the round position and earlier rejections without the ex
   assert.match(prompt, /之前的退回（事实，不含执行对话）/)
   assert.match(prompt, /下划线被当成连接符/)
 })
+
+test('an html preview is described as the first screen, not the whole page', () => {
+  const prompt = verifierPromptOf({
+    room,
+    stage: room.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence: { id: 'e1' },
+    meta: { diff: '', changedFiles: [] },
+    messages: [],
+    shots: [{ path: '/tmp/attachments/page.png', name: 'page.png', label: 'out/page.html' }],
+  })
+  assert.match(prompt, /HTML 图是 1200×900 的首屏，不是整页/)
+})
+
+test('a bottom-screen preview is named instead of pretending the page fits one screen', () => {
+  const prompt = verifierPromptOf({
+    room,
+    stage: room.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence: { id: 'e1' },
+    meta: { diff: '', changedFiles: [] },
+    messages: [],
+    shots: [
+      { path: '/tmp/attachments/page.png', name: 'page.png', label: 'out/page.html' },
+      { path: '/tmp/attachments/bottom.png', name: 'bottom.png', label: 'out/page.html', view: 'bottom' },
+    ],
+  })
+  assert.match(prompt, /一张首屏、一张页底/)
+})

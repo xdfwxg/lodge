@@ -65,7 +65,7 @@ test('the inline queue path asks the gate before starting a stage', () => {
   const inline = text.slice(start, end)
   assert.ok(inline.includes('queueGateOf'), 'inline queueWork must ask queueGateOf')
   assert.ok(
-    inline.indexOf('queueGateOf') < inline.indexOf('entry.turns.startStage'),
-    'inline queueWork must ask the gate before startStage',
+    inline.indexOf('queueGateOf') < inline.indexOf('startStageFresh'),
+    'inline queueWork must ask the gate before starting the stage',
   )
 })

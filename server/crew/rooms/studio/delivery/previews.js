@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { auditPng } from '../../../visual-audit.js'
@@ -14,6 +15,16 @@ const kindOf = file => {
   if (ext === '.html' || ext === '.htm') return 'html'
   if (ext === '.svg') return 'svg'
   return MIME[ext] === undefined ? null : 'image'
+}
+
+const digestOf = bytes => createHash('sha256').update(bytes).digest('hex')
+
+// 页底预览：同一份窗口高度，把 body 整体上移到页面底；固定定位的元素仍贴在视口上，
+// 和真实滚动一致。只在预览副本里注入，交付文件不动。
+const bottomVariantOf = html => {
+  const script = '<script>addEventListener("load",function(){var h=document.documentElement.scrollHeight;var v=window.innerHeight;if(h>v+8){document.body.style.setProperty("margin-top","-"+(h-v)+"px","important")}})</script>'
+  const at = html.toLowerCase().lastIndexOf('</body>')
+  return at < 0 ? `${html}${script}` : `${html.slice(0, at)}${script}${html.slice(at)}`
 }
 
 // 视觉类交付在复核前由平台自己变成一张图：HTML 走浏览器截图，SVG 走基座渲染器，
@@ -40,6 +51,8 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
 
   const dir = join(root, '.lodge', 'previews')
   const previews = []
+  // 首屏之外的页底只给第一个 HTML 交付物补一张，避免预览数量和耗时翻倍。
+  let htmlBottomDone = false
   for (const relative of targets) {
     const kind = kindOf(relative)
     const source = join(root, relative)
@@ -53,6 +66,7 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
     let local = source
     let mime = MIME[extname(relative).toLowerCase()] ?? 'image/png'
     let missing = []
+    let htmlSource = ''
     try {
       if (kind === 'html') {
         if (typeof capture !== 'function') continue
@@ -64,6 +78,7 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
           ? source
           : join(dir, `stage-${stage + 1}-${label}.bundled.html`)
         if (captureFile !== source) writeFileSync(captureFile, bundled.html)
+        htmlSource = bundled.html === '' ? readFileSync(source, 'utf8') : bundled.html
         const shot = await capture({ file: captureFile, out: local, roots: [root], timeoutMs: 30_000 })
         if (shot === null || !existsSync(shot)) continue
         mime = 'image/png'
@@ -94,6 +109,36 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
         // 外链、module 脚本和超大资源没有内联：预览会缺这一块，复核时要说清楚。
         ...(missing.length === 0 ? {} : { missing }),
       })
+      // 1200×900 只是首屏；同一份布局把 body 上移到底，再截一张页底。
+      // 不改窗口高度，vh 布局和真实页面一致；首屏与页底相同时不重复上传。
+      if (kind === 'html' && !htmlBottomDone && htmlSource !== '') {
+        htmlBottomDone = true
+        const bottomFile = join(dir, `stage-${stage + 1}-${label}.bottom.html`)
+        writeFileSync(bottomFile, bottomVariantOf(htmlSource))
+        const bottomOut = join(dir, `stage-${stage + 1}-${label}.bottom.png`)
+        const bottomShot = await capture({ file: bottomFile, out: bottomOut, roots: [root], timeoutMs: 30_000 })
+        if (bottomShot !== null && existsSync(bottomShot)) {
+          const bottomBytes = readFileSync(bottomShot)
+          if (digestOf(bottomBytes) !== digestOf(bytes)) {
+            const bottomSaved = await attachments.uploadImage(bottomBytes, 'image/png')
+            const bottomName = basename(bottomSaved?.path ?? '')
+            if (bottomName !== '') {
+              previews.push({
+                stage,
+                evidenceId: evidence.id,
+                label: relative,
+                view: 'bottom',
+                local: bottomShot,
+                path: bottomSaved.path,
+                name: bottomName,
+                mime: 'image/png',
+                bytes: bottomBytes.length,
+                ...(missing.length === 0 ? {} : { missing }),
+              })
+            }
+          }
+        }
+      }
     } catch {
       // 预览是可选的；一种格式失败不影响其它交付物，也不影响验收本身。
     }
