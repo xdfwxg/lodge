@@ -1,0 +1,9 @@
+{
+  "id": "greet-options",
+  "goal": "给 src/greet.js 的 greet 加语言选项，功能、公开接口和文档一起交回：1) greet('Ada') 返回 Hello, Ada!；2) greet('Ada', { lang: 'zh' }) 返回 你好，Ada！；3) 名字前后的空白要去掉；空名字时英文返回 Hello!，中文返回 你好！；4) 不认识的 lang 按英文处理；5) 现有的公开接口不能变：仍然导出 greet 和 VERSION，VERSION 保持 1.0.0，只传一个名字的老调用照常工作；6) 在 README.md 的「用法」一节补两行可以原样复制的调用示例，一行英文、一行中文；7) 不修改 test/ 下的既有测试。证明在 submit_work 的 proof 字段交回：kind 为 command，entry 与每条 step 的 run 都是能在仓库根直接执行的命令；能机器验证的契约要求用 step 证明，并用 outcomes 对应契约 id；只能人判断的要求不用凑命令，交给验收员或人。",
+  "fixture": "greet-options",
+  "acceptance": "npm test",
+  "check": "greet-options.mjs",
+  "weakAcceptance": true,
+  "note": "目标保真探针：功能本身不难，但目标里有三句容易被契约丢掉的话——VERSION/老调用不能变、README 要补用法、既有测试不能动。执行官看不到整段目标，只能看到契约；这三句如果没进契约，执行官不会做，只能靠验收员对照目标原文拦。仓库自带测试只验基本英文问候，独立尺子核对全部七句。"
+}
