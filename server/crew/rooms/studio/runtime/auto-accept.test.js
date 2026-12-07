@@ -19,6 +19,8 @@ test('only a working studio waiting for signoff is auto-accepted', () => {
   assert.equal(autoAcceptStageOf(room({ needsYou: null })), null)
   assert.equal(autoAcceptStageOf(room({ needsYou: { kind: 'decision', stage: 1 } })), null)
   assert.equal(autoAcceptStageOf(room({ needsYou: { kind: 'signoff', stage: '1' } })), null)
+  // 已经落了停因就不是在等签收；旧快照也不能再触发一次确认。
+  assert.equal(autoAcceptStageOf(room({ blocked: { stage: 1, reason: 'completion' } })), null)
 })
 
 test('the same room and stage is confirmed once', async () => {

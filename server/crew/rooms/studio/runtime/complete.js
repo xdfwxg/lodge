@@ -1,10 +1,34 @@
 import { closeAssignment } from '../../../assignments.js'
 import { decideComplete, decideFinish } from '../plan/complete-decision.js'
 import { traceOfDelivery } from '../delivery/delivery.js'
+import { applyRoundChange } from '../../../rounds/command.js'
+import { BLOCKED_REASON, STAGE_STATE } from '../../../../../shared/states.js'
 
 // 收口的执行器：判断在 plan/complete-decision.js，这里只把 effect 列表落到 store 和文件。
 export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
   const { readMessages, readAssignments, appendMessage, appendEvent } = store
+
+  // 已经验收通过、却收不了口：不能停在“等人签收”这张没有动作的卡上。
+  // 落成房间的停因，人看得到原因；也避免自动签收看到 signoff 又反复重试。
+  const stopAtCompletion = (room, text) => {
+    const stages = Array.isArray(room.stages) ? room.stages : []
+    const active = stages.findIndex(stage => stage?.state === STAGE_STATE.active)
+    const index = active >= 0 ? active : Math.max(0, stages.length - 1)
+    const blocked = applyRoundChange(store, room.id, current => {
+      if (current.blocked?.reason === BLOCKED_REASON.completion) return null
+      current.blocked = {
+        stage: index,
+        reason: BLOCKED_REASON.completion,
+        text: String(text ?? '').slice(0, 500),
+        at: Date.now(),
+      }
+      return { events: [{ type: 'stage.blocked', payload: { stage: index, reason: BLOCKED_REASON.completion } }] }
+    })
+    if (blocked !== null) emit('room', blocked)
+    // 返回落库后的房间：调用方再 emit 时不能把“还停在签收”的旧快照又送出去，
+    // 否则自动签收会看着旧快照再确认一次。
+    return blocked ?? room
+  }
 
   const completeRoom = room => {
     const assignments = readAssignments(room.id, { limit: 500 })
@@ -26,7 +50,7 @@ export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
     if (decision.action === 'return') return room
     if (decision.action === 'blocked') {
       for (const notice of decision.messages ?? []) appendMessage(room.id, notice)
-      return room
+      return stopAtCompletion(room, decision.messages?.[0]?.text ?? '')
     }
     if (decision.action === 'demo') {
       if (decision.conclusion !== null) appendMessage(room.id, decision.conclusion)
@@ -78,7 +102,7 @@ export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
     }) ?? null
     if (finished === null) {
       appendMessage(room.id, { kind: 'system', text: '这一轮没能收口，还停在原来这一步；待处理。' })
-      return room
+      return stopAtCompletion(room, '这一轮没能收口，还停在原来这一步；待处理。')
     }
     if (finished.round !== null && finished.round !== undefined) emit('round', finished.round)
     if (finished.room !== null && finished.room !== undefined) emit('room', finished.room)

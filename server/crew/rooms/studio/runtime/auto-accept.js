@@ -3,6 +3,8 @@ import { ROOM_STATE } from '../../../../../shared/states.js'
 // 只有工作阶段的收尾能自动确认；开工的对齐阶段仍由建房/规划流程决定。
 export const autoAcceptStageOf = room => {
   if (room?.roomType !== 'studio' || room.state !== ROOM_STATE.active || room.demo === true) return null
+  // 房间已经落了停因就不是在等签收；哪怕拿到的是一份还没更新的旧快照，也不再自动确认。
+  if (room.blocked !== null && room.blocked !== undefined) return null
   const need = room.needsYou
   if (need === null || need === undefined || need.kind !== 'signoff') return null
   return Number.isInteger(need.stage) ? need.stage : null

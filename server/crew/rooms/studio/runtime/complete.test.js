@@ -31,6 +31,11 @@ const setup = ({ plan = null, stage = {}, obligations = [] } = {}) => {
       return stored
     },
     appendEvent: () => {},
+    updateRound: (_roomId, mutate) => {
+      const change = mutate(room)
+      if (change === null || change === undefined || change === false) return null
+      return room
+    },
     readAssignment: id => assignments.find(item => item.id === id) ?? null,
     updateAssignment: (id, mutate) => {
       const assignment = assignments.find(item => item.id === id)
@@ -74,6 +79,9 @@ test('a blocked handoff keeps the delivery conclusion out of the room', () => {
   assert.equal(ctx.messages.filter(message => message.kind === 'conclusion').length, 0)
   assert.equal(ctx.wrote(), false)
   assert.ok(ctx.messages.some(message => /还有交接没有收口/.test(message.text ?? '')))
+  // 不留在“等人签收”的卡上：落成可处理的停因。
+  assert.equal(ctx.room().blocked?.reason, 'completion')
+  assert.match(ctx.room().blocked?.text ?? '', /还有交接没有收口/)
 })
 
 test('a summary handoff closes once and the delivery conclusion is written once', () => {

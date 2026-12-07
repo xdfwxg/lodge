@@ -199,6 +199,9 @@ export const BLOCKED_REASON = Object.freeze({
   'rework-budget': 'rework-budget',
   // 契约缺口/例子打架改了三版还没收口：再改一版也不会变，停下来问人。
   'contract-budget': 'contract-budget',
+  // 这一步已经通过，但这一轮收不了口（还有交接没合上、契约还有要求没判定）。
+  // 停在“等人签收”上没有动作可点；落成停因，让人看到能处理的那一句。
+  completion: 'completion',
   // 交付没能提交成候选（工作副本的 git 写不进去）：没有可复核的那一份。
   unfixed: 'unfixed',
   // 验收过了，但交付的检查在改动前也通过，绑不住这次改动：平台没有能自动接手的人。
