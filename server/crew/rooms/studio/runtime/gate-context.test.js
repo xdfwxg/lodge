@@ -134,3 +134,11 @@ test('the verifier context also says which requirements only the platform can ju
   // 契约边界已经在验收员 prompt 里，复核上下文不再重复一份。
   assert.equal('contract' in context, false)
 })
+
+test('the room render capability is in the gate context', () => {
+  const context = gateContextOf({
+    room: { ...room, render: { svg: true, html: true, images: true } },
+    stageIndex: 0,
+  })
+  assert.deepEqual(context.environment.capabilities.render, { svg: true, html: true, images: true })
+})

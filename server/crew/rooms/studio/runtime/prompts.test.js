@@ -76,6 +76,30 @@ test('a platform note reaches the worker even when this is not a rework', () => 
   assert.match(rework, /说上一轮结果不对：字号还不对/)
 })
 
+test('a rework brief carries the platform render of the previous attempt', () => {
+  const prompt = studioWorkerPrompt({
+    room: { ...room, previews: [{ stage: 0, path: '/tmp/attachments/render-1.png', name: 'render-1.png' }] },
+    messages: [],
+    memberId: 'executor',
+    stage: room.stages[0],
+    workPackage: room.stages[0].packages[0],
+    index: 0,
+    rework: true,
+    note: '鸟的尾巴还是断的',
+  })
+  assert.match(prompt, /平台带上了上一次的渲染结果/)
+  assert.match(prompt, /<attached-image path="\/tmp\/attachments\/render-1.png" name="render-1.png" \/>/)
+  const fresh = studioWorkerPrompt({
+    room: { ...room, previews: [{ stage: 0, path: '/tmp/attachments/render-1.png', name: 'render-1.png' }] },
+    messages: [],
+    memberId: 'executor',
+    stage: room.stages[0],
+    workPackage: room.stages[0].packages[0],
+    index: 0,
+  })
+  assert.doesNotMatch(fresh, /attached-image/)
+})
+
 test('a rework brief carries what the platform measured on this delivery', () => {
   // 真房：执行官被派回去时只拿到一句退回理由，不知道平台在交付上跑过什么。
   // 平台手里的实测结果按契约条目带回去，执行官照着复现，不用猜。

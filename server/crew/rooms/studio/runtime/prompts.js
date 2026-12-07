@@ -3,6 +3,7 @@ import { STAGE_STATE } from '../../../../../shared/states.js'
 import { stageGuidance } from '../../../prompt-modes.js'
 import { contractLimitsOf, taskPackageOf } from '../../../task-package.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
+import { attachmentTags } from '../../../../../shared/attachments.js'
 import { humanLabelOf } from '../../../human-name.js'
 
 // 平台已经量过的事，别让执行官再猜：同一阶段上一次复核在这份交付上跑出来的结果，
@@ -66,6 +67,10 @@ export const studioWorkerPrompt = ({
     .join('；')
   const remaining = pkg.remainingDeliverableCount ?? 0
   const dependsOn = Array.isArray(pkg.stage?.dependsOn) ? pkg.stage.dependsOn : []
+  // 返工时把平台上一次的渲染图带上：执行官不必自己搭一套，就能看到被退回的样子。
+  const previews = (Array.isArray(room?.previews) ? room.previews : [])
+    .filter(item => item?.stage === pkg.identity.stageIndex && typeof item?.path === 'string' && item.path !== '')
+    .slice(-2)
   const dependencyLabels = dependsOn.map(at => {
     const number = pkg.stages?.find(item => item.index === at)?.number
     return Number.isInteger(number) ? `第 ${number} 步` : `阶段 ${at + 1}`
@@ -99,6 +104,8 @@ export const studioWorkerPrompt = ({
       : [`你这个包负责的契约要求：${packageClauses.map(id => `[${sanitizeUntrusted(id, 40)}]`).join('、')}。这些要求由验收员逐条核，你只需要把东西做出来、并给出能重跑的检查。`]),
     // 验收例子、边界、proof 形状和 claim 都只写在先读文件里，prompt 不再抄第二份。
     '开工前读工作区里的 .crew/gate-context.json：验收例子、边界、proof 格式和 claim 都在这里。按其中的 claim 调用 lodge_gate_claim_task 认领，做完用 lodge_gate_submit_work 交回，字段按工具说明；没有认领或 claimId 对不上会被拒。',
+    // 视觉类交付要让引擎看见自己的结果：基座已经提供渲染能力，先把工具摆到它面前。
+    '要看渲染结果、切图或比较改图前后，用 lodge_gate 的 render_image / compare_images：前者把 HTML/SVG 渲成 PNG（可给尺寸、倍率、背景、裁剪），后者给像素差异和差异图；出了 PNG 再用 Read 看。',
     ...(hasContract ? ['边界、非目标和假设在 gate-context 的 contract 里；哪条假设不成立就停下来说明。'] : []),
     'proof 只放进 submit_work，不是工作区文件；辅助脚本要作为工作包文件随交付走，不要用 .lodge/、临时目录或工作区外的文件。',
     preserve
@@ -114,6 +121,12 @@ export const studioWorkerPrompt = ({
       : note === ''
         ? ''
         : `平台补充：${sanitizeUntrusted(note, 2000)}`,
+    ...(!rework || previews.length === 0
+      ? []
+      : [
+        '平台带上了上一次的渲染结果；先看图像，再决定改哪里：',
+        attachmentTags(previews.map(item => ({ kind: 'image', path: item.path, name: item.name }))),
+      ]),
     pkg.workPackage === null
       ? ''
       : Array.isArray(pkg.workPackage)

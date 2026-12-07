@@ -33,6 +33,9 @@ pub fn capability() -> serde_json::Value {
     match bin {
         Some(path) => serde_json::json!({
             "svg": true,
+            // HTML 由同一个基座的浏览器入口渲染；没有浏览器就如实说没有。
+            "html": browser().is_some(),
+            "images": true,
             "formats": ["png"],
             "bin": path.display().to_string(),
             "renderer": "resvg 0.50",

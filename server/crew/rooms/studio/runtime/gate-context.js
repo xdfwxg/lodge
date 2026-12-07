@@ -45,6 +45,10 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
     }),
     ...(review === true ? {} : { proof: pkg.evidence.proof }),
     ...(review === true || contract === null ? {} : { contract }),
+    // 能力也是这一步的事实：执行官的 gate-context 和验收员的复核信读同一份声明。
+    ...(pkg.environment?.capabilities === undefined
+      ? {}
+      : { environment: { capabilities: pkg.environment.capabilities } }),
     requirements: (Array.isArray(pkg.requirements) ? pkg.requirements : []).map(outcome => {
       if (typeof outcome === 'string') {
         return {

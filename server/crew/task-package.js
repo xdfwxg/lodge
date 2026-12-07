@@ -157,7 +157,11 @@ export const taskPackageOf = ({
     environment: {
       workspace: env?.workspace ?? memberId,
       tools: Array.isArray(env?.tools) ? env.tools : [],
-      capabilities: room?.workspace?.capabilities ?? {},
+      capabilities: {
+        ...(room?.workspace?.capabilities ?? {}),
+        // 平台默认的视觉能力：任务包和 gate-context 都能看到，不用靠一句提示去猜。
+        ...(room?.render === null || room?.render === undefined ? {} : { render: room.render }),
+      },
     },
     history: {
       ...historyForTurnOf({ room, memberId, messages }),

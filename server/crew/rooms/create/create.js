@@ -318,6 +318,19 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
         humanReviewed: handoffBriefReviewed,
       }),
     })
+    // 渲染能力是建房时的基座事实：任务包、成员环境和验收预览读同一份声明。
+    // 路径和二进制不进房间；房间只记“能不能渲染什么”。
+    try {
+      const render = typeof ports.renderInfo === 'function' ? await ports.renderInfo() : null
+      if (render !== null && render !== undefined) {
+        const facts = {
+          svg: render.svg === true,
+          html: render.html === true,
+          images: render.images === true,
+        }
+        if (facts.svg || facts.html || facts.images) room = { ...room, render: facts }
+      }
+    } catch {}
     // 没选文件夹时源目录是平台生成的；删房时只有这种源目录能一起删。
     if (requestedRepo === '') room = { ...room, workspace: { ...room.workspace, sourceGenerated: true } }
     // 来源是聊天/回执/子房交接的事实；项目关系走 project 表，不再挂在房间上。

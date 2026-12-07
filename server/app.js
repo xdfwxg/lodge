@@ -219,6 +219,8 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     capture: payload => baseForAttachments.capture(payload),
     // 渲染能力也由基座声明：产品把路径转进成员环境，不自己实现渲染。
     render: () => baseForAttachments.renderInfo(),
+    // 复核前的自动预览也用同一个渲染器：SVG 交付先渲成图再给验收员。
+    renderSvg: payload => baseForAttachments.renderSvg(payload),
     // 成员工具要调基座的浏览器渲染入口，地址随环境交进去。
     baseUrl: baseForAttachments.baseUrl,
   })

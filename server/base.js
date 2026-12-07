@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { frameIssue, helloOf } from '../shared/base-contract.js'
 import { DEFAULT_BASE_URL } from '../shared/ports.js'
 
@@ -55,27 +56,52 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
     }
   }
 
+  // 基座自带哪些渲染能力（SVG → PNG 的二进制路径随健康检查回来）。短缓存：建房时才用，
+  // 基座晚起来也不会把一次失败记成“没有这个能力”。
+  const renderInfo = (() => {
+    let cached = null
+    let at = 0
+    return async () => {
+      if (cached !== null && Date.now() - at < 5_000) return cached
+      try {
+        const health = await json('/api/health')
+        cached = health?.render ?? null
+        at = Date.now()
+        return cached
+      } catch {
+        return cached
+      }
+    }
+  })()
+
   return {
     baseUrl,
     bootstrap: () => json('/api/bots?messages=0'),
     health: () => json('/api/health'),
-    // 基座自带哪些渲染能力（SVG → PNG 的二进制路径随健康检查回来）。短缓存：建房时才用，
-    // 基座晚起来也不会把一次失败记成“没有这个能力”。
-    renderInfo: (() => {
-      let cached = null
-      let at = 0
-      return async () => {
-        if (cached !== null && Date.now() - at < 5_000) return cached
-        try {
-          const health = await json('/api/health')
-          cached = health?.render ?? null
-          at = Date.now()
-          return cached
-        } catch {
-          return cached
-        }
+    renderInfo,
+    // 预览用的 SVG 渲染：调用基座声明的渲染器。渲染器不存在就如实回 null，
+    // 预览是可选的，不能让验收因此开不了场。
+    renderSvg: async ({ file, out, width, height, scale = 1, background = null, timeoutMs = 120_000 } = {}) => {
+      if (typeof file !== 'string' || typeof out !== 'string' || file === '' || out === '') return null
+      const info = await renderInfo()
+      if (info?.svg !== true || typeof info.bin !== 'string' || !existsSync(info.bin)) return null
+      const args = [file, out]
+      if (Number.isInteger(width)) args.push('--width', String(width))
+      if (Number.isInteger(height)) args.push('--height', String(height))
+      if (scale !== 1) args.push('--scale', String(scale))
+      if (typeof background === 'string' && background !== '') args.push('--background', background)
+      args.push('--json')
+      const result = spawnSync(info.bin, args, { encoding: 'utf8', timeout: timeoutMs })
+      if (result.status !== 0) {
+        throw new Error(`SVG 渲染失败：${String(result.stderr ?? result.stdout ?? '').trim().slice(-400)}`)
       }
-    })(),
+      const line = String(result.stdout ?? '').trim().split('\n').filter(Boolean).at(-1) ?? ''
+      try {
+        return JSON.parse(line)
+      } catch {
+        return null
+      }
+    },
     // 发现只读记录；要跑探针必须显式开口——列表不会替用户执行程序。
     probeInstances: (kinds = []) => json('/api/instances/probe', {
       method: 'POST',

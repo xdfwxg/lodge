@@ -3,10 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { ensurePreviews, htmlFilesOf } from './previews.js'
+import { ensurePreviews, visualFilesOf } from './previews.js'
 
-test('only html deliverables become visual evidence', () => {
-  assert.deepEqual(htmlFilesOf(['a.html', 'design.md', 'b.htm', 'c.css']), ['a.html', 'b.htm'])
+test('html, svg and raster deliverables become visual evidence', () => {
+  assert.deepEqual(
+    visualFilesOf(['a.html', 'design.md', 'b.htm', 'c.svg', 'd.png', 'e.jpg', 'f.webp', 'g.css']),
+    ['a.html', 'b.htm', 'c.svg', 'd.png', 'e.jpg', 'f.webp'],
+  )
 })
 
 test('an html deliverable is captured once and remembered on the room', async () => {
@@ -52,6 +55,73 @@ test('an html deliverable is captured once and remembered on the room', async ()
       updateRound: () => room,
     })
     assert.equal(again.length, 1)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('an svg deliverable is rendered by the base renderer before review', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'lodge-preview-'))
+  try {
+    mkdirSync(join(repo, 'out'), { recursive: true })
+    writeFileSync(join(repo, 'out', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>')
+    const room = { id: 'room-p', repoPath: repo, previews: [] }
+    const uploads = []
+    const result = await ensurePreviews({
+      room,
+      stageIndex: 1,
+      evidence: { id: 'ev-svg', meta: { changedFiles: ['out/logo.svg'] } },
+      render: async ({ file, out, width }) => {
+        assert.equal(width, 1200)
+        writeFileSync(out, Buffer.from([9, 8, 7]))
+        return { out, ok: true }
+      },
+      attachments: {
+        uploadImage: async (bytes, mime) => {
+          uploads.push({ bytes: bytes.length, mime })
+          return { path: '/tmp/attachments/00000000-0000-4000-8000-000000000001.png', mime }
+        },
+      },
+      updateRound: (id, mutate) => {
+        mutate(room)
+        return room
+      },
+    })
+    assert.equal(result.length, 1)
+    assert.equal(result[0].label, 'out/logo.svg')
+    assert.equal(result[0].mime, 'image/png')
+    assert.deepEqual(uploads, [{ bytes: 3, mime: 'image/png' }])
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('a raster deliverable is uploaded as-is', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'lodge-preview-'))
+  try {
+    mkdirSync(join(repo, 'out'), { recursive: true })
+    writeFileSync(join(repo, 'out', 'photo.jpg'), Buffer.from([1, 2, 3, 4]))
+    const room = { id: 'room-p', repoPath: repo, previews: [] }
+    const uploads = []
+    const result = await ensurePreviews({
+      room,
+      stageIndex: 0,
+      evidence: { id: 'ev-img', meta: { changedFiles: ['out/photo.jpg'] } },
+      attachments: {
+        uploadImage: async (bytes, mime) => {
+          uploads.push({ bytes: bytes.length, mime })
+          return { path: '/tmp/attachments/00000000-0000-4000-8000-000000000002.jpg', mime }
+        },
+      },
+      updateRound: (id, mutate) => {
+        mutate(room)
+        return room
+      },
+    })
+    assert.equal(result.length, 1)
+    assert.equal(result[0].label, 'out/photo.jpg')
+    assert.equal(result[0].mime, 'image/jpeg')
+    assert.deepEqual(uploads, [{ bytes: 4, mime: 'image/jpeg' }])
   } finally {
     rmSync(repo, { recursive: true, force: true })
   }

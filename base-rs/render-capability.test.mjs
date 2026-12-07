@@ -154,6 +154,8 @@ try {
   }, 'base health')
   const health = await (await fetch(`${baseUrl}/api/health`)).json()
   assert.equal(health.render.svg, true)
+  assert.equal(typeof health.render.html, 'boolean')
+  assert.equal(health.render.images, true)
   assert.equal(health.render.renderer, 'resvg 0.50')
   assert.equal(health.render.bin, renderBin)
   assert.equal(existsSync(health.render.bin), true)
