@@ -11,6 +11,7 @@ import { isOpenAssignment, markSubmitted } from '../../../assignments.js'
 import { systemNotice } from '../../../notices.js'
 import { deliverSystem } from '../../../system-delivery.js'
 import { deliverableStageIndex } from './turn-utils.js'
+import { reworkPendingOf } from '../plan/rework-pending.js'
 import { leadMemberOf } from '../../../room-members.js'
 import {
   decideAlignAutoConfirm,
@@ -251,6 +252,12 @@ export const handlePlannerTurn = async (deps) => {
   if (intent.action === 'decision') {
     const ask = intent.ask
     state.capturedTurns.add(turnId)
+    // 已经授权的返工还在跑/排队时，这不是新的分叉：先让它交回，别把房间停在一张卡上。
+    const askStage = Number.isInteger(ask.stage) ? ask.stage : (room === null ? 0 : deliverableStageIndex(room))
+    if (reworkPendingOf({ messages: store.readMessages(roomId), stageIndex: askStage })) {
+      systemNotice({ store, roomId, text: '重做已经在跑，先让它交回；有要决定的事再开卡。' })
+      return
+    }
     // 开卡也问同一张表：已经有卡在等人时不再叠一张。
     const canAsk = roundGateOf({ room, action: 'decision.ask', by: COMMAND_BY.LEAD }).ok === true
     if (canAsk) {
