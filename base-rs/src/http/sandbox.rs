@@ -476,6 +476,8 @@ pub async fn capture(
         "height": pixmap.height(),
         "scale": scale,
         "sha256": format!("{digest:x}"),
+        // 字体环境指纹：和 SVG 渲染共用一份算法，回答“这台机器当时有哪些字体”。
+        "fonts": crate::fonts::system_fingerprint(),
     })))
 }
 

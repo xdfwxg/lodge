@@ -9,6 +9,7 @@ mod discovery;
 mod drivers;
 mod egress;
 mod events;
+mod fonts;
 mod http;
 mod inputs;
 mod mcp_gate;

@@ -259,7 +259,7 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
           ...(verdicts.length === 0 ? {} : { 'data-pass': failedVerdicts.length === 0 }),
         }, verdicts.length === 0
           ? '已交付 · 未验收'
-          : failedVerdicts.length === 0 ? '验收通过' : '有验收没通过'),
+          : failedVerdicts.length === 0 ? '验收员判通过' : '验收员判退回'),
         visionCaveat === '' ? null : h('p', { className: 'studio-delivery-qualified crew-field-hint' }, visionCaveat),
         gallery.length > 0
           ? h('div', { className: 'studio-delivery-gallery', role: 'group', 'aria-label': '结果图片' },

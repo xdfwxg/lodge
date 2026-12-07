@@ -118,7 +118,7 @@ test('the delivery sheet shows goal, stages, verdicts and files', async () => {
   assert.match(text(tree), /复核二/)
   assert.match(text(tree), /src\/a\.js/)
   assert.doesNotMatch(text(tree), /2 步/)
-  assert.match(text(tree), /验收通过/)
+  assert.match(text(tree), /验收员判通过/)
   assert.match(text(tree), /npm test/)
   // 结果卡只说“结果 + 凭什么是这个结果”，不出现验收机器的词。
   assert.match(text(tree), /检查/)

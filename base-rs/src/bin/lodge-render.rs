@@ -9,6 +9,10 @@ use std::process::ExitCode;
 
 use resvg::tiny_skia;
 use resvg::usvg;
+
+#[allow(dead_code)]
+#[path = "../fonts.rs"]
+mod fonts;
 use sha2::{Digest, Sha256};
 
 const TOOL: &str = "lodge-render";
@@ -174,21 +178,6 @@ fn fill_checker(pixmap: &mut tiny_skia::Pixmap) {
     }
 }
 
-fn font_fingerprint(fontdb: &usvg::fontdb::Database) -> serde_json::Value {
-    let mut families: Vec<String> = fontdb
-        .faces()
-        .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
-        .collect();
-    families.sort();
-    families.dedup();
-    let joined = families.join("\n");
-    let digest = Sha256::digest(joined.as_bytes());
-    serde_json::json!({
-        "faces": fontdb.len(),
-        "families": families.len(),
-        "sha256": format!("{digest:x}"),
-    })
-}
 
 fn compare_main(argv: &[String]) -> ExitCode {
     let mut files = Vec::new();
@@ -446,7 +435,7 @@ fn main() -> ExitCode {
         "renderer": format!("resvg {RESVG_VERSION}"),
         "background": args.background,
         "svg": { "width": svg_width, "height": svg_height },
-        "fonts": font_fingerprint(&options.fontdb),
+        "fonts": fonts::fingerprint(&options.fontdb),
     });
     if args.json {
         println!("{facts}");

@@ -171,6 +171,9 @@ try {
   assert.equal(scaled.payload.height, 240)
   assert.equal(scaled.payload.scale, 2)
   assert.match(scaled.payload.sha256, /^[0-9a-f]{64}$/)
+  // 字体环境指纹和 SVG 渲染共用同一份算法：HTML 截图也要能回答“当时有哪些字体”。
+  assert.match(scaled.payload.fonts?.sha256 ?? '', /^[0-9a-f]{64}$/)
+  assert.ok(Number(scaled.payload.fonts?.faces) > 0)
   const clipped = await capture({
     file: design,
     out: join(root, 'shots', 'design-clip.png'),
