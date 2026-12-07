@@ -4,6 +4,7 @@ import { evidenceView } from '../../../evidence.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { dispatchFrom, stalledAtOf, timedOutAtOf } from '../../../assignment-projections.js'
 import { closeReasonOf } from '../../../assignments.js'
+import { blockedSignalOf } from '../../../blocked.js'
 import { latestReviewTimeout, reviewState, reworkFloor, verifierIds } from '../acceptance/verifiers.js'
 import { WORK_PHASE, workStateOf } from '../../../work-state.js'
 import { DECISION_STATUS } from '../../../../../shared/decision.js'
@@ -73,6 +74,12 @@ export const studioStop = (room, messages = []) => {
   }
   // 有人真的在跑时，这一步没有轮到人来决定。
   if (work.acting !== null) return null
+  // 平台已经给这一步落了一个停因（交付 blocker、越界、副本问题）：它比“验收通过等签收”
+  // 更具体，也比一张没有动作的卡更早；先让人看到这一句。
+  if (room.blocked?.stage === index && ['delivery', 'boundary'].includes(room.blocked?.reason)) {
+    const signal = blockedSignalOf(room)
+    if (signal !== null) return signal
+  }
   // 规划师把这一步交给人以后，下一步是人拍板，不再显示“待重做”。
   const handoff = room.lastPlannerDecision
   if (handoff?.stage === index && handoff?.kind === PLANNER_DECISION_KIND.human) {

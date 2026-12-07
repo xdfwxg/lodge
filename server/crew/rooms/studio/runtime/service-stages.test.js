@@ -319,3 +319,23 @@ test('a delivered room can be sent back after the person looked at it', async ()
   assert.equal(ctx.room().workRound?.status, 'active')
   assert.equal(ctx.room().stages[0].state, 'active')
 })
+
+test('a delivery blocker on the final accept becomes a blocked stop, not a signoff', () => {
+  const ctx = setup(room({ live: false, roomType: 'studio', verifiers: ['verifier'] }))
+  ctx.messages.push({
+    id: 'e-1',
+    seq: 1,
+    kind: 'evidence',
+    meta: {
+      stage: 0,
+      kind: 'result',
+      proof: { status: 'verified', exit: 0, weak: false },
+      outOfBounds: { files: ['tools/outside.mjs'], reverted: [] },
+    },
+  })
+  ctx.messages.push({ id: 'v-1', seq: 2, kind: 'verdict', authorId: 'verifier', meta: { stage: 0, pass: true, evidenceId: 'e-1' } })
+  const result = ctx.stages.accept(ctx.room(), { stage: 0 })
+  assert.equal(result.ok, false)
+  assert.equal(ctx.room().blocked?.reason, 'delivery')
+  assert.match(ctx.room().blocked?.text ?? '', /工作包之外/)
+})

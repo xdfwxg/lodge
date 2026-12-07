@@ -117,6 +117,25 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       evidence: readEvidence?.(room.id),
     })
     if (decision.ok !== true) {
+      // 交付自身的 blocker 不能停在“等人签收”：落成房间的停因，让人看到能处理的那一句。
+      const blockers = Array.isArray(decision.blockers) ? decision.blockers : []
+      if (blockers.length > 0) {
+        const stageIndex = Number.isInteger(body?.stage)
+          ? body.stage
+          : (Array.isArray(room.stages) ? room.stages.findIndex(stage => stage.state === STAGE_STATE.active) : -1)
+        if (stageIndex >= 0) {
+          const blocked = applyRoundChange(store, room.id, current => {
+            current.blocked = {
+              stage: stageIndex,
+              reason: 'delivery',
+              text: String(decision.text ?? '').slice(0, 500),
+              at: Date.now(),
+            }
+            return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: 'delivery' } }] }
+          })
+          if (blocked !== null) emit?.('room', blocked)
+        }
+      }
       // blocker 代码跟着失败一起交回：调用方（收口、界面）按原因决定下一步。
       return fail(decision.code, decision.text, Array.isArray(decision.blockers) ? { blockers: decision.blockers } : null)
     }

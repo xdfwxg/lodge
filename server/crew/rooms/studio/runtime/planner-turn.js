@@ -215,6 +215,15 @@ export const handlePlannerTurn = async (deps) => {
   }
   // 规划师交了方案和队伍：平台校验并开通成员，然后由它接上第一步。
   if (intent.action === 'plan') {
+    // 重做在跑时方案不能改：先让执行官交回，别让规划师反复重交一份已被拒绝的方案。
+    if (reworkPendingOf({
+      messages: store.readMessages(roomId),
+      stageIndex: room === null ? 0 : deliverableStageIndex(room),
+    })) {
+      state.capturedTurns.add(turnId)
+      systemNotice({ store, roomId, text: '重做在跑，先让它交回；方案等它回来再改。' })
+      return
+    }
     state.capturedTurns.add(turnId)
     state.recordTurn(true)
     // 补交上方案：上一次“没提交队伍 / 组队没开始”停下的标记到此为止。

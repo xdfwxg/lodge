@@ -60,6 +60,12 @@ const COPY = {
       return `上一回合改了工作包之外的文件被停下：${files}。这一回合只写工作包里的文件；要改它们，先用 request_scope 申请，申请不到就写进交回摘要，让规划师另外安排。`
     },
   },
+  // 交付自身的 blocker（包外改动、证明无效）：验收通过了也不能收口，让人看到能处理的那一句。
+  [BLOCKED_REASON.delivery]: {
+    human: true,
+    label: () => '这一步的交付没能收口',
+    detail: ({ blocked }) => String(blocked?.text ?? '') || '再试一次，或者退回重做这一步。',
+  },
   [BLOCKED_REASON['review-start']]: {
     human: true,
     label: () => '验收没能开始',

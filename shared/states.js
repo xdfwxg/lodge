@@ -189,6 +189,7 @@ export const BLOCKED_REASON = Object.freeze({
   plan: 'plan',
   setup: 'setup',
   boundary: 'boundary',
+  delivery: 'delivery',
   'read-boundary': 'read-boundary',
   // 结果好了，平台却没能把复核发出去（副本坏了、送不出去）：这不是谁在干活，要人看见。
   'review-start': 'review-start',
