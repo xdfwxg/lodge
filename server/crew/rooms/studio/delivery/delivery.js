@@ -7,6 +7,7 @@ import { deliveryKindOf } from '../../../../../shared/delivery.js'
 import { judgmentOf, verdictPassed } from '../../../../../shared/judgment.js'
 import { evidenceView } from '../../../evidence.js'
 import { acceptanceResidualOf } from '../../../acceptance-residual.js'
+import { goalCoverageOf } from '../../../../../shared/goal-coverage.js'
 
 const unique = values => [...new Set(values.filter(value => typeof value === 'string' && value !== ''))]
 
@@ -287,6 +288,12 @@ export const buildDelivery = (room, messages = []) => {
       : [],
     evidenceCount: stages.reduce((total, stage) => total + stage.results.length, 0),
     acceptance: acceptanceResidualOf(room.plan?.contract),
+    // 目标逐句有没有着落：契约要求接住，或在非目标里写明不做。
+    goalCoverage: goalCoverageOf({
+      goal: room.goal ?? '',
+      outcomes: Array.isArray(room.plan?.contract?.outcomes) ? room.plan.contract.outcomes : [],
+      nonGoals: Array.isArray(room.plan?.contract?.nonGoals) ? room.plan.contract.nonGoals : [],
+    }),
   }
   delivery.kind = deliveryKindOf(delivery)
   return delivery

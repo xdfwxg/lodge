@@ -4,6 +4,7 @@ import { dateTimeOf } from '../../view-format.js'
 import { errorSuffix } from '../../error-text.js'
 import { ChecksLine, uniqueChecksOf } from './checks-view.js'
 import { stepLabelAt, stepNumberAt, stepTitleOf } from '../../../../shared/step-label.js'
+import { goalCoverageTextOf } from '../../../../shared/goal-coverage.js'
 import { CodePanel, IconAction } from '../../primitives.js'
 import { DeliveryPreview, kindOf, usePrimaryPreview } from './preview-data.js'
 import { ChatIcon } from '../type-icons.js'
@@ -227,6 +228,11 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
       h('p', { className: 'studio-delivery-more-title' }, acceptanceText),
       h('ul', null, residualJudgments.map(item => h('li', { key: item.id || item.statement },
         item.why === '' ? item.statement : `${item.statement}：${item.why}`))))
+  // 目标覆盖也只占一行：目标里有没有句子没被契约接住，交付时给人看。
+  const coverageText = goalCoverageTextOf(delivery.goalCoverage ?? null)
+  const coverageNode = coverageText === ''
+    ? null
+    : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, coverageText)
   const boundaryNode = boundaryText === ''
     ? null
     : h('p', { className: 'studio-delivery-boundary crew-field-hint' }, boundaryText)
@@ -312,6 +318,7 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
           // 详情是卡上的普通折叠，不藏在 hover 才出现的图标后面：复现包在这里。
           h('summary', null, '详情'),
           acceptanceNode,
+          coverageNode,
           deliveredChecks.length === 0 ? null : h('div', { className: 'studio-delivery-audit' },
             h('p', { className: 'studio-delivery-more-title' }, '检查'),
             h(ChecksLine, { checks: deliveredChecks })),

@@ -4,6 +4,7 @@ import { VERDICT_JSON_HINT } from '../../../../../shared/judgment.js'
 import { fenceUntrusted, sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { needsVerifierOf } from './proofs.js'
 import { taskPackageOf } from '../../../task-package.js'
+import { goalCoverageOf, goalCoverageTextOf } from '../../../../../shared/goal-coverage.js'
 import { tail } from '../text.js'
 
 export const VERDICT_FORMAT = `如果工具列表里有 submit_verdict，直接调用它提交判定；工具不可用时才按文本回复。文本回复第一行只写 通过 或 不通过，单独一行；第二行一句结论（不超过 50 字，说清结果是否达标）。${VERDICT_JSON_HINT}题面没写到的边界，挑一两个最能打穿规则的输入复核（例如 Unicode 标点、空串、连续符号）；发现问题直接判不通过并给证据。判词里写清你实际验了什么（跑了哪条命令、看了哪些文件、用了哪些输入），包括你亲手复跑的那一条。coverage 的 evidence 要写清“哪个输入、看到什么输出”或“读了哪个文件的哪一行”；只写“跑了 npm test”“测试全绿”不算证据。`
@@ -253,6 +254,18 @@ export const verifierPromptOf = ({
         requirementItems.filter(item => item.acceptance?.kind === 'judgment').length
       } 条只能由你判断。`,
     ]
+  // 目标覆盖：每条目标句子要么有契约要求接住，要么写明不做；漏句在这里显形。
+  const coverage = goalCoverageOf({
+    goal: pkg.goal,
+    outcomes: requirementItems,
+    nonGoals: Array.isArray(pkg.contract?.nonGoals) ? pkg.contract.nonGoals : [],
+  })
+  const coverageText = goalCoverageTextOf(coverage)
+  const coverageLine = coverageText === ''
+    ? []
+    : [`目标覆盖：${coverageText}`, ...(coverage.uncovered.length === 0
+      ? []
+      : ['对照没有着落的句子看这一步是否已经覆盖；属于后面步骤的留到后面。'])]
   const files = Array.isArray(meta.changedFiles) && meta.changedFiles.length > 0
     ? meta.changedFiles
     : (Array.isArray(meta.files) ? meta.files : [])
@@ -270,6 +283,7 @@ export const verifierPromptOf = ({
     // 整轮目标只作方向；这一步判的是这一步的要求清单与交付物——
     // 后面步骤才交的东西（比如证明）不拿来退回这一步。
     `房间目标（整轮方向）：${pkg.goal}`,
+    ...coverageLine,
     ...(decidedText === '' ? [] : [`用户已经拍板：${sanitizeUntrusted(decidedText, 300)}`]),
     ...(mergeNote === '' ? [] : [mergeNote]),
     `当前步骤：${stepHeading}`,

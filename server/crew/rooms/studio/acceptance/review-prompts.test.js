@@ -499,4 +499,39 @@ test('the verifier sees how many requirements have checks and how many need judg
   assert.match(prompt, /2 条契约要求：1 条有可重跑检查，1 条只能由你判断/)
   // 目标原话跟着要求一起给验收员：判的是目标那句话，不是契约改写后的说法。
   assert.match(prompt, /目标原话：把导出按钮做出来/)
+  assert.match(prompt, /目标覆盖：目标 1 句里 1 句有契约要求/)
+})
+
+test('the verifier sees a goal sentence the contract did not pick up', () => {
+  const room = {
+    id: 'room-1',
+    roomType: 'studio',
+    goal: '把导出按钮做出来。README 里补两行用法。',
+    plan: {
+      contract: {
+        outcomes: [{
+          id: 'c1',
+          statement: '导出按钮能用',
+          observable: '点导出会下载文件',
+          covers: ['把导出按钮做出来'],
+          acceptance: { kind: 'judgment', why: '点一下看结果' },
+        }],
+        nonGoals: ['不做移动端'],
+      },
+    },
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active', deliverable: '导出按钮能用', clauseIds: ['c1'] }],
+    members: [{ id: 'v', name: '验收员', role: 'verifier' }],
+  }
+  const prompt = verifierPromptOf({
+    room,
+    stage: room.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence: { id: 'e1' },
+    messages: [],
+  })
+  assert.match(prompt, /README 里补两行用法/)
+  assert.match(prompt, /属于后面步骤的留到后面/)
 })

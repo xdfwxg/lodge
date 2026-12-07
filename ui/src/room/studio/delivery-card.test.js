@@ -459,6 +459,27 @@ test('the delivery card says what is left for a person to judge', async () => {
   assert.match(text(tree), /没有可执行的判断/)
 })
 
+test('the delivery card says whether every goal sentence has a home', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      goal: '保存后刷新仍生效。README 里补两行用法。',
+      stages: [],
+      changedFiles: [],
+      goalCoverage: {
+        hasCovers: true,
+        total: 2,
+        covered: 1,
+        excluded: 0,
+        uncovered: [{ index: 1, text: 'README 里补两行用法' }],
+      },
+    },
+  }))
+  assert.match(text(tree), /目标 2 句里 1 句有契约要求/)
+  assert.match(text(tree), /README 里补两行用法/)
+})
+
 test('the delivery sheet shows the contract trace when present', async () => {
   const { DeliveryCard } = await load()
   const tree = render(DeliveryCard({
