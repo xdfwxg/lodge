@@ -118,11 +118,6 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     // 状态说停了，进程也要真的停；这一步的交回不会再被收下（markResultReady 看 blocked）。
     interruptMember(memberId)
     const updated = store.readRoom(roomId)
-    for (const item of activeDispatchAssignments(store, roomId, stageIndex)) {
-      if (item.toMemberId === memberId && isOpenAssignment(item) && item.sentAt != null) {
-        cancelAssignmentLease({ store, roomId, assignmentId: item.id })
-      }
-    }
     if (updated !== null) emit?.('room', updated)
   }
   const boundaryWatch = createBoundaryWatch({
@@ -186,29 +181,37 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
   })
   // 验收员指出某条要求既没被检查盯住、也不该交给人时，规划师改这条要求的验收方式；
   // 平台按新方式重新复核（要检查的要求会先退回执行官补命令）。
-  const amendAcceptance = async ({ outcomeId, acceptance }) => {
+  const amendAcceptance = async ({ amendments }) => {
+    const requested = (Array.isArray(amendments) ? amendments : [])
+      .filter(item => item !== null && typeof item === 'object'
+        && typeof item.outcomeId === 'string' && item.outcomeId !== ''
+        && item.acceptance !== null && typeof item.acceptance === 'object')
+    if (requested.length === 0) return { ok: false, error: '没有要改的验收要求' }
     const room = store.readRoom(roomId)
     if (room === null) return { ok: false, error: '房间不在' }
     const amendGate = roundGateOf({ room, action: 'acceptance.amend', by: COMMAND_BY.LEAD })
     if (amendGate.ok !== true) return { ok: false, error: amendGate.text }
     const stageIndex = deliverableStageIndex(room)
-    // 只换了例子（kind 仍是 evidence）：旧命令照旧算数，验收员对同一份交付的通过也还能沿用。
-    let reusePass = false
     // 改验收方式是一次合同改版：旧版合同保留，新版带 revision/hash/变更记录。
     const currentContract = room.plan?.contract ?? null
-    const revisionDraft = currentContract === null
-      ? null
-      : nextContractRevision({
-        contract: {
-          ...currentContract,
-          outcomes: (currentContract.outcomes ?? []).map(outcome => (
-            outcome?.id === outcomeId ? { ...outcome, acceptance } : outcome
-          )),
-        },
-        previous: currentContract,
-        actor: 'planner',
-        reason: `验收方式更新：${outcomeId}`,
-      })
+    const currentOutcomes = Array.isArray(currentContract?.outcomes) ? currentContract.outcomes : []
+    const known = new Set(currentOutcomes.map(outcome => outcome?.id))
+    const applied = requested.filter(item => known.has(item.outcomeId))
+    const missing = requested.filter(item => !known.has(item.outcomeId)).map(item => item.outcomeId)
+    if (applied.length === 0) return { ok: false, error: `契约里没有这些要求：${missing.join('、')}` }
+    if (currentContract === null) return { ok: false, error: '契约里没有这条要求，或契约刚变过' }
+    const revisionDraft = nextContractRevision({
+      contract: {
+        ...currentContract,
+        outcomes: currentOutcomes.map(outcome => {
+          const amendment = applied.find(item => item.outcomeId === outcome?.id)
+          return amendment === undefined ? outcome : { ...outcome, acceptance: amendment.acceptance }
+        }),
+      },
+      previous: currentContract,
+      actor: 'planner',
+      reason: `验收方式更新：${applied.map(item => item.outcomeId).join('、')}`,
+    })
     // 改版的影响面随版本事实一起落：改了哪条、落在哪些阶段/义务、哪些旧检查作废。
     const amendedRevision = revisionDraft === null
       ? null
@@ -222,19 +225,28 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
           obligations: room.workRound?.obligations ?? [],
         }),
       }
+    // 只有全都只是换例子时才沿用上一票；有一条改了检查方式，复核就要按新标准重新跑。
+    let reusePass = true
     const updated = applyRoundChange(store, roomId, current => {
-      const outcome = (current.plan?.contract?.outcomes ?? []).find(item => item?.id === outcomeId)
-      if (outcome === undefined) return null
-      const previousAcceptance = outcome.acceptance
-      outcome.acceptance = acceptance
-      // 从“人判断”改成“要检查证明”：这条要求之前没有命令，等执行官给一条。
-      // 本来就是 evidence、只换了例子：旧命令照旧算数——例子由平台自己跑，
-      // 检查负责的是绑定这次改动，两件事不互相作废。
-      if (invalidatesChecks(previousAcceptance, acceptance)) {
-        current.checkFloors = { ...(current.checkFloors ?? {}), [outcomeId]: Date.now() }
-      } else {
-        reusePass = previousAcceptance?.kind === 'evidence' && acceptance.kind === 'evidence'
+      const outcomes = Array.isArray(current.plan?.contract?.outcomes) ? current.plan.contract.outcomes : []
+      const changes = []
+      for (const amendment of applied) {
+        const outcome = outcomes.find(item => item?.id === amendment.outcomeId)
+        if (outcome === undefined) continue
+        const previousAcceptance = outcome.acceptance
+        outcome.acceptance = amendment.acceptance
+        // 从“人判断”改成“要检查证明”：这条要求之前没有命令，等执行官给一条。
+        // 本来就是 evidence、只换了例子：旧命令照旧算数——例子由平台自己跑，
+        // 检查负责的是绑定这次改动，两件事不互相作废。
+        if (invalidatesChecks(previousAcceptance, amendment.acceptance)) {
+          current.checkFloors = { ...(current.checkFloors ?? {}), [amendment.outcomeId]: Date.now() }
+          reusePass = false
+        } else if (!(previousAcceptance?.kind === 'evidence' && amendment.acceptance.kind === 'evidence')) {
+          reusePass = false
+        }
+        changes.push({ outcomeId: amendment.outcomeId, kind: amendment.acceptance.kind })
       }
+      if (changes.length === 0) return null
       // 交回的形状重开了，可以再提醒一次补认领/补检查。
       current.claimNudges = { ...(current.claimNudges ?? {}), [stageIndex]: 0 }
       // 受影响的步骤跟着合同版本走；没受影响的阶段保持原版本，旧结果不陪绑。
@@ -247,7 +259,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
       }
       // 改契约的时间进复核交接的身份：同一份证据按新标准再复核是另一次交接，不能被去重吞掉。
       current.contractAmendedAt = Date.now()
-      return { events: [{ type: 'contract.amended', payload: { outcomeId, kind: acceptance.kind, stage: stageIndex } }] }
+      return { events: changes.map(change => ({ type: 'contract.amended', payload: { ...change, stage: stageIndex } })) }
     })
     if (updated === null) return { ok: false, error: '契约里没有这条要求，或契约刚变过' }
     if (amendedRevision !== null) {
@@ -271,8 +283,14 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     }
     store.appendMessage(roomId, {
       kind: 'system',
-      text: `验收方式已更新：[${outcomeId}] ${acceptance.kind === 'judgment' ? `改由人判断：${acceptance.why}` : '改由检查证明'}`,
+      text: `验收方式已更新：${applied.map(item => `[${item.outcomeId}] ${item.acceptance.kind === 'judgment' ? `改由人判断：${item.acceptance.why}` : '改由检查证明'}`).join('；')}`,
     })
+    if (missing.length > 0) {
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: `这些要求不在契约里，没有改成：${missing.join('、')}。`,
+      })
+    }
     emit?.('room', updated)
     try {
       await review.request(stageIndex, { recheck: true, reusePass })
@@ -319,6 +337,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
   const result = createResultMarker({
     store,
     roomId,
+    emit,
     review,
     markProgress: state.markProgress,
     filePort: files,

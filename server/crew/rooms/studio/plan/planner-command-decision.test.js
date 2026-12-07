@@ -39,6 +39,19 @@ test('planner intents follow the priority order and stop on a closed round', () 
     planAvailable: true,
   })
   assert.equal(amend.action, 'amend')
+  assert.deepEqual(amend.amendments.map(item => item.outcomeId), ['o1'])
+  // 一轮里改两条要求：两条都要交给平台，不能只落最后一条。
+  const both = decidePlannerIntent({
+    role: 'lead',
+    isLead: true,
+    calls: [
+      call('amend_acceptance', { outcomeId: 'o1', kind: 'judgment', why: '人看' }),
+      call('amend_acceptance', { outcomeId: 'o2', kind: 'judgment', why: '换一种验法' }),
+    ],
+    amendAvailable: true,
+  })
+  assert.equal(both.action, 'amend')
+  assert.deepEqual(both.amendments.map(item => item.outcomeId), ['o1', 'o2'])
 
   const plan = decidePlannerIntent({
     role: 'lead',

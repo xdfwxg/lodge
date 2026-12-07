@@ -123,7 +123,7 @@ test('every stop reason is explicitly classified for the engine side', () => {
   // 给引擎的备注是“下一步能改做法”的停因；不写的那些是人的决定或平台内部事。
   // 新增停因必须在这里选一边——否则“都包含了吗”只能靠自觉。
   const engineReasons = ['boundary', 'read-boundary', 'timeout', 'proof-weak'].sort()
-  const silentReasons = ['plan', 'setup', 'review-start', 'check-stuck', 'rework-budget', 'unfixed', 'delivery'].sort()
+  const silentReasons = ['plan', 'setup', 'review-start', 'check-stuck', 'rework-budget', 'contract-budget', 'unfixed', 'delivery'].sort()
   assert.deepEqual(
     [...engineReasons, ...silentReasons].sort(),
     [...BLOCKED_COPY_REASONS].sort(),

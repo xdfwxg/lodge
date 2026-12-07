@@ -2,7 +2,7 @@ import { reworkFloor } from '../../../../../shared/attempt.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { OPEN_ROUND_STATUSES, STAGE_STATE } from '../../../../../shared/states.js'
 import {
-  amendAcceptanceOf,
+  amendAcceptancesOf,
   askDecisionOf,
   askQuestionOf,
   resumeRequestOf,
@@ -37,8 +37,10 @@ export const decidePlannerIntent = ({
 } = {}) => {
   if (!roundOpen) return { action: 'closed' }
   if (!isLead) return { action: 'none' }
-  const amend = amendAcceptanceOf(calls)
-  if (amend !== null && amendAvailable === true) return { action: 'amend', amend }
+  const amend = amendAcceptancesOf(calls)
+  if ((amend.amendments.length > 0 || amend.errors.length > 0) && amendAvailable === true) {
+    return { action: 'amend', amendments: amend.amendments, amendErrors: amend.errors }
+  }
   const proposal = submitPlanOf(calls)
   if (proposal !== null && planAvailable === true) return { action: 'plan', proposal }
   const ask = askDecisionOf(calls, decisionContext)

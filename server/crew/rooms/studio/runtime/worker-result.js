@@ -148,6 +148,7 @@ export const captureWorkerResult = async (deps) => {
           filePort: files,
           // 修复回合的冲突文件随交接下发，这里原样交给边界。
           scope: assignment?.context?.repairScope ?? [],
+          emit,
         })
         // 读不到改动：边界已经把人叫停了，这一拍不再提交候选、不进证据。
         if (outOfBounds?.unread === true) return

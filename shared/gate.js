@@ -186,40 +186,64 @@ export const submitPlanOf = calls => {
   return null
 }
 
+const amendmentOf = input => {
+  const outcomeId = String(input.outcomeId ?? '').trim().slice(0, 40)
+  if (outcomeId === '') return { error: '缺少 outcomeId：要改契约里的哪条要求' }
+  if (input.kind === 'evidence') {
+    const tooLong = exampleTooLongOf({
+      examples: Array.isArray(input.examples)
+        ? input.examples
+        : (input.input === undefined && input.expect === undefined ? [] : [{ input: input.input, expect: input.expect }]),
+    })
+    if (tooLong !== null) {
+      return { error: `例子的 ${tooLong.field} 太长（${tooLong.length} 字，上限 ${MAX_EXAMPLE_FIELD}）：把长命令写进仓库里的脚本，例子只调用它` }
+    }
+    const examples = evidenceExamplesOf({
+      examples: Array.isArray(input.examples)
+        ? input.examples
+        : (input.input === undefined && input.expect === undefined ? undefined : [{ input: input.input, expect: input.expect }]),
+    })
+    if (examples === null) return { error: '改成要检查证明时，要给一组例子：examples 里每项写 input（一条能原样重跑的命令）和 expect（它应得的输出）' }
+    return { outcomeId, acceptance: { kind: 'evidence', examples } }
+  }
+  if (input.kind === 'judgment') {
+    const why = String(input.why ?? '').trim().slice(0, 300)
+    if (why === '') return { error: 'judgment 需要写清为什么机器判不了' }
+    return { outcomeId, acceptance: { kind: 'judgment', why } }
+  }
+  return { error: 'kind 只能是 evidence 或 judgment' }
+}
+
 // 验收员指出某条要求既没被检查盯住、也不该交给人时，规划师改这条要求的验收方式。
-export const amendAcceptanceOf = calls => {
-  if (!Array.isArray(calls)) return null
-  for (const call of [...calls].reverse()) {
+// 一轮里可以同时改几条：同一 outcomeId 以最后一次为准；不合法的只报那一句，不拖累其它条。
+// 只落最后一条会让规划师以为两条都改了，下一次复核又撞同一条缺口。
+export const amendAcceptancesOf = calls => {
+  const amendments = []
+  const errors = []
+  const index = new Map()
+  if (!Array.isArray(calls)) return { amendments, errors }
+  for (const call of calls) {
     if (!exactToolName(call?.name, AMEND_TOOL) || refused(call)) continue
     const input = parseInput(call?.input)
-    if (input === null) return { error: '改契约的 JSON 读不出来' }
-    const outcomeId = String(input.outcomeId ?? '').trim().slice(0, 40)
-    if (outcomeId === '') return { error: '缺少 outcomeId：要改契约里的哪条要求' }
-    if (input.kind === 'evidence') {
-      const tooLong = exampleTooLongOf({
-        examples: Array.isArray(input.examples)
-          ? input.examples
-          : (input.input === undefined && input.expect === undefined ? [] : [{ input: input.input, expect: input.expect }]),
-      })
-      if (tooLong !== null) {
-        return { error: `例子的 ${tooLong.field} 太长（${tooLong.length} 字，上限 ${MAX_EXAMPLE_FIELD}）：把长命令写进仓库里的脚本，例子只调用它` }
-      }
-      const examples = evidenceExamplesOf({
-        examples: Array.isArray(input.examples)
-          ? input.examples
-          : (input.input === undefined && input.expect === undefined ? undefined : [{ input: input.input, expect: input.expect }]),
-      })
-      if (examples === null) return { error: '改成要检查证明时，要给一组例子：examples 里每项写 input（一条能原样重跑的命令）和 expect（它应得的输出）' }
-      return { outcomeId, acceptance: { kind: 'evidence', examples } }
+    if (input === null) {
+      errors.push('改契约的 JSON 读不出来')
+      continue
     }
-    if (input.kind === 'judgment') {
-      const why = String(input.why ?? '').trim().slice(0, 300)
-      if (why === '') return { error: 'judgment 需要写清为什么机器判不了' }
-      return { outcomeId, acceptance: { kind: 'judgment', why } }
+    const amendment = amendmentOf(input)
+    if (amendment.error !== undefined) {
+      const where = String(input.outcomeId ?? '').trim()
+      errors.push(where === '' ? amendment.error : `${where}：${amendment.error}`)
+      continue
     }
-    return { error: 'kind 只能是 evidence 或 judgment' }
+    const seen = index.get(amendment.outcomeId)
+    if (seen === undefined) {
+      index.set(amendment.outcomeId, amendments.length)
+      amendments.push(amendment)
+    } else {
+      amendments[seen] = amendment
+    }
   }
-  return null
+  return { amendments, errors }
 }
 
 // 规划师提交一张决策卡：只认本轮最后一次合法 ask；结构由共享契约校验。

@@ -197,6 +197,8 @@ export const BLOCKED_REASON = Object.freeze({
   'check-stuck': 'check-stuck',
   // 这一步已经退回三次：重做预算用完，停下来问人。
   'rework-budget': 'rework-budget',
+  // 契约缺口/例子打架改了三版还没收口：再改一版也不会变，停下来问人。
+  'contract-budget': 'contract-budget',
   // 交付没能提交成候选（工作副本的 git 写不进去）：没有可复核的那一份。
   unfixed: 'unfixed',
   // 验收过了，但交付的检查在改动前也通过，绑不住这次改动：平台没有能自动接手的人。

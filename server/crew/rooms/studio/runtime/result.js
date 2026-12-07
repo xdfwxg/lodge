@@ -37,7 +37,7 @@ const changedSinceManifest = (before, current) => {
 
 // 写边界的唯一入口：回合结束后把工作包之外的改动退回去，并留下一条房间消息。
 // 单人和并行都用这一份——并行经理以前漏掉了这一步，两个执行官各自写出了整份交付。
-export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort, scope = [] }) => {
+export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort, scope = [], emit = null }) => {
   if (repoPath === null || repoPath === undefined || repoPath === '') return null
   // 执行官在回合里当场申请过的文件，和包一样算数：放行只有一份，记在轮次上。
   const allowed = withGrants(
@@ -106,7 +106,7 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
   return null
 }
 
-export const createResultMarker = ({ store, roomId, review, markProgress, filePort, retryStage = null }) => {
+export const createResultMarker = ({ store, roomId, emit = null, review, markProgress, filePort, retryStage = null }) => {
   const seen = new Set()
 
   const collect = async (room, repoPath, stageIndex, candidate, head, baseline) => {
@@ -159,7 +159,7 @@ export const createResultMarker = ({ store, roomId, review, markProgress, filePo
     const repoPath = repoPathOf(room, memberId)
     const stage = room.stages?.[stageIndex] ?? null
     // 回合结束后先退回工作包之外的改动，再做候选提交：越界内容不能混进这次交付。
-    const outOfBounds = await enforceWriteBoundary({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort, scope })
+    const outOfBounds = await enforceWriteBoundary({ store, roomId, room, stage, stageIndex, memberId, repoPath, provider, filePort, scope, emit })
     // 读不到改动：边界已经把人叫停了，这里也不能继续把“结果已经好了”送去复核。
     if (outOfBounds?.unread === true) return
     if (Array.isArray(outOfBounds) && outOfBounds.length > 0) {

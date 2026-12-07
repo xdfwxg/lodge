@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { amendAcceptanceOf, claimIdOf, gateRefusalsOf, gateSubmissionOf, isGateToolName, rewindRequestOf, resumeRequestOf, stopRequestOf, workSubmissionOf } from './gate.js'
+import { amendAcceptancesOf, claimIdOf, gateRefusalsOf, gateSubmissionOf, isGateToolName, rewindRequestOf, resumeRequestOf, stopRequestOf, workSubmissionOf } from './gate.js'
 import { judgmentFromGate } from './judgment.js'
 
 const verdict = overrides => ({
@@ -56,20 +56,44 @@ test('the claim id travels with the claim and the work submission', () => {
 test('an example longer than the limit is refused instead of cut', () => {
   const call = input => ({ name: 'mcp__lodge_gate__amend_acceptance', input: JSON.stringify(input) })
   const long = `node -e "${'x'.repeat(600)}"`
-  const result = amendAcceptanceOf([call({ outcomeId: 'c1', kind: 'evidence', examples: [{ input: long, expect: 'ok' }] })])
-  assert.match(result.error, /太长/)
-  assert.match(result.error, /脚本/)
+  const result = amendAcceptancesOf([call({ outcomeId: 'c1', kind: 'evidence', examples: [{ input: long, expect: 'ok' }] })])
+  assert.match(result.errors[0], /太长/)
+  assert.match(result.errors[0], /脚本/)
+  assert.deepEqual(result.amendments, [])
 })
 
 test('an amended example is taken as written; the platform answers with a run, not a reading', () => {
   const call = input => ({ name: 'mcp__lodge_gate__amend_acceptance', input: JSON.stringify(input) })
-  const amended = amendAcceptanceOf([call({
+  const amended = amendAcceptancesOf([call({
     outcomeId: 'c1',
     kind: 'evidence',
     examples: [{ input: 'node tools/check.mjs', expect: '退出码 0' }],
   })])
-  assert.equal(amended.error, undefined)
-  assert.equal(amended.acceptance.examples[0].expect, '退出码 0')
+  assert.deepEqual(amended.errors, [])
+  assert.equal(amended.amendments[0].acceptance.examples[0].expect, '退出码 0')
+})
+
+test('every amendment in one planner turn lands; the last one for an outcome wins', () => {
+  const call = input => ({ name: 'mcp__lodge_gate__amend_acceptance', input: JSON.stringify(input) })
+  const result = amendAcceptancesOf([
+    call({ outcomeId: 'c1', kind: 'judgment', why: '人看' }),
+    call({ outcomeId: 'c2', kind: 'judgment', why: '没有命令' }),
+    call({ outcomeId: 'c1', kind: 'evidence', examples: [{ input: 'node check.mjs', expect: 'ok' }] }),
+  ])
+  assert.deepEqual(result.errors, [])
+  assert.deepEqual(result.amendments.map(item => item.outcomeId), ['c1', 'c2'])
+  assert.equal(result.amendments[0].acceptance.kind, 'evidence')
+  assert.equal(result.amendments[1].acceptance.why, '没有命令')
+})
+
+test('one malformed amendment does not drop the valid ones', () => {
+  const call = input => ({ name: 'mcp__lodge_gate__amend_acceptance', input: JSON.stringify(input) })
+  const result = amendAcceptancesOf([
+    call({ outcomeId: 'c1', kind: 'judgment', why: '人看' }),
+    call({ outcomeId: '', kind: 'judgment', why: '缺 id' }),
+  ])
+  assert.deepEqual(result.amendments.map(item => item.outcomeId), ['c1'])
+  assert.match(result.errors[0], /outcomeId/)
 })
 
 test('a gate verdict arrives without parsing the reply text', () => {

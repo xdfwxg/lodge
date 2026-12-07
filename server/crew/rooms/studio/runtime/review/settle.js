@@ -7,9 +7,9 @@ import { stepNumberAt, stepTitleOf } from '../../../../../../shared/step-label.j
 import { leadMemberOf, workerIds } from '../../../../room-members.js'
 import { closeAssignment, latestDispatchAssignment } from '../../../../assignments.js'
 import { memberDisplayName } from '../../../../members/labels.js'
-import { relayAfterVerdict } from '../../delivery/relay.js'
+import { MAX_STAGE_CONTRACT_RELAYS, relayAfterVerdict } from '../../delivery/relay.js'
 import { ROOM_STATE } from '../../../../../../shared/states.js'
-import { stopForReworkBudget } from './rework-budget.js'
+import { contractRelaysUsedOf, stopForContractBudget, stopForReworkBudget } from './rework-budget.js'
 import { reworkPendingOf } from '../../plan/rework-pending.js'
 import { decideSettlement } from '../../plan/settlement-decision.js'
 import { rememberAcceptanceChecks } from '../suite.js'
@@ -58,6 +58,7 @@ export const settleReview = ({
   advanceStage = null,
   handoffTrigger,
   queueWork = null,
+  emit = null,
 }) => {
   const round = session.current()
   const waiting = session.waiting()
@@ -346,9 +347,11 @@ export const settleReview = ({
       : ownerOfFacts(facts)
     // 缺口是契约问题：只要这一拍没有交付本身的事实，就由规划师改契约。
     const gapOnly = owner === OWNER.planner && facts.includes('coverage-gap') && !facts.includes('example-mismatch')
+    const contractRelay = owner === OWNER.planner &&
+      (facts.includes('coverage-gap') || facts.includes('example-mismatch'))
     // 重做已经在跑时，别同时叫规划师改验收方式：两边会抢同一个回合，
     // 规划师看起来在替执行官干活。缺口留给重做回来后的下一次复核。
-    if ((gapOnly || (owner === OWNER.planner && facts.includes('example-mismatch'))) &&
+    if (contractRelay &&
       reworkPendingOf({ messages: store.readMessages(roomId), stageIndex: pending.stage })) {
       store.appendMessage(roomId, {
         kind: 'system',
@@ -359,6 +362,14 @@ export const settleReview = ({
         gaps: gaps.map(gap => gap.clauseId ?? ''),
       })
       return true
+    }
+    // 缺口/例子反复交给规划师改，还是一版版收不了口：和重做预算一样停下来问人，
+    // 不再开下一轮“规划师改契约、验收员再退”。
+    if (contractRelay) {
+      const events = typeof store.readEvents === 'function' ? store.readEvents(roomId, 5000) : []
+      if (contractRelaysUsedOf({ events, stage: pending.stage }) >= MAX_STAGE_CONTRACT_RELAYS) {
+        return stopForContractBudget({ store, roomId, stage: pending.stage, emit })
+      }
     }
     if (gapOnly) {
       const lead = leadMemberOf(room)?.id

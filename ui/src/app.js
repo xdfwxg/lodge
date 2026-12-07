@@ -72,7 +72,6 @@ export function App() {
   useEffect(() => {
     const offOpen = onOpenRoom?.(id => {
       if (typeof id !== 'string' || id === '') return
-      setProjectId(null)
       setHistory(null)
       setRoundsFor(null)
       store.select(id)
@@ -103,7 +102,6 @@ export function App() {
       const room = orderedRooms[Number(event.key) - 1]
       if (room === undefined) return
       event.preventDefault()
-      setProjectId(null)
       setHistory(null)
       setRoundsFor(null)
       store.select(room.id)

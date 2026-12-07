@@ -155,7 +155,8 @@ export const handlePlannerTurn = async (deps) => {
   }
   // 验收员指出覆盖缺口：规划师改契约里这一条的验收方式，平台按新标准重跑检查、重新复核。
   if (intent.action === 'amend') {
-    const amend = intent.amend
+    const amendments = Array.isArray(intent.amendments) ? intent.amendments : []
+    const amendErrors = Array.isArray(intent.amendErrors) ? intent.amendErrors : []
     state.capturedTurns.add(turnId)
     closeDecisionHandoff({
       store,
@@ -164,13 +165,16 @@ export const handlePlannerTurn = async (deps) => {
       memberId,
       turnId,
     })
-    if (amend.error !== undefined) {
-      store.appendMessage(roomId, { kind: 'system', text: `验收要求没改成：${amend.error}。` })
+    if (amendments.length === 0) {
+      store.appendMessage(roomId, { kind: 'system', text: `验收要求没改成：${amendErrors.join('；') || '再试一次'}。` })
       state.recordTurn(false)
       return
     }
+    if (amendErrors.length > 0) {
+      store.appendMessage(roomId, { kind: 'system', text: `有几条验收要求没改成：${amendErrors.join('；')}。` })
+    }
     state.recordTurn(true)
-    void Promise.resolve(amendAcceptance(amend)).then(result => {
+    void Promise.resolve(amendAcceptance({ amendments })).then(result => {
       if (result?.ok === false) {
         const stageIndex = room === null ? 0 : deliverableStageIndex(room)
         const alreadyTried = store.readMessages(roomId).some(message => (

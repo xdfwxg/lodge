@@ -81,7 +81,7 @@ export const createMemberSync = ({ store, engine, projector, onHeartbeat = null,
       roomId: target.roomRef,
       sessionRef: target.sessionRef,
       // 游标和连接由引擎的单路订阅统一管；这里只需要知道“有没有续上”和“有没有缺口”。
-      onGap: ({ reason, gapId = null }) => store.appendEvent?.(room.id, 'base.gap', { reason }, { idempotencyKey: gapId }),
+      onGap: ({ reason, gapId = null }) => store.appendEvent?.(entry.roomId, 'base.gap', { reason }, { idempotencyKey: gapId }),
       onState: state => {
         if (state.connected && state.resumed !== true) {
           void syncMember(entry, memberId).catch(error => {
