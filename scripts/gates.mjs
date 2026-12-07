@@ -2,6 +2,8 @@
 // 顺序就是这里的顺序；加一步只改这一份。每一步都是 package.json 里的脚本（可带参数）。
 export const GATE_STEPS = Object.freeze([
   'test',
+  // 静态查“用了没声明的名字”：这类错误只有走到失败分支才会炸，单测最容易漏。
+  'check:undef',
   'check:unused',
   'check:deps',
   'check:facts',
