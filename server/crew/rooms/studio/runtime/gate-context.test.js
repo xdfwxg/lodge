@@ -137,8 +137,8 @@ test('the verifier context also says which requirements only the platform can ju
 
 test('the room render capability is in the gate context', () => {
   const context = gateContextOf({
-    room: { ...room, render: { svg: true, html: true, images: true } },
+    room: { ...room, render: { svg: true, html: true, raster: true } },
     stageIndex: 0,
   })
-  assert.deepEqual(context.environment.capabilities.render, { svg: true, html: true, images: true })
+  assert.deepEqual(context.environment.capabilities.render, { svg: true, html: true, raster: true })
 })

@@ -76,9 +76,14 @@ test('a platform note reaches the worker even when this is not a rework', () => 
   assert.match(rework, /说上一轮结果不对：字号还不对/)
 })
 
-test('a rework brief carries the platform render of the previous attempt', () => {
+test('a rework brief carries the platform render for a vision-capable executor', () => {
+  const seeing = {
+    ...room,
+    members: [{ id: 'executor', name: '执行官', role: 'worker', body: { capabilities: { images: true } } }],
+    previews: [{ stage: 0, path: '/tmp/attachments/render-1.png', name: 'render-1.png' }],
+  }
   const prompt = studioWorkerPrompt({
-    room: { ...room, previews: [{ stage: 0, path: '/tmp/attachments/render-1.png', name: 'render-1.png' }] },
+    room: seeing,
     messages: [],
     memberId: 'executor',
     stage: room.stages[0],
@@ -89,8 +94,20 @@ test('a rework brief carries the platform render of the previous attempt', () =>
   })
   assert.match(prompt, /平台带上了上一次的渲染结果/)
   assert.match(prompt, /<attached-image path="\/tmp\/attachments\/render-1.png" name="render-1.png" \/>/)
+  // 看不到图的引擎不拿附件：图给验收员和人看，执行官走文本反馈。
+  const blind = studioWorkerPrompt({
+    room: { ...seeing, members: [{ id: 'executor', name: '执行官', role: 'worker', body: { capabilities: { images: false } } }] },
+    messages: [],
+    memberId: 'executor',
+    stage: room.stages[0],
+    workPackage: room.stages[0].packages[0],
+    index: 0,
+    rework: true,
+    note: '鸟的尾巴还是断的',
+  })
+  assert.doesNotMatch(blind, /attached-image/)
   const fresh = studioWorkerPrompt({
-    room: { ...room, previews: [{ stage: 0, path: '/tmp/attachments/render-1.png', name: 'render-1.png' }] },
+    room: seeing,
     messages: [],
     memberId: 'executor',
     stage: room.stages[0],

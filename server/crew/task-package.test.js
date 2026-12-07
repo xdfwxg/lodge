@@ -235,7 +235,7 @@ test('a package without a contract still carries stage, inputs and proof', () =>
 
 
 test('the room render capability is a task-package fact', () => {
-  const render = { svg: true, html: true, images: true }
+  const render = { svg: true, html: true, raster: true }
   const pkg = taskPackageOf({ room: { ...room, render }, memberId: 'worker' })
   assert.deepEqual(pkg.environment.capabilities.render, render)
   // 落进带 hash 的任务内容：三份提示词和 gate-context 读到同一份声明。

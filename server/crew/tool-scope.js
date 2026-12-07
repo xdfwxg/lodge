@@ -2,9 +2,10 @@
 // 同一个判定服务里再按角色分开：规划师不拿验收判定，验收员只拿 submit_verdict。
 // 不能按名字禁原生工具：claudeAgent 不支持收窄 native:*，写了 native:SendMessage 会让整个回合起不来。
 const RENDER_TOOLS = ['render_image', 'compare_images']
-const GATE_TOOLS = [
+export const GATE_TOOLS = [
   'submit_verdict',
   'submit_work',
+  'claim_task',
   'submit_decision',
   'submit_plan',
   'amend_acceptance',
@@ -19,10 +20,10 @@ const GATE_TOOLS = [
 const GATE_DENIED_BY_ROLE = Object.freeze({
   // 规划和验收不交工作结果；执行官只交工作结果，不碰方案和判定。
   // 渲染/比较是三类角色都能用的工作台工具，不随交付权限一起被收走。
-  planner: ['submit_verdict', 'submit_work', 'request_scope'],
+  planner: ['submit_verdict', 'submit_work', 'claim_task', 'request_scope'],
   verifier: GATE_TOOLS.filter(tool => tool !== 'submit_verdict' && !RENDER_TOOLS.includes(tool)),
-  // 执行官只留交回、申请扩包和渲染：边界在它手里是可申请的，不是偷偷改的。
-  executor: GATE_TOOLS.filter(tool => tool !== 'submit_work' && tool !== 'request_scope' && !RENDER_TOOLS.includes(tool)),
+  // 执行官只留认领、交回、申请扩包和渲染：边界在它手里是可申请的，不是偷偷改的。
+  executor: GATE_TOOLS.filter(tool => !['submit_work', 'claim_task', 'request_scope'].includes(tool) && !RENDER_TOOLS.includes(tool)),
   participant: ['*'],
 })
 

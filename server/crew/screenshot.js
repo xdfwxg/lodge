@@ -9,9 +9,9 @@ export const setCaptureRunner = fn => {
 
 // 没有页面、没有输出路径、或者基座如实回“没有图”时返回 null——视觉证据跳过，交付不因此失败。
 // roots 是这次要碰的目录（页面、输出所在的副本）；基座只让它读声明过的根。
-export const captureHtml = async ({ file, out, width = 1200, height = 900, roots = [] } = {}) => {
+export const captureHtml = async ({ file, out, width = 1200, height = 900, roots = [], timeoutMs = 30_000 } = {}) => {
   if (typeof file !== 'string' || typeof out !== 'string' || file === '' || out === '') return null
   if (typeof runner !== 'function') throw new Error('没有配置截图端口')
-  const result = await runner({ file, out, width, height, roots })
+  const result = await runner({ file, out, width, height, roots, timeoutMs })
   return typeof result?.out === 'string' && result.out !== '' ? result.out : null
 }

@@ -37,7 +37,7 @@ fn usage() -> String {
            --width <px>        逻辑宽度（内容按比例适配）\n\
            --height <px>       逻辑高度（内容按比例适配）\n\
            --scale <n>         设备倍率，默认 1；输出像素 = 逻辑尺寸 × n\n\
-           --background <色>   背景：#RRGGBB、#RRGGBBAA 或 none，默认透明\n\
+           --background <色>   背景：#RRGGBB、#RRGGBBAA、checker 或 none，默认透明\n\
            --clip <x,y,w,h>    输出像素坐标里裁剪；不改变渲染，只裁最终画布\n\
            --max-pixels <n>    输出像素上限，默认 {MAX_PIXELS}\n\
            --json              成功时向 stdout 打一行 JSON 事实\n\
@@ -140,9 +140,38 @@ fn parse_color(value: &str) -> Result<Option<tiny_skia::Color>, String> {
     let (r, g, b, a) = match hex.len() {
         6 => (parse(&hex[0..2])?, parse(&hex[2..4])?, parse(&hex[4..6])?, 255),
         8 => (parse(&hex[0..2])?, parse(&hex[2..4])?, parse(&hex[4..6])?, parse(&hex[6..8])?),
-        _ => return Err(format!("背景颜色要 #RRGGBB 或 #RRGGBBAA：{value}")),
+        _ => return Err(format!("背景颜色要 #RRGGBB、#RRGGBBAA 或 checker：{value}")),
     };
     Ok(Some(tiny_skia::Color::from_rgba8(r, g, b, a)))
+}
+
+enum Background {
+    Color(tiny_skia::Color),
+    Checker,
+}
+
+fn parse_background(value: &str) -> Result<Option<Background>, String> {
+    if value.trim().eq_ignore_ascii_case("checker") || value.trim().eq_ignore_ascii_case("checkerboard") {
+        return Ok(Some(Background::Checker));
+    }
+    Ok(parse_color(value)?.map(Background::Color))
+}
+
+// 透明设计稿的预览需要一块可读的底：棋盘格是设计工具的通用语言，
+// 也让空白/透明不会被误判成“图没出来”。
+fn fill_checker(pixmap: &mut tiny_skia::Pixmap) {
+    const CELL: u32 = 12;
+    let (width, height) = (pixmap.width(), pixmap.height());
+    let light = [244u8, 244, 244, 255];
+    let dark = [216u8, 216, 216, 255];
+    let data = pixmap.data_mut();
+    for y in 0..height {
+        for x in 0..width {
+            let color = if ((x / CELL) + (y / CELL)) % 2 == 0 { light } else { dark };
+            let at = ((y * width + x) * 4) as usize;
+            data[at..at + 4].copy_from_slice(&color);
+        }
+    }
 }
 
 fn font_fingerprint(fontdb: &usvg::fontdb::Database) -> serde_json::Value {
@@ -298,8 +327,8 @@ fn main() -> ExitCode {
     let input = args.input.expect("input");
     let output = args.output.expect("output");
     let background = match args.background.as_deref() {
-        Some(value) => match parse_color(value) {
-            Ok(color) => color,
+        Some(value) => match parse_background(value) {
+            Ok(background) => background,
             Err(reason) => return fail(reason),
         },
         None => None,
@@ -366,8 +395,10 @@ fn main() -> ExitCode {
     let Some(mut pixmap) = tiny_skia::Pixmap::new(canvas_w, canvas_h) else {
         return fail("画布建不起来");
     };
-    if let Some(color) = background {
-        pixmap.fill(color);
+    match background {
+        Some(Background::Color(color)) => pixmap.fill(color),
+        Some(Background::Checker) => fill_checker(&mut pixmap),
+        None => {}
     }
     // 内容在逻辑画布居中（SVG 默认的 xMidYMid meet），再整体乘设备倍率。
     let tx = (logical_w - svg_width * fit) / 2.0;
@@ -413,6 +444,7 @@ fn main() -> ExitCode {
         "bytes": png.len(),
         "sha256": format!("{digest:x}"),
         "renderer": format!("resvg {RESVG_VERSION}"),
+        "background": args.background,
         "svg": { "width": svg_width, "height": svg_height },
         "fonts": font_fingerprint(&options.fontdb),
     });

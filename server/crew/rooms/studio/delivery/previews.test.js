@@ -16,7 +16,7 @@ test('an html deliverable is captured once and remembered on the room', async ()
   const repo = mkdtempSync(join(tmpdir(), 'lodge-preview-'))
   try {
     mkdirSync(join(repo, 'out'), { recursive: true })
-    writeFileSync(join(repo, 'out', 'members.html'), '<html></html>')
+    writeFileSync(join(repo, 'out', 'members.html'), '<html><head><link rel="stylesheet" href="https://cdn.example.com/app.css"></head><body><script type="module" src="app.mjs"></script></body></html>')
     let room = { id: 'room-p', repoPath: repo, previews: [] }
     const evidence = { id: 'ev-1', meta: { changedFiles: ['out/members.html'] } }
     const uploads = []
@@ -43,6 +43,8 @@ test('an html deliverable is captured once and remembered on the room', async ()
     })
     assert.equal(result.length, 1)
     assert.equal(result[0].label, 'out/members.html')
+    // 外链和 module 脚本没有内联：预览记下缺口，复核时才不会把缺样式当成交付错。
+    assert.deepEqual(result[0].missing, ['https://cdn.example.com/app.css', 'app.mjs'])
     assert.deepEqual(uploads, [3])
     assert.equal(room.previews.length, 1)
     // 同一份证据不重复截。
@@ -71,8 +73,10 @@ test('an svg deliverable is rendered by the base renderer before review', async 
       room,
       stageIndex: 1,
       evidence: { id: 'ev-svg', meta: { changedFiles: ['out/logo.svg'] } },
-      render: async ({ file, out, width }) => {
+      render: async ({ file, out, width, background, timeoutMs }) => {
         assert.equal(width, 1200)
+        assert.equal(background, 'checker')
+        assert.equal(timeoutMs, 30_000)
         writeFileSync(out, Buffer.from([9, 8, 7]))
         return { out, ok: true }
       },
@@ -91,6 +95,59 @@ test('an svg deliverable is rendered by the base renderer before review', async 
     assert.equal(result[0].label, 'out/logo.svg')
     assert.equal(result[0].mime, 'image/png')
     assert.deepEqual(uploads, [{ bytes: 3, mime: 'image/png' }])
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('a parallel evidence is rendered from its own worktree', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'lodge-preview-'))
+  const worktree = mkdtempSync(join(tmpdir(), 'lodge-preview-worker-'))
+  try {
+    mkdirSync(join(worktree, 'out'), { recursive: true })
+    writeFileSync(join(worktree, 'out', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>')
+    const room = { id: 'room-p', repoPath: repo, previews: [] }
+    const result = await ensurePreviews({
+      room,
+      stageIndex: 1,
+      evidence: { id: 'ev-parallel', meta: { changedFiles: ['out/logo.svg'], repoPath: worktree } },
+      render: async ({ file, out }) => {
+        assert.equal(file, join(worktree, 'out', 'logo.svg'))
+        writeFileSync(out, Buffer.from([9, 8, 7]))
+        return { out, ok: true }
+      },
+      attachments: { uploadImage: async () => ({ path: '/tmp/attachments/a.png' }) },
+      updateRound: (id, mutate) => {
+        mutate(room)
+        return room
+      },
+    })
+    assert.equal(result.length, 1)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(worktree, { recursive: true, force: true })
+  }
+})
+
+test('previews from another evidence of the same stage are kept', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'lodge-preview-'))
+  try {
+    mkdirSync(join(repo, 'out'), { recursive: true })
+    writeFileSync(join(repo, 'out', 'a.png'), Buffer.from([1]))
+    writeFileSync(join(repo, 'out', 'b.png'), Buffer.from([2]))
+    const room = { id: 'room-p', repoPath: repo, previews: [] }
+    const deps = {
+      room,
+      stageIndex: 1,
+      attachments: { uploadImage: async () => ({ path: '/tmp/attachments/x.png' }) },
+      updateRound: (id, mutate) => {
+        mutate(room)
+        return room
+      },
+    }
+    await ensurePreviews({ ...deps, evidence: { id: 'ev-1', meta: { changedFiles: ['out/a.png'] } } })
+    await ensurePreviews({ ...deps, evidence: { id: 'ev-2', meta: { changedFiles: ['out/b.png'] } } })
+    assert.deepEqual(room.previews.map(item => item.evidenceId), ['ev-1', 'ev-2'])
   } finally {
     rmSync(repo, { recursive: true, force: true })
   }

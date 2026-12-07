@@ -1,8 +1,8 @@
 // 成员在回合里用的渲染工具：SVG 走基座渲染器，HTML 走基座浏览器入口，图片比较走同一份渲染器。
 // 这里从真正的 MCP stdio 进程调工具，验证路径边界、环境事实和同步返回。
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execSync, spawn } from 'node:child_process'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -30,11 +30,29 @@ test('the member can render SVG and HTML and compare images through the gate', a
 
   // 假的基座浏览器入口：收到 capture 请求就把图写到请求里的输出路径。
   const calls = []
+  const runs = []
   const base = http.createServer((request, response) => {
     let body = ''
     request.on('data', chunk => { body += chunk })
     request.on('end', () => {
       const payload = JSON.parse(body)
+      // 渲染/比较走基座受限执行：替身真的执行 gate 交来的命令。
+      if (request.url === '/api/sandbox/run') {
+        runs.push(payload)
+        let code = 0
+        let stdout = ''
+        let stderr = ''
+        try {
+          stdout = execSync(payload.command, { cwd: payload.work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+        } catch (error) {
+          code = Number.isInteger(error.status) ? error.status : 1
+          stdout = String(error.stdout ?? '')
+          stderr = String(error.stderr ?? '')
+        }
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ code, timedOut: false, stdout, stderr, durationMs: 0 }))
+        return
+      }
       calls.push(payload)
       mkdirSync(dirname(payload.out), { recursive: true })
       writeFileSync(payload.out, PNG)
@@ -50,6 +68,9 @@ test('the member can render SVG and HTML and compare images through the gate', a
     })
   })
   const baseUrl = await listen(base)
+  mkdirSync(join(workspace, '.lodge', 'bin'), { recursive: true })
+  copyFileSync(renderBin, join(workspace, '.lodge', 'bin', 'lodge-render'))
+  chmodSync(join(workspace, '.lodge', 'bin', 'lodge-render'), 0o755)
   writeFileSync(join(workspace, '.lodge', 'env'), [
     '# test env',
     `LODGE_RENDER_BIN=${renderBin}`,
@@ -103,6 +124,9 @@ test('the member can render SVG and HTML and compare images through the gate', a
     assert.equal(svg.result.structuredContent.out, join('.lodge', 'preview', 'art.png'))
     assert.equal(svg.result.structuredContent.width, 64)
     assert.equal(existsSync(join(workspace, '.lodge', 'preview', 'art.png')), true)
+    // SVG 走基座受限执行，不直接在 MCP 进程里跑。
+    assert.equal(runs.length, 1)
+    assert.match(runs[0].command, /\.lodge\/bin\/lodge-render/)
 
     const svg2 = await tool('render_image', { source: 'art-red.svg', out: 'art-red.png', width: 64 })
     assert.equal(svg2.result.structuredContent.width, 64)
@@ -115,6 +139,7 @@ test('the member can render SVG and HTML and compare images through the gate', a
     assert.ok(compare.result.structuredContent.changed > 0)
     assert.ok(compare.result.structuredContent.ratio > 0)
     assert.equal(existsSync(join(workspace, 'diff.png')), true)
+    assert.equal(runs.length, 3)
 
     const html = await tool('render_image', { source: 'page.html', width: 300, height: 120, scale: 2 })
     assert.equal(html.result.isError, undefined, html.result.content?.[0]?.text)

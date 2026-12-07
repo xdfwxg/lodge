@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 /// 页面上限：超过就跳过预览，不把一份超大页面塞进命令行。
-pub const MAX_HTML: usize = 2 * 1024 * 1024;
+pub const MAX_HTML: usize = 8 * 1024 * 1024;
 
 /// 本机有什么浏览器就用什么；都没有就不截。
 const BINARIES: &[&str] = &[
@@ -35,7 +35,7 @@ pub fn capability() -> serde_json::Value {
             "svg": true,
             // HTML 由同一个基座的浏览器入口渲染；没有浏览器就如实说没有。
             "html": browser().is_some(),
-            "images": true,
+            "raster": true,
             "formats": ["png"],
             "bin": path.display().to_string(),
             "renderer": "resvg 0.50",

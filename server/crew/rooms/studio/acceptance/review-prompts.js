@@ -118,6 +118,9 @@ const shotLinesOf = shots => (
       ...shots.filter(item => item.audit).map(item => (
         `- ${item.label}：${item.audit.notes.join('；')}${item.audit.blank === true ? '。画面接近空白，直接判不通过。' : ''}`
       )),
+      ...shots.filter(item => Array.isArray(item.missing) && item.missing.length > 0).map(item => (
+        `- ${sanitizeUntrusted(item.label, 200)}：预览时有 ${item.missing.length} 个资源没有内联（${item.missing.map(value => sanitizeUntrusted(value, 120)).join('、')}），图可能缺样式、字体或脚本；这不是交付错误，按代码和文本证据判断。`
+      )),
       '先看渲染结果里的视觉呈现，再回代码核对尺寸与 token；明显不符合目标就判不通过。',
       '如果你看不到这张图，就直说“看不到渲染图”，再按可核对的文本证据判定，不要假装看过。',
       ...(shots.some(item => item.audit)

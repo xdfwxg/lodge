@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ensureDirInside, isWithin } from '../workspace/paths.js'
+import { bundleHtml } from '../html-bundle.js'
 import { createInterface } from 'node:readline'
 import { normalizeAskDecision } from '../../../shared/decision.js'
 import { verdictDecisionOf, verdictInputError } from '../../../shared/judgment.js'
@@ -76,8 +77,48 @@ const runRender = (bin, args, timeoutMs = 120_000) => spawnSync(bin, args, {
   maxBuffer: 4 * 1024 * 1024,
 })
 
-// 基座入口的同步桥在适配层（server/base-capture-bridge.mjs）；这里只交地址和请求。
+// 基座入口的同步桥在适配层（server/*-bridge.mjs）；这里只交地址和请求。
 const CAPTURE_BRIDGE = fileURLToPath(new URL('../../base-capture-bridge.mjs', import.meta.url))
+const RUN_BRIDGE = fileURLToPath(new URL('../../base-run-bridge.mjs', import.meta.url))
+const shellQuote = value => `'${String(value).replaceAll("'", "'\\''")}'`
+
+const runInSandbox = (baseUrl, payload, timeoutMs = 120_000) => {
+  const result = spawnSync(process.execPath, [RUN_BRIDGE], {
+    input: JSON.stringify({ baseUrl, payload }),
+    encoding: 'utf8',
+    timeout: timeoutMs + 5_000,
+    maxBuffer: 4 * 1024 * 1024,
+  })
+  const parsed = parseFacts(result.stdout)
+  if (parsed === null) return { status: 0, error: tailOf(result.stderr || result.stdout) }
+  return parsed
+}
+
+const localRenderBin = () => {
+  const path = join(process.cwd(), '.lodge', 'bin', process.platform === 'win32' ? 'lodge-render.exe' : 'lodge-render')
+  return existsSync(path) ? path : null
+}
+
+// 基座声明了地址、工作区里又有渲染器副本时，渲染命令交给基座的受限执行：
+// 进程树、内存、磁盘和断网都由基座守，MCP 进程不直接跑 agent 的输入。
+const sandboxRender = (argv, timeoutMs) => {
+  const baseUrl = memberEnvOf().LODGE_BASE_URL
+  const bin = localRenderBin()
+  if (typeof baseUrl !== 'string' || baseUrl === '' || bin === null) return null
+  const command = [bin, ...argv].map(shellQuote).join(' ')
+  const result = runInSandbox(
+    baseUrl,
+    { work: process.cwd(), command, roots: [process.cwd()], timeoutMs },
+    timeoutMs,
+  )
+  if (result.status === 0) return { error: result.error ?? '基座连不上' }
+  if (result.status !== 200) return { error: tailOf(result.body) }
+  const run = parseFacts(result.body)
+  if (run === null) return { error: '基座没有返回结果' }
+  if (run.code !== 0) return { error: tailOf(run.stderr || run.stdout) }
+  const facts = parseFacts(run.stdout)
+  return facts === null ? { error: '渲染没有返回结果' } : { facts }
+}
 const postCapture = (baseUrl, payload, timeoutMs = 120_000) => {
   const result = spawnSync(process.execPath, [CAPTURE_BRIDGE], {
     input: JSON.stringify({ baseUrl, payload }),
@@ -593,7 +634,7 @@ export const GATE_TOOLS = Object.freeze([
         width: { type: 'integer', minimum: 1, maximum: 3840 },
         height: { type: 'integer', minimum: 1, maximum: 3840 },
         scale: { type: 'number', minimum: 1, maximum: 3 },
-        background: { type: 'string', maxLength: 20 },
+        background: { type: 'string', maxLength: 20, description: '#RRGGBB、#RRGGBBAA、transparent 或 checker（透明设计稿的棋盘格底）。' },
         clip: { type: 'array', minItems: 4, maxItems: 4, items: { type: 'integer' } },
         timeoutMs: { type: 'integer', minimum: 1_000, maximum: 120_000 },
       },
@@ -926,8 +967,6 @@ const callTool = (id, params) => {
       return toolFailure(id, '输出目录不在工作区里。')
     }
     if (ext === '.svg') {
-      const bin = renderBinOf()
-      if (bin === null) return toolFailure(id, '这台机器的基座没有声明 SVG 渲染器。')
       const argv = [source, out]
       if (width !== null) argv.push('--width', String(width))
       if (height !== null) argv.push('--height', String(height))
@@ -935,10 +974,19 @@ const callTool = (id, params) => {
       if (background !== null) argv.push('--background', background)
       if (clip !== null) argv.push('--clip', clip.join(','))
       argv.push('--json')
-      const result = runRender(bin, argv, timeoutMs)
-      if (result.status !== 0) return toolFailure(id, `渲染失败：${tailOf(result.stderr || result.stdout)}`)
-      const facts = parseFacts(result.stdout)
-      if (facts?.ok !== true) return toolFailure(id, `渲染没有返回结果：${tailOf(result.stdout)}`)
+      const sandboxed = sandboxRender(argv, timeoutMs)
+      let facts = null
+      if (sandboxed !== null) {
+        if (sandboxed.error !== undefined) return toolFailure(id, `渲染失败：${sandboxed.error}`)
+        facts = sandboxed.facts
+      } else {
+        const bin = renderBinOf()
+        if (bin === null) return toolFailure(id, '这台机器的基座没有声明 SVG 渲染器。')
+        const result = runRender(bin, argv, timeoutMs)
+        if (result.status !== 0) return toolFailure(id, `渲染失败：${tailOf(result.stderr || result.stdout)}`)
+        facts = parseFacts(result.stdout)
+      }
+      if (facts?.ok !== true) return toolFailure(id, '渲染没有返回结果')
       const relativeOut = relative(process.cwd(), out)
       return toolOk(id, `渲染好了：${relativeOut}`, {
         ...facts,
@@ -950,8 +998,19 @@ const callTool = (id, params) => {
     if (typeof baseUrl !== 'string' || baseUrl === '') {
       return toolFailure(id, '这台机器没有声明基座地址，HTML 渲染不了。')
     }
+    // 多文件设计稿先内联本地资源；页面仍从 data: 打开，不出网。
+    const bundled = bundleHtml({ file: source, root: process.cwd() })
+    let captureFile = source
+    if (bundled.html !== '') {
+      const bundledPath = join(process.cwd(), '.lodge', 'previews', `${stem}.bundled.html`)
+      try {
+        ensureDirInside(process.cwd(), dirname(bundledPath))
+        writeFileSync(bundledPath, bundled.html)
+        captureFile = bundledPath
+      } catch {}
+    }
     const payload = {
-      file: source,
+      file: captureFile,
       out,
       roots: [process.cwd()],
       timeoutMs,
@@ -979,8 +1038,6 @@ const callTool = (id, params) => {
     const a = workspacePathOf(args.a, { mustExist: true })
     const b = workspacePathOf(args.b, { mustExist: true })
     if (a === null || b === null) return toolFailure(id, 'a 和 b 都要是工作区里存在的 PNG，写相对路径。')
-    const bin = renderBinOf()
-    if (bin === null) return toolFailure(id, '这台机器的基座没有声明图片比较器。')
     const outValue = typeof args.out === 'string' && args.out.trim() !== '' ? args.out.trim() : null
     const out = outValue === null ? null : workspacePathOf(outValue)
     if (outValue !== null && out === null) return toolFailure(id, 'out 要在工作区里，写相对路径。')
@@ -995,10 +1052,19 @@ const callTool = (id, params) => {
     const argv = ['compare', a, b, '--threshold', String(threshold)]
     if (out !== null) argv.push('--out', out)
     argv.push('--json')
-    const result = runRender(bin, argv, 120_000)
-    if (result.status !== 0) return toolFailure(id, `比较失败：${tailOf(result.stderr || result.stdout)}`)
-    const facts = parseFacts(result.stdout)
-    if (facts?.ok !== true) return toolFailure(id, `比较没有返回结果：${tailOf(result.stdout)}`)
+    const sandboxed = sandboxRender(argv, 120_000)
+    let facts = null
+    if (sandboxed !== null) {
+      if (sandboxed.error !== undefined) return toolFailure(id, `比较失败：${sandboxed.error}`)
+      facts = sandboxed.facts
+    } else {
+      const bin = renderBinOf()
+      if (bin === null) return toolFailure(id, '这台机器的基座没有声明图片比较器。')
+      const result = runRender(bin, argv, 120_000)
+      if (result.status !== 0) return toolFailure(id, `比较失败：${tailOf(result.stderr || result.stdout)}`)
+      facts = parseFacts(result.stdout)
+    }
+    if (facts?.ok !== true) return toolFailure(id, '比较没有返回结果')
     return toolOk(
       id,
       `比较完成：${facts.changed}/${facts.total} 个像素不同（${(facts.ratio * 100).toFixed(2)}%）。`,

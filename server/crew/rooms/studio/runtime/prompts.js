@@ -68,9 +68,15 @@ export const studioWorkerPrompt = ({
   const remaining = pkg.remainingDeliverableCount ?? 0
   const dependsOn = Array.isArray(pkg.stage?.dependsOn) ? pkg.stage.dependsOn : []
   // 返工时把平台上一次的渲染图带上：执行官不必自己搭一套，就能看到被退回的样子。
-  const previews = (Array.isArray(room?.previews) ? room.previews : [])
-    .filter(item => item?.stage === pkg.identity.stageIndex && typeof item?.path === 'string' && item.path !== '')
-    .slice(-2)
+  // 只给声明了图片能力的引擎；看不到图的引擎拿到附件只会多一条死信息。
+  const workerMember = (Array.isArray(room?.members) ? room.members : [])
+    .find(item => item?.id === memberId) ?? null
+  const canSeeImages = workerMember?.body?.capabilities?.images === true
+  const previews = !canSeeImages
+    ? []
+    : (Array.isArray(room?.previews) ? room.previews : [])
+      .filter(item => item?.stage === pkg.identity.stageIndex && typeof item?.path === 'string' && item.path !== '')
+      .slice(-2)
   const dependencyLabels = dependsOn.map(at => {
     const number = pkg.stages?.find(item => item.index === at)?.number
     return Number.isInteger(number) ? `第 ${number} 步` : `阶段 ${at + 1}`

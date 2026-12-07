@@ -153,9 +153,9 @@ try {
   const outsideSource = await capture({ file: outsideFile, out: join(root, 'shots', 'x.png') })
   assert.equal(outsideSource.status, 403)
 
-  // 5. 超过 2 MB 的页面不截：如实回“没有图”，不拼一条超长命令。
+  // 5. 超过 8 MB 的页面不截：如实回“没有图”，不拼一条超长命令。
   const huge = join(root, 'huge.html')
-  writeFileSync(huge, page('x'.repeat(2 * 1024 * 1024 + 10)))
+  writeFileSync(huge, page('x'.repeat(8 * 1024 * 1024 + 10)))
   const skipped = await capture({ file: huge, out: join(root, 'shots', 'huge.png') })
   assert.equal(skipped.status, 200)
   assert.equal(skipped.payload.out, null)

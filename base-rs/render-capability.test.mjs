@@ -119,6 +119,21 @@ assert.ok(different.ratio > 0)
 assert.match(different.sha256, /^[0-9a-f]{64}$/)
 assert.equal(existsSync(join(root, 'out', 'diff.png')), true)
 
+// 透明设计稿用棋盘格预览：两块底纹像素不同，且不透明。
+writeFileSync(join(root, 'art', 'dot.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><circle cx="24" cy="24" r="10" fill="#3366ff"/></svg>')
+const checker = JSON.parse(run([
+  join(root, 'art', 'dot.svg'),
+  join(root, 'out', 'checker.png'),
+  '--width', '48',
+  '--background', 'checker',
+  '--json',
+]))
+assert.equal(checker.background, 'checker')
+const first = redAt(join(root, 'out', 'checker.png'), 0, 0)
+const second = redAt(join(root, 'out', 'checker.png'), 12, 0)
+assert.notDeepEqual(first, second)
+assert.ok(first.r > 200 && second.r > 200)
+
 // 解析不了要明确失败，不产出空图。
 let failed = false
 try {
@@ -155,7 +170,7 @@ try {
   const health = await (await fetch(`${baseUrl}/api/health`)).json()
   assert.equal(health.render.svg, true)
   assert.equal(typeof health.render.html, 'boolean')
-  assert.equal(health.render.images, true)
+  assert.equal(health.render.raster, true)
   assert.equal(health.render.renderer, 'resvg 0.50')
   assert.equal(health.render.bin, renderBin)
   assert.equal(existsSync(health.render.bin), true)

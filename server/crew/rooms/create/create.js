@@ -326,9 +326,9 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
         const facts = {
           svg: render.svg === true,
           html: render.html === true,
-          images: render.images === true,
+          raster: render.raster === true,
         }
-        if (facts.svg || facts.html || facts.images) room = { ...room, render: facts }
+        if (facts.svg || facts.html || facts.raster) room = { ...room, render: facts }
       }
     } catch {}
     // 没选文件夹时源目录是平台生成的；删房时只有这种源目录能一起删。
