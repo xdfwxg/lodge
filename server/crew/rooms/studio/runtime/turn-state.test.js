@@ -107,6 +107,68 @@ test('a receipt without a usable submission leaves the preview alone', () => {
   assert.equal(turns.turns.get('turn-3')[0].input, '{"truncated":true}')
 })
 
+const planInput = JSON.stringify({
+  contract: {
+    outcomes: [{
+      id: 'c1',
+      statement: '能跑',
+      observable: '退出码为 0',
+      acceptance: { kind: 'judgment', why: '看输出' },
+    }],
+    boundaries: ['只改一处'],
+    nonGoals: ['不做别的'],
+  },
+  plan: {
+    stages: [{
+      title: '实现',
+      deliverable: '能跑',
+      clauseIds: ['c1'],
+      packages: [{ title: '包', files: ['src/a.js'], clauseIds: ['c1'] }],
+    }],
+  },
+  crew: { executors: [{ engine: 'claude' }] },
+})
+
+test('a lost tool event is recovered from the receipt', () => {
+  const turns = state()
+  turns.applyReceipt('turn-lost', {
+    toolCalls: [{ name: 'mcp__lodge_gate__submit_plan', ok: true }],
+    submissions: [{ tool: 'mcp__lodge_gate__submit_plan', submissionId: 'sub-lost', input: planInput }],
+  })
+  const calls = turns.turns.get('turn-lost')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].fromReceipt, true)
+  assert.equal(calls[0].ok, true)
+  assert.equal(submitPlanOf(calls).error, undefined)
+})
+
+test('a refused tool is not recovered from the receipt', () => {
+  const turns = state()
+  turns.applyReceipt('turn-refused', {
+    toolCalls: [{ name: 'mcp__lodge_gate__submit_plan', ok: false }],
+    submissions: [{ tool: 'mcp__lodge_gate__submit_plan', submissionId: 'sub-refused', input: planInput }],
+  })
+  assert.equal(turns.turns.has('turn-refused'), false)
+})
+
+test('a late tool event replaces the receipt copy instead of adding a second one', () => {
+  const turns = state()
+  turns.applyReceipt('turn-late', {
+    toolCalls: [{ name: 'mcp__lodge_gate__submit_plan', ok: true }],
+    submissions: [{ tool: 'mcp__lodge_gate__submit_plan', submissionId: 'sub-late', input: planInput }],
+  })
+  turns.trackTool({
+    kind: 'activity',
+    turnId: 'turn-late',
+    tool: { name: 'mcp__lodge_gate__submit_plan', input: '{"preview":true}' },
+    ok: true,
+  })
+  const calls = turns.turns.get('turn-late')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].fromReceipt, undefined)
+  assert.equal(calls[0].input, '{"preview":true}')
+})
+
 test('pausing clears the open question through the round, not the room', () => {
   const { ROOM_STATE } = { ROOM_STATE: { active: 'active' } }
   const room = {

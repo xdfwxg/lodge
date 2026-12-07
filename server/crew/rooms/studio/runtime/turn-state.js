@@ -37,7 +37,11 @@ export const createTurnState = ({ store, roomId, emit }) => {
     const tool = { ...(message.tool ?? {}), ok: message.ok !== false }
     // 同一个工具调用会先来“开始”，完成后再补一次回执；后到的版本覆盖前一条，不能当成重复丢掉。
     const itemId = message.tool?.id ?? message.tool?.itemId
-    const index = itemId === undefined ? -1 : calls.findIndex(call => (call.id ?? call.itemId) === itemId)
+    // 没有 id 的工具事件先看回执补出来的那条：同一回合里丢了事件、消息后到，
+    // 不能再多出一条重复提交。
+    const index = itemId !== undefined
+      ? calls.findIndex(call => (call.id ?? call.itemId) === itemId)
+      : calls.findIndex(call => call.fromReceipt === true && call.name === tool.name)
     if (index >= 0) calls[index] = tool
     else calls.push(tool)
     turns.set(message.turnId, calls)
@@ -76,19 +80,38 @@ export const createTurnState = ({ store, roomId, emit }) => {
   // 一次回合里同一个工具可能交几遍（执行官常重交 submit_work）；每条回执只对一条调用，
   // 否则后几条一直是界面预览——被截断的命令会原样拿去跑。
   const applyReceipt = (turnId, receipt) => {
-    const calls = turns.get(turnId)
+    const calls = turns.get(turnId) ?? []
     const submissions = Array.isArray(receipt?.submissions) ? receipt.submissions : []
+    const receiptCalls = Array.isArray(receipt?.toolCalls) ? receipt.toolCalls : []
     const replaced = new Set()
+    const receiptUsed = new Set()
+    let added = false
     for (const submission of submissions) {
       if (typeof submission?.submissionId !== 'string') continue
       if (typeof submission.input !== 'string' || submission.input.trim() === '') continue
-      const index = (calls ?? []).findIndex((call, at) => (
+      const index = calls.findIndex((call, at) => (
         !replaced.has(at) && call.name === submission.tool && call.ok !== false
       ))
-      if (index < 0) continue
-      replaced.add(index)
-      calls[index] = { ...calls[index], input: submission.input }
+      if (index >= 0) {
+        replaced.add(index)
+        calls[index] = { ...calls[index], input: submission.input }
+        const used = receiptCalls.findIndex((call, at) => (
+          !receiptUsed.has(at) && call?.name === submission.tool
+        ))
+        if (used >= 0) receiptUsed.add(used)
+        continue
+      }
+      // 工具事件整条丢了：回执里同一次成功调用还在，补回来；
+      // 回执说它没成功（ok 不是 true）就不能当成一次交回。
+      const receiptIndex = receiptCalls.findIndex((call, at) => (
+        !receiptUsed.has(at) && call?.name === submission.tool && call?.ok === true
+      ))
+      if (receiptIndex < 0) continue
+      receiptUsed.add(receiptIndex)
+      calls.push({ name: submission.tool, input: submission.input, ok: true, fromReceipt: true })
+      added = true
     }
+    if (added || calls.length > 0) turns.set(turnId, calls)
   }
 
   return {
