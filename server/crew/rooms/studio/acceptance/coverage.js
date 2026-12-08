@@ -1,8 +1,7 @@
 // PASS 的覆盖表必须对得上这一阶段真正要交的东西：有契约时按 clause id，老房间退回交付物/目标文本。
-import { clauseIdOf, coverageKeyOf, coverageTextMatches as textMatches } from '../../../../../shared/contract.js'
+import { clauseIdOf, coverageKeyOf, coverageTextMatches as textMatches, visualClauseIdsOf } from '../../../../../shared/contract.js'
 import { needsVerifierOf } from './proofs.js'
 import { hasLaterWorkStage } from './review-policy.js'
-import { visualClauseIdsOf } from '../../../vision.js'
 
 export { textMatches }
 
@@ -36,15 +35,18 @@ export const coverageRequirementsOf = ({ room, stageIndex }) => {
 
 // 复核时真正要验收员写进 coverage 的要求：平台已经跑绿并绑住这次改动的不用复述，
 // 判不了的和没跑过的才要它亲手给证据。复核提示、重试提示和覆盖检查都用这一份口径。
-export const coverageNeedsOf = ({ room, stageIndex, acceptance = [], canSeeImages = null }) => {
+export const coverageNeedsOf = ({ room, stageIndex, acceptance = [] }) => {
   const clauses = coverageClausesOf({ room, stageIndex })
   const items = clauses.length > 0 ? clauses : coverageRequirementsOf({ room, stageIndex })
   const byId = new Map((Array.isArray(acceptance) ? acceptance : []).map(item => [item?.id, item]))
   const needs = items.filter(item => typeof item === 'string' || needsVerifierOf(byId.get(item.id)))
-  // 看不见图的验收员不负责视觉条款；这条要求由能看的那一位覆盖。
-  if (canSeeImages !== false) return needs
-  const visualIds = visualClauseIdsOf({ plan: room?.plan ?? null, stage: room?.stages?.[stageIndex] ?? null })
-  return needs.filter(item => typeof item === 'string' || !visualIds.has(item.id))
+  // 视觉结果里要人判断的那部分由人看过再定，验收员不替人签这个字。
+  const humanVisualIds = visualClauseIdsOf({
+    plan: room?.plan ?? null,
+    stage: room?.stages?.[stageIndex] ?? null,
+    kind: 'judgment',
+  })
+  return needs.filter(item => typeof item === 'string' || !humanVisualIds.has(item.id))
 }
 
 const covered = (entry, requirement) => {

@@ -8,8 +8,7 @@ import { judgmentOf, verdictPassed } from '../../../../../shared/judgment.js'
 import { evidenceView } from '../../../evidence.js'
 import { acceptanceResidualOf } from '../../../acceptance-residual.js'
 import { goalCoverageOf } from '../../../../../shared/goal-coverage.js'
-import { visionStateOf } from '../../../../../shared/capability-state.js'
-import { stageVisionRequirementOf } from '../../../vision.js'
+import { visualClauseIdsOf } from '../../../../../shared/contract.js'
 
 const unique = values => [...new Set(values.filter(value => typeof value === 'string' && value !== ''))]
 
@@ -164,11 +163,6 @@ export const buildDelivery = (room, messages = []) => {
         evidenceId: message.meta?.evidenceId ?? null,
         // 平台跑过的契约检查：结果卡直接引用这一份，不另存第二份。
         checks: Array.isArray(message.meta?.acceptanceChecks) ? message.meta.acceptanceChecks : [],
-        // 视觉核对和判定一起记：交付卡只说这一轮的事实，不读旧轮留下的标记。
-        visualMissing: message.meta?.visualMissing === true,
-        visual: message.meta?.judgment?.visual ?? null,
-        // 这一票投下时验收员能不能看图；换人之后交付卡仍读投票时的事实。
-        verifierVision: message.meta?.verifierVision ?? null,
       }))
     const latestEvidence = results.at(-1) ?? null
     // 人放行是晚于判定的一等事实：交付卡不能把这一步说成“验收员判退回”。
@@ -207,57 +201,30 @@ export const buildDelivery = (room, messages = []) => {
       target: message.meta?.target ?? '',
       turnId: typeof message.turnId === 'string' ? message.turnId : null,
     }))
-  // 渲染图需要一双能看的眼睛；声明和实际看到分开记，不把声明当成已验证。
+  // 交付卡只说两件事：这一轮的视觉结果该由机器核对、还是由人判断；渲染时有没有缺资源。
+  // 视觉要求可能落在前面某一步，不能只看最后一步：人要在交付后看到整轮的视觉判断。
   const previews = Array.isArray(room.previews) ? room.previews : []
-  const memberById = new Map((room.members ?? []).map(member => [member.id, member]))
-  // 读最后一轮真正交付的那一步：重做前的视觉结论不能盖到这一轮上。
-  const visualStage = [...stages].reverse().find(stage => (stage.verdicts ?? []).length > 0)
-    ?? [...stages].reverse().find(stage => (stage.results ?? []).length > 0)
-    ?? null
-  const visualVerdicts = visualStage?.verdicts ?? []
-  const visuals = visualVerdicts
-    .map(verdict => verdict.visual)
-    .filter(value => value !== null && value !== undefined)
-  // 整步的视觉事实按这一组人的票收口：有人真的看过就是看过，不能因为另一位
-  // 看不见就把整步说成“只看了文字”；反过来，所有票都没看到才算没核对。
-  const seenVisual = visuals.filter(value => value.seen === true).at(-1) ?? null
-  const lastVisual = seenVisual ?? visuals.at(-1) ?? null
-  const visualMissing = visualVerdicts.length > 0 && seenVisual === null
-  const visionStates = visualVerdicts
-    .map(verdict => {
-      // 新判定带投票时的能力事实；旧判定退回当前成员，至少不冒充。
-      if (verdict.verifierVision !== null) return verdict.verifierVision
-      const member = memberById.get(verdict.authorId)
-      return member === undefined ? null : visionStateOf(member)
-    })
-    .filter(state => state === 'available' || state === 'unavailable' || state === 'unknown')
-  const planStage = visualStage === null ? null : room.stages?.[visualStage.index]
-  const stageVision = planStage === null || planStage === undefined
-    ? null
-    : stageVisionRequirementOf({ goal: room.goal, plan: room.plan, stage: planStage })
-  const judgedBy = stageVision === null
-    ? null
-    : stageVision.verifierEvidence && stageVision.humanVisual
-      ? 'mixed'
-      : stageVision.verifierEvidence
-        ? 'machine'
-        : stageVision.humanVisual ? 'human' : null
-  const vision = previews.length === 0
+  const deliveredPlanStages = stages
+    .filter(stage => (stage.results ?? []).length > 0 || (stage.verdicts ?? []).length > 0)
+    .map(stage => room.stages?.[stage.index])
+    .filter(stage => stage !== null && stage !== undefined)
+  const hasVisual = kind => deliveredPlanStages.some(stage => (
+    visualClauseIdsOf({ plan: room.plan, stage, kind }).size > 0
+  ))
+  const machineVisual = hasVisual('evidence')
+  const humanVisual = hasVisual('judgment')
+  const judgedBy = machineVisual && humanVisual
+    ? 'mixed'
+    : machineVisual
+      ? 'machine'
+      : humanVisual ? 'human' : null
+  // 没有预览也要把“由人看”说出来：图可能没渲染出来，但视觉要求还在。
+  const vision = previews.length === 0 && judgedBy === null
     ? null
     : {
       needed: true,
-      // 这一步的视觉结果该由机器核对，还是由人判断；两者都有时是 mixed。
+      // 整轮的视觉结果该由机器核对，还是由人判断；两者都有时是 mixed。
       judgedBy,
-      // true：至少一位投票的验收员能看；false：都测过且都不能看；null：没人可看或还没确认，不冒充。
-      declared: visionStates.length === 0
-        ? null
-        : visionStates.includes('available')
-          ? true
-          : visionStates.every(state => state === 'unavailable') ? false : null,
-      checked: lastVisual !== null,
-      seen: typeof lastVisual?.seen === 'boolean' ? lastVisual.seen : null,
-      numbers: lastVisual === null ? null : { colors: lastVisual.colors ?? null, contrast: lastVisual.contrast ?? null },
-      missing: visualMissing,
       // 预览没内联的外部资源（CDN、module 脚本）：图可能缺样式，人要知道。
       unloaded: unique(previews.flatMap(item => (Array.isArray(item.missing) ? item.missing : []))).length,
     }
@@ -327,7 +294,6 @@ export const buildDelivery = (room, messages = []) => {
     previous: room.previousRound ?? null,
     summary,
     denials,
-    visualMissing,
     vision,
     openQuestions: typeof room.openQuestion === 'string' && room.openQuestion.trim() !== ''
       ? [room.openQuestion.trim()]

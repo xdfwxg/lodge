@@ -137,54 +137,8 @@ test('a model written in the pin does not change who verifies', () => {
   assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
 })
 
-test('between equally independent verifiers, the one that can see images goes first', () => {
-  const crew = planVerifierCrew({
-    stages: stages(['src/a.js']),
-    executors,
-    instances: [
-      instance('pi', 'pi', 'y'),
-      { ...instance('kimi', 'kimi', 'z'), capabilities: { tools: true, contracts: true, images: true } },
-    ],
-  })
-  assert.deepEqual(crew.verifiers.map(item => item.engine), ['kimi'])
-  // 普通交付里独立性仍然优先：同厂商的视觉引擎不能挤掉独立的普通引擎。
-  const other = planVerifierCrew({
-    stages: stages(['src/a.js']),
-    executors,
-    instances: [
-      { ...instance('claude', 'claude', 'x'), capabilities: { tools: true, contracts: true, images: true } },
-      instance('pi', 'pi', 'y'),
-    ],
-  })
-  assert.deepEqual(other.verifiers.map(item => item.engine), ['pi'])
-})
-
-test('a visual step with no image-capable verifier stops instead of picking a blind one', () => {
-  const crew = planVerifierCrew({
-    stages: stages(['assets/bird-fixed.svg']),
-    executors,
-    instances: [{
-      ...instance('pi', 'pi', 'y'),
-      capabilities: { tools: true, contracts: true, images: false, imagesChecked: true },
-    }],
-    requiresVision: true,
-  })
-  assert.equal(crew.visionState, 'unavailable')
-  assert.match(crew.error, /没有能看图的验收员/)
-})
-
-test('an unchecked vision capability says it is unchecked, not missing', () => {
-  const crew = planVerifierCrew({
-    stages: stages(['assets/bird-fixed.svg']),
-    executors,
-    instances: [instance('pi', 'pi', 'y')],
-    requiresVision: true,
-  })
-  assert.equal(crew.visionState, 'unknown')
-  assert.match(crew.error, /还没确认/)
-})
-
-test('a pinned blind verifier does not take the place of one that can see', () => {
+test('vision capability does not change who verifies', () => {
+  // 验收员只判文字、检查和客观事实；能不能看图不进选人条件。
   const crew = planVerifierCrew({
     stages: stages(['assets/bird-fixed.svg']),
     executors,
@@ -193,37 +147,6 @@ test('a pinned blind verifier does not take the place of one that can see', () =
       { ...instance('claude', 'claude', 'x'), capabilities: { tools: true, contracts: true, images: true } },
     ],
     prefer: { engine: 'pi' },
-    requiresVision: true,
   })
-  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
-})
-
-test('a visual high-risk step keeps a blind verifier for non-visual clauses', () => {
-  const crew = planVerifierCrew({
-    stages: [{ packages: [{ files: ['assets/bird.svg'] }, { files: ['src/a.js'] }] }],
-    executors,
-    instances: [
-      instance('pi', 'pi', 'y'),
-      { ...instance('claude', 'claude', 'x'), capabilities: { tools: true, contracts: true, images: true } },
-    ],
-    requiresVision: true,
-  })
-  assert.equal(crew.slots, 2)
-  // 至少一位能看；盲的那位留下只判文字和检查，视觉条款在复核时不会进它的覆盖表。
-  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude', 'pi'])
-})
-
-test('a visual delivery gets eyes before independence', () => {
-  const crew = planVerifierCrew({
-    stages: stages(['assets/bird-fixed.svg']),
-    executors,
-    instances: [
-      instance('pi', 'pi', 'y'),
-      { ...instance('claude', 'claude', 'x'), capabilities: { tools: true, contracts: true, images: true } },
-    ],
-    requiresVision: true,
-  })
-  // 看图是这个任务的前提；同厂商的视觉验收员也比看不见的独立验收员有用。
-  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
-  assert.equal(crew.selfReview, true)
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['pi'])
 })

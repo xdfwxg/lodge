@@ -226,17 +226,7 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
       ? `这一步的效果图由你看；验收员只判文字和检查。${unloadedCaveat}`
       : vision.judgedBy === 'mixed'
         ? `机器核对了一部分效果，另一部分由你看。${unloadedCaveat}`
-        : vision.missing === true
-          ? '这次验收只看了文字，效果图没有核对。'
-          : vision.declared === null
-            ? '验收员能不能看图还没确认；效果图没有机器核对。'
-            : vision.declared === false
-              ? '这间房的验收员看不到图，效果图没有核对。'
-              : vision.checked === true && vision.seen === false
-                ? '验收员这次没有看到效果图，结论只按文字和检查数据。'
-                : vision.unloaded > 0
-                  ? `效果图有 ${vision.unloaded} 个外部资源没有加载，可能缺样式或字体。`
-                  : ''
+        : unloadedCaveat
   const acceptanceNode = acceptanceText === ''
     ? null
     : h('div', { className: 'studio-delivery-audit' },

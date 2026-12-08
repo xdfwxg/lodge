@@ -88,10 +88,10 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     }
   }
   const resolvedPlan = mode.resolvePlan(plan, roster)
-  // 谁需要眼睛由契约决定：视觉输入归执行官，视觉交付被 evidence 要求盖住才要验收员看。
+  // 执行官要读输入里的图时才需要眼睛；验收员只判文字、检查和客观事实。
   const visionRequirement = roomType.id === 'studio'
-    ? visionRequirementOf({ goal, plan, contract: plan?.contract })
-    : { workerInput: false, verifierEvidence: false }
+    ? visionRequirementOf({ goal, plan })
+    : { workerInput: false }
   // 建房时直接带方案：并行与否由工作包决定，和规划师走 submit_plan 的规则一致。
   const roomOrchestration = resolvedPlan !== null && executorsNeeded(resolvedPlan.stages) > 1
     ? resolveOrchestration('parallel')
@@ -355,7 +355,7 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     } catch {}
     // 没选文件夹时源目录是平台生成的；删房时只有这种源目录能一起删。
     if (requestedRepo === '') room = { ...room, workspace: { ...room.workspace, sourceGenerated: true } }
-    // 来源是聊天/回执/子房交接的事实；项目关系走 project 表，不再挂在房间上。
+    // 来源是聊天/回执/交接的事实；项目关系走 project 表，不再挂在房间上。
     if (typeof sourceRoomId === 'string' && sourceRoomId !== '') room = { ...room, sourceRoomId }
     if (typeof sourceName === 'string' && sourceName !== '') room = { ...room, sourceName }
     // 记住建房时的 HEAD：阶段起点万一没记下，验收和交付还有据可依。

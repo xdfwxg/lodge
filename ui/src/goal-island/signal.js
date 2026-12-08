@@ -57,31 +57,22 @@ export const decisionOf = room => {
   if (needs === null || !DECISION_KINDS.has(needs.kind)) return null
   const index = Number.isInteger(needs.stage) ? needs.stage : null
   const label = stageLabel(room, index)
-  const fromChild = typeof needs.roomId === 'string' && needs.roomId !== room.id
-  const childName = typeof needs.roomName === 'string' && needs.roomName !== '' ? needs.roomName : '子房间'
-  const own = fromChild
-    ? `${childName}：${needs.label ?? '待处理'}`
-    : needs.decisionId !== undefined && typeof needs.label === 'string' && needs.label !== ''
-      ? needs.label
-      : decisionText(needs.kind, label, needs.label)
+  const own = needs.decisionId !== undefined && typeof needs.label === 'string' && needs.label !== ''
+    ? needs.label
+    : decisionText(needs.kind, label, needs.label)
   // 停住的一步是可执行的还是等方案的，决定按钮该退回重做还是催规划师再试一次。
   const stageKind = index === null ? undefined : room?.stages?.[index]?.kind
-  const more = Array.isArray(room?.attention) ? room.attention.length - 1 : 0
   const missing = typeof needs.detail === 'string' && needs.detail !== '' ? needs.detail : ''
   return {
-    key: fromChild
-      ? `decision:${needs.roomId}:${needs.kind}:${index ?? '-'}`
-      : `decision:${needs.kind}:${index ?? '-'}`,
+    key: `decision:${needs.kind}:${index ?? '-'}`,
     kind: 'decision',
     needs: needs.kind,
     stage: index,
     stageKind,
     tone: DECISION_TONE[needs.kind] ?? 'waiting',
-    title: more > 0 ? `${own} · 还有 ${more} 件` : own,
+    title: own,
     // 说清缺什么、下一步怎么处理，不让人翻记录找原因。
-    detail: fromChild
-      ? missing || own
-      : missing || (label === '' ? needs.label ?? '' : `${label} · ${needs.label ?? ''}`),
+    detail: missing || (label === '' ? needs.label ?? '' : `${label} · ${needs.label ?? ''}`),
     action: 'open',
   }
 }
@@ -121,12 +112,6 @@ const eventForMessage = (room, message) => {
         detail: message.meta?.next ? `下一步：${message.meta.next}` : '这一步已经通过',
       })
     }
-    case 'child_result':
-      return wrap(45, {
-        key, kind: 'milestone', tone: 'active', at,
-        title: `子房间「${message.meta?.childName ?? '子房间'}」交回结果`,
-        detail: clean(message.text),
-      })
     case 'verdict': {
       const pass = message.meta?.pass === true
       const index = Number.isInteger(message.meta?.stage) ? message.meta.stage : null

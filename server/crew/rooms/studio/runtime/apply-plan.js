@@ -191,35 +191,12 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     })
     if (waiting !== null) emit?.('room', waiting)
   }
-  // 要看图却没有一双能看的眼睛：不是规划师能改的措辞问题，也不是空画面；这一轮先停给人。
-  // “还没确认”和“确认看不见”分开说：探测失败不能冒充这台机器没有眼睛。
-  const stopForVision = async state => {
-    const unknown = state === 'unknown'
-    const text = unknown
-      ? '这一步要看效果图，但这台机器上还没确认谁能看图。先检查这台机器上谁能看图，或把这一步改成只判文字和检查结果。'
-      : '这一步要看效果图，但这台机器上没有能看图的验收员。先装一个能看图的模型，或把这一步改成只判文字和检查结果。'
-    systemNotice({ store, roomId, text })
-    const waiting = applyRoundChange(store, roomId, current => {
-      if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
-      current.openQuestion = text
-      current.planBlock = {
-        plain: unknown
-          ? '这一步要看效果图，但这台机器上还没确认谁能看图。'
-          : '这一步要看效果图，但这台机器上没有能看图的验收员。',
-        fix: 'machine',
-        technical: unknown ? '还没确认谁能看图' : '没有能看图的验收员',
-        at: Date.now(),
-      }
-      return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
-    })
-    if (waiting !== null) emit?.('room', waiting)
-  }
   // 执行官要读输入里的图：没有能看的人，先停，不让人开工后再猜。
   const stopForWorkerVision = async state => {
     const unknown = state === 'unknown'
     const text = unknown
       ? '这一步的输入里有图，但这台机器上还没确认执行官能不能看图。先检查这台机器上谁能看图，或去掉视觉输入。'
-      : '这一步的输入里有图，但这台机器上没有能看图的执行官。换一个能看图的模型，或去掉视觉输入。'
+      : '这一步的输入里有图，但这台机器上没有能看图的执行官。换一位能看图的执行官，或去掉视觉输入。'
     systemNotice({ store, roomId, text })
     const waiting = applyRoundChange(store, roomId, current => {
       if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
@@ -263,17 +240,16 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     }
     instances = await engine.instances()
   }
-  // “谁需要眼睛”由契约决定：视觉输入归执行官，视觉交付只有被 evidence 要求盖住时才需要验收员看。
+  // 执行官要读输入里的图时才需要眼睛；验收员只判文字、检查和客观事实。
   const visionRequirement = visionRequirementOf({
     goal: room.goal,
     plan: proposal.plan,
-    contract: proposal.contract,
   })
   // 方案里出现要看的结果时，先问这台机器上谁能看；否则组队只会按“没声明”当成看不见。
   instances = await probeVisionForTask({
     engine,
     instances,
-    visual: visionRequirement.workerInput || visionRequirement.verifierEvidence,
+    visual: visionRequirement.workerInput,
   })
   // 探测结果写回了引擎事实；老成员的身体也要跟着更新，否则提示词还按“看不见”教它。
   const synced = syncMemberVision({ store, roomId, instances })
@@ -295,10 +271,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     }
     if (decision.action === 'stop-unchecked') {
       await stopForUnchecked()
-      return
-    }
-    if (decision.action === 'stop-vision') {
-      await stopForVision(decision.visionState)
       return
     }
     if (decision.action === 'stop-worker-vision') {

@@ -66,7 +66,7 @@ test('a review refreshes room capabilities before writing its gate context', asy
   assert.ok(context.environment.checkedAt > 0)
 })
 
-test('a visual evidence review keeps a blind verifier for non-visual clauses', async () => {
+test('a visual evidence review goes to every verifier; image capability no longer filters', async () => {
   const root = mkdtempSync(join(tmpdir(), 'lodge-review-vision-'))
   const dir = id => {
     const path = join(root, id)
@@ -91,7 +91,7 @@ test('a visual evidence review keeps a blind verifier for non-visual clauses', a
       { id: 'verifier-2', name: '验收乙', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Eyes', capabilities: { images: true, imagesChecked: true } } },
     ],
     verifiers: ['verifier', 'verifier-2'],
-    // 这一拍测复核入口的视觉过滤；认领催问已经用掉，不在这里再打断。
+    // 认领催问已经用掉，不在这里再打断；测的是复核入口会不会按图片能力挑人。
     claimNudges: { 0: 1 },
     worktrees: { executor: dir('executor'), verifier: dir('verifier'), 'verifier-2': dir('verifier-2') },
     plan: {
@@ -120,7 +120,7 @@ test('a visual evidence review keeps a blind verifier for non-visual clauses', a
     },
   })
   await review.request(0)
-  // 视觉阶段至少要有一位能看；盲验收员仍留在这一拍判文字和检查。
+  // 验收员只判文字、检查和客观事实；能不能看图不再筛人，盲验收员也进这一拍。
   assert.deepEqual([...sent].sort(), ['verifier', 'verifier-2'])
   assert.deepEqual([...(room.stages[0].reviewers ?? [])].sort(), ['verifier', 'verifier-2'])
 })

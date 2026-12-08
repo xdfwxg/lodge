@@ -20,7 +20,6 @@ export const chatView = {
       room,
       goal: chatIslandGoal(room),
       say: petLineOf(room, state),
-      onOpenRoom: actions.selectRoom,
       onSignalAction: signal => {
         if (signal?.needs !== 'connection' && signal?.needs !== 'mcp' && signal?.needs !== 'supervisor') return false
         if (typeof actions.resume === 'function') actions.resume()

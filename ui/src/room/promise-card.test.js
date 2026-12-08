@@ -39,6 +39,18 @@ test('the promise card shows what was said and when it comes back', () => {
   assert.match(html, /不做了/)
 })
 
+test('an uncertain email asks the person to check instead of claiming failure', () => {
+  const html = render(room({
+    promise: {
+      ...room().promise,
+      delivery: { channel: 'email', to: 'me@example.com' },
+      lastEmailStatus: 'unknown',
+    },
+  }))
+  assert.match(html, /邮件可能已发出，先核对/)
+  assert.doesNotMatch(html, /邮件没发出去/)
+})
+
 test('a paused promise offers resume instead of run', () => {
   const html = render(room({ promise: { ...room().promise, status: 'paused' } }))
   assert.match(html, /恢复/)

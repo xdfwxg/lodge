@@ -230,13 +230,7 @@ function GoalSignal({ signal, mode, actions }) {
 // The open pod is a progress card: the goal in full, its steps, and where the
 // work stands. Evidence, results and member details stay in the room.
 function GoalPanel({ goal, view, room, actions, live = '' }) {
-  // 收件箱：一行放一条，第一条同时也在信号行和胶囊上；只有一条时不重复列。
-  const attention = Array.isArray(room.attention) && room.attention.length > 0
-    ? room.attention
-    : room.needsYou ? [room.needsYou] : []
-  // 一条是子房的事也照样列出来，否则只看一行 label 会以为是自己这层的。
-  const listAttention = attention.length > 1
-    || (attention.length === 1 && typeof attention[0].roomId === 'string')
+  const needs = room.needsYou ?? null
   const at = RUNNING.has(view.status) && goal.current < view.stages.length ? goal.current : -1
   const [selected, setSelected] = useState(at)
   // The selected stage follows the goal's current one as stages pass.
@@ -270,19 +264,7 @@ function GoalPanel({ goal, view, room, actions, live = '' }) {
         'aria-current': i === at ? 'step' : undefined,
         onClick: () => setSelected(i),
       }, h('span', { className: 'bt-goal-node' }, stageView.status === 'passed' ? h(CheckIcon) : stageView.n)))),
-    listAttention
-      ? h('div', { key: 'attention', className: 'bt-goal-att' },
-        h('div', { className: 'bt-goal-sub' }, '待处理'),
-        attention.map((item, index) => h('button', {
-          key: `${item.kind ?? ''}:${item.roomId ?? ''}:${item.stage ?? '-'}:${index}`,
-          type: 'button',
-          className: 'bt-goal-att-row',
-          onClick: () => actions.openItem?.(item),
-        },
-        h('span', { className: 'bt-goal-att-name' }, item.roomName ?? ''),
-        h('span', { className: 'bt-goal-att-label' }, item.label ?? '待处理'),
-        h('span', { className: 'bt-goal-att-go' }, '去处理'))))
-      : room.needsYou?.label ? h('div', { className: 'bt-goal-warn' }, room.needsYou.label) : null,
+    needs?.label ? h('div', { className: 'bt-goal-warn' }, needs.label) : null,
     stage === undefined ? null : h('div', { key: `s${selected}`, className: 'bt-goal-bstage' },
       h('div', { className: 'bt-goal-bline' },
         h('span', { className: 'bt-goal-btitle' }, stage.title),

@@ -28,26 +28,6 @@ test('a human decision becomes a sticky signal that opens the panel', () => {
   assert.match(event.detail, /写欢迎语/)
 })
 
-test('more waiting items put a count on the same signal line', () => {
-  const event = decisionOf(room({
-    needsYou: { kind: 'decision', stage: 1, label: '先做哪一版' },
-    attention: [
-      { kind: 'decision', stage: 1, label: '先做哪一版' },
-      { kind: 'decision', roomId: 'child-1', roomName: '写欢迎语', stage: 0, label: '待确认' },
-    ],
-  }))
-  assert.match(event.title, /还有 1 件$/)
-})
-
-test('a subroom decision says whose it is', () => {
-  const event = decisionOf(room({
-    needsYou: { kind: 'decision', roomId: 'child-1', roomName: '写欢迎语', stage: 0, label: '待确认' },
-    attention: [{ kind: 'decision', roomId: 'child-1', roomName: '写欢迎语', stage: 0, label: '待确认' }],
-  }))
-  assert.match(event.title, /写欢迎语/)
-  assert.doesNotMatch(event.title, /还有/)
-})
-
 test('a rejected step reads as one plain sentence', () => {
   const event = decisionOf(room({
     needsYou: { kind: 'rework', stage: 1, label: '' },
@@ -147,13 +127,8 @@ test('reconnect and streaming patches do not replay events', () => {
   assert.equal(milestoneOf(previous, patched, seen).event, null)
 })
 
-test('a child result and a verdict each have their own signal', () => {
+test('a verdict has its own signal', () => {
   const previous = room()
-  const child = room({
-    messages: [message('1', 'child_result', { childName: '发布检查' }, '子房间交回三条结论')],
-  })
-  assert.equal(milestoneOf(previous, child, baselineSeen(previous)).event.title, '子房间「发布检查」交回结果')
-
   const reviewed = room({
     messages: [message('2', 'verdict', { pass: true, stage: 1 }, '通过：结果对上了目标')],
   })

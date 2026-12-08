@@ -57,30 +57,35 @@ export const createEmailRunner = ({
     }
     return true
   } catch (error) {
-    if (Number(event.attempts ?? 1) < Number(event.maxAttempts ?? 3)) throw error
-    const updated = store.updateRoom(room.id, current => {
-      if (current.promise?.version !== promise.version) return null
-      current.promise = {
-        ...current.promise,
-        lastEmailAt: Date.now(),
-        lastEmailStatus: 'failed',
-        lastEmailTo: to,
-        lastEmailError: String(error?.message ?? error).slice(0, 300),
-        version: promise.version + 1,
-      }
-      return { events: [{ type: 'promise.email_failed', payload: { roundId: payload.roundId ?? null } }] }
-    })
-    if (updated !== null) {
-      notice(store, room.id, `邮件没发出去：${error?.message ?? '先检查邮箱设置'}`)
-      emit('room', updated)
-    } else {
-      store.appendEvent?.(room.id, 'promise.email_failed', {
-        roundId: payload.roundId ?? null,
-        to,
-        versionChanged: true,
+    // 邮件是外部写操作：抛错可能是发之前失败，也可能是已经发出去但回执丢了。
+    // 不自动重试；记成“不确定”，让人先核对，需要时从死信里显式再发一次。
+    const reason = String(error?.message ?? error).slice(0, 300)
+    try {
+      const updated = store.updateRoom(room.id, current => {
+        if (current.promise?.version !== promise.version) return null
+        current.promise = {
+          ...current.promise,
+          lastEmailAt: Date.now(),
+          lastEmailStatus: 'unknown',
+          lastEmailTo: to,
+          lastEmailError: reason,
+          version: promise.version + 1,
+        }
+        return { events: [{ type: 'promise.email_unknown', payload: { roundId: payload.roundId ?? null, to } }] }
       })
-      notice(store, room.id, `邮件没发出去：${error?.message ?? '先检查邮箱设置'}；承诺同时被改过，这次结果没有写回旧设置。`)
-    }
-    return true
+      if (updated !== null) {
+        notice(store, room.id, '邮件可能已经发出，先核对；要再发一次，从待处理里点“再发一次”。')
+        emit('room', updated)
+      } else {
+        store.appendEvent?.(room.id, 'promise.email_unknown', {
+          roundId: payload.roundId ?? null,
+          to,
+          versionChanged: true,
+        })
+        notice(store, room.id, '邮件可能已经发出，先核对；承诺同时被改过，这次结果没有写回旧设置。')
+      }
+    } catch {}
+    // 交给队列进死信；maxAttempts 是 1，不会自动重发。
+    throw error
   }
 }

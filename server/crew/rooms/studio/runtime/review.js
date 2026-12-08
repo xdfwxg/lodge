@@ -6,7 +6,7 @@ import { consumeVerdict } from './review/verdict.js'
 import { deliverSystem } from '../../../system-delivery.js'
 import { systemNotice } from '../../../notices.js'
 
-export { visualMatchesAudit, proofRejectionOf } from './review/verdict.js'
+export { proofRejectionOf } from './review/verdict.js'
 export { resumePausedForReviewPass } from './review/settle.js'
 
 // 复核的对外入口：房间只看见 request / consume / fail / isBusy。

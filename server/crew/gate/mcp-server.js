@@ -187,7 +187,7 @@ const FINDING_SCHEMA = {
   additionalProperties: false,
 }
 
-// 通过时必须逐条写清这条要求对应哪份亲手核对的证据；空覆盖表不算通过。
+// 通过时必须逐条写清 needsYou 的要求对应哪份亲手核对的证据；没有这类要求时可以为空。
 const COVERAGE_SCHEMA = {
   type: 'object',
   properties: {
@@ -234,22 +234,10 @@ const FALSIFY_SCHEMA = {
   additionalProperties: false,
 }
 
-// 平台给了渲染图时，验收员必须引用像素检查的数字；看不到图就如实写 seen:false。
-const VISUAL_SCHEMA = {
-  type: 'object',
-  properties: {
-    seen: { type: 'boolean' },
-    colors: { type: 'integer', minimum: 0 },
-    contrast: { type: 'integer', minimum: 0 },
-  },
-  required: ['seen'],
-  additionalProperties: false,
-}
-
 export const GATE_TOOLS = Object.freeze([
   {
     name: 'submit_verdict',
-    description: '提交这一步的验收判定：通过 或 不通过。你的职责只有两件事：检查有没有覆盖目标；契约里只能人判断的要求成不成立。平台的验收检查会先跑一遍；任何一条没跑绿，判通过会被改判退回。通过必须带 coverage（逐条写要求和你核对的证据），并在 judgments 里逐条判断契约里只能人判断的要求和有例子的要求（pass/fail + 证据；例子写你亲手跑出来的结果）；通过还必须写 outsideDiff（diff 之外的风险；没有就写「无」）；检查覆盖不到的要求写进 coverageGaps，有覆盖缺口不能判通过。不通过必须落在契约检查/例子在交付上没通过、judgments 的 fail，或 coverageGaps（契约漏了行为）上；只凭“我看代码不对”的退回无效。调用后不用再把 JSON 写进回复。',
+    description: '提交这一步的验收判定：通过 或 不通过。你的职责只有两件事：检查有没有覆盖目标；契约里只能人判断的要求成不成立。平台的验收检查会先跑一遍；任何一条没跑绿，判通过会被改判退回。通过必须覆盖 gate-context 里 needsYou 的要求（逐条写要求和你核对的证据；没有这类要求时 coverage 写空数组），并在 judgments 里逐条判断契约里只能人判断的要求和有例子的要求（pass/fail + 证据；例子写你亲手跑出来的结果）；通过还必须写 outsideDiff（diff 之外的风险；没有就写「无」）；检查覆盖不到的要求写进 coverageGaps，有覆盖缺口不能判通过。不通过必须落在契约检查/例子在交付上没通过、judgments 的 fail，或 coverageGaps（契约漏了行为）上；只凭“我看代码不对”的退回无效。调用后不用再把 JSON 写进回复。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -287,7 +275,6 @@ export const GATE_TOOLS = Object.freeze([
           items: { type: 'string', maxLength: 200 },
           description: '这次改动里包含的受保护文件（锁文件、包清单、CI/配置、.env）；通过时必须逐条列出并确认，否则判定无效。',
         },
-        visual: VISUAL_SCHEMA,
       },
       required: ['decision', 'reason'],
       additionalProperties: false,
@@ -403,7 +390,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'submit_plan',
-    description: `提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（每位只写 engine；name 可以留空，默认用角色名“执行官”；模型由引擎自己决定，不要写）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 covers（把目标里对应的一句话原样抄进去）：${CONTRACT_COVERS_RULE}一个 cover 只抄连续的一段；跨过中间内容就拆成多条。目标里每一句都要有着落：被某条要求的 covers 引用，或写进 nonGoals 并说明这次不做。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界。input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判。每条 acceptance 再写 visual：这个结果本身是一张图、或必须在渲染结果上判断时写 true，文字或检查就够时写 false；只读输入里需要看图的，写进 plan.visualInputs，并且必须同时写进 plan.inputs。这里只处理图片/渲染图，不处理视频。${CONTRACT_EXAMPLE_RULE}检查命令由执行官在 lodge_gate_submit_work 的 proof 字段交回时给；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。证明不写进工作包，也不是工作区文件；执行官交回时通过 proof 字段提交。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。`,
+    description: `提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（每位只写 engine；name 可以留空，默认用角色名“执行官”；模型由引擎自己决定，不要写）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 covers（把目标里对应的一句话原样抄进去）：${CONTRACT_COVERS_RULE}一个 cover 只抄连续的一段；跨过中间内容就拆成多条。目标里每一句都要有着落：被某条要求的 covers 引用，或写进 nonGoals 并说明这次不做。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界。input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判。每条 acceptance 再写 visual：这个结果本身是一张图、或必须在渲染结果上判断时写 true，文字或检查就够时写 false。视觉分工写死：图的客观事实（渲染成立、非空白、尺寸/格式）用 {kind:"evidence", visual:true}，平台做客观检查，验收员按例子核对交付的实际输出；画面内容或美感（完整、像不像、风格）必须用 {kind:"judgment", visual:true, why}，交付后由人看，验收员不替你签这个字。只读输入里需要看图的，写进 plan.visualInputs，并且必须同时写进 plan.inputs。这里只处理图片/渲染图，不处理视频。${CONTRACT_EXAMPLE_RULE}检查命令由执行官在 lodge_gate_submit_work 的 proof 字段交回时给；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。证明不写进工作包，也不是工作区文件；执行官交回时通过 proof 字段提交。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -547,7 +534,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'amend_acceptance',
-    description: `验收员指出某条要求既没被检查盯住、也不该交给人时，用它改这条要求的验收方式：能亲眼看到就写 evidence 并给一组 examples（每项 input 和 expect；一条正常路径、几条边界），只能人判就写 judgment 并写清理由。input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判。这个结果是图或必须在渲染结果上判断时写 visual:true，否则写 visual:false；只处理图片/渲染图，不处理视频。${CONTRACT_EXAMPLE_RULE}平台会按新要求重新复核；不要改实现。`,
+    description: `验收员指出某条要求既没被检查盯住、也不该交给人时，用它改这条要求的验收方式：能亲眼看到就写 evidence 并给一组 examples（每项 input 和 expect；一条正常路径、几条边界），只能人判就写 judgment 并写清理由。input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判。这个结果是图或必须在渲染结果上判断时写 visual:true，否则写 visual:false。视觉分工同 submit_plan：客观事实用 {kind:"evidence", visual:true}，画面内容或美感用 {kind:"judgment", visual:true}，后者交付后由人看；只处理图片/渲染图，不处理视频。${CONTRACT_EXAMPLE_RULE}平台会按新要求重新复核；不要改实现。`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -936,15 +923,6 @@ const callTool = (id, params) => {
         .filter(item => typeof item === 'string' && item.trim() !== '')
         .map(item => item.trim().replaceAll('\\', '/').replace(/^\.\//, ''))
       : []
-    let visual
-    if (args.visual !== undefined) {
-      const raw = args.visual
-      visual = {
-        seen: raw.seen,
-        ...(Number.isInteger(raw.colors) && raw.colors >= 0 ? { colors: raw.colors } : {}),
-        ...(Number.isInteger(raw.contrast) && raw.contrast >= 0 ? { contrast: raw.contrast } : {}),
-      }
-    }
     return toolOk(id, `已收到验收判定：${decision === 'PASS' ? '通过' : '不通过'}`, {
       ok: true,
       decision,
@@ -952,7 +930,6 @@ const callTool = (id, params) => {
       findings,
       outsideDiff,
       protectedFiles,
-      ...(visual === undefined ? {} : { visual }),
     })
   }
   if (name === 'submit_decision') {

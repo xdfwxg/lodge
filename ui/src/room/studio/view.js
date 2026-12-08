@@ -60,7 +60,6 @@ export const studioView = {
       h(GoalIslandHeader, {
         room,
         say,
-        onOpenRoom: actions.selectRoom,
         onSignalAction: (signal, action) => {
           // 拍板只有一个地方：岛上的“去处理”把人带到那张卡，动作留在卡上。
           // 只认真正的拍板信号（needs）；kind 是所有决策类信号的家族名，

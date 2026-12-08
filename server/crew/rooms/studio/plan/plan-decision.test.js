@@ -79,7 +79,7 @@ test('decidePlan refuses missing inputs and a non-mergeable multi-executor plan'
   assert.match(parallel.text, /普通目录/)
 })
 
-test('a visual evidence plan stops when no available verifier can see images', () => {
+test('a machine visual plan builds with any available verifier', () => {
   const decision = decidePlan({
     room: room({ goal: '把鸟图修好' }),
     proposal: proposal({
@@ -105,8 +105,9 @@ test('a visual evidence plan stops when no available verifier can see images', (
     boundary: { checked: true, gaps: [] },
     workspaceCapabilities: { merge: true },
   })
-  assert.equal(decision.action, 'stop-vision')
-  assert.equal(decision.visionState, 'unknown')
+  // 验收员只判文字、检查和客观事实；机器能判的视觉效果由平台检查，不需要验收员有眼睛。
+  assert.equal(decision.ok, true)
+  assert.equal(decision.verifiers.length, 1)
 })
 
 test('a human-judged visual plan does not require a vision verifier', () => {

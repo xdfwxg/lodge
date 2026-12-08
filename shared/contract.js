@@ -94,6 +94,28 @@ export const exampleTooLongOf = value => {
   return null
 }
 
+// 这一阶段哪些 clause 是视觉结果；kind 用来只取“机器判客观”或“人判主观”的那一组。
+// 契约是唯一真相：平台、验收提示、覆盖表和交付卡都读这一份。
+export const visualClauseIdsOf = ({ plan = null, stage = null, kind = null } = {}) => {
+  const ids = new Set()
+  if (stage === null || stage === undefined) return ids
+  const outcomes = Array.isArray(plan?.contract?.outcomes) ? plan.contract.outcomes : []
+  const acceptanceById = new Map(outcomes
+    .map(item => [item?.id, item?.acceptance])
+    .filter(([id, acceptance]) => typeof id === 'string' && id !== '' && acceptance !== null && typeof acceptance === 'object'))
+  const mark = clauseIds => {
+    for (const id of clauseIds) {
+      const acceptance = acceptanceById.get(id)
+      if (acceptance?.visual === true && (kind === null || acceptance.kind === kind)) ids.add(id)
+    }
+  }
+  mark(Array.isArray(stage?.clauseIds) ? stage.clauseIds : [])
+  for (const pkg of Array.isArray(stage?.packages) ? stage.packages : []) {
+    mark(Array.isArray(pkg?.clauseIds) ? pkg.clauseIds : [])
+  }
+  return ids
+}
+
 // visual 要么整份契约都写，要么整份都不写（旧契约）。只写一半会让“没写”被当成“不是视觉”。
 export const contractVisualProblemOf = contract => {
   const outcomes = Array.isArray(contract?.outcomes) ? contract.outcomes : []
@@ -130,8 +152,8 @@ export const invalidatesChecks = (before, after) =>
 
 const acceptanceOf = value => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
-  // 这个结果要不要看渲染图，由规划师在契约里声明；旧契约没有这一项时，
-  // 需求函数才退回文件扩展名的启发式，不把“没声明”当成“不是视觉”。
+  // 这个结果要不要看渲染图，由规划师在契约里声明；visual 配合 kind 决定谁来看：
+  // evidence 是平台能客观检查的部分，judgment 是画面内容或美感，交给人。
   const visual = typeof value.visual === 'boolean' ? value.visual : undefined
   if (value.kind === 'evidence') {
     const examples = evidenceExamplesOf(value)

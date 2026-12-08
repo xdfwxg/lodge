@@ -52,7 +52,6 @@ export const decidePlan = ({
   const requirement = visionRequirement ?? visionRequirementOf({
     goal: room?.goal ?? '',
     plan: proposal.plan,
-    contract: proposal.contract,
   })
   const blockedBy = unsupportedGapsOf(boundary)
   if (blockedBy.length > 0) return { ok: false, action: 'stop-gaps', gaps: blockedBy }
@@ -159,12 +158,7 @@ export const decidePlan = ({
     executors: proposal.crew.executors,
     instances,
     prefer: room.verifierPreference ?? null,
-    requiresVision: requirement.verifierEvidence === true,
   })
-  // 机器缺的不是规划师能改的东西：别把“装一个能看图的模型”退给它，直接停下来告诉人。
-  if (verifierPlan.visionState !== undefined && verifierPlan.visionState !== 'available') {
-    return { ok: false, action: 'stop-vision', visionState: verifierPlan.visionState }
-  }
   if (verifierPlan.error !== undefined) {
     return { ok: false, text: verifierPlan.error, plain: '验收员没能按这台机器组起来。', fix: 'planner' }
   }

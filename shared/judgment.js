@@ -197,16 +197,6 @@ const stripAnchor = text => String(text ?? '')
   .replace(/^[\s*#>]*(?:(?:结论|判定|验收结论|verdict)\s*[:：]?\s*)?(?:(?:PASS|REJECT|REWORK)\b|不通过|通过(?=[\s*：:\-]|$)|返工|交给人)[\s*]*[：:\-]?\s*/i, '')
   .trim()
 
-// 视觉核对：seen 必须说清看没看到图；数字只能引用平台给的像素检查结果。
-const normalizeVisual = value => {
-  if (value === null || typeof value !== 'object' || typeof value.seen !== 'boolean') return null
-  return {
-    seen: value.seen,
-    ...(Number.isInteger(value.colors) && value.colors >= 0 ? { colors: value.colors } : {}),
-    ...(Number.isInteger(value.contrast) && value.contrast >= 0 ? { contrast: value.contrast } : {}),
-  }
-}
-
 const DECISION_OPTION_ACTIONS = new Set(['accept', 'rework'])
 
 const normalizeDecisionOptions = value => {
@@ -271,7 +261,6 @@ export const normalizeJudgment = ({ type, text, stage = null, evidenceId = null,
     decision,
     reason,
     findings: type === 'verdict' ? normalizeFindings(json?.findings) : [],
-    visual: type === 'verdict' ? normalizeVisual(json?.visual) : null,
     outsideDiff: type === 'verdict' ? clip(json?.outsideDiff, LIMITS.outsideDiff) : '',
     coverage: type === 'verdict' ? normalizeCoverage(json?.coverage) : [],
     judgments: type === 'verdict' ? normalizeJudgments(json?.judgments) : [],
@@ -342,7 +331,7 @@ export const verdictInputError = input => {
   if (passNeedsOutsideDiff({ decision, outsideDiff })) return '通过要写一条 diff 之外的风险；没有就写「无」。'
   if (decision === 'pass') {
     const raw = Array.isArray(input.coverage) ? input.coverage : []
-    const valid = raw.filter(item => (
+    const invalid = raw.find(item => !(
       item !== null &&
       typeof item === 'object' &&
       typeof item.item === 'string' &&
@@ -350,8 +339,10 @@ export const verdictInputError = input => {
       typeof item.evidence === 'string' &&
       item.evidence.trim() !== ''
     ))
-    if (raw.length === 0 || valid.length !== raw.length) {
-      return '通过必须带 coverage：逐条写清目标或交付物里的要求原文（item）和你实际读过的文件、跑过的检查或看到的结果（evidence）。'
+    // 空覆盖表本身不拒：这一步可能没有需要验收员核对的要求（例如只剩人判视觉）。
+    // 有要求没覆盖由 gate-context 的 needsYou 和复核覆盖检查负责，不在这里一刀切。
+    if (invalid !== undefined) {
+      return 'coverage 每一条都要写清要求原文（item）和你实际读过的文件、跑过的检查或看到的结果（evidence）。'
     }
   }
   const findings = Array.isArray(input.findings) ? input.findings.slice(0, 10) : []
@@ -387,15 +378,6 @@ export const verdictInputError = input => {
   }
   const protectedFiles = Array.isArray(input.protectedFiles) ? input.protectedFiles : []
   if (protectedFiles.length > 20) return '受保护文件超过 20 个，无法逐条确认；先缩小改动范围。'
-  if (input.visual !== undefined) {
-    const visual = input.visual
-    if (visual === null || typeof visual !== 'object' || typeof visual.seen !== 'boolean') {
-      return 'visual 必须包含 seen（true/false）；colors、contrast 用平台给的整数。'
-    }
-    if (visual.seen === false && (visual.colors !== undefined || visual.contrast !== undefined)) {
-      return '看不到画面时不要填写 colors/contrast；seen:false 只说明没核对。'
-    }
-  }
   return null
 }
 
@@ -419,8 +401,7 @@ export const judgmentFromGate = ({
   const coverage = type === 'verdict' ? normalizeCoverage(input.coverage) : []
   const judgments = type === 'verdict' ? normalizeJudgments(input.judgments) : []
   const coverageGaps = type === 'verdict' ? normalizeCoverageGaps(input.coverageGaps) : []
-  // PASS 必须逐条写清它核对了哪条要求、看了什么；空覆盖表不算有效判定。
-  if (type === 'verdict' && decision === 'pass' && coverage.length === 0) return null
+  // 空覆盖表本身不拒：有要求没覆盖由 gate-context 的 needsYou 和复核覆盖检查负责。
   // 有覆盖缺口就不能判通过：缺口本身就是“没被检查盯住”。
   if (type === 'verdict' && decision === 'pass' && coverageGaps.length > 0) return null
   // 退回必须挂到一条会失败的检查：没有 check 的 blocker/major 只是意见，降为 minor。
@@ -441,7 +422,6 @@ export const judgmentFromGate = ({
     decision,
     reason,
     findings,
-    visual: type === 'verdict' ? normalizeVisual(input.visual) : null,
     outsideDiff,
     coverage,
     judgments,
@@ -474,7 +454,6 @@ export const validateJudgment = value => {
     decision,
     reason: clip(value.reason, LIMITS.reason),
     findings: type === 'verdict' ? normalizeFindings(value.findings) : [],
-    visual: type === 'verdict' ? normalizeVisual(value.visual) : null,
     outsideDiff: type === 'verdict' ? clip(value.outsideDiff, LIMITS.outsideDiff) : '',
     coverage: type === 'verdict' ? normalizeCoverage(value.coverage) : [],
     judgments: type === 'verdict' ? normalizeJudgments(value.judgments) : [],
@@ -518,6 +497,6 @@ export const gateResultOf = judgment => {
   }
 }
 
-export const VERDICT_JSON_HINT = '结论之后附一段 ```json 代码块：{"reason":"一句话结论","coverage":[{"item":"目标或交付物里的要求原文","evidence":"你实际读了哪个文件、跑了什么、看到什么"}],"judgments":[{"clauseId":"契约 id","decision":"pass 或 fail","evidence":"依据"}],"coverageGaps":[{"clauseId":"契约 id","why":"现有检查为什么盯不住这条要求"}],"falsify":[{"clause":"契约 id","command":"能在复核副本里跑的反例检查","note":"想打穿什么"}],"findings":[{"title":"缺口","severity":"blocker","evidence":"具体证据","check":"你实际跑的哪条检查或目标哪一行会因它失败"}],"outsideDiff":"diff 之外最值得担心的一条风险；没有就写「无」"}；最多 3 条 findings/falsify，没有就写空数组。通过时必须带覆盖表和至少一次反例尝试；只能人判断的要求逐条写进 judgments 且全部 pass；有 coverageGaps 不能判通过；不通过要落在 judgments 的 fail、coverageGaps，或至少一条带 check 的 blocker/major 上。'
+export const VERDICT_JSON_HINT = '结论之后附一段 ```json 代码块：{"reason":"一句话结论","coverage":[{"item":"目标或交付物里的要求原文","evidence":"你实际读了哪个文件、跑了什么、看到什么"}],"judgments":[{"clauseId":"契约 id","decision":"pass 或 fail","evidence":"依据"}],"coverageGaps":[{"clauseId":"契约 id","why":"现有检查为什么盯不住这条要求"}],"falsify":[{"clause":"契约 id","command":"能在复核副本里跑的反例检查","note":"想打穿什么"}],"findings":[{"title":"缺口","severity":"blocker","evidence":"具体证据","check":"你实际跑的哪条检查或目标哪一行会因它失败"}],"outsideDiff":"diff 之外最值得担心的一条风险；没有就写「无」"}；最多 3 条 findings/falsify，没有就写空数组。通过时必须覆盖需要你核对的要求和至少一次反例尝试；没有需要核对的要求时 coverage 写空数组；只能人判断的要求逐条写进 judgments 且全部 pass；有 coverageGaps 不能判通过；不通过要落在 judgments 的 fail、coverageGaps，或至少一条带 check 的 blocker/major 上。'
 
 export const DECISION_JSON_HINT = '第二行起附一段 ```json 代码块：{"reason":"怎么改 / 要人拍板什么","actionRequired":"要人做什么"}；“交给人”时 actionRequired 必填，缺失时用 reason 兜底。'

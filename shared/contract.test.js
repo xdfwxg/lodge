@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CONTRACT_EXAMPLE_RULE, contractCoversProblemOf, contractVisualProblemOf, evidenceExamplesOf, invalidatesChecks, normalizeContract } from './contract.js'
+import { CONTRACT_EXAMPLE_RULE, contractCoversProblemOf, contractVisualProblemOf, evidenceExamplesOf, invalidatesChecks, normalizeContract, visualClauseIdsOf } from './contract.js'
+
+test('visual clauses split by contract kind', () => {
+  const plan = {
+    contract: {
+      outcomes: [
+        { id: 'eye', acceptance: { kind: 'evidence', visual: true, examples: [{ input: '看图', expect: '完整' }] } },
+        { id: 'human', acceptance: { kind: 'judgment', visual: true, why: '人看' } },
+        { id: 'text', acceptance: { kind: 'evidence', visual: false, examples: [{ input: '读', expect: '写清' }] } },
+      ],
+    },
+  }
+  const stage = { clauseIds: ['eye', 'human', 'text'] }
+  assert.deepEqual([...visualClauseIdsOf({ plan, stage, kind: 'evidence' })], ['eye'])
+  assert.deepEqual([...visualClauseIdsOf({ plan, stage, kind: 'judgment' })], ['human'])
+  assert.deepEqual([...visualClauseIdsOf({ plan, stage })].sort(), ['eye', 'human'])
+})
 
 test('a contract keeps observable outcomes and stable ids', () => {
   const contract = normalizeContract({

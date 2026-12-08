@@ -72,7 +72,7 @@ export const renderSharedMessage = ({
       state: cardStateOf(room, message, messages),
     })
   }
-  if (message.kind === 'system' || message.kind === 'child_result') {
+  if (message.kind === 'system') {
     // 条件已经恢复的提示不再占时间线：房间里只留还需要人处理的事。
     if (message.meta?.resolved === true) return null
     const attempts = Array.isArray(message.meta?.attempts) ? message.meta.attempts : []

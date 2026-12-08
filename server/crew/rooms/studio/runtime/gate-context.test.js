@@ -135,6 +135,25 @@ test('the verifier context also says which requirements only the platform can ju
   assert.equal('contract' in context, false)
 })
 
+test('a human visual requirement is not asked of the verifier', () => {
+  const visualRoom = {
+    ...room,
+    plan: {
+      contract: {
+        outcomes: [{
+          id: 'look',
+          statement: '风格合适',
+          acceptance: { kind: 'judgment', visual: true, why: '好不好看由人判断' },
+        }],
+      },
+    },
+    stages: [{ title: '实现', state: 'active', clauseIds: ['look'] }],
+  }
+  const context = gateContextOf({ room: visualRoom, stageIndex: 0, acceptance: [], review: true })
+  // 没有平台结果时普通 judgment 会要验收员覆盖；人判视觉例外，门禁不能把它算成 needsYou。
+  assert.equal(context.requirements[0].needsYou, false)
+})
+
 test('the room render capability is in the gate context', () => {
   const context = gateContextOf({
     room: { ...room, render: { svg: true, html: true, raster: true } },

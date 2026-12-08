@@ -136,7 +136,7 @@ test('adding an executor appends a member with a body and a station', async () =
 })
 
 test('an added member keeps the engine image capability the platform measured', async () => {
-  // 引擎能不能看图是基座的事实；成员身体不记这一条，提示词和交付卡就永远以为它看不见。
+  // 引擎能不能看图是基座的事实；成员身体不记这一条，提示词就会永远以为它看不见。
   const { add, room } = harness({
     instances: [
       {

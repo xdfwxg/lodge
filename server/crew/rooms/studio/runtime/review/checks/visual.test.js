@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { visualCheck } from './visual.js'
 
-const pass = { decision: 'pass', reason: '看起来没问题', visual: { seen: false } }
+const pass = { decision: 'pass', reason: '看起来没问题' }
 
 test('a blank render turns a PASS into a platform rejection', () => {
   const hit = visualCheck({

@@ -9,10 +9,9 @@ import { approvalOf } from '../../../../shared/room-policy.js'
 import { independenceOf } from '../../independence.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../../shared/desktop-mcp.js'
 import { desktopGrant } from '../../../desktop-mcp.js'
-import { probeVisionForTask, visionGapOf } from '../../vision.js'
+import { probeVisionForTask } from '../../vision.js'
 
-// 验收员先要眼睛：有声明能看图的实例就先选它，其中再优先不同厂商。
-// 视觉任务没有能看图的验收员时由建房入口直接停下；非视觉任务才退回跨厂商独立复核。
+// 验收员只判文字、检查和客观事实：先要能和执行官不同程序，不按能不能看图挑人。
 // 只有能动手、交得回、且确认只连模型的引擎才进候选；装了但没登录/没模型的不算。
 const availableVerifiersOf = (instances, policy = null) => (instances ?? []).filter(item => item?.available === true
   && engineReady(item, { requireActing: true })
@@ -20,11 +19,7 @@ const availableVerifiersOf = (instances, policy = null) => (instances ?? []).fil
 
 export const pickVerifierEngine = (instances, workerKinds, policy = null) => {
   const available = availableVerifiersOf(instances, policy)
-  const vision = available.filter(item => item?.capabilities?.images === true)
-  const chosen = vision.find(item => !workerKinds.has(item.engine)) ??
-    vision[0] ??
-    available.find(item => !workerKinds.has(item.engine)) ??
-    null
+  const chosen = available.find(item => !workerKinds.has(item.engine)) ?? available[0] ?? null
   return chosen?.id ?? null
 }
 
@@ -42,28 +37,15 @@ export const createProvisioner = ({ engine }) => {
 
   const provision = async ({ roster, short, title, goal, handoffBrief = null, workspaces, roomType = 'studio', align = false, policy = null, desktop = false, visionRequirement = null }) => {
     const mode = roomModeForType(roomType)
-    const requirement = visionRequirement ?? { workerInput: false, verifierEvidence: false }
+    const requirement = visionRequirement ?? { workerInput: false }
     // 建房是真实需要：先检查一次，才谈谁能在这一回合干活。
     let instances = await instancesAtNeed(engine)
     // 目标带图，或方案里已经写明要看图：都要先探测，才知道这台机器上谁真能看。
     instances = await probeVisionForTask({
       engine,
       instances,
-      visual: requirement.workerInput === true || requirement.verifierEvidence === true,
+      visual: requirement.workerInput === true,
     })
-    // 视觉交付被 evidence 要求盖住：没有能看图的验收员就不盖房，不让看不见的人签字。
-    if (roomType === 'studio' && requirement.verifierEvidence === true) {
-      const eligible = availableVerifiersOf(instances, policy)
-      if (eligible.length === 0) {
-        throw new Error('这台机器上没有可用的验收员模型；先装一个能读文件、跑命令的 Agent')
-      }
-      const state = visionGapOf(eligible)
-      if (state !== 'available') {
-        throw new Error(state === 'unknown'
-          ? '这一步要看效果图，但这台机器上还没确认谁能看图；先检查这台机器上谁能看图，或把这一步改成只判文字和检查结果'
-          : '这一步要看效果图，但这台机器上没有能看图的验收员；先装一个能看图的模型，或把这一步改成只判文字和检查结果')
-      }
-    }
     const engineKind = id => instances.find(item => item.id === id)?.engine ?? id
     // “会不会先问你外部动作”是驱动的一项能力，不是能不能进房间的门票；
     // 进工作室看的是能动手 + 交得回（requireActing）。原生审批通道与网关审批
@@ -229,19 +211,6 @@ export const createProvisioner = ({ engine }) => {
       }
       if (unclearWorkers.length > 0) {
         throw new Error(`这一步的输入里有图，但${unclearWorkers.join('、')}还没确认能不能看图；先检查这台机器上谁能看图`)
-      }
-    }
-    // 视觉 evidence 至少要有能看图的验收员；盲验收员可以留下判文字和检查，
-    // 视觉条款在复核时只进能看的那一位的覆盖表。
-    if (roomType === 'studio' && requirement.verifierEvidence === true) {
-      const verifierBodies = members
-        .filter(member => member.roleKind === 'verifier')
-        .map(member => ({ capabilities: member.body?.capabilities ?? {} }))
-      if (!verifierBodies.some(item => item.capabilities.images === true)) {
-        const state = visionGapOf(verifierBodies)
-        throw new Error(state === 'unknown'
-          ? '这一步要机器核对效果图，但这组验收员还没确认谁能看图；先检查这台机器上谁能看图，或把这一步改成只判文字和检查结果'
-          : '这一步要机器核对效果图，但这组验收员里没有能看图的；先换一位能看图的验收员，或把这一步改成只判文字和检查结果')
       }
     }
     return {

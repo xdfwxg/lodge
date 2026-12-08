@@ -149,7 +149,9 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
       payload,
       dedupeKey: id,
       availableAt: 0,
-      maxAttempts: 3,
+      // 邮件是外部写操作：超时不能证明没发出去，不能自动重试。
+      // 失败后进死信，由人核对后点“再发一次”。
+      maxAttempts: 1,
     })
   }
   const finishRoom = createRoomCompleter({ store, emit, roomFiles, workspace }).completeRoom

@@ -5,7 +5,7 @@ import { normalizeHandoffBrief } from '../../../../shared/handoff-brief.js'
 import { contractVisualProblemOf, normalizeContract } from '../../../../shared/contract.js'
 import { normalizeReceipt } from '../../../../shared/receipt.js'
 import { stripAttachmentTags } from '../../../../shared/attachments.js'
-import { isVisualPath } from '../../../../shared/artifact.js'
+import { visualInputsProblemOf } from '../../../../shared/crew-proposal.js'
 import { normalizeRoomPolicy } from '../../../../shared/room-policy.js'
 import {
   DEFAULT_TEMPLATE_ID,
@@ -202,14 +202,8 @@ export const normalizePlan = ({ body }) => {
         .map(item => item.trim().slice(0, 200))
         .slice(0, 20)
       : []
-    const strayVisualInputs = visualInputs.filter(path => !inputs.includes(path))
-    if (strayVisualInputs.length > 0) {
-      return { error: `plan.visualInputs 里的这些文件没有写进 plan.inputs：${strayVisualInputs.join('、')}；视觉输入也要在 inputs 里` }
-    }
-    const nonVisualInputs = visualInputs.filter(path => !isVisualPath(path))
-    if (nonVisualInputs.length > 0) {
-      return { error: `plan.visualInputs 里这些不是图片或 HTML：${nonVisualInputs.join('、')}；这里只放需要看图的输入` }
-    }
+    const visualProblem = visualInputsProblemOf({ inputs, visualInputs })
+    if (visualProblem !== '') return { error: visualProblem }
     plan = {
       done,
       answers,

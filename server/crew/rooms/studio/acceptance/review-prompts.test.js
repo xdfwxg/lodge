@@ -485,8 +485,7 @@ test('a checked-blind verifier gets the pixel numbers, not image tags it cannot 
   assert.doesNotMatch(prompt, /attached-image/)
   assert.match(prompt, /这台引擎看不到图像/)
   assert.match(prompt, /120/)
-  assert.match(prompt, /visual：\{"seen": false\}/)
-  assert.doesNotMatch(prompt, /"seen": true/)
+  assert.match(prompt, /不要声称看过/)
 })
 
 test('an unchecked verifier is told vision is unconfirmed, not that it cannot see', () => {
@@ -512,10 +511,10 @@ test('an unchecked verifier is told vision is unconfirmed, not that it cannot se
   assert.doesNotMatch(prompt, /attached-image/)
   assert.match(prompt, /还没确认这台引擎能不能看图/)
   assert.doesNotMatch(prompt, /这台引擎看不到图像/)
-  assert.match(prompt, /visual：\{"seen": false\}/)
+  assert.match(prompt, /不要声称看过/)
 })
 
-test('a sighted verifier must cite the audit numbers, and a blank render is not seen', () => {
+test('a sighted verifier gets the images for objective checks; visual taste stays with the person', () => {
   const base = {
     room,
     stage: room.stages[0],
@@ -535,7 +534,8 @@ test('a sighted verifier must cite the audit numbers, and a blank render is not 
     }],
   })
   assert.match(seen, /attached-image/)
-  assert.match(seen, /visual：\{"seen": true, "colors": 120, "contrast": 5\}/)
+  assert.match(seen, /视觉好不好看由人判断/)
+  assert.doesNotMatch(seen, /"seen"/)
   const blank = verifierPromptOf({
     ...base,
     shots: [{
@@ -546,8 +546,6 @@ test('a sighted verifier must cite the audit numbers, and a blank render is not 
     }],
   })
   assert.match(blank, /直接判不通过/)
-  assert.match(blank, /visual 写 \{"seen": false\}/)
-  assert.doesNotMatch(blank, /"seen": true/)
 })
 
 test('the verifier sees how many requirements have checks and how many need judgment', () => {
@@ -594,6 +592,90 @@ test('the verifier sees how many requirements have checks and how many need judg
   // 目标原话跟着要求一起给验收员：判的是目标那句话，不是契约改写后的说法。
   assert.match(prompt, /目标原话：把导出按钮做出来/)
   assert.match(prompt, /目标覆盖：目标 1 句里 1 句有契约要求/)
+})
+
+test('a human visual judgment is not handed to the verifier', () => {
+  const contractRoom = {
+    ...room,
+    goal: '把鸟图修好',
+    plan: {
+      contract: {
+        outcomes: [
+          {
+            id: 'shot',
+            statement: '截图不是空白',
+            observable: '打开渲染图',
+            acceptance: { kind: 'evidence', visual: true, examples: [{ input: '打开 out/page.html', expect: '不是空白' }] },
+          },
+          {
+            id: 'look',
+            statement: '鸟图好看',
+            observable: '人看效果',
+            acceptance: { kind: 'judgment', visual: true, why: '好不好看由人判断' },
+          },
+        ],
+      },
+    },
+    stages: [{
+      title: '实现',
+      kind: 'deliverable',
+      state: 'active',
+      deliverable: '鸟图',
+      clauseIds: ['shot', 'look'],
+    }],
+  }
+  const prompt = verifierPromptOf({
+    room: contractRoom,
+    stage: contractRoom.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence: { id: 'e1' },
+    messages: [],
+  })
+  // 客观视觉留给验收员按例子核对；画面好不好看由人看，不进它的覆盖清单。
+  assert.match(prompt, /1 条有可重跑检查，0 条只能由你判断，1 条视觉效果由人判断/)
+  assert.doesNotMatch(prompt, /\[look\]/)
+  assert.match(prompt, /视觉结果里要人判断的部分由人看过再定/)
+})
+
+test('a stage with only human visual requirements asks the verifier for no coverage', () => {
+  const contractRoom = {
+    ...room,
+    goal: '把鸟图修好',
+    plan: {
+      contract: {
+        outcomes: [{
+          id: 'look',
+          statement: '鸟图好看',
+          observable: '人看效果',
+          acceptance: { kind: 'judgment', visual: true, why: '好不好看由人判断' },
+        }],
+      },
+    },
+    stages: [{
+      title: '实现',
+      kind: 'deliverable',
+      state: 'active',
+      deliverable: '鸟图',
+      clauseIds: ['look'],
+    }],
+  }
+  const prompt = verifierPromptOf({
+    room: contractRoom,
+    stage: contractRoom.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence: { id: 'e1' },
+    messages: [],
+  })
+  // 整步都是人判视觉：不能骗验收员说“平台都已经跑过”，也不能逼它编一条假覆盖。
+  assert.match(prompt, /没有需要你逐条覆盖的要求/)
+  assert.match(prompt, /coverage 写空数组/)
+  assert.doesNotMatch(prompt, /平台都已经跑过/)
 })
 
 test('the verifier sees a goal sentence the contract did not pick up', () => {

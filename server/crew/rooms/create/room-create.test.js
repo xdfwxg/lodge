@@ -108,7 +108,7 @@ test('a studio room is refused when the base sandbox is off', async () => {
   assert.match(result.error, /沙箱没有打开/)
 })
 
-test('a visual evidence plan does not build a room without eyes', async () => {
+test('a machine visual plan builds a room with a verifier that cannot see images', async () => {
   const store = createStore({ dataDir: temp('lodge-vision-gate-data-') })
   const engine = fakeEngine()
   engine.instances = async () => [{
@@ -118,7 +118,8 @@ test('a visual evidence plan does not build a room without eyes', async () => {
     models: { default: 'x', options: ['x'] },
     capabilities: { approvalReview: true, tools: true, contracts: true, images: false, imagesChecked: true, scope: 'exact' },
   }]
-  await assert.rejects(() => run(store, {
+  // 机器的客观视觉检查（空白/纯色、尺寸）不靠验收员的眼睛；视觉好不好看由人看。
+  const result = await run(store, {
     goal: '把鸟图修好',
     roomType: 'studio',
     verify: 'manual',
@@ -142,10 +143,12 @@ test('a visual evidence plan does not build a room without eyes', async () => {
         packages: [{ title: '修图', files: ['assets/bird.png'], clauseIds: ['out'] }],
       }],
     },
-  }, engine), /没有能看图的验收员/)
+  }, engine)
+  assert.equal(result.ok, true, result.error)
+  assert.equal(result.body.room.members.filter(member => member.roleKind === 'verifier').length, 1)
 })
 
-test('a visual evidence room keeps a blind verifier beside a sighted one', async () => {
+test('a machine visual room keeps both named verifiers', async () => {
   const store = createStore({ dataDir: temp('lodge-vision-pair-data-') })
   const engine = fakeEngine()
   engine.instances = async () => [{

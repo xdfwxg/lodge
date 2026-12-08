@@ -1,6 +1,6 @@
 // 视觉交付的平台事实：平台把这一步渲染成了图，像素检查说画面接近空白。
 // 空白不是“审美不合口味”，是这一眼看不到任何东西；验收员判通过时平台直接改判退回。
-// 看不到图的验收员写 seen:false 是诚实，但不能拿它给一张空白画面签字。
+// 这是机器能拒绝的客观失败；画面好不好看仍由人判断，不在这里打分。
 export const visualCheck = ({ pending, judgment, room, store = null, roomId = '' }) => {
   if (judgment.decision !== 'pass') return null
   // 预览是复核请求发出时写进房间的；用当前房间，别读回合开始时的旧快照。

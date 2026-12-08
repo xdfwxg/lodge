@@ -49,45 +49,22 @@ test('a human release marks the stage accepted instead of rejected', () => {
   assert.equal(delivery.trace.stages[1].released, true)
 })
 
-test('one verifier seeing the image counts for the whole stage', () => {
-  // 高风险视觉交付会有两位验收员：一位看不见、一位真的看了。
-  // 整步不能因为盲的那位没看到就说“只看了文字”，像素数字也要读看过的那一票。
-  const mixed = [
-    messages[0],
-    { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 2, ts: 11, text: '没看图', meta: { stage: 1, pass: true, evidenceId: 'e1', visualMissing: true, verifierVision: 'unavailable' } },
-    { id: 'v2', kind: 'verdict', authorId: 'verifier-2', seq: 3, ts: 12, text: '看过图', meta: { stage: 1, pass: true, evidenceId: 'e1', verifierVision: 'available', judgment: { visual: { seen: true, colors: 9, contrast: 3 } } } },
-  ]
+test('the vision block only says who judges and what failed to load', () => {
   const current = room({
-    members: [
-      { id: 'verifier', name: '复核', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Verifier' } },
-      { id: 'verifier-2', name: '复核乙', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Verifier2' } },
-    ],
-    previews: [{ stage: 1, evidenceId: 'e1', path: '/tmp/a.png', audit: { blank: false } }],
+    previews: [{
+      stage: 1,
+      evidenceId: 'e1',
+      path: '/tmp/a.png',
+      audit: { blank: false },
+      missing: ['https://cdn.example.com/app.css', 'https://cdn.example.com/app.js'],
+    }],
   })
-  const delivery = buildDelivery(current, mixed)
-  assert.equal(delivery.visualMissing, false)
-  assert.equal(delivery.vision.missing, false)
-  assert.equal(delivery.vision.declared, true)
-  assert.equal(delivery.vision.seen, true)
-  assert.deepEqual(delivery.vision.numbers, { colors: 9, contrast: 3 })
-})
-
-test('vision declared comes from the voters, not a later member', () => {
-  const later = room({
-    members: [
-      { id: 'verifier', name: '复核', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Verifier' } },
-      { id: 'late', name: '后来的复核', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Late', capabilities: { images: true, imagesChecked: true } } },
-    ],
-    previews: [{ stage: 1, evidenceId: 'e1', path: '/tmp/a.png', audit: { blank: false } }],
-  })
-  const votes = [
-    messages[0],
-    { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 2, ts: 11, text: '没看图', meta: { stage: 1, pass: true, evidenceId: 'e1', visualMissing: true, verifierVision: 'unavailable' } },
-  ]
-  const delivery = buildDelivery(later, votes)
-  // 投票的人看不见；后来加进来的能看图的人不能替这一票改声明。
-  assert.equal(delivery.vision.declared, false)
-  assert.equal(delivery.vision.missing, true)
+  const delivery = buildDelivery(current, messages)
+  // 验收员的图片能力不进交付卡：视觉效果要么机器核对，要么人看，事实只留这两件。
+  assert.deepEqual(delivery.vision, { needed: true, judgedBy: null, unloaded: 2 })
+  assert.equal(delivery.visualMissing, undefined)
+  assert.equal(delivery.stages[1].verdicts[0].visual, undefined)
+  assert.equal(delivery.stages[1].verdicts[0].verifierVision, undefined)
 })
 
 test('the delivery says whether a person or the machine judges the image', () => {
@@ -117,27 +94,43 @@ test('the delivery says whether a person or the machine judges the image', () =>
   assert.equal(mixed.vision.judgedBy, 'mixed')
 })
 
-test('visual facts come from the current result, not an old round', () => {
-  const old = [
-    { id: 'e0', kind: 'evidence', seq: 1, ts: 1, meta: { stage: 1, kind: 'result', changedFiles: ['src/a.js'] } },
-    { id: 'v0', kind: 'verdict', authorId: 'verifier', seq: 2, ts: 2, text: '没看图', meta: { stage: 1, pass: true, evidenceId: 'e0', visualMissing: true } },
-    { id: 'rw', kind: 'rework', seq: 3, ts: 3, text: '重做', meta: { stage: 1 } },
-    { id: 'e1', kind: 'evidence', seq: 4, ts: 4, meta: { stage: 1, kind: 'result', changedFiles: ['src/a.js'] } },
-    { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 5, ts: 5, text: '看过图', meta: { stage: 1, pass: true, evidenceId: 'e1', judgment: { visual: { seen: true, colors: 9, contrast: 3 } } } },
+
+test('a visual judgment from an earlier stage still asks the person', () => {
+  const outcomes = [{ id: 'look', statement: '风格合适', acceptance: { kind: 'judgment', visual: true, why: '人看' } }]
+  const current = room({
+    plan: { contract: { outcomes } },
+    stages: [
+      { title: '对齐', kind: 'decision', state: 'passed' },
+      { title: '设计', kind: 'deliverable', state: 'passed', clauseIds: ['look'], packages: [{ files: ['a.svg'], clauseIds: ['look'] }] },
+      { title: '实现', kind: 'deliverable', state: 'passed' },
+    ],
+    previews: [{ stage: 2, evidenceId: 'e2', path: '/tmp/a.png', audit: { blank: false } }],
+  })
+  const produced = [
+    { id: 'e1', kind: 'evidence', seq: 1, ts: 1, meta: { stage: 1, kind: 'result' } },
+    { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 2, ts: 2, meta: { stage: 1, pass: true, evidenceId: 'e1' } },
+    { id: 'e2', kind: 'evidence', seq: 3, ts: 3, meta: { stage: 2, kind: 'result' } },
+    { id: 'v2', kind: 'verdict', authorId: 'verifier', seq: 4, ts: 4, meta: { stage: 2, pass: true, evidenceId: 'e2' } },
   ]
-  const current = room({ previews: [{ stage: 1, evidenceId: 'e1', path: '/tmp/a.png', audit: { blank: false } }] })
-  const delivery = buildDelivery(current, old)
-  assert.equal(delivery.visualMissing, false)
-  assert.equal(delivery.vision.seen, true)
+  // 最后一步没有视觉要求，但整轮有：交付卡仍要请人看，不能因为只看最后一步就漏掉。
+  assert.equal(buildDelivery(current, produced).vision.judgedBy, 'human')
 })
 
-test('a room with no verifier does not claim every viewer cannot see', () => {
+test('a human visual requirement is surfaced even when no preview was captured', () => {
+  const outcomes = [{ id: 'look', statement: '风格合适', acceptance: { kind: 'judgment', visual: true, why: '人看' } }]
   const current = room({
-    members: [],
-    previews: [{ stage: 1, evidenceId: 'e1', path: '/tmp/a.png', audit: { blank: false } }],
+    plan: { contract: { outcomes } },
+    stages: [
+      { title: '对齐', kind: 'decision', state: 'passed' },
+      { title: '设计', kind: 'deliverable', state: 'passed', clauseIds: ['look'], packages: [{ files: ['a.svg'], clauseIds: ['look'] }] },
+    ],
   })
-  const delivery = buildDelivery(current, messages)
-  assert.equal(delivery.vision.declared, null)
+  const produced = [
+    { id: 'e1', kind: 'evidence', seq: 1, ts: 1, meta: { stage: 1, kind: 'result' } },
+    { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 2, ts: 2, meta: { stage: 1, pass: true, evidenceId: 'e1' } },
+  ]
+  // 图没渲染出来，不代表人不用看；交付卡仍要说明这一步的视觉结果由人判断。
+  assert.equal(buildDelivery(current, produced).vision.judgedBy, 'human')
 })
 
 test('a delivery reads its proof line from the check receipts', () => {

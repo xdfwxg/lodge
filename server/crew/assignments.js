@@ -2,7 +2,7 @@ import * as log from './log.js'
 import { randomUUID } from 'node:crypto'
 
 // Assignment 是房间内的一次交接：谁把什么交给谁，交付证据是什么。
-// Member 是长期身份；Assignment 只引用 memberId 或子房 id，不复制成员属性。
+// Member 是长期身份；Assignment 只引用 memberId，不复制成员属性。
 const WORK_REASONS = Object.freeze(['dispatch', 'rework', 'retry'])
 
 export const isWorkAssignment = assignment => WORK_REASONS.includes(assignment?.reason)
@@ -22,9 +22,8 @@ export const closeReasonOf = assignment => (
 
 const now = () => Date.now()
 
-const assertTarget = ({ store, roomId, toMemberId, toRoomId }) => {
+const assertTarget = ({ store, roomId, toMemberId }) => {
   if (typeof toMemberId !== 'string' || toMemberId === '') throw new Error('交接需要一个接收成员')
-  if (typeof toRoomId === 'string' && toRoomId !== '') throw new Error('成员交接不能指向房间')
   const room = store.readRoom?.(roomId) ?? null
   const members = Array.isArray(room?.members) ? room.members : []
   if (members.length > 0 && !members.some(member => member.id === toMemberId)) {
@@ -38,7 +37,6 @@ export const createAssignment = ({
   stageIndex,
   fromMemberId,
   toMemberId = null,
-  toRoomId = null,
   reason = 'dispatch',
   brief = {},
   parentAssignmentId = null,
@@ -54,7 +52,7 @@ export const createAssignment = ({
       return existing
     }
   }
-  assertTarget({ store, roomId, reason, toMemberId, toRoomId })
+  assertTarget({ store, roomId, toMemberId })
   const at = now()
   return store.writeAssignment({
     id: id ?? `as-${randomUUID()}`,
@@ -62,7 +60,6 @@ export const createAssignment = ({
     stageIndex,
     fromMemberId: fromMemberId ?? null,
     toMemberId,
-    toRoomId,
     reason,
     brief,
     evidenceIds: Array.isArray(evidenceIds) ? evidenceIds : [],

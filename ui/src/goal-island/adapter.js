@@ -66,9 +66,6 @@ const toIslandRoom = room => ({
   kind: room.modeCapabilities?.stages === false ? 'chat' : 'studio',
   lodge: room.lodge === true,
   needsYou: needsAction(room),
-  attention: Array.isArray(room.attention)
-    ? room.attention.filter(item => item?.actionable !== false)
-    : [],
   // 岛只拿裁剪后的房间；聊天有没有开始由共享读模型算，别在这里另拼一套。
   chatStarted: chatStartedOf(room),
   // 真正有回合在跑时才“灵动”地展开；回合结束回到最小，不常驻一条状态。
@@ -142,7 +139,7 @@ function DoneIsland({ goal, label, petMode = 'studio', say = '', onOpen = null }
       h('span', { className: 'crew-island-done-title' }, goal.result ? `${label} · ${goal.result}` : label))))
 }
 
-export function GoalIslandHeader({ room, goal: goalOverride = null, say = '', onOpenRoom, onSignalAction = null }) {
+export function GoalIslandHeader({ room, goal: goalOverride = null, say = '', onSignalAction = null }) {
   const activity = useGoalSignal(room)
   const open = activity.mode === 'open'
   const goal = goalOverride ?? toIslandGoal(room)
@@ -181,28 +178,6 @@ export function GoalIslandHeader({ room, goal: goalOverride = null, say = '', on
     dismissSignal: activity.onDismiss,
     pauseSignal: activity.onPause,
     resumeSignal: activity.onResume,
-    // 收件箱里的一条：子房的事跳过去，本房的事滚到要你处理的位置。
-    openItem: item => {
-      if (typeof item?.roomId === 'string' && item.roomId !== room.id && typeof onOpenRoom === 'function') {
-        onOpenRoom(item.roomId)
-        return
-      }
-      const target = typeof document === 'undefined' ? null : document.querySelector('[data-room-decision]')
-      if (target instanceof HTMLElement) {
-        target.scrollIntoView({ block: 'center' })
-        target.querySelector('button:not([disabled]), input:not([disabled]), textarea:not([disabled])')
-          ?.focus({ preventScroll: true })
-        return
-      }
-      const result = typeof document === 'undefined' ? null : document.querySelector(
-        '.crew-msg-conclusion, .crew-verdict-card, .crew-delivery-stage, .studio-delivery',
-      )
-      if (result instanceof HTMLElement) {
-        result.scrollIntoView({ block: 'center' })
-        return
-      }
-      activity.onClose()
-    },
     liveAction: () => {
       if (live?.action === 'open-decision') {
         goalActions.openSignal()

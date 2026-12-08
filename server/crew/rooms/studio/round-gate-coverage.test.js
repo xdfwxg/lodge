@@ -11,6 +11,7 @@ const ENTRY_POINTS = [
   ['server/crew/rooms/studio/runtime/runtime.js', 'queueGateOf'],
   ['server/crew/rooms/studio/runtime/result.js', 'roundGateOf'],
   ['server/crew/rooms/studio/runtime/review/verdict.js', 'roundGateOf'],
+  ['server/crew/rooms/studio/runtime/planner-decision.js', 'roundGateOf'],
   ['server/crew/rooms/studio/runtime/planner-turn.js', 'roundGateOf'],
   ['server/crew/rooms/studio/runtime/turns.js', 'roundGateOf'],
   ['server/crew/rooms/studio/runtime/resume.js', 'roundGateOf'],
@@ -68,4 +69,14 @@ test('the inline queue path asks the gate before starting a stage', () => {
     inline.indexOf('queueGateOf') < inline.indexOf('startStageFresh'),
     'inline queueWork must ask the gate before starting the stage',
   )
+})
+
+test('the entry point list matches every actual gate caller', () => {
+  // 手工清单会漏：真正的判据是代码里所有 roundGateOf/queueGateOf 的调用点。
+  const actual = readdirSync(join(root, 'server/crew'), { recursive: true })
+    .filter(file => file.endsWith('.js') && !file.endsWith('.test.js') && !file.endsWith('round-gate.js'))
+    .filter(file => /roundGateOf\(|queueGateOf\(/.test(readFileSync(join(root, 'server/crew', file), 'utf8')))
+    .map(file => `server/crew/${file}`)
+    .sort()
+  assert.deepEqual(actual, ENTRY_POINTS.map(([file]) => file).sort())
 })

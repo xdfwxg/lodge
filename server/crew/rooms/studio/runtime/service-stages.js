@@ -183,8 +183,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       closeAssignment(store, assignment.id, 'passed')
     }
     compactRoom(store, room.id)
-    // 工作室的顶层房间也要收尾：最后一步通过就生成交付记录、写记忆；
-    // 子房间另外把结果回填给父房间。
+    // 工作室的顶层房间也要收尾：最后一步通过就生成交付记录、写记忆。
     const completes = next < 0
     const finalRoom = completes ? completeRoom(room) ?? room : room
     if (auto && completes) {

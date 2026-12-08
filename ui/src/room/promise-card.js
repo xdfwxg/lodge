@@ -37,8 +37,8 @@ export function PromiseCard({ room, onRun, onResume, onStop, onUpdate = null, on
   const emailText = promise.delivery?.channel === 'email'
     ? promise.lastEmailStatus === 'sent'
       ? `已发到 ${emailTo}`
-      : promise.lastEmailStatus === 'failed'
-        ? '邮件没发出去'
+      : promise.lastEmailStatus === 'unknown'
+        ? '邮件可能已发出，先核对'
         : `发到 ${emailTo}`
     : ''
   const meta = [

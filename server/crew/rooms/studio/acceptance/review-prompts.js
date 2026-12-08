@@ -6,8 +6,7 @@ import { needsVerifierOf } from './proofs.js'
 import { taskPackageOf } from '../../../task-package.js'
 import { goalCoverageOf, goalCoverageTextOf } from '../../../../../shared/goal-coverage.js'
 import { visionStateOf } from '../../../../../shared/capability-state.js'
-import { memberOf } from '../../../room-members.js'
-import { visualClauseIdsOf } from '../../../vision.js'
+import { visualClauseIdsOf } from '../../../../../shared/contract.js'
 import { tail } from '../text.js'
 
 export const VERDICT_FORMAT = `如果工具列表里有 submit_verdict，直接调用它提交判定；工具不可用时才按文本回复。文本回复第一行只写 通过 或 不通过，单独一行；第二行一句结论（不超过 50 字，说清结果是否达标）。${VERDICT_JSON_HINT}题面没写到的边界，挑一两个最能打穿规则的输入复核（例如 Unicode 标点、空串、连续符号）；发现问题直接判不通过并给证据。判词里写清你实际验了什么（跑了哪条命令、看了哪些文件、用了哪些输入），包括你亲手复跑的那一条。coverage 的 evidence 要写清“哪个输入、看到什么输出”或“读了哪个文件的哪一行”；只写“跑了 npm test”“测试全绿”不算证据。`
@@ -117,13 +116,13 @@ const shotLinesOf = (shots, { visionState = 'available' } = {}) => {
     ]
     : visionState === 'unavailable'
       ? [
-        '视觉交付：平台把这一步的视觉交付渲染成图并做了像素检查；这台引擎看不到图像，图会交给人和能看的其他验收员（如果有），视觉呈现按下面的像素数字判，不要声称看过。',
+        '视觉交付：平台把这一步的视觉交付渲染成图并做了像素检查；这台引擎看不到图像，图由人看。你只按下面的像素事实和代码核对，不要声称看过，也不要判断好不好看。',
         ...(references.length === 0
           ? []
           : [`任务给了 ${references.length} 张输入参考图（${referenceLabels}），你看不到；按文本和代码核对。`]),
       ]
       : [
-        '视觉交付：平台把这一步的视觉交付渲染成图并做了像素检查；平台还没确认这台引擎能不能看图，没有把图当附件交给它。下面的像素数字供判断，不要声称看过。',
+        '视觉交付：平台把这一步的视觉交付渲染成图并做了像素检查；平台还没确认这台引擎能不能看图，没有把图当附件交给它。下面的像素数字只供客观核对，不要声称看过，也不要判断好不好看。',
         ...(references.length === 0
           ? []
           : [`任务给了 ${references.length} 张输入参考图（${referenceLabels}）；平台没有把图交给这台引擎，按文本和代码核对。`]),
@@ -139,20 +138,12 @@ const shotLinesOf = (shots, { visionState = 'available' } = {}) => {
   )
   if (canSeeImages) {
     lines.push(
-      '先看渲染结果里的视觉呈现，再回代码核对尺寸与 token；明显不符合目标就判不通过。',
-      '如果你看不到这张图，就直说“看不到渲染图”，再按可核对的文本证据判定，不要假装看过。',
+      '图只作客观核对：看有没有内容、是不是空白、资源有没有缺；视觉好不好看由人判断，不要拿审美当通过理由。',
+      '如果你看不到这张图，就直说“看不到渲染图”，再按可核对的事实判定，不要假装看过。',
+      ...(audited.some(item => item.audit.blank === true) ? ['画面接近空白：直接判不通过。'] : []),
     )
-    if (audited.length > 0) {
-      const blank = audited.some(item => item.audit.blank === true)
-      lines.push(blank
-        ? '画面接近空白：直接判不通过；visual 写 {"seen": false}，不要带数字。'
-        : `提交判定时必须带 visual：{"seen": true, "colors": ${audited[0].audit.colors}, "contrast": ${audited[0].audit.contrast}}；数字引用上面的检查。`)
-    }
   } else {
-    lines.push(
-      '不要声称看过图；按代码、文本和上面的像素数字判断。视觉好不好看由人判断。',
-      ...(audited.length === 0 ? [] : ['提交判定时必须带 visual：{"seen": false}；不要带 colors/contrast。']),
-    )
+    lines.push('不要声称看过图；按代码、文本和上面的像素数字判断。视觉好不好看由人判断。')
   }
   return lines
 }
@@ -250,14 +241,15 @@ export const verifierPromptOf = ({
   // 平台判不了的，和契约给了例子的，都要验收员亲手核对；后者不能因为一条自身测试跑绿就省略。
   // needsVerifierOf 已经包含“有例子就必须人看”：例子是期望不是命令，平台不执行它。
   const byId = new Map((Array.isArray(acceptance) ? acceptance : []).map(item => [item?.id, item]))
-  // 视觉条款只由能看图的验收员覆盖；盲验收员判文字和检查，不把“没看过”写成通过。
-  const verifierVision = visionStateOf(memberOf(room, verifier))
-  const visualClauseIds = verifierVision === 'available'
-    ? new Set()
-    : visualClauseIdsOf({ plan: room?.plan ?? null, stage: room?.stages?.[stageIndex] ?? null })
+  // 视觉结果里要人判断的那部分不进验收员的覆盖表：人看过后再定。
+  const humanVisualIds = visualClauseIdsOf({
+    plan: room?.plan ?? null,
+    stage: room?.stages?.[stageIndex] ?? null,
+    kind: 'judgment',
+  })
   const handCheckItems = (Array.isArray(pkg.requirements) ? pkg.requirements : [])
     .filter(item => typeof item === 'string' || needsVerifierOf(byId.get(item.id)))
-    .filter(item => typeof item === 'string' || !visualClauseIds.has(item.id))
+    .filter(item => typeof item === 'string' || !humanVisualIds.has(item.id))
   const position = ids.length > 1
     ? `（${targets.indexOf(verifier) + 1}/${targets.length} 个本轮请求）`
     : ''
@@ -275,14 +267,20 @@ export const verifierPromptOf = ({
   // 验收员据此分配注意力，不用自己从整份契约里数。
   const requirementItems = (Array.isArray(pkg.requirements) ? pkg.requirements : [])
     .filter(item => item !== null && typeof item === 'object')
+  const verifierJudgments = requirementItems.filter(item => (
+    item.acceptance?.kind === 'judgment' && !humanVisualIds.has(item.id)
+  )).length
+  const humanJudgments = requirementItems.filter(item => (
+    item.acceptance?.kind === 'judgment' && humanVisualIds.has(item.id)
+  )).length
   const strengthLine = requirementItems.length === 0
     ? []
     : [
       `这一步有 ${requirementItems.length} 条契约要求：${
         requirementItems.filter(item => item.acceptance?.kind === 'evidence').length
-      } 条有可重跑检查，${
-        requirementItems.filter(item => item.acceptance?.kind === 'judgment').length
-      } 条只能由你判断。`,
+      } 条有可重跑检查，${verifierJudgments} 条只能由你判断${
+        humanJudgments === 0 ? '' : `，${humanJudgments} 条视觉效果由人判断`
+      }。`,
     ]
   // 目标覆盖：每条目标句子要么有契约要求接住，要么写明不做；漏句在这里显形。
   const coverage = goalCoverageOf({
@@ -353,7 +351,9 @@ export const verifierPromptOf = ({
     '这一回合有单独的时间和工具上限（五分钟、40 次工具调用）：够判就先交判定；到点没交，这一拍按“复核没拿到结论”处理。',
     ...(handCheckItems.length === 0
       ? [
-        '这一阶段的要求平台都已经跑过并绑住了这次改动（结果见上）：不用逐条复述，在 reason 里一句话写清你核对过什么（读了哪个文件、跑了什么）。',
+        humanVisualIds.size > 0
+          ? '这一步没有需要你逐条覆盖的要求：视觉效果由人判断；你按文字、检查和客观事实核对，通过时 coverage 写空数组。'
+          : '这一阶段的要求平台都已经跑过并绑住了这次改动（结果见上）：不用逐条复述，在 reason 里一句话写清你核对过什么（读了哪个文件、跑了什么）。',
       ]
       : [
         '下面这些要求需要你亲手核对（平台判不了的，或契约给了例子的），并在 coverage 里逐条给结论（clauseId 和 item 原样抄，evidence 写你实际读过、跑过、看到什么）；其余要求平台已经跑过，在 reason 里一句话说明你核对过什么就行。',
@@ -365,8 +365,8 @@ export const verifierPromptOf = ({
         '先核对契约自己：期望能不能从要求原话推出来；说不清是契约问题，写进 coverageGaps。',
         '例子与要求原话冲突时，以要求原话为准；把冲突写进 coverageGaps，不能拿例子当通过理由。',
       ]),
-    ...(visualClauseIds.size > 0
-      ? ['视觉结果由能看图的验收员核对；你只判文字和检查，不要声称看过图。']
+    ...(humanVisualIds.size > 0
+      ? ['视觉结果里要人判断的部分由人看过再定；你只判文字、检查和客观像素事实，不要拿好不好看当通过理由。']
       : []),
     '执行官交回的检查只验过绑定，没验过它盯没盯住那句要求；它另外写的测试是被审对象，全绿不能当通过理由——测试和实现犯同一个错时两边都绿。目标说“去掉 X”，就要看到既不出现 X、也没拿别的字符顶替。',
     '通过之前必须亲手验过：至少读一个改动文件，或跑一条检查；只依据平台摘要判通过会被退回重问。检查覆盖不到的要求写进 coverageGaps：有缺口不能判通过。',

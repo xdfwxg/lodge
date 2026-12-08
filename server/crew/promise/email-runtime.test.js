@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createEmailRunner } from './email-runtime.js'
 
-const setup = ({ status = 'active', ready = true, duringSend = null } = {}) => {
+const setup = ({ status = 'active', ready = true, duringSend = null, sendError = null } = {}) => {
   const messages = []
   const events = []
   const room = {
@@ -31,6 +31,7 @@ const setup = ({ status = 'active', ready = true, duringSend = null } = {}) => {
     send: async input => {
       sent.push(input)
       if (typeof duringSend === 'function') duringSend(room)
+      if (sendError !== null) throw sendError
       return { id: 'mail-1' }
     },
   })
@@ -88,4 +89,20 @@ test('a paused promise does not send a late delivery', async () => {
     payload: { to: 'me@example.com', subject: '周报', text: '正文' },
   })
   assert.equal(ctx.sent.length, 0)
+})
+
+test('a failed send is not retried; it is recorded as unknown', async () => {
+  const ctx = setup({ sendError: new Error('connection reset after DATA') })
+  await assert.rejects(() => ctx.runner({
+    roomId: 'room-1',
+    kind: 'email.send',
+    payload: { to: 'me@example.com', subject: '周报', text: '正文' },
+    // 即使队列给了更多次数，runner 也只尝试一次；是否重发由人决定。
+    attempts: 1,
+    maxAttempts: 3,
+  }))
+  assert.equal(ctx.sent.length, 1)
+  assert.equal(ctx.room.promise.lastEmailStatus, 'unknown')
+  assert.equal(ctx.room.promise.lastEmailError, 'connection reset after DATA')
+  assert.ok(ctx.messages.some(message => message.text.includes('可能已经发出')))
 })

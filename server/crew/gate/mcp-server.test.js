@@ -135,33 +135,6 @@ test('a REJECT without a checked blocker is refused', () => {
   assert.match(response.result.content[0].text, /带 check 的 blocker\/major/)
 })
 
-test('a verdict can cite the platform visual check', () => {
-  const response = handleMessage({
-    jsonrpc: '2.0',
-    id: 31,
-    method: 'tools/call',
-    params: {
-      name: 'submit_verdict',
-      arguments: { decision: 'PASS', reason: '画面层次正常', outsideDiff: '无', visual: { seen: false }, coverage: [{ item: '画面层次正常', evidence: '看了平台截图和像素检查' }] },
-    },
-  })
-  assert.deepEqual(response.result.structuredContent.visual, { seen: false })
-})
-
-test('a verdict cannot attach numbers while claiming it did not see', () => {
-  const response = handleMessage({
-    jsonrpc: '2.0',
-    id: 32,
-    method: 'tools/call',
-    params: {
-      name: 'submit_verdict',
-      arguments: { decision: 'PASS', reason: '画面层次正常', outsideDiff: '无', visual: { seen: false, colors: 50, contrast: 255 }, coverage: [{ item: '画面层次正常', evidence: '看了平台截图和像素检查' }] },
-    },
-  })
-  assert.equal(response.result.isError, true)
-  assert.match(response.result.content[0].text, /seen:false/)
-})
-
 test('a PASS without an outside-diff risk is refused', () => {
   const response = handleMessage({
     jsonrpc: '2.0',
@@ -173,25 +146,64 @@ test('a PASS without an outside-diff risk is refused', () => {
   assert.match(response.result.content[0].text, /diff 之外/)
 })
 
-test('a PASS without a coverage table is refused', () => {
-  const response = handleMessage({
-    jsonrpc: '2.0',
-    id: 35,
-    method: 'tools/call',
-    params: { name: 'submit_verdict', arguments: { decision: 'PASS', reason: '都过了', outsideDiff: '无' } },
-  })
-  assert.equal(response.result.isError, true)
-  assert.match(response.result.content[0].text, /coverage/)
-  const incomplete = handleMessage({
-    jsonrpc: '2.0',
-    id: 36,
-    method: 'tools/call',
-    params: {
-      name: 'submit_verdict',
-      arguments: { decision: 'PASS', reason: '都过了', outsideDiff: '无', coverage: [{ item: '目标可以跑' }] },
-    },
-  })
-  assert.equal(incomplete.result.isError, true)
+test('a PASS without covering a requirement that needs the verifier is refused', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-coverage-'))
+  mkdirSync(join(dir, '.crew'), { recursive: true })
+  writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
+    stage: 0,
+    review: true,
+    requirements: [{ id: 'goal', statement: '目标可以跑' }],
+  }))
+  const previous = process.cwd()
+  process.chdir(dir)
+  try {
+    const response = handleMessage({
+      jsonrpc: '2.0',
+      id: 35,
+      method: 'tools/call',
+      params: { name: 'submit_verdict', arguments: { decision: 'PASS', reason: '都过了', outsideDiff: '无' } },
+    })
+    assert.equal(response.result.isError, true)
+    assert.match(response.result.content[0].text, /覆盖表还差/)
+    const incomplete = handleMessage({
+      jsonrpc: '2.0',
+      id: 36,
+      method: 'tools/call',
+      params: {
+        name: 'submit_verdict',
+        arguments: { decision: 'PASS', reason: '都过了', outsideDiff: '无', coverage: [{ item: '目标可以跑' }] },
+      },
+    })
+    assert.equal(incomplete.result.isError, true)
+  } finally {
+    process.chdir(previous)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a PASS may omit coverage when no requirement needs the verifier', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-coverage-empty-'))
+  mkdirSync(join(dir, '.crew'), { recursive: true })
+  writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
+    stage: 0,
+    review: true,
+    requirements: [{ id: 'look', statement: '风格合适', needsYou: false }],
+  }))
+  const previous = process.cwd()
+  process.chdir(dir)
+  try {
+    // 整步都是人判视觉：验收员没有要覆盖的条款，不能逼它编一条假 coverage。
+    const response = handleMessage({
+      jsonrpc: '2.0',
+      id: 37,
+      method: 'tools/call',
+      params: { name: 'submit_verdict', arguments: { decision: 'PASS', reason: '文字和检查都核过', outsideDiff: '无', coverage: [] } },
+    })
+    assert.notEqual(response.result.isError, true)
+  } finally {
+    process.chdir(previous)
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('a PASS echoes the outside-diff risk', () => {
@@ -202,17 +214,6 @@ test('a PASS echoes the outside-diff risk', () => {
     params: { name: 'submit_verdict', arguments: { decision: 'PASS', reason: '都过了', outsideDiff: '并发下没有锁', coverage: [{ item: '目标可以跑', evidence: '运行了 npm test' }] } },
   })
   assert.equal(response.result.structuredContent.outsideDiff, '并发下没有锁')
-})
-
-test('a malformed visual field is refused', () => {
-  const response = handleMessage({
-    jsonrpc: '2.0',
-    id: 32,
-    method: 'tools/call',
-    params: { name: 'submit_verdict', arguments: { decision: 'PASS', reason: 'x', outsideDiff: '无', visual: { colors: 3 }, coverage: [{ item: 'x', evidence: '读了文件' }] } },
-  })
-  assert.equal(response.result.isError, true)
-  assert.match(response.result.content[0].text, /seen/)
 })
 
 test('an invalid verdict is refused without breaking the connection', () => {

@@ -49,13 +49,19 @@ test('a clause the platform already passed and bound does not have to be restate
   )
 })
 
-test('a blind verifier is not asked to cover visual clauses', () => {
+test('human-judged visual clauses are not asked of the verifier', () => {
   const visualOutcomes = [
     {
       id: 'image',
       statement: '鸟图完整',
       observable: '看图',
       acceptance: { kind: 'evidence', visual: true, examples: [{ input: '看图', expect: '完整' }] },
+    },
+    {
+      id: 'human',
+      statement: '鸟图好看',
+      observable: '人看效果',
+      acceptance: { kind: 'judgment', visual: true, why: '好不好看由人判断' },
     },
     {
       id: 'text',
@@ -67,16 +73,13 @@ test('a blind verifier is not asked to cover visual clauses', () => {
   const current = {
     plan: { contract: { outcomes: visualOutcomes } },
     stages: [{
-      clauseIds: ['image', 'text'],
-      packages: [{ clauseIds: ['image', 'text'], files: ['assets/bird.png', 'src/a.js'] }],
+      clauseIds: ['image', 'human', 'text'],
+      packages: [{ clauseIds: ['image', 'human', 'text'], files: ['assets/bird.png', 'src/a.js'] }],
     }],
   }
-  const all = coverageNeedsOf({ room: current, stageIndex: 0, acceptance: [] }).map(item => item.id)
-  assert.deepEqual(all, ['image', 'text'])
-  const blind = coverageNeedsOf({ room: current, stageIndex: 0, acceptance: [], canSeeImages: false })
-  assert.deepEqual(blind.map(item => item.id), ['text'])
-  const sighted = coverageNeedsOf({ room: current, stageIndex: 0, acceptance: [], canSeeImages: true })
-  assert.deepEqual(sighted.map(item => item.id), ['image', 'text'])
+  // 机器能判的视觉证据仍进覆盖表；要人判断的视觉效果由人看过再定，验收员不替人签字。
+  const needs = coverageNeedsOf({ room: current, stageIndex: 0, acceptance: [] }).map(item => item.id)
+  assert.deepEqual(needs, ['image', 'text'])
 })
 
 test('contract coverage takes the clause id, or the requirement text when the id is missing', () => {

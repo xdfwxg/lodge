@@ -14,25 +14,6 @@ import { decideVerdict, decideVerdictCheck } from '../../plan/verdict-decision.j
 import { roundGateOf } from '../../round-gate.js'
 import { COMMAND_BY } from '../../../../../../shared/studio-commands.js'
 import { WAIT_KIND, closeWait } from '../../../../waits.js'
-import { visionStateOf } from '../../../../../../shared/capability-state.js'
-
-const nearNumber = (value, expected, tolerance = 2) => (
-  Number.isInteger(value) && Number.isInteger(expected) && Math.abs(value - expected) <= tolerance
-)
-
-// 视觉判定必须引用平台这次渲染的像素检查；验收员自己编的数字不算核对。
-export const visualMatchesAudit = (expected, visual) => {
-  if (expected === null || expected === undefined) return true
-  if (visual === null || visual === undefined || typeof visual.seen !== 'boolean') return false
-  if (visual.seen === false) {
-    return visual.colors === undefined || visual.colors === null
-      ? visual.contrast === undefined || visual.contrast === null
-      : false
-  }
-  // 空白画面不能声称“看到了”；颜色数允许两次渲染差一两个，但不是随便填。
-  if (expected.blank === true) return false
-  return nearNumber(visual.colors, expected.colors) && nearNumber(visual.contrast, expected.contrast)
-}
 
 // 证明没通过时给房间的话：带上干净副本里的真实失败原因，别只说“补证明”。
 export const proofRejectionOf = pending => {
@@ -99,7 +80,6 @@ export const consumeVerdict = async ({
       room,
       stageIndex: pending.stage,
       acceptance: pending.acceptance,
-      canSeeImages: memberOf(room, memberId)?.body?.capabilities?.images === true,
     })
     void session.deliver(pending, verdictRetryPrompt({ clauses, refusals: decision.refusals })).catch(() => {})
     return true
@@ -111,7 +91,6 @@ export const consumeVerdict = async ({
       room,
       stageIndex: pending.stage,
       acceptance: pending.acceptance,
-      canSeeImages: memberOf(room, memberId)?.body?.capabilities?.images === true,
     })
     void session.deliver(pending, verdictRetryPrompt({ clauses })).catch(() => {})
     return true
@@ -152,17 +131,17 @@ export const consumeVerdict = async ({
   round.requests.delete(memberId)
   // 判定到了（哪怕是退回）：这位验收员的等待结束。
   closeWait({ store, roomId, kind: WAIT_KIND.review, stage: pending.stage, owner: pending.verifier ?? memberId })
-  // 平台给过渲染图，就必须引用像素检查；看不到可以写 seen:false，但不能装作没这回事。
+  // 视觉的客观失败由平台检查（空白/纯色、尺寸）拒绝；好不好看由人判断，不在这里给验收员打分。
   const current = store.readRoom(roomId)
-  const expected = (current?.previews ?? [])
-    .find(item => item.stage === pending.stage && item.evidenceId === pending.evidenceId && item.audit)?.audit ?? null
-  const visual = judgment.visual ?? null
-  const visualOk = visualMatchesAudit(expected, visual)
-  // 不在这里追问：复核回合已经结束，重问会让复核挂住；缺了就如实标记，交给交付卡和系统消息说明。
-  const visualMissing = !visualOk
   const pass = judgment.decision === 'pass'
-  // PASS 缺覆盖表在前面已经被退回；这里留一条记录，防止别的入口塞进无效判定。
-  const coverageMissing = pass && (Array.isArray(judgment.coverage) ? judgment.coverage.length : 0) === 0
+  // 只有真的有要求需要验收员核对时，空覆盖表才值得记一笔；整步都是人判视觉时它本来就没有覆盖物。
+  const coverageRequired = coverageNeedsOf({
+    room,
+    stageIndex: pending.stage,
+    acceptance: pending.acceptance,
+  })
+  const coverageMissing = pass && coverageRequired.length > 0 &&
+    (Array.isArray(judgment.coverage) ? judgment.coverage.length : 0) === 0
   const independent = room?.independence === 'vendor'
   const name = memberDisplayName(room, memberId)
   const spec = memberOf(room, pending.verifier)
@@ -184,8 +163,6 @@ export const consumeVerdict = async ({
       review: true,
       independent,
       verifier: pending.verifier,
-      // 判定时的图片能力是投票人的事实：之后换人、加人，交付卡不能拿新成员冒充这一票。
-      verifierVision: visionStateOf(spec),
       turnId,
       // 判定对着哪一版合同、履行的是哪份复核义务：审计链靠这两个 id 接上。
       contractRevision: Number.isInteger(current?.plan?.contract?.revision) ? current.plan.contract.revision : null,
@@ -210,7 +187,6 @@ export const consumeVerdict = async ({
           })),
         }
         : {}),
-      ...(visualMissing ? { visualMissing: true } : {}),
       ...(coverageMissing ? { coverageMissing: true } : {}),
       ...(late ? { late: true } : {}),
     },
@@ -235,13 +211,6 @@ export const consumeVerdict = async ({
     store.appendMessage(roomId, {
       kind: 'system',
       text: `${name} 的判定晚到了；这一步没变，按这条处理。`,
-    })
-  }
-  if (visualMissing) {
-    store.appendMessage(roomId, {
-      kind: 'system',
-      text: `${name} 这次只看文字，效果图没有核对。`,
-      meta: { kind: 'visual', stage: pending.stage },
     })
   }
   if (coverageMissing) {

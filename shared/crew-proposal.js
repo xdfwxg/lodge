@@ -14,6 +14,19 @@ const PATH_TOKEN = /(?:\.\/)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]*[A-Za-z0-9_-]|\b[A
 const cleanPath = value => String(value).trim().replace(/^\.\//, '').replace(/[.,。；;]+$/u, '')
 // 平台不替规划师把绝对路径改相对：写错路径是它的事，改也是它的事。
 export const isAbsolutePath = value => /^([/\\]|~\/|[A-Za-z]:[\\/])/.test(String(value ?? ''))
+// 视觉输入的唯一校验：必须是 inputs 的子集，而且确实是图片或 HTML。
+// 建房入口和规划师提交读同一份，避免两条路各写一条规则、各说一句话。
+export const visualInputsProblemOf = ({ inputs = [], visualInputs = [] } = {}) => {
+  const stray = visualInputs.filter(path => !inputs.includes(path))
+  if (stray.length > 0) {
+    return `plan.visualInputs 里的这些文件没有写进 plan.inputs：${stray.join('、')}；视觉输入也要在 inputs 里，平台才能找到它`
+  }
+  const nonVisual = visualInputs.filter(path => !isVisualPath(path))
+  if (nonVisual.length > 0) {
+    return `plan.visualInputs 里这些不是图片或 HTML：${nonVisual.join('、')}；这里只放需要看图的输入`
+  }
+  return ''
+}
 export const pathsOf = value => {
   const found = []
   for (const clause of String(value ?? '').split(/[；;。\n]/u)) {
@@ -182,14 +195,8 @@ export const normalizeCrewProposal = (input, { goal = '' } = {}) => {
   // 只读输入里需要看图的，单独点名；它必须是 inputs 的子集，平台才能同时找到路径和用途。
   const hasVisualInputs = Array.isArray(input.plan?.visualInputs)
   const visualInputs = list(input.plan?.visualInputs ?? [], 20, item => cleanPath(text(item, 200))).filter(Boolean)
-  const strayVisualInputs = visualInputs.filter(path => !inputs.includes(path))
-  if (strayVisualInputs.length > 0) {
-    return { error: `plan.visualInputs 里的这些文件没有写进 plan.inputs：${strayVisualInputs.join('、')}；视觉输入也要在 inputs 里，平台才能找到它` }
-  }
-  const nonVisualInputs = visualInputs.filter(path => !isVisualPath(path))
-  if (nonVisualInputs.length > 0) {
-    return { error: `plan.visualInputs 里这些不是图片或 HTML：${nonVisualInputs.join('、')}；这里只放需要看图的输入` }
-  }
+  const visualInputsProblem = visualInputsProblemOf({ inputs, visualInputs })
+  if (visualInputsProblem !== '') return { error: visualInputsProblem }
   const rawExecutors = Array.isArray(input.crew?.executors) ? input.crew.executors : []
   if (rawExecutors.length > 3) return { error: '执行官最多 3 位' }
   const executors = rawExecutors.map(memberOf)

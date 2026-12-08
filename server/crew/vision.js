@@ -1,5 +1,6 @@
 // 视觉能力是这台机器的事实，不是猜的：真的让还没声明图片能力的引擎看一张图，再选人。
-// 触发点只来自显式声明：目标带 <attached-image>、plan.visualInputs、或契约 visual:true。
+// 触发点只来自执行官要读的输入：目标带 <attached-image>，或方案声明了 plan.visualInputs。
+// 交付视觉不再触发探测：机器判客观、人判主观，验收员不需要眼睛。
 // 只在真的需要看图的房间里跑；结果由基座缓存在引擎事实上，同一版二进制不重复付。
 import { instancesAtNeed } from './instances.js'
 import { engineReady } from '../../shared/engine-readiness.js'
@@ -18,14 +19,6 @@ export const probeVisionForTask = async ({ engine, instances, visual = false } =
   // 探测结果已经写进引擎事实；重新读一遍时保留边界自检的事实。
   return instancesAtNeed(engine)
 }
-
-export const probeVisionForGoal = async ({ engine, instances, goal } = {}) => (
-  probeVisionForTask({
-    engine,
-    instances,
-    visual: typeof goal === 'string' && /<attached-image\b/.test(goal),
-  })
-)
 
 // 引擎的图片能力探测完要回填到成员身体：提示词读的是成员身体，不读引擎事实。
 // 只返回真正变化的那几条；没变化就不写房间。
@@ -86,62 +79,10 @@ export const visionGapOf = (instances = []) => {
   return 'unknown'
 }
 
-// “谁需要眼睛”只读契约声明，不再从文件扩展名猜。
-export const visionRequirementOf = ({ goal = '', plan = null, contract = null } = {}) => {
-  const stages = Array.isArray(plan?.stages) ? plan.stages : []
+// 执行官要不要眼睛，只看输入：目标带图，或方案声明了视觉输入。
+// 交付视觉是机器判客观还是人判主观，由 shared/contract.js 的 visualClauseIdsOf 按 kind 分类。
+export const visionRequirementOf = ({ goal = '', plan = null } = {}) => {
   const visualInputs = Array.isArray(plan?.visualInputs) ? plan.visualInputs : []
   const attached = /<attached-image\b/.test(String(goal ?? ''))
-  const workerInput = attached || visualInputs.length > 0
-  const outcomes = Array.isArray(contract?.outcomes) ? contract.outcomes : []
-  const acceptanceById = new Map(outcomes
-    .map(item => [item?.id, item?.acceptance])
-    .filter(([id, acceptance]) => typeof id === 'string' && id !== '' && acceptance !== null && typeof acceptance === 'object'))
-  let verifierEvidence = false
-  let humanVisual = false
-  const mark = ids => {
-    for (const id of ids) {
-      const acceptance = acceptanceById.get(id)
-      if (acceptance === undefined || acceptance.visual !== true) continue
-      if (acceptance.kind === 'evidence') verifierEvidence = true
-      if (acceptance.kind === 'judgment') humanVisual = true
-    }
-  }
-  for (const stage of stages) {
-    mark(Array.isArray(stage?.clauseIds) ? stage.clauseIds : [])
-    for (const pkg of Array.isArray(stage?.packages) ? stage.packages : []) {
-      mark(Array.isArray(pkg?.clauseIds) ? pkg.clauseIds : [])
-    }
-  }
-  return { workerInput, verifierEvidence, humanVisual }
+  return { workerInput: attached || visualInputs.length > 0 }
 }
-
-// 这一阶段哪些 clause 是“必须看图才能判”的：只认 visual:true。
-export const visualClauseIdsOf = ({ plan = null, stage = null } = {}) => {
-  const ids = new Set()
-  if (stage === null || stage === undefined) return ids
-  const outcomes = Array.isArray(plan?.contract?.outcomes) ? plan.contract.outcomes : []
-  const acceptanceById = new Map(outcomes
-    .map(item => [item?.id, item?.acceptance])
-    .filter(([id, acceptance]) => typeof id === 'string' && id !== '' && acceptance !== null && typeof acceptance === 'object'))
-  const mark = clauseIds => {
-    for (const id of clauseIds) {
-      if (acceptanceById.get(id)?.visual === true) ids.add(id)
-    }
-  }
-  mark(Array.isArray(stage?.clauseIds) ? stage.clauseIds : [])
-  for (const pkg of Array.isArray(stage?.packages) ? stage.packages : []) {
-    mark(Array.isArray(pkg?.clauseIds) ? pkg.clauseIds : [])
-  }
-  return ids
-}
-
-// 复核入口只关心这一步：同一份契约，把方案缩到当前阶段再看一次。
-export const stageVisionRequirementOf = ({ goal = '', plan = null, stage = null } = {}) => (
-  visionRequirementOf({
-    goal,
-    plan: plan === null || plan === undefined
-      ? null
-      : { ...plan, stages: stage === null || stage === undefined ? [] : [stage] },
-    contract: plan?.contract ?? null,
-  })
-)

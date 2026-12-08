@@ -39,7 +39,6 @@ import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
 import { decideAcceptanceOutcome, decideClaimNudge, decideReviewRequest, decideReviewerSet, decideReviewRound } from '../../plan/review-request-decision.js'
 import { WAIT_KIND, WAIT_TTL_MS, openWait } from '../../../../waits.js'
 import { applyRoundChange } from '../../../../rounds/command.js'
-import { stageVisionRequirementOf, visionGapOf } from '../../../../vision.js'
 
 // 发起一轮复核：算清谁该看、把结果渲染成图、给每位验收员刷新复核副本并送出请求。
 // 这里只负责“把请求送到”；收到之后怎么算、算完去哪，是 verdict.js 和 settle.js 的事。
@@ -67,28 +66,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     reusePass,
   })
   if (decision.ok !== true) reject(decision.code, decision.text)
-  const { stage, outcome: rawOutcome, ids: rawIds, evidence, blind } = decision
-  // 复核入口再核一次“谁真的能看”：选人时的过滤不能保证中途换过的人。
-  // 这一步的契约要求机器核对视觉结果时，盲或未确认的验收员不进入这一拍。
-  const visionRequired = stageVisionRequirementOf({ goal: room.goal, plan: room.plan, stage }).verifierEvidence === true
-  let ids = rawIds
-  let outcome = rawOutcome
-  if (visionRequired) {
-    const sighted = rawIds.filter(id => memberOf(room, id)?.body?.capabilities?.images === true)
-    if (sighted.length === 0) {
-      const state = visionGapOf(rawIds.map(id => ({ capabilities: memberOf(room, id)?.body?.capabilities ?? {} })))
-      const text = state === 'unknown'
-        ? '这一步要机器核对效果图，但这组验收员还没确认谁能看图；先检查这台机器上谁能看图，或把这一步改成只判文字。'
-        : '这一步要机器核对效果图，但这组验收员里没有能看图的；先换一位能看图的验收员，或把这一步改成只判文字。'
-      store.appendMessage(roomId, { kind: 'system', text })
-      reject('conflict', text)
-    }
-    // 盲验收员仍留在这组人里判文字和检查；视觉条款只会进能看的人那一边的覆盖表。
-    const blindReviewers = rawIds.filter(id => !sighted.includes(id))
-    if (blindReviewers.length > 0) {
-      store.appendEvent(roomId, 'review.vision_split', { stage: stageIndex, sighted, blind: blindReviewers })
-    }
-  }
+  const { stage, outcome, ids, evidence, blind } = decision
   let targets = decision.targets
   // 执行官要认领这一步的每一条要求，并给每条 evidence 要求一条检查：
   // 平台做集合对账，不靠验收员从整段 diff 反推“做没做、凭什么算做到”。
@@ -401,7 +379,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       return { requested: false, stage: stageIndex, reason: 'reused-verdict' }
     }
   }
-  // 平台先把交付渲染成图；验收员先看图，再回代码核对。
+  // 平台先把交付渲染成图；能看图的验收员可以核对客观内容，视觉效果由人看。
   // 任务里作为输入的原图也一起附上，验收员不用自己去找参照物。
   const previewTask = taskPackageOf({ room, messages, stage, stageIndex })
   const shots = await ensurePreviews({

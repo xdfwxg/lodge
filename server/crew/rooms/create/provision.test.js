@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { chatMemberRefs, pickVerifierEngine } from './provision.js'
-import { probeVisionForGoal, probeVisionForTask } from '../../vision.js'
+import { probeVisionForTask } from '../../vision.js'
 
 const instance = (id, engine, available = true, images = false) => ({
   id,
@@ -11,7 +11,7 @@ const instance = (id, engine, available = true, images = false) => ({
   capabilities: { images, approvalReview: true, tools: true, contracts: true },
 })
 
-test('an image goal probes engines that have not declared vision', async () => {
+test('a visual task probes engines that have not declared vision', async () => {
   let list = [
     instance('claude', 'claude', true, false),
     instance('pi', 'pi', true, true),
@@ -24,11 +24,7 @@ test('an image goal probes engines that have not declared vision', async () => {
     },
     instances: async () => list,
   }
-  const next = await probeVisionForGoal({
-    engine,
-    instances: list,
-    goal: '<attached-image path="/base/a.png" name="a.png" /> 修一下',
-  })
+  const next = await probeVisionForTask({ engine, instances: list, visual: true })
   assert.deepEqual(probed, ['claude'])
   assert.equal(next.find(item => item.id === 'claude').capabilities.images, true)
 })
@@ -39,14 +35,14 @@ test('a checked-false image capability is not probed again', async () => {
     ...instance('codex', 'codex', true, false),
     capabilities: { images: false, imagesChecked: true, approvalReview: true, tools: true, contracts: true },
   }
-  const next = await probeVisionForGoal({ engine, instances: [checked], goal: '<attached-image path="/base/a.png" />' })
+  const next = await probeVisionForTask({ engine, instances: [checked], visual: true })
   assert.deepEqual(next, [checked])
 })
 
-test('a goal without an image does not run a vision probe', async () => {
+test('a task without visual input does not run a vision probe', async () => {
   const engine = { probeVision: async () => { throw new Error('should not run') }, instances: async () => [] }
   const instances = [instance('claude', 'claude', true, false)]
-  const next = await probeVisionForGoal({ engine, instances, goal: '写一份说明' })
+  const next = await probeVisionForTask({ engine, instances, visual: false })
   assert.equal(next, instances)
 })
 
@@ -68,12 +64,12 @@ test('a visual plan probes engines that have not declared vision, before the cre
   assert.equal(next.every(item => item.capabilities.images === true), true)
 })
 
-test('the verifier gets eyes before a second vendor', () => {
+test('a verifier prefers a different vendor even when the same vendor can see images', () => {
   const chosen = pickVerifierEngine([
     instance('claude', 'claude', true, true),
     instance('openai', 'openai', true, false),
   ], new Set(['claude']))
-  assert.equal(chosen, 'claude')
+  assert.equal(chosen, 'openai')
 })
 
 test('among vision instances, a different vendor still wins', () => {
