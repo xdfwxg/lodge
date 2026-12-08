@@ -11,6 +11,7 @@ import { modeDiscipline, workContract } from './prompt-modes.js'
 import { taskPackageOf } from './task-package.js'
 import { alignmentPrompt } from './rooms/create/prompts.js'
 import { studioWorkerPrompt } from './rooms/studio/runtime/prompts.js'
+import { verifierPromptOf } from './rooms/studio/acceptance/review-prompts.js'
 
 // 提示词按层收敛：角色只写身份/立场/说话；模式写系统机制；回合写当场事实；
 // 格式常量只留一份。这里锁住边界，避免下一轮又把协议抄回角色或回合里。
@@ -54,4 +55,97 @@ test('the hidden Lodge host keeps routing in its soul and facts in the turn prom
   assert.doesNotMatch(prompt, /能开工就开|分流|收束|自动追问/)
   assert.match(prompt, /"action":"open"/)
   assert.ok(prompt.length <= 500)
+})
+
+// 最坏情况预算：契约、阶段、约束都取允许的上限时，渲染后的提示词仍要有上界。
+// 这不是目标值，是防增长的闸；当前实测（2026-12-08）：worker 12560、verifier 21168、
+// alignment 4622。上限比实测多约一成；再长就说明又有内容被抄回提示词。
+const WORST_CASE_PROMPT_CAP = Object.freeze({ worker: 14_000, verifier: 24_000, alignment: 5_200 })
+
+const worstCaseTask = () => {
+  const text = 'x'.repeat(300)
+  const covers = ['a'.repeat(300), 'b'.repeat(300), 'c'.repeat(300)]
+  const exampleInput = `example-${'i'.repeat(500)}`
+  const outcomes = Array.from({ length: 6 }, (_, index) => ({
+    id: `c${index + 1}`,
+    statement: text,
+    observable: text,
+    covers,
+    acceptance: {
+      kind: 'evidence',
+      visual: false,
+      examples: [{ input: exampleInput, expect: 'e'.repeat(500) }],
+    },
+  }))
+  const stages = Array.from({ length: 3 }, (_, index) => ({
+    title: `阶段${index + 1}`,
+    deliverable: text,
+    kind: 'deliverable',
+    state: 'active',
+    clauseIds: outcomes.map(outcome => outcome.id),
+    dependsOn: index === 0 ? [] : [index - 1],
+    packages: [{ title: '包', files: ['src/a.js'], clauseIds: outcomes.map(outcome => outcome.id) }],
+  }))
+  const room = {
+    id: 'worst-room',
+    roomType: 'studio',
+    goal: 'g'.repeat(2000),
+    plan: {
+      contract: {
+        outcomes,
+        boundaries: ['b'.repeat(300)],
+        nonGoals: ['n'.repeat(300)],
+        assumptions: ['a'.repeat(300)],
+      },
+      done: outcomes.map(outcome => outcome.statement),
+    },
+    stages,
+    members: [],
+    constraints: Array.from({ length: 6 }, () => 'c'.repeat(300)),
+    render: { svg: 'available', html: 'available' },
+  }
+  const evidence = {
+    id: 'e1',
+    kind: 'evidence',
+    seq: 1,
+    meta: {
+      stage: 0,
+      changedFiles: ['src/a.js'],
+      proof: { status: 'verified', entries: [{ entry: 'node check.mjs' }] },
+    },
+  }
+  return { room, stages, outcomes, evidence, exampleInput }
+}
+
+test('the worst allowed task still renders under a fixed prompt ceiling', () => {
+  const { room, stages, outcomes, evidence, exampleInput } = worstCaseTask()
+  const task = taskPackageOf({ room, memberId: 'lead', messages: [], stageIndex: 0, engines: [], checks: [] })
+  const worker = studioWorkerPrompt({
+    room,
+    messages: [],
+    memberId: 'w',
+    stage: stages[0],
+    index: 0,
+    workPackage: stages[0].packages[0],
+  })
+  const verifier = verifierPromptOf({
+    room,
+    stage: stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    targets: ['v'],
+    ids: ['v'],
+    evidence,
+    messages: [],
+  })
+  const alignment = alignmentPrompt(task)
+  // 验收例子只留在 gate-context，不跟着提示词走；这是渐进披露的硬约束。
+  assert.equal(worker.includes(exampleInput), false, 'worker prompt must not copy acceptance examples')
+  assert.equal(verifier.includes(exampleInput), false, 'verifier prompt must not copy acceptance examples')
+  assert.ok(worker.length <= WORST_CASE_PROMPT_CAP.worker, `worker prompt ${worker.length} > ${WORST_CASE_PROMPT_CAP.worker}`)
+  assert.ok(verifier.length <= WORST_CASE_PROMPT_CAP.verifier, `verifier prompt ${verifier.length} > ${WORST_CASE_PROMPT_CAP.verifier}`)
+  assert.ok(alignment.length <= WORST_CASE_PROMPT_CAP.alignment, `alignment prompt ${alignment.length} > ${WORST_CASE_PROMPT_CAP.alignment}`)
+  // 契约上限本身没变，防止测试自己把最坏情况缩小成假绿。
+  assert.equal(outcomes.length, 6)
+  assert.equal(stages.length, 3)
 })

@@ -227,13 +227,15 @@ try {
   await waitSince(from, list => list.some(message => message.kind === 'text' && String(message.text).startsWith('args:')), 'skill home')
   const skillArgs = JSON.parse(String((await messages()).slice(from).find(message => String(message.text ?? '').startsWith('args:')).text).slice(5))
   assert.equal(skillArgs.skillFile, true, 'the skill lands in the member CODEX_HOME')
+  assert.equal(skillArgs.skillBody, true, 'the body is on disk, not in the prompt')
 
   from = (await messages()).length
   await send('系统', skillBot)
   await waitSince(from, list => list.some(message => message.kind === 'text' && String(message.text).startsWith('system:')), 'soul only')
-  const skillSystem = String((await messages()).slice(from).find(message => String(message.text ?? '').startsWith('system:')).text).slice(7)
-  assert.ok(!skillSystem.includes('SKILL-BODY-6260'), 'the body never enters the prompt')
-  assert.ok(!skillSystem.includes('lodge-build'), 'the catalog is the engine\'s own, not ours')
+  const skillPrompt = String((await messages()).slice(from).find(message => String(message.text ?? '').startsWith('system:')).text).slice(7)
+  // 渐进披露门禁：正文落盘，提示词里既没有正文，也没有基座替 codex 编的清单。
+  assert.ok(!skillPrompt.includes('SKILL-BODY-6260'), 'the body never enters the prompt')
+  assert.ok(!skillPrompt.includes('lodge-build'), 'the catalog is the engine\'s own, not ours')
 
   // 3. soul 与房间上下文随提示词一起给（codex 没有 --append-system-prompt）。
   from = (await messages()).length

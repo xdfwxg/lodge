@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // 测试用 codex：说同一套 `codex exec --json` 事件，用来确定性地验证驱动映射（不调模型）。
 // 模式按提示词关键字分支，也可以用 CODEX_FAKE_MODE 直接指定。
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 // 技能按目录发现：这里只回答“这个回合的 CODEX_HOME 里有没有 lodge-build 技能”。
 const skillFilePresent = () => {
   try { return readdirSync(join(process.env.CODEX_HOME ?? '', 'skills', 'lodge-build')).includes('SKILL.md') } catch { return false }
+}
+const skillBodyPresent = () => {
+  try { return readFileSync(join(process.env.CODEX_HOME ?? '', 'skills', 'lodge-build', 'SKILL.md'), 'utf8').includes('SKILL-BODY-6260') } catch { return false }
 }
 
 const argv = process.argv.slice(2)
@@ -201,6 +204,7 @@ const run = () => {
       providerWireApi: configValue('model_providers.deepseek.wire_api') ?? null,
       codexHome: process.env.CODEX_HOME ?? null,
       skillFile: skillFilePresent(),
+      skillBody: skillBodyPresent(),
       mcpApprovalApprove: configValue('mcp_servers.probe.default_tools_approval_mode') ?? null,
     })}`)
   } else if (body.includes('系统')) {

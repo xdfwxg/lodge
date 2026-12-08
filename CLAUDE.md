@@ -7,7 +7,8 @@
 | 你要改什么 | 先读 | 最小验证 |
 | --- | --- | --- |
 | 产品规则、角色、验收契约、判断 | `Lodge.md` | `npm run check:docs`；文案改动跑 `npm test` |
-| Agent 平台、服务端、队列、沙箱、运行 | `docs/bots.md` 的「实现结构」「运行与恢复」 | `node --test <改动文件>.test.js` |
+| Agent 平台、服务端、队列、沙箱、运行 | `docs/bots.md` 的「实现结构」「运行与恢复」 | `node --test <改动文件>.test.js`；基座/驱动改动加 `npm run check:base` |
+| 提示词、技能、MCP 工具面 | `Lodge.md` 的「能力归属」、`docs/bots.md` 的「角色技能与房间投影」 | `npm run check:prompts`、`npm test`；基座/驱动改动加 `npm run check:base` |
 | 界面、交互、文案 | `docs/bots.md` 的「界面与文案」、`shared/product-copy.js` | `npm run test:ui`、`npm test` |
 | 验收用例、门禁 | `docs/bots.md` 的「验收与真实运行」、`scripts/gates.mjs` | `npm run check:acceptance` |
 | 文档结构 | 本文「文档」一节 | `npm run check:docs` |
@@ -25,11 +26,11 @@
 | 真实评测 | `npm run eval:rooms`（Lodge 8787 + 基座 8799 同时在线） |
 | 完成门禁 | `npm run check:done` |
 
-单项门禁：`npm run check:unused`、`check:deps`、`check:facts`、`check:docs`、`check:acceptance`、`check:regressions`。
+单项门禁见 `scripts/gates.mjs`；常用 `check:unused`、`check:deps`、`check:undef`、`check:facts`、`check:base-vocab`、`check:skills`、`check:prompts`、`check:base`、`check:sandbox`、`check:docs`、`check:acceptance`、`check:regressions`。
 
 - 增量改动只跑改动文件对应的定向测试和必要单项门禁。
 - 默认不主动跑 CI 或门禁；只有用户明确说跑时才跑 `npm run check:done`。门禁清单只有 `scripts/gates.mjs` 一份，`check:ci` 和发版共用；每步 15 分钟上界，失败按失败处理，不降级成提示。
-- 本地钩子当前已关闭；不要自动接回。需要时再 `npm run setup:hooks`（提交前跑 `npm test`，推送前小改动（≤3 个文件且 ≤50 行）只跑 `npm test`，其余按本次推送的改动跑 `check:done --changed`），`git config --unset core.hooksPath` 关掉。CI 默认不自动跑，需要时手动触发。
+- 本地钩子当前已关闭；不要自动接回。需要时再 `npm run setup:hooks`（提交前跑 `npm test`；推送前 ≤3 个文件且 ≤50 行只跑 `npm test`，其余跑 `npm run check:done -- --changed`；门禁脚本本身改动或用户要求时跑完整 `npm run check:done`），`git config --unset core.hooksPath` 关掉。CI 默认不自动跑，需要时手动触发。
 
 数据：房间、消息和回合在 `.data/crew.db`；只读排查 `sqlite3 "file:.data/crew.db?mode=ro" "…"`。
 
@@ -42,7 +43,7 @@
 - 不改 `.data/`，不提交密钥或 `.env`；排查数据库只用只读连接。
 - 用户能看到的文案走 `shared/product-copy.js` 和文案门禁；内部词、第二人称状态不进主界面。
 - 远程技能、插件、MCP 源必须 pin 到具体版本：git 源写 40 位 commit，或给内容 sha256；加载前用 `shared/source-pin.js` 校验（技能包带 `source.json` 时自动校验），实际加载的技能正文与 MCP 配置的 sha256 随回合进证据和复现包。本地路径不需要 pin。
-- 不自动 commit / push / 开 PR；外部动作先问人。直接推 `main`，不做分支保护；钩子没接时推前手动跑一次 `check:done`。
+- 不自动 commit / push / 开 PR；外部动作先问人。直接推 `main`，不做分支保护；推送前按上面「本地钩子」的规则跑门禁。
 
 ## 产品判断
 
