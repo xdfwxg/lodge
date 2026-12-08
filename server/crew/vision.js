@@ -150,3 +150,14 @@ export const visionRequirementOf = ({ goal = '', plan = null, contract = null } 
   }
   return { workerInput, verifierEvidence }
 }
+
+// 复核入口只关心这一步：同一份契约，把方案缩到当前阶段再看一次。
+export const stageVisionRequirementOf = ({ goal = '', plan = null, stage = null } = {}) => (
+  visionRequirementOf({
+    goal,
+    plan: plan === null || plan === undefined
+      ? null
+      : { ...plan, stages: stage === null || stage === undefined ? [] : [stage] },
+    contract: plan?.contract ?? null,
+  })
+)

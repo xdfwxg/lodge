@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { judgmentOf } from '../../../../../shared/judgment.js'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { mock } from 'node:test'
@@ -64,6 +64,65 @@ test('a review refreshes room capabilities before writing its gate context', asy
     raster: 'available',
   })
   assert.ok(context.environment.checkedAt > 0)
+})
+
+test('a visual evidence review only asks verifiers that can see', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'lodge-review-vision-'))
+  const dir = id => {
+    const path = join(root, id)
+    mkdirSync(path, { recursive: true })
+    return path
+  }
+  const visualStage = {
+    title: 'impl',
+    kind: 'deliverable',
+    state: 'active',
+    deliverable: '鸟图完整',
+    clauseIds: ['out'],
+    packages: [{ title: '修图', files: ['assets/bird.png'], clauseIds: ['out'] }],
+  }
+  const room = makeRoom({
+    goal: '把鸟图修好',
+    stages: [visualStage],
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
+      { id: 'verifier', name: '验收甲', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Blind', capabilities: { images: false, imagesChecked: true } } },
+      { id: 'verifier-2', name: '验收乙', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Eyes', capabilities: { images: true, imagesChecked: true } } },
+    ],
+    verifiers: ['verifier', 'verifier-2'],
+    // 这一拍测复核入口的视觉过滤；认领催问已经用掉，不在这里再打断。
+    claimNudges: { 0: 1 },
+    worktrees: { executor: dir('executor'), verifier: dir('verifier'), 'verifier-2': dir('verifier-2') },
+    plan: {
+      contract: {
+        outcomes: [{
+          id: 'out',
+          statement: '鸟图修好了',
+          observable: '鸟完整',
+          acceptance: { kind: 'evidence', examples: [{ input: '看 assets/bird.png', expect: '鸟完整' }] },
+        }],
+      },
+      stages: [visualStage],
+    },
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', { kind: 'evidence', meta: { stage: 0, kind: 'result', resultText: '', diff: '' } })
+  const sent = []
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async memberId => {
+      sent.push(memberId)
+      return { messageId: `m${sent.length}` }
+    },
+  })
+  await review.request(0)
+  // 选人时可能还没换人；复核入口再核一次，盲验收员不进入这一拍。
+  assert.deepEqual(sent, ['verifier-2'])
+  assert.deepEqual(room.stages[0].reviewers, ['verifier-2'])
 })
 
 test('a verifier reply without a verdict is nudged, then expires the review', async () => {

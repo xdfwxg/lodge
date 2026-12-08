@@ -166,6 +166,8 @@ export const buildDelivery = (room, messages = []) => {
         // 视觉核对和判定一起记：交付卡只说这一轮的事实，不读旧轮留下的标记。
         visualMissing: message.meta?.visualMissing === true,
         visual: message.meta?.judgment?.visual ?? null,
+        // 这一票投下时验收员能不能看图；换人之后交付卡仍读投票时的事实。
+        verifierVision: message.meta?.verifierVision ?? null,
       }))
     const latestEvidence = results.at(-1) ?? null
     // 人放行是晚于判定的一等事实：交付卡不能把这一步说成“验收员判退回”。
@@ -206,9 +208,7 @@ export const buildDelivery = (room, messages = []) => {
     }))
   // 渲染图需要一双能看的眼睛；声明和实际看到分开记，不把声明当成已验证。
   const previews = Array.isArray(room.previews) ? room.previews : []
-  const verifiers = (room.members ?? []).filter(member => (
-    (member.roleKind ?? member.role) === 'verifier'
-  ))
+  const memberById = new Map((room.members ?? []).map(member => [member.id, member]))
   // 读最后一轮真正交付的那一步：重做前的视觉结论不能盖到这一轮上。
   const visualStage = [...stages].reverse().find(stage => (stage.verdicts ?? []).length > 0)
     ?? [...stages].reverse().find(stage => (stage.results ?? []).length > 0)
@@ -222,13 +222,20 @@ export const buildDelivery = (room, messages = []) => {
   const seenVisual = visuals.filter(value => value.seen === true).at(-1) ?? null
   const lastVisual = seenVisual ?? visuals.at(-1) ?? null
   const visualMissing = visualVerdicts.length > 0 && seenVisual === null
-  const visionStates = verifiers.map(visionStateOf)
+  const visionStates = visualVerdicts
+    .map(verdict => {
+      // 新判定带投票时的能力事实；旧判定退回当前成员，至少不冒充。
+      if (verdict.verifierVision !== null) return verdict.verifierVision
+      const member = memberById.get(verdict.authorId)
+      return member === undefined ? null : visionStateOf(member)
+    })
+    .filter(state => state === 'available' || state === 'unavailable' || state === 'unknown')
   const vision = previews.length === 0
     ? null
     : {
       needed: true,
-      // true：至少一位验收员能看；false：都测过且都不能看；null：没人可看或还没确认，不冒充。
-      declared: verifiers.length === 0
+      // true：至少一位投票的验收员能看；false：都测过且都不能看；null：没人可看或还没确认，不冒充。
+      declared: visionStates.length === 0
         ? null
         : visionStates.includes('available')
           ? true

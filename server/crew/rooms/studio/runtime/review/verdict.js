@@ -14,6 +14,7 @@ import { decideVerdict, decideVerdictCheck } from '../../plan/verdict-decision.j
 import { roundGateOf } from '../../round-gate.js'
 import { COMMAND_BY } from '../../../../../../shared/studio-commands.js'
 import { WAIT_KIND, closeWait } from '../../../../waits.js'
+import { visionStateOf } from '../../../../../../shared/capability-state.js'
 
 const nearNumber = (value, expected, tolerance = 2) => (
   Number.isInteger(value) && Number.isInteger(expected) && Math.abs(value - expected) <= tolerance
@@ -173,6 +174,8 @@ export const consumeVerdict = async ({
       review: true,
       independent,
       verifier: pending.verifier,
+      // 判定时的图片能力是投票人的事实：之后换人、加人，交付卡不能拿新成员冒充这一票。
+      verifierVision: visionStateOf(spec),
       turnId,
       // 判定对着哪一版合同、履行的是哪份复核义务：审计链靠这两个 id 接上。
       contractRevision: Number.isInteger(current?.plan?.contract?.revision) ? current.plan.contract.revision : null,
