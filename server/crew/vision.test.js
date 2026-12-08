@@ -40,8 +40,8 @@ test('visionGapOf keeps unchecked and unavailable apart', () => {
 test('vision requirements split executor inputs from verifier evidence', () => {
   const contract = {
     outcomes: [
-      { id: 'eye', acceptance: { kind: 'evidence', examples: [{ input: '看图', expect: '完整' }] } },
-      { id: 'human', acceptance: { kind: 'judgment', why: '人看' } },
+      { id: 'eye', acceptance: { kind: 'evidence', visual: true, examples: [{ input: '看图', expect: '完整' }] } },
+      { id: 'human', acceptance: { kind: 'judgment', visual: true, why: '人看' } },
     ],
   }
   const evidenceOutput = visionRequirementOf({
@@ -65,7 +65,8 @@ test('vision requirements split executor inputs from verifier evidence', () => {
   const inputOnly = visionRequirementOf({
     plan: {
       inputs: ['assets/source.png'],
-      stages: [{ clauseIds: ['human'], packages: [{ clauseIds: ['human'], files: ['src/a.js'] }] }],
+      visualInputs: ['assets/source.png'],
+      stages: [],
     },
     contract,
   })

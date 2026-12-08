@@ -88,7 +88,7 @@ test('a visual evidence plan stops when no available verifier can see images', (
         outcomes: [{
           id: 'out',
           statement: '鸟图修好了',
-          acceptance: { kind: 'evidence', examples: [{ input: '看 assets/bird.png', expect: '鸟是完整的' }] },
+          acceptance: { kind: 'evidence', visual: true, examples: [{ input: '看 assets/bird.png', expect: '鸟是完整的' }] },
         }],
       },
       plan: {
@@ -118,7 +118,7 @@ test('a human-judged visual plan does not require a vision verifier', () => {
         outcomes: [{
           id: 'out',
           statement: '鸟图修好了',
-          acceptance: { kind: 'judgment', why: '由人看效果' },
+          acceptance: { kind: 'judgment', visual: true, why: '由人看效果' },
         }],
       },
       plan: {
@@ -153,6 +153,7 @@ test('a visual input with no sighted executor stops as a machine gap', () => {
       },
       plan: {
         inputs: ['assets/bird.png'],
+        visualInputs: ['assets/bird.png'],
         stages: [{
           title: '实现',
           deliverable: 'ship',
@@ -183,6 +184,7 @@ test('a visual input with a sighted alternative asks the planner to switch execu
       },
       plan: {
         inputs: ['assets/bird.png'],
+        visualInputs: ['assets/bird.png'],
         stages: [{
           title: '实现',
           deliverable: 'ship',

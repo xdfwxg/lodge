@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { chatMemberRefs, pickVerifierEngine } from './provision.js'
-import { planNeedsVision, probeVisionForGoal, probeVisionForTask } from '../../vision.js'
+import { probeVisionForGoal, probeVisionForTask } from '../../vision.js'
 
 const instance = (id, engine, available = true, images = false) => ({
   id,
@@ -48,19 +48,6 @@ test('a goal without an image does not run a vision probe', async () => {
   const instances = [instance('claude', 'claude', true, false)]
   const next = await probeVisionForGoal({ engine, instances, goal: '写一份说明' })
   assert.equal(next, instances)
-})
-
-test('a plan that delivers or consumes an image needs a vision probe', () => {
-  assert.equal(planNeedsVision({ inputs: ['assets/bird.png'], stages: [] }), true)
-  assert.equal(planNeedsVision({
-    inputs: [],
-    stages: [{ packages: [{ files: ['assets/bird-fixed.svg'] }] }],
-  }), true)
-  // 交付物写在句子里也认：只找扩展名，不猜任务性质。
-  assert.equal(planNeedsVision({
-    stages: [{ deliverable: 'assets/bird-fixed.svg：矢量重画的鸟', packages: [] }],
-  }), true)
-  assert.equal(planNeedsVision({ inputs: ['src/a.js'], stages: [{ packages: [{ files: ['src/b.js'] }] }] }), false)
 })
 
 test('a visual plan probes engines that have not declared vision, before the crew is picked', async () => {

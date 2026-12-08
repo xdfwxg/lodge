@@ -38,13 +38,7 @@ export const imageMimeOf = path => MIME[extOf(path)] ?? 'application/octet-strea
 
 // 一条路径是不是“要看的图”：图片格式，或平台会渲染成图的 HTML。
 // 只认扩展名，不猜内容；这是机械事实，不是语义判断。
-const VISUAL_PATH = /\.(?:html?|svg|png|jpe?g|gif|webp|avif|bmp|ico)(?![a-z0-9])/i
-
 export const isVisualPath = path => (
   typeof path === 'string' && path.trim() !== '' &&
   (artifactKindOf(path) === 'image' || /\.html?$/i.test(path.trim()))
 )
-
-// 目标/交付物里常把路径写成一句话（“交付 assets/bird-fixed.svg：矢量重画”），
-// 这时按整句话找扩展名；只用于触发能力检查，不据此判断任务性质。
-export const mentionsVisualPath = value => typeof value === 'string' && VISUAL_PATH.test(value)

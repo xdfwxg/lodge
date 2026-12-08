@@ -100,7 +100,7 @@ test('a visual evidence review keeps a blind verifier for non-visual clauses', a
           id: 'out',
           statement: '鸟图修好了',
           observable: '鸟完整',
-          acceptance: { kind: 'evidence', examples: [{ input: '看 assets/bird.png', expect: '鸟完整' }] },
+          acceptance: { kind: 'evidence', visual: true, examples: [{ input: '看 assets/bird.png', expect: '鸟完整' }] },
         }],
       },
       stages: [visualStage],
