@@ -99,30 +99,17 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
       if (typeof background === 'string' && background !== '') args.push('--background', background)
       args.push('--json')
       // 工作区里有基座放进来的渲染器时，走基座的受限执行：进程树、内存、磁盘和断网都由基座守。
-      // 没有这份副本（测试/老房间）才回退到基座目录里的二进制。
+      // 没有这份副本就不预览；产品进程不直接跑基座二进制，渲染始终留在基座边界里。
       const localBin = typeof root === 'string' && root !== ''
         ? join(root, '.lodge', 'bin', process.platform === 'win32' ? 'lodge-render.exe' : 'lodge-render')
         : ''
-      if (localBin !== '' && existsSync(localBin)) {
-        const command = [localBin, ...args].map(shellQuote).join(' ')
-        const result = await runSandboxed({ work: root, command, roots: [root], timeoutMs })
-        if (result?.code !== 0) {
-          throw new Error(`SVG 渲染失败：${String(result?.stderr ?? result?.stdout ?? '').trim().slice(-400)}`)
-        }
-        const line = String(result?.stdout ?? '').trim().split('\n').filter(Boolean).at(-1) ?? ''
-        try {
-          return JSON.parse(line)
-        } catch {
-          return null
-        }
+      if (localBin === '' || !existsSync(localBin)) return null
+      const command = [localBin, ...args].map(shellQuote).join(' ')
+      const result = await runSandboxed({ work: root, command, roots: [root], timeoutMs })
+      if (result?.code !== 0) {
+        throw new Error(`SVG 渲染失败：${String(result?.stderr ?? result?.stdout ?? '').trim().slice(-400)}`)
       }
-      const info = await renderInfo()
-      if (info?.svg !== true || typeof info.bin !== 'string' || !existsSync(info.bin)) return null
-      const result = spawnSync(info.bin, args, { encoding: 'utf8', timeout: timeoutMs })
-      if (result.status !== 0) {
-        throw new Error(`SVG 渲染失败：${String(result.stderr ?? result.stdout ?? '').trim().slice(-400)}`)
-      }
-      const line = String(result.stdout ?? '').trim().split('\n').filter(Boolean).at(-1) ?? ''
+      const line = String(result?.stdout ?? '').trim().split('\n').filter(Boolean).at(-1) ?? ''
       try {
         return JSON.parse(line)
       } catch {

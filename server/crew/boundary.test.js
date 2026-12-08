@@ -49,3 +49,14 @@ test('git stays inside the workspace provider', () => {
     assert.doesNotMatch(readFileSync(join(dir, file), 'utf8'), pattern, `${file} calls git directly`)
   }
 })
+
+test('shell execution stays in the base or the in-sandbox gate', () => {
+  // 判定工具进程本来就在这一回合的沙箱里，它起的命令和成员用 bash 同一边界；
+  // 其它产品代码只把命令交给基座，不在自己的进程里起 shell。
+  const allowed = new Set(['gate/mcp-server.js'])
+  const pattern = /\b(?:spawnSync|execFileSync|execSync)\(\s*['"](?:sh|bash|zsh)['"]/
+  for (const file of sourceFiles) {
+    if (allowed.has(file)) continue
+    assert.doesNotMatch(readFileSync(join(dir, file), 'utf8'), pattern, `${file} starts a shell outside the base`)
+  }
+})

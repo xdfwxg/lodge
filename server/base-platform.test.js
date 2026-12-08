@@ -2,6 +2,8 @@
 // 假基座跑在独立进程里：同步桥会堵住同一进程的事件循环（真实基座本来就是另一个进程）。
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -92,3 +94,13 @@ test('no browser is reported as no image, not as an error', () => withFake(async
     { out: null, reason: '本机没有浏览器' },
   )
 }))
+
+test('an SVG preview without the workspace renderer skips instead of spawning the base binary', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'lodge-no-render-'))
+  try {
+    const client = createBaseClient({ baseUrl: 'http://127.0.0.1:9' })
+    assert.equal(await client.renderSvg({ root, file: join(root, 'a.svg'), out: join(root, 'a.png') }), null)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

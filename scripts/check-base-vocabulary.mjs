@@ -5,7 +5,7 @@ import { join, relative } from 'node:path'
 
 const ROOT = new URL('../base-rs/src/', import.meta.url).pathname
 // `_` 也算词的边界：`a_planner_turn` 里的 planner 同样是上层的词，只是藏在下划线后面。
-const WORDS = /(^|[^A-Za-z0-9])(room|rooms|stage|stages|planner|verifier|executor|acceptance|evidence|lodge_gate|crew|signoff|delivery)([^A-Za-z0-9]|$)/i
+const WORDS = /(^|[^A-Za-z0-9])(room|rooms|stage|stages|studio|planner|verifier|executor|acceptance|evidence|lodge_gate|crew|signoff|delivery)([^A-Za-z0-9]|$)/i
 // 明确登记的一行：基座测试可以拿产品脚本当被测对象，写作时标出来，不靠猜。
 const ALLOWED = 'base-vocab-ok'
 const FILES = /\.(rs|mjs)$/

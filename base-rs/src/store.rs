@@ -1105,7 +1105,7 @@ mod tests {
             driver: "claude".into(),
             session_id: "s1".into(),
             watermark: "m1".into(),
-            scope: "studio:r1:0".into(),
+            scope: "run:r1:0".into(),
             fingerprint: "fp1".into(),
             work_dir: "/work/b1".into(),
         };

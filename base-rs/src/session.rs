@@ -145,7 +145,7 @@ mod tests {
             driver: "claude".into(),
             session_id: "s".into(),
             watermark: "m".into(),
-            scope: "studio:r1:0".into(),
+            scope: "run:r1:0".into(),
             fingerprint: "fp".into(),
             work_dir: "/work".into(),
         }
@@ -153,7 +153,7 @@ mod tests {
 
     fn context() -> SessionContext {
         SessionContext {
-            scope: "studio:r1:0".into(),
+            scope: "run:r1:0".into(),
             fingerprint: "fp".into(),
             work_dir: "/work".into(),
         }
@@ -205,7 +205,7 @@ mod tests {
         let current = context();
         assert!(matches!(choose(Some(&row), &current, true), SessionChoice::Resume(_)));
         assert!(matches!(
-            choose(Some(&row), &SessionContext { scope: "studio:r1:1".into(), ..current.clone() }, true),
+            choose(Some(&row), &SessionContext { scope: "run:r1:1".into(), ..current.clone() }, true),
             SessionChoice::Fresh(SessionMiss::ScopeChanged)
         ));
         assert!(matches!(
