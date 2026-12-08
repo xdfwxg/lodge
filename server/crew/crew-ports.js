@@ -21,6 +21,7 @@ export const createCrewPorts = ({
   capture = null,
   render = null,
   renderSvg = null,
+  auditPng = null,
   baseUrl = '',
 } = {}) => {
   // 平台执行 agent 写的命令只有一个出口：基座的受限执行。
@@ -47,6 +48,7 @@ export const createCrewPorts = ({
   screenshots: {
     capture: captureHtml,
     ...(typeof renderSvg === 'function' ? { render: renderSvg } : {}),
+    ...(typeof auditPng === 'function' ? { audit: auditPng } : {}),
   },
   roomFiles: {
     writeGoal,

@@ -192,6 +192,33 @@ try {
   })
   assert.equal(badBackground.status, 400)
 
+  // 7. 预览内联和页底都在基座：本地 CSS/图片进页面，页底不靠产品改文件。
+  const previewDir = join(root, 'preview')
+  mkdirSync(join(previewDir, 'assets'), { recursive: true })
+  writeFileSync(join(previewDir, 'assets', 'theme.css'), 'html,body{margin:0;background:#e0218a}')
+  const previewSource = join(previewDir, 'page.html')
+  writeFileSync(previewSource, '<!doctype html><html><head><link rel="stylesheet" href="assets/theme.css"></head><body><div style="height:120px"></div></body></html>')
+  const previewOut = join(root, 'shots', 'preview.png')
+  const previewed = await capture({ file: previewSource, out: previewOut, width: 300, height: 200, bundle: true, roots: [previewDir] })
+  assert.equal(previewed.status, 200, previewed.payload.reason)
+  assert.equal(previewed.payload.out, previewOut)
+  assert.ok(previewed.payload.bundle?.assets >= 1)
+  if (existsSync(sips)) assert.equal(hasRed(previewOut), true, 'local css must be inlined')
+
+  // 页底：首屏是白色，页底那块红色只有把 body 上移后才看得到。
+  const tall = join(previewDir, 'tall.html')
+  writeFileSync(tall, page('<div style="height:1600px"></div><div style="height:120px;background:#e0218a"></div>'))
+  const topOut = join(root, 'shots', 'tall-top.png')
+  const bottomOut = join(root, 'shots', 'tall-bottom.png')
+  const topShot = await capture({ file: tall, out: topOut, width: 400, height: 300, bundle: true, roots: [previewDir] })
+  const bottomShot = await capture({ file: tall, out: bottomOut, width: 400, height: 300, bundle: true, view: 'bottom', roots: [previewDir] })
+  assert.equal(topShot.payload.out, topOut, topShot.payload.reason)
+  assert.equal(bottomShot.payload.out, bottomOut, bottomShot.payload.reason)
+  if (existsSync(sips)) {
+    assert.equal(hasRed(topOut), false, 'the first screen stays at the top')
+    assert.equal(hasRed(bottomOut), true, 'the bottom view shows the page end')
+  }
+
   console.log('base-rs sandbox capture: ok')
 } finally {
   child.kill('SIGTERM')

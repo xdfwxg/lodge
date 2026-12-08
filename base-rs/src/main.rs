@@ -5,11 +5,13 @@
 //! 它会被过继给 launchd，发现父进程没了就杀掉整组子进程，不留孤儿。
 
 mod approval;
+mod audit;
 mod discovery;
 mod drivers;
 mod egress;
 mod events;
 mod fonts;
+mod html_bundle;
 mod http;
 mod inputs;
 mod mcp_gate;

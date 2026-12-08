@@ -129,6 +129,21 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
         return null
       }
     },
+    // 图片审计由基座做：PNG 解码和像素统计不依赖 macOS sips，也不在 Lodge 里 spawn 二进制。
+    // 基座不在或没有这个端点时返回 null，预览仍然继续，只是没有审计数字。
+    auditPng: async ({ file, roots = [], timeoutMs = 10_000 } = {}) => {
+      if (typeof file !== 'string' || file === '') return null
+      try {
+        return await json('/api/render/audit', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ file, roots }),
+          timeout: timeoutMs,
+        })
+      } catch {
+        return null
+      }
+    },
     // 发现只读记录；要跑探针必须显式开口——列表不会替用户执行程序。
     probeInstances: (kinds = []) => json('/api/instances/probe', {
       method: 'POST',
@@ -389,10 +404,20 @@ export function createBaseClient({ baseUrl = process.env.CREW_BASE_URL ?? DEFAUL
 
     // 截图渲染：基座登记过的平台执行者；本机没有浏览器时回 {out: null}。
     // roots 是这次调用要碰的目录（页面和输出所在的工作副本）：由调用方声明，基座不猜。
-    capture: ({ file, out, width = 1200, height = 900, timeoutMs = 120_000, roots = [] } = {}) => json('/api/sandbox/capture', {
+    // bundle 让基座先把本地 CSS/图片/字体内联；view=bottom 截页底。
+    capture: ({ file, out, width = 1200, height = 900, timeoutMs = 120_000, roots = [], bundle = false, view = null } = {}) => json('/api/sandbox/capture', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ file, out, width, height, timeoutMs, roots }),
+      body: JSON.stringify({
+        file,
+        out,
+        width,
+        height,
+        timeoutMs,
+        roots,
+        ...(bundle ? { bundle: true } : {}),
+        ...(view ? { view } : {}),
+      }),
       timeout: timeoutMs + 10_000,
     }),
 

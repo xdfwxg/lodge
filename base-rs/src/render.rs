@@ -36,6 +36,8 @@ pub fn capability() -> serde_json::Value {
             // HTML 由同一个基座的浏览器入口渲染；没有浏览器就如实说没有。
             "html": browser().is_some(),
             "raster": true,
+            // 同一份二进制也能读 PNG，给平台做客观视觉审计。
+            "audit": true,
             "formats": ["png"],
             "bin": path.display().to_string(),
             "renderer": "resvg 0.50",
@@ -45,9 +47,10 @@ pub fn capability() -> serde_json::Value {
 }
 
 /// 渲染命令只有这一种拼法：固定参数、页面走 data:、输出落在声明过的路径。
+/// 页面字节由调用方给：普通截图直接读文件，预览截图可以先用 `html_bundle` 内联资源。
 pub fn command(
     browser: &Path,
-    file: &Path,
+    page: &[u8],
     out: &Path,
     profile: &Path,
     width: u32,
@@ -55,11 +58,10 @@ pub fn command(
     scale: f32,
     background: Option<&str>,
 ) -> Result<tokio::process::Command, String> {
-    let bytes = std::fs::read(file).map_err(|error| format!("读不到要截的页面：{error}"))?;
-    if bytes.len() > MAX_HTML {
+    if page.len() > MAX_HTML {
         return Err(format!("页面超过 {} KB，不截", MAX_HTML / 1024));
     }
-    let page = format!("data:text/html;base64,{}", base64(&bytes));
+    let page = format!("data:text/html;base64,{}", base64(page));
     let mut command = tokio::process::Command::new(browser);
     command.args([
         "--headless=new",
@@ -94,7 +96,7 @@ pub fn command(
     Ok(command)
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -127,12 +129,10 @@ mod tests {
     fn a_page_becomes_an_opaque_data_url() {
         let dir = std::env::temp_dir().join(format!("lodge-render-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("dir");
-        let file = dir.join("page.html");
-        std::fs::write(&file, "<h1>hi</h1>").expect("write");
         let browser = PathBuf::from("/bin/echo");
         let command = command(
             &browser,
-            &file,
+            b"<h1>hi</h1>",
             &dir.join("out.png"),
             &dir.join("profile"),
             900,

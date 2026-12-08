@@ -20,6 +20,7 @@ const SLICE = [
   /^\/api\/sandbox\/run$/,
   /^\/api\/sandbox\/git$/,
   /^\/api\/sandbox\/capture$/,
+  /^\/api\/render\/audit$/,
   /^\/api\/skills-library(\/|$)/,
   /^\/api\/threads\//,
 ]

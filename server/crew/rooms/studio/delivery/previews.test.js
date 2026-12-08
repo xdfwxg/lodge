@@ -26,7 +26,7 @@ test('a changed file that is a symlink outside the copy is not previewed', async
       room: { id: 'room-p', repoPath: repo, previews: [] },
       stageIndex: 0,
       evidence: { id: 'ev-link', meta: { changedFiles: ['out/link.png', 'out/link.html'] } },
-      capture: async ({ out }) => { writeFileSync(out, Buffer.from([1])); return out },
+      capture: async ({ out }) => { writeFileSync(out, Buffer.from([1])); return { out } },
       attachments: { uploadImage: async bytes => { uploads.push(bytes.length); return { path: '/tmp/a.png' } } },
       updateRound: (id, mutate) => mutate({ id: 'room-p', previews: [] }),
     })
@@ -70,11 +70,12 @@ test('an html deliverable is captured once and remembered on the room', async ()
       room,
       stageIndex: 1,
       evidence,
-      capture: async ({ out, roots }) => {
+      capture: async ({ out, roots, bundle }) => {
         // 页面和输出都在这一份副本里：根由这里声明，基座才允许读写。
         assert.deepEqual(roots, [repo])
+        assert.equal(bundle, true)
         writeFileSync(out, Buffer.from([1, 2, 3]))
-        return out
+        return { out, bundle: { missing: ['https://cdn.example.com/app.css', 'app.mjs'] } }
       },
       attachments: {
         uploadImage: async bytes => {
@@ -103,6 +104,37 @@ test('an html deliverable is captured once and remembered on the room', async ()
       updateRound: () => room,
     })
     assert.equal(again.length, 1)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('the base audit facts become the preview audit with product-readable notes', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'lodge-preview-audit-'))
+  try {
+    mkdirSync(join(repo, 'out'), { recursive: true })
+    writeFileSync(join(repo, 'out', 'page.png'), Buffer.from([1, 2, 3]))
+    const result = await ensurePreviews({
+      room: { id: 'room-p', repoPath: repo, previews: [] },
+      stageIndex: 1,
+      evidence: { id: 'ev-audit', meta: { changedFiles: ['out/page.png'] } },
+      audit: async ({ file, roots }) => {
+        assert.match(file, /out\/page\.png$/)
+        assert.deepEqual(roots, [repo])
+        return { width: 1200, height: 900, colors: 120, contrast: 5, blank: false }
+      },
+      attachments: { uploadImage: async () => ({ path: '/tmp/attachments/page.png' }) },
+      updateRound: (id, mutate) => { mutate({ id: 'room-p', previews: [] }); return null },
+    })
+    assert.equal(result.length, 1)
+    assert.deepEqual(result[0].audit, {
+      width: 1200,
+      height: 900,
+      colors: 120,
+      contrast: 5,
+      blank: false,
+      notes: ['画面有 120 种颜色、明暗对比 5', '尺寸 1200×900'],
+    })
   } finally {
     rmSync(repo, { recursive: true, force: true })
   }
@@ -261,10 +293,10 @@ test('a tall html deliverable also gets a bottom-screen preview', async () => {
       room,
       stageIndex: 0,
       evidence: { id: 'ev-b', meta: { changedFiles: ['out/long.html'] } },
-      capture: async ({ file, out }) => {
-        seen.push(readFileSync(file, 'utf8'))
+      capture: async ({ file, out, view }) => {
+        seen.push({ file, view })
         writeFileSync(out, Buffer.from(seen.length === 1 ? [1, 2, 3] : [4, 5, 6]))
-        return out
+        return { out }
       },
       attachments: {
         uploadImage: async bytes => ({
@@ -279,9 +311,11 @@ test('a tall html deliverable also gets a bottom-screen preview', async () => {
       },
     })
     assert.equal(seen.length, 2)
-    // 首屏不动；页底副本在同一份布局里把 body 上移，窗口高度不变。
-    assert.doesNotMatch(seen[0], /margin-top/)
-    assert.match(seen[1], /margin-top/)
+    // 首屏不动；页底由基座在同一份布局里把 body 上移，窗口高度不变。
+    assert.deepEqual(seen, [
+      { file: join(repo, 'out', 'long.html'), view: undefined },
+      { file: join(repo, 'out', 'long.html'), view: 'bottom' },
+    ])
     assert.equal(result.length, 2)
     assert.equal(result[1].view, 'bottom')
   } finally {
@@ -304,7 +338,7 @@ test('an input image is attached as a reference next to the delivered preview', 
       evidence: { id: 'ev-i', meta: { changedFiles: ['out/page.html'] } },
       capture: async ({ out }) => {
         writeFileSync(out, Buffer.from([1, 2, 3]))
-        return out
+        return { out }
       },
       attachments: {
         uploadImage: async bytes => {

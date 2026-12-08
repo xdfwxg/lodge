@@ -12,7 +12,7 @@ test('the product only says what to capture and where it goes', async () => {
   })
   try {
     const out = await captureHtml({ file: '/room/page.html', out: '/room/shot.png', width: 900, height: 700, roots: ['/room'] })
-    assert.equal(out, '/room/shot.png')
+    assert.equal(out.out, '/room/shot.png')
     assert.deepEqual(calls, [{ file: '/room/page.html', out: '/room/shot.png', width: 900, height: 700, roots: ['/room'], timeoutMs: 30_000 }])
   } finally {
     setCaptureRunner(null)

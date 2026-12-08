@@ -1,0 +1,89 @@
+{
+  "key_names": [
+    "api[_-]?key",
+    "secret",
+    "token",
+    "password",
+    "passwd",
+    "pwd",
+    "authorization",
+    "credential",
+    "private[_-]?key"
+  ],
+  "token_patterns": [
+    {
+      "pattern": "sk-[A-Za-z0-9_-]{12,}",
+      "flags": "g"
+    },
+    {
+      "pattern": "gh[pousr]_[A-Za-z0-9]{20,}",
+      "flags": "g"
+    },
+    {
+      "pattern": "xox[baprs]-[A-Za-z0-9-]{10,}",
+      "flags": "g"
+    },
+    {
+      "pattern": "AKIA[0-9A-Z]{16}",
+      "flags": "g"
+    },
+    {
+      "pattern": "-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----",
+      "flags": "g"
+    },
+    {
+      "pattern": "Bearer\\s+[A-Za-z0-9._~+/-]{12,}",
+      "flags": "gi"
+    }
+  ],
+  "line_patterns": [
+    {
+      "pattern": "api[_-]?key",
+      "flags": "i"
+    },
+    {
+      "pattern": "access[_-]?token",
+      "flags": "i"
+    },
+    {
+      "pattern": "refresh[_-]?token",
+      "flags": "i"
+    },
+    {
+      "pattern": "client[_-]?secret",
+      "flags": "i"
+    },
+    {
+      "pattern": "secret[_-]?key",
+      "flags": "i"
+    },
+    {
+      "pattern": "private[_-]?key",
+      "flags": "i"
+    },
+    {
+      "pattern": "authorization\\s*[:=]",
+      "flags": "i"
+    },
+    {
+      "pattern": "(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]+",
+      "flags": "i"
+    },
+    {
+      "pattern": "ghp_[A-Za-z0-9]+",
+      "flags": "i"
+    },
+    {
+      "pattern": "xox[baprs]-[A-Za-z0-9-]+",
+      "flags": "i"
+    },
+    {
+      "pattern": "AKIA[0-9A-Z]+",
+      "flags": "i"
+    },
+    {
+      "pattern": "bearer\\s+\\S+",
+      "flags": "i"
+    }
+  ]
+}

@@ -222,6 +222,8 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     render: () => baseForAttachments.renderInfo(),
     // 复核前的自动预览也用同一个渲染器：SVG 交付先渲成图再给验收员。
     renderSvg: payload => baseForAttachments.renderSvg(payload),
+    // 图片审计和渲染同一份事实：PNG 解码、颜色/对比度/空白由基座算。
+    auditPng: payload => baseForAttachments.auditPng(payload),
     // 成员工具要调基座的浏览器渲染入口，地址随环境交进去。
     baseUrl: baseForAttachments.baseUrl,
   })

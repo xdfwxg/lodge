@@ -388,6 +388,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     evidence,
     capture: previews?.capture,
     render: previews?.render,
+    audit: previews?.audit,
     attachments,
     inputs: previewTask.inputs,
     updateRound: (roomId, mutate, options) => applyRoundChange(store, roomId, mutate, options),

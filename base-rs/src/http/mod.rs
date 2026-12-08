@@ -79,6 +79,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/sandbox/git", post(sandbox::git))
         // 平台登记的渲染执行者：读一份声明根里的页面，写一张图；整轮不出网。
         .route("/api/sandbox/capture", post(sandbox::capture))
+        // 图片审计：只读声明根里的 PNG，交回客观像素数字。
+        .route("/api/render/audit", post(sandbox::audit))
         .route("/api/mcp/servers", get(mcp::list).post(mcp::create))
         .route(
             "/api/mcp/servers/:name",

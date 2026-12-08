@@ -13,6 +13,8 @@ use resvg::usvg;
 #[allow(dead_code)]
 #[path = "../fonts.rs"]
 mod fonts;
+#[path = "../audit.rs"]
+mod audit;
 use sha2::{Digest, Sha256};
 
 const TOOL: &str = "lodge-render";
@@ -45,7 +47,10 @@ fn usage() -> String {
            --clip <x,y,w,h>    输出像素坐标里裁剪；不改变渲染，只裁最终画布\n\
            --max-pixels <n>    输出像素上限，默认 {MAX_PIXELS}\n\
            --json              成功时向 stdout 打一行 JSON 事实\n\
-           --version           打印版本\n"
+           --version           打印版本\n\
+         \n\
+         子命令：{TOOL} compare <a.png> <b.png> [--out diff.png] [--json]\n\
+                 {TOOL} audit <file.png> [--json]\n"
     )
 }
 
@@ -301,10 +306,55 @@ fn compare_main(argv: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn audit_main(argv: &[String]) -> ExitCode {
+    let mut file: Option<PathBuf> = None;
+    let mut json = false;
+    for item in argv {
+        match item.as_str() {
+            "--json" => json = true,
+            "-h" | "--help" => {
+                print!("用法：{TOOL} audit <file.png> [--json]\n");
+                return ExitCode::SUCCESS;
+            }
+            other if other.starts_with('-') => return fail(format!("不认识的选项：{other}")),
+            other => {
+                if file.is_some() {
+                    return fail("audit 只要一张 PNG");
+                }
+                file = Some(PathBuf::from(other));
+            }
+        }
+    }
+    let Some(file) = file else {
+        return fail("audit 要一张 PNG：lodge-render audit out.png");
+    };
+    let facts = match audit::audit_file(&file) {
+        Ok(facts) => facts,
+        Err(reason) => return fail(reason),
+    };
+    if json {
+        println!("{facts}");
+    } else {
+        println!(
+            "{} {}×{} colors={} contrast={} blank={}",
+            file.display(),
+            facts["width"],
+            facts["height"],
+            facts["colors"],
+            facts["contrast"],
+            facts["blank"]
+        );
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.first().map(String::as_str) == Some("compare") {
         return compare_main(&argv[1..]);
+    }
+    if argv.first().map(String::as_str) == Some("audit") {
+        return audit_main(&argv[1..]);
     }
     let args = match parse_args() {
         Ok(args) => args,

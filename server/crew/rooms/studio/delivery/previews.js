@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, readFileSync, rmSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import { auditPng } from '../../../visual-audit.js'
-import { bundleHtml } from '../../../html-bundle.js'
 import { ensureDirInside, isWithin } from '../../../workspace/paths.js'
 
 const VISUAL = /\.(html?|svg|png|jpe?g|webp)$/i
@@ -19,14 +17,6 @@ const kindOf = file => {
 }
 
 const digestOf = bytes => createHash('sha256').update(bytes).digest('hex')
-
-// 页底预览：同一份窗口高度，把 body 整体上移到页面底；固定定位的元素仍贴在视口上，
-// 和真实滚动一致。只在预览副本里注入，交付文件不动。
-const bottomVariantOf = html => {
-  const script = '<script>addEventListener("load",function(){var h=document.documentElement.scrollHeight;var v=window.innerHeight;if(h>v+8){document.body.style.setProperty("margin-top","-"+(h-v)+"px","important")}})</script>'
-  const at = html.toLowerCase().lastIndexOf('</body>')
-  return at < 0 ? `${html}${script}` : `${html.slice(0, at)}${script}${html.slice(at)}`
-}
 
 // 任务里作为输入交给成员的图片也是事实：和交付渲染并排交给验收员和人，
 // 不要求模型自己去找原图。最多两张，避免附件和 token 膨胀。
@@ -69,7 +59,35 @@ export const verifierShotsOf = ({ shots, worktree, copy = copyFileSync } = {}) =
   })
 }
 
-export const ensurePreviews = async ({ room, stageIndex, evidence, capture, render, attachments, updateRound, inputs = [] }) => {
+// 基座只给数字，产品给这句话。审计失败不影响预览：没有数字就按没有审计继续。
+const auditFactsOf = async (audit, file, roots = []) => {
+  if (typeof audit !== 'function') return null
+  try {
+    const facts = await audit({ file, roots })
+    if (facts === null || facts === undefined) return null
+    const width = Number(facts.width)
+    const height = Number(facts.height)
+    const colors = Number(facts.colors)
+    const contrast = Number(facts.contrast)
+    if (![width, height, colors, contrast].every(Number.isFinite)) return null
+    const blank = facts.blank === true
+    return {
+      width,
+      height,
+      colors,
+      contrast,
+      blank,
+      notes: [
+        blank ? '画面接近纯色，像没渲染出来' : `画面有 ${colors} 种颜色、明暗对比 ${contrast}`,
+        `尺寸 ${width}×${height}`,
+      ],
+    }
+  } catch {
+    return null
+  }
+}
+
+export const ensurePreviews = async ({ room, stageIndex, evidence, capture, render, audit = null, attachments, updateRound, inputs = [] }) => {
   const stage = Number(stageIndex)
   const existing = (room.previews ?? []).filter(item => item.stage === stage && item.evidenceId === evidence.id)
   if (existing.length > 0) return existing
@@ -107,26 +125,17 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
     let local = source
     let mime = MIME[extname(relative).toLowerCase()] ?? 'image/png'
     let missing = []
-    let htmlSource = ''
     try {
       if (kind === 'html') {
         if (typeof capture !== 'function') continue
         local = join(dir, `stage-${stage + 1}-${label}.png`)
-        // 多文件设计稿先内联本地 CSS/图片/字体再截：页面仍是 data: 打开，不出网、不读工作区外。
-        const bundled = bundleHtml({ file: source, root })
-        missing = bundled.missing.slice(0, 6)
-        const captureFile = bundled.html === ''
-          ? source
-          : join(dir, `stage-${stage + 1}-${label}.bundled.html`)
-        if (captureFile !== source) {
-          // 目标可能是成员换过的软链：先移除链接本身，再写预览副本。
-          rmSync(captureFile, { force: true })
-          writeFileSync(captureFile, bundled.html)
-        }
-        htmlSource = bundled.html === '' ? readFileSync(source, 'utf8') : bundled.html
+        // 基座先内联本地 CSS/图片/字体再截：页面仍是 data: 打开，不出网、不读工作区外。
+        // 这里只给页面和输出；读哪些资源、缺了什么都由基座回。
         rmSync(local, { force: true })
-        const shot = await capture({ file: captureFile, out: local, roots: [root], timeoutMs: 30_000 })
-        if (shot === null || !existsSync(shot)) continue
+        const shot = await capture({ file: source, out: local, roots: [root], timeoutMs: 30_000, bundle: true })
+        if (shot === null || typeof shot.out !== 'string' || !existsSync(shot.out)) continue
+        local = shot.out
+        missing = Array.isArray(shot.bundle?.missing) ? shot.bundle.missing.slice(0, 6) : []
         mime = 'image/png'
       } else if (kind === 'svg') {
         if (typeof render !== 'function') continue
@@ -139,7 +148,7 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
         mime = 'image/png'
       }
       const bytes = readFileSync(local)
-      const audit = mime === 'image/png' ? await auditPng({ file: local }) : null
+      const auditFacts = mime === 'image/png' ? await auditFactsOf(audit, local, [root]) : null
       const saved = await attachments.uploadImage(bytes, mime)
       const name = basename(saved?.path ?? '')
       if (name === '') continue
@@ -152,22 +161,26 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
         name,
         mime,
         bytes: bytes.length,
-        ...(audit === null ? {} : { audit }),
+        ...(auditFacts === null ? {} : { audit: auditFacts }),
         // 外链、module 脚本和超大资源没有内联：预览会缺这一块，复核时要说清楚。
         ...(missing.length === 0 ? {} : { missing }),
       })
       // 1200×900 只是首屏；同一份布局把 body 上移到底，再截一张页底。
       // 不改窗口高度，vh 布局和真实页面一致；首屏与页底相同时不重复上传。
-      if (kind === 'html' && !htmlBottomDone && htmlSource !== '') {
+      if (kind === 'html' && !htmlBottomDone) {
         htmlBottomDone = true
-        const bottomFile = join(dir, `stage-${stage + 1}-${label}.bottom.html`)
-        rmSync(bottomFile, { force: true })
-        writeFileSync(bottomFile, bottomVariantOf(htmlSource))
         const bottomOut = join(dir, `stage-${stage + 1}-${label}.bottom.png`)
         rmSync(bottomOut, { force: true })
-        const bottomShot = await capture({ file: bottomFile, out: bottomOut, roots: [root], timeoutMs: 30_000 })
-        if (bottomShot !== null && existsSync(bottomShot)) {
-          const bottomBytes = readFileSync(bottomShot)
+        const bottomShot = await capture({
+          file: source,
+          out: bottomOut,
+          roots: [root],
+          timeoutMs: 30_000,
+          bundle: true,
+          view: 'bottom',
+        })
+        if (bottomShot !== null && typeof bottomShot.out === 'string' && existsSync(bottomShot.out)) {
+          const bottomBytes = readFileSync(bottomShot.out)
           if (digestOf(bottomBytes) !== digestOf(bytes)) {
             const bottomSaved = await attachments.uploadImage(bottomBytes, 'image/png')
             const bottomName = basename(bottomSaved?.path ?? '')
@@ -177,7 +190,7 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
                 evidenceId: evidence.id,
                 label: relative,
                 view: 'bottom',
-                local: bottomShot,
+                local: bottomShot.out,
                 path: bottomSaved.path,
                 name: bottomName,
                 mime: 'image/png',

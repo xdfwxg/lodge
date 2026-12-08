@@ -286,6 +286,40 @@ pub struct CaptureRequest {
     /// 这次调用要碰的目录：页面和输出都在调用方自己的副本里时由它声明。
     #[serde(default)]
     pub roots: Vec<String>,
+    /// 预览截图：先把页面里的本地 CSS/图片/字体和普通脚本内联再截。
+    #[serde(default)]
+    pub bundle: bool,
+    /// `bottom` 截页底；默认首屏。
+    #[serde(default)]
+    pub view: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct AuditRequest {
+    pub file: String,
+    /// PNG 所在的目录：平台只读声明根里的文件。
+    #[serde(default)]
+    pub roots: Vec<String>,
+}
+
+pub async fn audit(Json(body): Json<AuditRequest>) -> Result<Json<Value>, ApiError> {
+    let roots = roots_with_declared(&body.roots).map_err(|reason| fail(StatusCode::BAD_REQUEST, &reason))?;
+    if roots.is_empty() {
+        return Err(fail(StatusCode::FORBIDDEN, "没有声明可审计的工作根；先设 LODGE_WORK_ROOTS"));
+    }
+    if !std::path::Path::new(&body.file).is_absolute() {
+        return Err(fail(StatusCode::BAD_REQUEST, "图片要给绝对路径"));
+    }
+    let file = std::fs::canonicalize(&body.file)
+        .map_err(|_| fail(StatusCode::BAD_REQUEST, "要审计的图片不存在"))?;
+    if !file.is_file() {
+        return Err(fail(StatusCode::BAD_REQUEST, "要审计的路径不是一个文件"));
+    }
+    if !roots.iter().any(|root| crate::platform::path_under(&file, root)) {
+        return Err(fail(StatusCode::FORBIDDEN, "要审计的图片不在声明范围内"));
+    }
+    let facts = crate::audit::audit_file(&file).map_err(|reason| fail(StatusCode::BAD_REQUEST, &reason))?;
+    Ok(Json(facts))
 }
 
 fn normalize_background(value: &str) -> Result<String, String> {
@@ -345,10 +379,37 @@ pub async fn capture(
         },
     };
     let timeout = Duration::from_millis(body.timeout_ms.unwrap_or(30_000).clamp(5_000, 120_000));
+    let view = body.view.as_deref().unwrap_or("top");
+    if !matches!(view, "top" | "bottom") {
+        return Err(fail(StatusCode::BAD_REQUEST, "view 只能是 top 或 bottom"));
+    }
     // 没有浏览器不是错误：如实说没有图，视觉证据跳过。
     let Some(browser) = crate::render::browser() else {
         return Ok(Json(json!({ "out": null, "reason": "本机没有浏览器" })));
     };
+    let mut page = std::fs::read(&file)
+        .map_err(|error| fail(StatusCode::BAD_REQUEST, &format!("读不到要截的页面：{error}")))?;
+    let mut bundle_facts = Value::Null;
+    if body.bundle {
+        // 页面已经确认在声明根里；内联资源也只认这个根，软链落到根外就不读。
+        let root = roots
+            .iter()
+            .find(|root| crate::platform::path_under(&file, root))
+            .cloned()
+            .ok_or_else(|| fail(StatusCode::FORBIDDEN, "要截的页面不在声明范围内"))?;
+        let bundled = crate::html_bundle::bundle(&file, &root)
+            .map_err(|reason| fail(StatusCode::BAD_REQUEST, &reason))?;
+        page = bundled.html.into_bytes();
+        bundle_facts = json!({
+            "assets": bundled.assets,
+            "missing": bundled.missing,
+            "truncated": bundled.truncated,
+        });
+    }
+    if view == "bottom" {
+        let html = String::from_utf8_lossy(&page);
+        page = crate::html_bundle::bottom_view(&html).into_bytes();
+    }
     let profile = std::env::temp_dir().join(format!("lodge-render-{}", uuid::Uuid::new_v4()));
     if let Err(error) = std::fs::create_dir_all(&profile) {
         return Ok(Json(json!({ "out": null, "reason": format!("渲染目录建不起来：{error}") })));
@@ -386,7 +447,7 @@ pub async fn capture(
         .allow_broad_mach();
     let mut command = match crate::render::command(
         &browser,
-        &file,
+        &page,
         &out,
         &profile,
         width,
@@ -476,6 +537,8 @@ pub async fn capture(
         "height": pixmap.height(),
         "scale": scale,
         "sha256": format!("{digest:x}"),
+        // 预览内联了什么、缺了什么：产品把缺口写进验收提示和交付卡。
+        "bundle": bundle_facts,
         // 字体环境指纹：和 SVG 渲染共用一份算法，回答“这台机器当时有哪些字体”。
         "fonts": crate::fonts::system_fingerprint(),
     })))

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ensureDirInside, isWithin } from '../workspace/paths.js'
-import { bundleHtml, remoteResourceRefsOf } from '../html-bundle.js'
+import { remoteResourceRefsOf } from '../html-resources.js'
 import { createInterface } from 'node:readline'
 import { normalizeAskDecision } from '../../../shared/decision.js'
 import { verdictDecisionOf, verdictInputError } from '../../../shared/judgment.js'
@@ -1031,25 +1031,15 @@ const callTool = (id, params) => {
     if (typeof baseUrl !== 'string' || baseUrl === '') {
       return toolFailure(id, '这台机器没有声明基座地址，HTML 渲染不了。')
     }
-    // 多文件设计稿先内联本地资源；页面仍从 data: 打开，不出网。
-    const bundled = bundleHtml({ file: source, root: process.cwd() })
-    let captureFile = source
-    if (bundled.html !== '') {
-      const bundledPath = join(process.cwd(), '.lodge', 'previews', `${stem}.bundled.html`)
-      try {
-        ensureDirInside(process.cwd(), dirname(bundledPath))
-        rmSync(bundledPath, { force: true })
-        writeFileSync(bundledPath, bundled.html)
-        captureFile = bundledPath
-      } catch {}
-    }
+    // 多文件设计稿由基座先内联本地资源；页面仍从 data: 打开，不出网。
     // 输出位可能是成员换过的软链：先移除链接本身，再让基座写新文件。
     try { rmSync(out, { force: true }) } catch {}
     const payload = {
-      file: captureFile,
+      file: source,
       out,
       roots: [process.cwd()],
       timeoutMs,
+      bundle: true,
       ...(width === null ? {} : { width }),
       ...(height === null ? {} : { height }),
       ...(scale === null ? {} : { scale }),
