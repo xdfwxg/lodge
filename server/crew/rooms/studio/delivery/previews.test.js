@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { ensurePreviews, visualFilesOf } from './previews.js'
+import { ensurePreviews, verifierShotsOf, visualFilesOf } from './previews.js'
 
 test('html, svg and raster deliverables become visual evidence', () => {
   assert.deepEqual(
@@ -279,5 +279,32 @@ test('an input image is attached as a reference next to the delivered preview', 
     assert.equal(uploads.length, 2)
   } finally {
     rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('preview images are copied into the verifier copy before the prompt', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lodge-verifier-shots-'))
+  try {
+    const worktree = join(root, 'verifier')
+    const first = join(root, 'first.png')
+    const second = join(root, 'second.png')
+    writeFileSync(first, 'first')
+    writeFileSync(second, 'second')
+    const shots = [
+      { local: first, name: 'first.png', path: '/base/attachments/first.png' },
+      { local: second, name: 'second.png', path: '/base/attachments/second.png' },
+    ]
+    const out = verifierShotsOf({ shots, worktree })
+    assert.equal(out[0].path, join(worktree, '.lodge', 'previews', '1-first.png'))
+    assert.equal(out[1].path, join(worktree, '.lodge', 'previews', '2-second.png'))
+    assert.equal(readFileSync(out[0].path, 'utf8'), 'first')
+    assert.equal(readFileSync(out[1].path, 'utf8'), 'second')
+
+    // 没有可复制的本地文件、或没有验收员副本时，保持原路径，不让复核因此开不了场。
+    const missing = verifierShotsOf({ shots: [{ local: join(root, 'missing.png'), path: '/base/x.png' }], worktree })
+    assert.equal(missing[0].path, '/base/x.png')
+    assert.equal(verifierShotsOf({ shots, worktree: '' })[0].path, '/base/attachments/first.png')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })

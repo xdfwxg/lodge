@@ -21,7 +21,7 @@ import { existingTestChangesOf, protectedFilesOf } from '../../../../protected-f
 import { roomStatusOf } from '../../../../../../shared/room-status.js'
 import { workspaceOf } from '../../runtime/workspace.js'
 import { ensureCopyAt } from '../../../../workspace/copies.js'
-import { ensurePreviews } from '../../delivery/previews.js'
+import { ensurePreviews, verifierShotsOf } from '../../delivery/previews.js'
 import { reviewState, verifierIds } from '../../acceptance/verifiers.js'
 import { writeGateContext } from '../gate-context.js'
 import { taskPackageOf } from '../../../../task-package.js'
@@ -524,6 +524,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     }
     // 规则只看机械检查盖不住的那些；既有测试的改动由变异测试兜住。
     const protectedFiles = protectedAll
+    // 预览在上传目录和交付方副本里，验收员都读不到；复制进它自己的副本再给路径。
+    const promptShots = verifierShotsOf({ shots, worktree: room.worktrees?.[verifier] ?? '' })
     const prompt = verifierPromptOf({
       room,
       variant: room.verifierPrompt ?? DEFAULT_VERIFIER_VARIANT,
@@ -535,7 +537,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       blind,
       evidence,
       meta,
-      shots,
+      shots: promptShots,
       verifierPort,
       protectedFiles,
       reviewGuidance,

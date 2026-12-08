@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { auditPng } from '../../../visual-audit.js'
 import { bundleHtml } from '../../../html-bundle.js'
@@ -38,6 +38,27 @@ export const inputVisualsOf = inputs => (Array.isArray(inputs) ? inputs : [])
 // 视觉类交付在复核前由平台自己变成一张图：HTML 走浏览器截图，SVG 走基座渲染器，
 // 位图交付直接用原图。验收员和人先看图；执行官想迭代时仍可自己调用渲染工具。
 // 同一个证据只做一次；没有渲染器或上传失败就安静跳过，不能让复核因此开不了场。
+// 预览生成在交付方的副本里、上传到基座附件目录；验收员的沙箱读不到这两处。
+// 复核前把图复制进验收员自己的副本，prompt 指向这份可读的路径；插件/人看到的仍是上传那份。
+export const verifierShotsOf = ({ shots, worktree, copy = copyFileSync } = {}) => {
+  if (!Array.isArray(shots) || typeof worktree !== 'string' || worktree === '') return shots ?? []
+  const dir = join(worktree, '.lodge', 'previews')
+  return shots.map((shot, index) => {
+    const source = typeof shot?.local === 'string' ? shot.local : ''
+    if (source === '' || !existsSync(source)) return shot
+    const name = basename(shot?.name !== '' && typeof shot?.name === 'string' ? shot.name : source)
+      .replace(/[^\w.-]+/g, '-') || `preview-${index + 1}`
+    const target = join(dir, `${index + 1}-${name}`)
+    try {
+      mkdirSync(dir, { recursive: true })
+      copy(source, target)
+    } catch {
+      return shot
+    }
+    return { ...shot, path: target }
+  })
+}
+
 export const ensurePreviews = async ({ room, stageIndex, evidence, capture, render, attachments, updateRound, inputs = [] }) => {
   const stage = Number(stageIndex)
   const existing = (room.previews ?? []).filter(item => item.stage === stage && item.evidenceId === evidence.id)
