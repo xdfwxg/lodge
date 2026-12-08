@@ -522,6 +522,39 @@ test('a supplement turn on a delivered assignment gets its own reminder', async 
   assert.ok(sent.some(item => item.memberId === 'executor' && /submit_work/.test(item.prompt)))
 })
 
+test('a completed supplement turn is captured even when the handoff is already reported', async () => {
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+    ],
+    workers: ['executor'],
+    supplement: { stage: 0, targets: ['executor'], at: Date.now() },
+  })
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-1', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    brief: {}, submittedAt: Date.now() - 60_000, context: {}, sentAt: Date.now() - 60_000,
+  })
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: 'm1' }),
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  claim(turns, 't-sup-done', 'as-1')
+  await turns.captureTurn({ reply: '补交证明', turnId: 't-sup-done', toolCalls: 9, stopReason: 'completed', at: Date.now(), durationMs: 1000 }, 'bot-exec')
+  assert.equal(store.messages.some(message => /旧回合结果已忽略/.test(message.text ?? '')), false)
+  // 补交只给一次：这一回合收下后，房间不再保留补交标记。
+  assert.equal(store.readRoom('room-1').supplement ?? null, null)
+  // 补交回合收了却没有 submit_work：机会用完，必须亮出可见的“还缺证明”卡。
+  assert.equal(store.readRoom('room-1').blocked?.reason, 'proof-supplement')
+  assert.ok(store.messages.some(message => message.meta?.kind === 'proof_supplement_missing'))
+})
+
 test('a supplement turn that still does not submit marks the delivery stalled', async () => {
   const room = makeRoom({
     leadMemberId: 'planner',

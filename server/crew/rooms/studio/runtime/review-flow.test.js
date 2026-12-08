@@ -1871,6 +1871,8 @@ test('a result that claims none of the stage requirements is sent back for a cla
   assert.match(nudge.prompt, /c2/)
   assert.match(nudge.prompt, /outcomes/)
   assert.ok(store.messages.some(message => /没被认领/.test(message.text ?? '')))
+  // 催补交同时落成一次性房间事实；否则完成态的补交回合会被迟到规则当成旧回合。
+  assert.deepEqual(store.readRoom('room-1')?.supplement?.targets, ['executor'])
 
   // 补了认领就照常复核。
   store.appendMessage('room-1', {

@@ -39,6 +39,7 @@ import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
 import { decideAcceptanceOutcome, decideClaimNudge, decideReviewRequest, decideReviewerSet, decideReviewRound } from '../../plan/review-request-decision.js'
 import { WAIT_KIND, WAIT_TTL_MS, openWait } from '../../../../waits.js'
 import { applyRoundChange } from '../../../../rounds/command.js'
+import { requestProofSupplement } from './supplement.js'
 
 // 发起一轮复核：算清谁该看、把结果渲染成图、给每位验收员刷新复核副本并送出请求。
 // 这里只负责“把请求送到”；收到之后怎么算、算完去哪，是 verdict.js 和 settle.js 的事。
@@ -99,15 +100,15 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       '确实没做到的，说明卡在哪，不要硬认领，也不要硬凑检查。',
       INTERNAL_PROMPT_MARKER,
     ].join('\n')
-    let delivered = 0
-    for (const worker of nudge.targets) {
-      try {
-        await Promise.resolve(sendToMember(worker, text, { intent: 'rework' }))
-        delivered += 1
-      } catch {
-        // 送不到就不说“已让补交”：房间只写它真做的事。
-      }
-    }
+    const supplement = await requestProofSupplement({
+      store,
+      roomId,
+      stageIndex,
+      targets: nudge.targets,
+      text,
+      send: (memberId, body) => sendToMember(memberId, body, { intent: 'rework' }),
+    })
+    const delivered = supplement.delivered
     store.appendMessage(roomId, {
       kind: 'system',
       text: delivered === nudge.targets.length

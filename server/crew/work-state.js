@@ -2,7 +2,7 @@
 // 输入是显式的事实：交接、消息、正在跑的回合、人的待办；不在这里读时间或环境。
 // 生存判断不在这里：回合活不活由监督面按心跳回答；房间只投影义务。
 import { ROOM_STATE, STAGE_STATE } from '../../shared/states.js'
-import { claimsOf, obligationsOf } from './obligations.js'
+import { actingClaimOf, obligationsOf } from './obligations.js'
 
 export const WORK_PHASE = Object.freeze({
   idle: 'idle',
@@ -87,7 +87,7 @@ export const workStateOf = ({
   }
 
   // 真正在动的只有回合：排队中的派工和 reported 本身都不算。
-  const claim = claimsOf(room)
+  const claim = actingClaimOf(room)
   if (claim !== null) {
     return state(room, index, {
       phase: WORK_PHASE.acting,

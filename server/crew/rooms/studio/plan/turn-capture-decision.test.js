@@ -44,6 +44,17 @@ test('a turn on an already submitted handoff is late, not a second result', () =
     stageActivatedAt: 7000,
     assignmentSentAt: 7000,
   }).stale, false)
+  // 平台明确要过一次补交：已交回的交接也要收下这一回合。
+  assert.equal(decideStaleTurn({
+    room,
+    role: 'worker',
+    memberId: 'worker',
+    startedAt: 8000,
+    stageActivatedAt: 7000,
+    assignmentSentAt: 7000,
+    assignmentSubmitted: true,
+    supplementRequested: true,
+  }).stale, false)
 })
 
 const stopped = overrides => decideStoppedTurn({

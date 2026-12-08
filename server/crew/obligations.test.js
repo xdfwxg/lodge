@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { OBLIGATION_ACTOR, claimsOf, obligationsOf } from './obligations.js'
+import { OBLIGATION_ACTOR, actingClaimOf, obligationsOf } from './obligations.js'
 
 const NOW = 10_000_000
 const START = NOW - 1000
@@ -85,8 +85,8 @@ test('a person waiting is an obligation without a due time', () => {
 })
 
 test('only a running turn or a busy member claims an obligation', () => {
-  assert.equal(claimsOf(room()), null)
-  assert.deepEqual(claimsOf(room({ turnQueue: [{ state: 'running', memberId: 'worker' }] })), { memberId: 'worker', kind: 'turn' })
-  assert.deepEqual(claimsOf(room({ busyMembers: ['verifier'] })), { memberId: 'verifier', kind: 'turn' })
-  assert.equal(claimsOf(room({ turnQueue: [{ state: 'queued', memberId: 'worker' }] })), null)
+  assert.equal(actingClaimOf(room()), null)
+  assert.deepEqual(actingClaimOf(room({ turnQueue: [{ state: 'running', memberId: 'worker' }] })), { memberId: 'worker', kind: 'turn' })
+  assert.deepEqual(actingClaimOf(room({ busyMembers: ['verifier'] })), { memberId: 'verifier', kind: 'turn' })
+  assert.equal(actingClaimOf(room({ turnQueue: [{ state: 'queued', memberId: 'worker' }] })), null)
 })

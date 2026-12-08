@@ -11,12 +11,15 @@ export const decideStaleTurn = ({
   assignmentSubmitted = false,
   assignmentClosed = false,
   stopReason = '',
+  supplementRequested = false,
 } = {}) => {
   if (role !== 'worker' || startedAt === null) return { stale: false }
   const name = memberDisplayName(room, memberId)
   // 这一次交接已经交回/收口：后来的正常回合不是新结果，不能第二次写证据或再送审。
+  // 平台明确要过一次补交时，这一次回合就是补交本身，不能按“旧回合”吞掉。
   // 被停下/没交回的回合仍走停止规则——那里要亮“交付还悬着”的卡，不能被迟到规则吞掉。
   if ((assignmentSubmitted === true || assignmentClosed === true) &&
+    supplementRequested !== true &&
     (stopReason === '' || stopReason === 'completed')) {
     return { stale: true, reason: 'assignment-submitted', noticeText: `${name} 的旧回合结果已忽略；这次交接已经交回过。` }
   }

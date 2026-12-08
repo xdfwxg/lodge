@@ -1,3 +1,4 @@
+import { blockedEventOf, blockedOf } from '../block.js'
 import { applyRoundChange } from '../../../rounds/command.js'
 import { evidenceView } from '../../../evidence.js'
 import { verifierIds } from '../../../room-members.js'
@@ -157,8 +158,8 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
       // 平台自己没把复核发出去：当场把这一步标成等人，别让房间继续显示“进行中”。
       const updated = applyRoundChange(store, roomId, current => {
         if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON['review-start']) return null
-        current.blocked = { stage: stageIndex, reason: BLOCKED_REASON['review-start'], at: Date.now() }
-        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON['review-start'] } }] }
+        current.blocked = blockedOf({ stage: stageIndex, reason: BLOCKED_REASON['review-start'], at: Date.now() })
+        return { events: [blockedEventOf({ stage: stageIndex, reason: BLOCKED_REASON['review-start'] })] }
       })
       if (updated !== null) emit?.('room', updated)
       systemNotice({ store, roomId, text: '结果已经合到一起，但没能叫验收员来看；待处理。', error })

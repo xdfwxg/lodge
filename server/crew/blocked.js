@@ -95,6 +95,11 @@ const COPY = {
     // 重派时执行官能自己换检查：这句话给它，不用先等人点一下。
     engine: () => '上一个结果被卡住：证明在改动前也通过，绑不住这次改动。这一回合换一条在改动前会失败的检查再交回；如果这一步本来就不改变行为，在交回摘要里说明。',
   },
+  [BLOCKED_REASON['proof-supplement']]: {
+    human: true,
+    label: () => '补交时没有交回检查',
+    detail: () => '平台要过一次补交，这一次没有交回；再试一次，或者退回重做这一步。',
+  },
   [BLOCKED_REASON.completion]: {
     human: true,
     label: () => '这一轮还不能交付',

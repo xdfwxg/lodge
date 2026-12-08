@@ -1,3 +1,4 @@
+import { blockedEventOf, blockedOf } from '../block.js'
 import { applyRoundChange } from '../../../rounds/command.js'
 // 规划师（lead）这一侧的房间动作：停下/接回/退回、提交方案、换模型、提出问题、
 // 首次组队的催问、目标对齐自动通过、验收通过后的系统收口。
@@ -219,8 +220,8 @@ export const handlePlannerTurn = async (deps) => {
             ? current.stages.findIndex(stage => stage.state === STAGE_STATE.active)
             : -1
           if (index < 0 || current.blocked?.reason === 'setup') return null
-          current.blocked = { stage: index, reason: 'setup', at: Date.now() }
-          return { events: [{ type: 'stage.blocked', payload: { stage: index, reason: 'setup' } }] }
+          current.blocked = blockedOf({ stage: index, reason: 'setup', at: Date.now() })
+          return { events: [blockedEventOf({ stage: index, reason: 'setup' })] }
         })
       } catch {
         stuck = null
@@ -289,8 +290,8 @@ export const handlePlannerTurn = async (deps) => {
           ? current.stages.findIndex(stage => stage.state === STAGE_STATE.active)
           : -1
         if (index < 0 || current.blocked?.reason === 'plan') return null
-        current.blocked = { stage: index, reason: 'plan', at: Date.now() }
-        return { events: [{ type: 'stage.blocked', payload: { stage: index, reason: 'plan' } }] }
+        current.blocked = blockedOf({ stage: index, reason: 'plan', at: Date.now() })
+        return { events: [blockedEventOf({ stage: index, reason: 'plan' })] }
       })
       if (updated !== null) emit?.('room', updated)
       return

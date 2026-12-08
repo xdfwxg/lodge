@@ -90,6 +90,7 @@ Agent 平台的目标只有三条：
 - **PASS 撞上不能重跑的证明是退回，不是等人。** 交付证明重跑失败时，验收员的 PASS 不成立，按验收退回走同一条返工路。
 - **复核与签收用同一套通过条件。** 一份事实只能有一个判定入口；PASS 不能因为暂停被闷死，系统收口失败要落一条系统消息。
 - **复核的验收员在发起时固定。** 同一份证据的补发只找还没回报的人，成员后来变化只影响下一拍；复核副本重建也回到这一拍的候选提交，不按源仓库 HEAD。复核请求没送到时，证据不记成“已送审”。
+- **补交是一个模块（2026-12-09）。** `runtime/review/supplement.js` 是唯一入口：先写 `supplement = { stage, targets, at }` 事实再投递，按实际送达的成员收窄；补交回合被收下后清掉。补交回合没有 `submit_work` 时落 `proof-supplement` 停因，亮“补交时没有交回证明”的卡，不再静默停。所有催补交只能调用 `requestProofSupplement`；门禁会拒绝自己写 `supplement` 或只发文案的路径。
 - **失败的 attach 要拆干净，关闭要有期限。** 失败路径先 `detach` 再标记；`shutdown` 用超时上限兜底，避免僵尸进程。
 - **诊断先读账本。** 终态、digest、stage 状态都在库里，先读再下结论。
 
@@ -862,6 +863,23 @@ Agent 平台的目标只有三条：
 - 轮次终态不回退；退回是重新打开阶段或新建交接，不改终态记录。开始、完成、停止、退回、失败、作废在同一个事务里改轮次、房间指针和事件。
 - 建房把项目、房间和第一轮当成一次提交写；任何一张表失败都一起回滚，不留下半间房。组队的计划落库是提交点：成员先开出来，计划写不进去就把新成员撤回，对齐继续等下一版；房间在等用户回答问题时，方案不落地，不替人清掉问题。
 - 建房接口直接带方案也过同一套契约校验：边界、非目标、每条要求的验收方式、可见要求的例子和 clause id 都要成立，不能从 API 绕开规划师的规则。首轮派发失败时，方案已经落库的房间标成 `setup` 停因；用户说一句就把同一阶段重新派发，不是一间看起来在跑、其实没人动的房。
+
+**链路归属（状态只从这里写）。**
+
+| 链路 | 唯一入口 | 谁拥有状态 |
+| --- | --- | --- |
+| 派发 | `rooms/studio/command.js` → `effects/queue.js` → `runtime.handleWork`/`runDispatch` | 效果队列；不直接叫成员 |
+| 转移门 | `rooms/studio/round-gate.js` + `shared/studio-commands.js` | 动作 × 状态表 |
+| 阶段转移 | `rooms/studio/plan/stage-transitions.js` | 阶段状态 |
+| 结果与证据 | `runtime/worker-result.js` + `runtime/result.js` | 证据、候选和写边界 |
+| 复核 | `runtime/review/session.js`（检查点）+ `request/verdict/settle` | 复核轮次 |
+| 补交 | `runtime/review/supplement.js` | 一次性补交事实 |
+| 停因 | `rooms/studio/block.js` + `blocked.js`（文案） | `room.blocked` |
+| 等待 | `waits.js` | `workRound.waits` |
+| 续接 | `runtime/resume.js` + `plan/resume-decision.js` | 重启后的同一份交接 |
+| 交接与合并 | `delivery/handoff.js` + `delivery/integration.js` | assignment 与集成结果 |
+
+`round-gate-coverage.test.js` 锁住入口清单和这些写路径：新链路自己写 `blocked`/`supplement`、绕过队列或另开阶段状态表都会红。
 - 终态轮拒绝写入；`shared/work-round.js` 是轮次字段的唯一清单，`shared/states.js` 是状态与转移的唯一清单。
 - 轮次写入只走命令层：`applyRoundChange(store, roomId, mutate)` 把变化算成结构化变化集，reducer 应用后写回快照，快照和事件同事务；事件带 `applied_seq`，阶段状态由 `STAGE_TRANSITIONS` 校验。
 - 工作室的四类入口（HTTP 动作、gate 工具、持久队列、回合捕获/规划师回合）共用 `shared/studio-commands.js` 的“动作 × 状态”表和 `rooms/studio/round-gate.js` 的适配：允许、拒绝（带原因）、或者现在不行等人（`wait`）。

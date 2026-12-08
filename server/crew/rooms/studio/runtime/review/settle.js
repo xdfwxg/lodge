@@ -1,3 +1,4 @@
+import { blockedEventOf, blockedOf } from '../../block.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
 import { appendHandoffProjection } from '../../runtime/projection.js'
 import { handoffText } from '../../runtime/handoff-text.js'
@@ -170,8 +171,8 @@ export const settleReview = ({
       const markWeakBlocked = () => {
         applyRoundChange(store, roomId, current => {
           if (current.blocked?.stage === pending.stage && current.blocked?.reason === 'proof-weak') return null
-          current.blocked = { stage: pending.stage, reason: 'proof-weak', at: Date.now() }
-          return { events: [{ type: 'stage.blocked', payload: { stage: pending.stage, reason: 'proof-weak' } }] }
+          current.blocked = blockedOf({ stage: pending.stage, reason: 'proof-weak', at: Date.now() })
+          return { events: [blockedEventOf({ stage: pending.stage, reason: 'proof-weak' })] }
         })
       }
       void advance()
@@ -466,8 +467,8 @@ export const settleReview = ({
             meta: { kind: 'check_stuck', stage: pending.stage },
           })
           applyRoundChange(store, roomId, current => {
-            current.blocked = { stage: pending.stage, reason: 'check-stuck', at: Date.now() }
-            return { events: [{ type: 'stage.blocked', payload: { stage: pending.stage, reason: 'check-stuck' } }] }
+            current.blocked = blockedOf({ stage: pending.stage, reason: 'check-stuck', at: Date.now() })
+            return { events: [blockedEventOf({ stage: pending.stage, reason: 'check-stuck' })] }
           })
           return true
         }

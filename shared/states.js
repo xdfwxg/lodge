@@ -206,6 +206,8 @@ export const BLOCKED_REASON = Object.freeze({
   unfixed: 'unfixed',
   // 验收过了，但交付的检查在改动前也通过，绑不住这次改动：平台没有能自动接手的人。
   'proof-weak': 'proof-weak',
+  // 平台要过一次补交，执行官这一回合收了但没交回证明：补交机会用完，让人看见。
+  'proof-supplement': 'proof-supplement',
 })
 
 export const PLANNER_DECISION_KIND = Object.freeze({

@@ -1,3 +1,4 @@
+import { blockedEventOf, blockedOf } from '../block.js'
 import { closeAssignment } from '../../../assignments.js'
 import { decideComplete, decideFinish } from '../plan/complete-decision.js'
 import { traceOfDelivery } from '../delivery/delivery.js'
@@ -16,13 +17,13 @@ export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
     const index = active >= 0 ? active : Math.max(0, stages.length - 1)
     const blocked = applyRoundChange(store, room.id, current => {
       if (current.blocked?.reason === BLOCKED_REASON.completion) return null
-      current.blocked = {
+      current.blocked = blockedOf({
         stage: index,
         reason: BLOCKED_REASON.completion,
         text: String(text ?? '').slice(0, 500),
         at: Date.now(),
-      }
-      return { events: [{ type: 'stage.blocked', payload: { stage: index, reason: BLOCKED_REASON.completion } }] }
+      })
+      return { events: [blockedEventOf({ stage: index, reason: BLOCKED_REASON.completion })] }
     })
     if (blocked !== null) emit('room', blocked)
     // 返回落库后的房间：调用方再 emit 时不能把“还停在签收”的旧快照又送出去，

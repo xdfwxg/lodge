@@ -1,3 +1,4 @@
+import { blockedEventOf, blockedOf } from '../block.js'
 import { createStageIntegrator } from '../delivery/integration.js'
 import { createReviewCoordinator } from './review.js'
 import { createHandoff } from '../delivery/handoff.js'
@@ -114,8 +115,8 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
         kind: FRICTION_KIND.writeBoundary,
         detail: `回合中：${files.join('、')}`,
       }))
-      current.blocked = { stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'turn', memberId, files: files.slice(0, 20), at: Date.now() }
-      return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'turn', memberId } }] }
+      current.blocked = blockedOf({ stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'turn', memberId, files: files.slice(0, 20), at: Date.now() })
+      return { events: [blockedEventOf({ stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'turn', memberId })] }
     })
     // 状态说停了，进程也要真的停；这一步的交回不会再被收下（markResultReady 看 blocked）。
     interruptMember(memberId)

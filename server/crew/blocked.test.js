@@ -46,7 +46,7 @@ test('every place that stops a stage uses a reason from the same vocabulary', ()
   for (const file of walk(root)) {
     if (!file.endsWith('.js') || file.endsWith('.test.js')) continue
     const source = readFileSync(file, 'utf8')
-    for (const match of source.matchAll(/blocked = \{[\s\S]{0,240}?reason: '([a-z-]+)'/g)) {
+    for (const match of source.matchAll(/(?:blocked = \{|blockedOf\(\{)[\s\S]{0,240}?reason: '([a-z-]+)'/g)) {
       written.add(match[1])
     }
   }
@@ -123,7 +123,7 @@ test('every stop reason is explicitly classified for the engine side', () => {
   // 给引擎的备注是“下一步能改做法”的停因；不写的那些是人的决定或平台内部事。
   // 新增停因必须在这里选一边——否则“都包含了吗”只能靠自觉。
   const engineReasons = ['boundary', 'read-boundary', 'timeout', 'proof-weak'].sort()
-  const silentReasons = ['plan', 'setup', 'review-start', 'check-stuck', 'rework-budget', 'contract-budget', 'completion', 'unfixed', 'delivery'].sort()
+  const silentReasons = ['plan', 'setup', 'review-start', 'check-stuck', 'rework-budget', 'contract-budget', 'completion', 'unfixed', 'delivery', 'proof-supplement'].sort()
   assert.deepEqual(
     [...engineReasons, ...silentReasons].sort(),
     [...BLOCKED_COPY_REASONS].sort(),

@@ -1,3 +1,4 @@
+import { blockedEventOf, blockedOf } from '../block.js'
 import { evidenceView } from '../../../evidence.js'
 import { activeDispatchAssignments, closeAssignment } from '../../../assignments.js'
 import { compactRoom } from '../../../assignment-history.js'
@@ -126,13 +127,13 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
           : (Array.isArray(room.stages) ? room.stages.findIndex(stage => stage.state === STAGE_STATE.active) : -1)
         if (stageIndex >= 0) {
           const blocked = applyRoundChange(store, room.id, current => {
-            current.blocked = {
+            current.blocked = blockedOf({
               stage: stageIndex,
               reason: 'delivery',
               text: String(decision.text ?? '').slice(0, 500),
               at: Date.now(),
-            }
-            return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: 'delivery' } }] }
+            })
+            return { events: [blockedEventOf({ stage: stageIndex, reason: 'delivery' })] }
           })
           if (blocked !== null) emit?.('room', blocked)
         }

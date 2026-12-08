@@ -1,3 +1,4 @@
+import { blockedEventOf, blockedOf } from '../../block.js'
 // 一步最多退回三次；契约缺口也最多交给规划师改三次。到线就停下来问人，
 // 不再让同一件事在平台和成员之间打转。停的写法只有一处：这个出口和“重做”
 // 一样必须写进时间线，人能看见为什么停。
@@ -12,7 +13,7 @@ const stopWithQuestion = ({ store, roomId, stage, emit, reason, metaKind, text }
   const stopped = applyRoundChange(store, roomId, current => {
     if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
     current.openQuestion = text
-    current.blocked = { stage, reason, at: Date.now() }
+    current.blocked = blockedOf({ stage, reason, at: Date.now() })
     return { events: [{ type: 'question.asked', payload: { text } }] }
   })
   if (stopped !== null) {

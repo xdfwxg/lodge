@@ -120,3 +120,55 @@ test('dispatch commands carry their source; no caller-side noteFrom is left', ()
   ))
   assert.deepEqual(offenders, [])
 })
+
+test('proof supplements have one owner and one write path', () => {
+  // 任何新的“催补交”路径都只能调用 supplement 模块；自己写 supplement 或只发文案会重犯旧回合问题。
+  const files = readdirSync(join(root, 'server/crew'), { recursive: true })
+    .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
+  const writers = files
+    .filter(file => /current\.supplement\s*=/.test(readFileSync(join(root, 'server/crew', file), 'utf8')))
+    .sort()
+  assert.deepEqual(writers, ['rooms/studio/runtime/review/supplement.js'])
+  const nudgeFiles = files
+    .filter(file => /已让.*执行官补交/.test(readFileSync(join(root, 'server/crew', file), 'utf8')))
+    .sort()
+  assert.deepEqual(nudgeFiles, ['rooms/studio/runtime/review/request.js'])
+  const request = readFileSync(join(root, 'server/crew/rooms/studio/runtime/review/request.js'), 'utf8')
+  assert.ok(request.includes('requestProofSupplement('), 'the nudge must go through requestProofSupplement')
+})
+
+test('blocked state has one shape and one event builder', () => {
+  // 停因的字段和事件只从 block.js 生成；别再各自拼对象，漏了 stage/reason 就会落成坏卡。
+  const files = readdirSync(join(root, 'server/crew'), { recursive: true })
+    .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
+  const offenders = []
+  for (const file of files) {
+    if (file === 'rooms/studio/block.js') continue
+    const text = readFileSync(join(root, 'server/crew', file), 'utf8')
+    if (text.includes('current.blocked = {') || text.includes("type: 'stage.blocked'")) offenders.push(file)
+  }
+  assert.deepEqual(offenders, [])
+})
+
+test('stage transitions and the review checkpoint each have one owner', () => {
+  // 阶段状态只能从 stage-transitions 改；复核检查点只能从 review/session 写。
+  const files = readdirSync(join(root, 'server/crew'), { recursive: true })
+    .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
+  // 运行中的转移只在 stage-transitions；replay 是事件投影，room-types 是建房时的初始激活。
+  const stageWriters = files
+    .filter(file => /\.state = STAGE_STATE\./.test(readFileSync(join(root, 'server/crew', file), 'utf8')))
+    .sort()
+  assert.deepEqual(stageWriters, [
+    'room-types/studio.js',
+    'rooms/studio/plan/stage-transitions.js',
+    'rounds/replay.js',
+  ])
+  const reviewWriters = files
+    .filter(file => readFileSync(join(root, 'server/crew', file), 'utf8').includes("type: 'review.synced'"))
+    .sort()
+  assert.deepEqual(reviewWriters, ['rooms/studio/runtime/review/session.js'])
+  const waitWriters = files
+    .filter(file => /type: 'wait\.(?:opened|closed|overdue)'/.test(readFileSync(join(root, 'server/crew', file), 'utf8')))
+    .sort()
+  assert.deepEqual(waitWriters, ['waits.js'])
+})

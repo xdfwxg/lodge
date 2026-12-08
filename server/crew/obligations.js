@@ -139,7 +139,7 @@ export const obligationsOf = ({
 ]
 
 // 认领只认回合：正在跑的回合、基座报的忙碌成员。
-export const claimsOf = room => {
+export const actingClaimOf = room => {
   const memberOf = item => (typeof item === 'string' ? item : item?.memberId ?? item?.id ?? null)
   const running = (room?.turnQueue ?? []).filter(item => item?.state === 'running')
   const busy = (room?.busyMembers ?? []).map(memberOf).filter(id => typeof id === 'string')

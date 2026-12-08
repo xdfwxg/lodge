@@ -1,3 +1,4 @@
+import { blockedEventOf, blockedOf } from '../block.js'
 import { taskPackageOf } from '../../../task-package.js'
 import { recordTaskPackage } from '../../../task-package-manifest.js'
 import { readAcceptanceSuite } from './suite.js'
@@ -68,8 +69,8 @@ export const startInitialStage = async ({
       // 方案已经在库里，只差这一次派发：标成“组队没能开始”，用户说一句就能把同一阶段接回来。
       applyRoundChange(store, room.id, current => {
         if (current.blocked?.stage === decision.stageIndex && current.blocked?.reason === BLOCKED_REASON.setup) return null
-        current.blocked = { stage: decision.stageIndex, reason: BLOCKED_REASON.setup, at: Date.now() }
-        return { events: [{ type: 'stage.blocked', payload: { stage: decision.stageIndex, reason: BLOCKED_REASON.setup } }] }
+        current.blocked = blockedOf({ stage: decision.stageIndex, reason: BLOCKED_REASON.setup, at: Date.now() })
+        return { events: [blockedEventOf({ stage: decision.stageIndex, reason: BLOCKED_REASON.setup })] }
       })
       throw error
     }

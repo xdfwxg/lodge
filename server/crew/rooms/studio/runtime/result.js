@@ -1,3 +1,4 @@
+import { blockedEventOf, blockedOf } from '../block.js'
 import { evidenceView } from '../../../evidence.js'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
@@ -56,8 +57,8 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
       // 读不到改动就无法判断有没有越界：不猜、不放行，这一步先不算完成。
       systemNotice({ store, roomId, text: '读不到工作副本里的改动；这一步先不算完成，稍后再试。', show: true })
       const blocked = applyRoundChange(store, roomId, current => {
-        current.blocked = { stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'unread', at: Date.now() }
-        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: 'boundary', source: 'unread' } }] }
+        current.blocked = blockedOf({ stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'unread', at: Date.now() })
+        return { events: [blockedEventOf({ stage: stageIndex, reason: 'boundary', source: 'unread' })] }
       })
       if (blocked !== null) emit?.('room', blocked)
       return { files: [], reverted: [], unread: true }
@@ -188,8 +189,10 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
       // 停在可读的原因上，等重试或退回；这一步不记录结果、也不发起复核。
       applyRoundChange(store, roomId, current => {
         if (!Array.isArray(current.stages) || current.stages[stageIndex] === undefined) return null
-        current.blocked = { stage: stageIndex, reason: BLOCKED_REASON.unfixed, memberId, at: Date.now() }
-        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON.unfixed } }] }
+        // 补交回合没交回是更具体的原因；不要被通用的“结果没固定”盖掉。
+        if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON['proof-supplement']) return null
+        current.blocked = blockedOf({ stage: stageIndex, reason: BLOCKED_REASON.unfixed, memberId, at: Date.now() })
+        return { events: [blockedEventOf({ stage: stageIndex, reason: BLOCKED_REASON.unfixed })] }
       })
       return
     }
@@ -211,9 +214,10 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
       systemNotice({ store, roomId, text: '这一步的改动没能读出来；先确认工作副本，再继续。' })
       applyRoundChange(store, roomId, current => {
         if (!Array.isArray(current.stages) || current.stages[stageIndex] === undefined) return null
+        if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON['proof-supplement']) return null
         if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON.unfixed) return null
-        current.blocked = { stage: stageIndex, reason: BLOCKED_REASON.unfixed, memberId, at: Date.now() }
-        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON.unfixed } }] }
+        current.blocked = blockedOf({ stage: stageIndex, reason: BLOCKED_REASON.unfixed, memberId, at: Date.now() })
+        return { events: [blockedEventOf({ stage: stageIndex, reason: BLOCKED_REASON.unfixed })] }
       })
       return
     }
@@ -285,14 +289,14 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
         text: `提交里仍有工作包之外的改动：${unresolvedBoundary.slice(0, 5).join('、')}；房间停在这里，等重做或放行。`,
       })
       applyRoundChange(store, roomId, current => {
-        current.blocked = {
+        current.blocked = blockedOf({
           stage: stageIndex,
           reason: BLOCKED_REASON.boundary,
           source: 'out-of-bounds',
           files: unresolvedBoundary.slice(0, 10),
           at: Date.now(),
-        }
-        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'out-of-bounds' } }] }
+        })
+        return { events: [blockedEventOf({ stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'out-of-bounds' })] }
       })
       return
     }
@@ -497,8 +501,8 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
       // 平台自己没把复核发出去：当场把这一步标成等人，别让房间继续显示“进行中”。
       applyRoundChange(store, roomId, current => {
         if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON['review-start']) return null
-        current.blocked = { stage: stageIndex, reason: BLOCKED_REASON['review-start'], at: Date.now() }
-        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON['review-start'] } }] }
+        current.blocked = blockedOf({ stage: stageIndex, reason: BLOCKED_REASON['review-start'], at: Date.now() })
+        return { events: [blockedEventOf({ stage: stageIndex, reason: BLOCKED_REASON['review-start'] })] }
       })
       systemNotice({ store, roomId, text: '结果已经好了，但没能叫验收员来看；待处理。', error })
     }
