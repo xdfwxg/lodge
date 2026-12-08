@@ -229,6 +229,26 @@ export const createProvisioner = ({ engine }) => {
     const workerVisionNotice = requirement.workerInput && parts.length > 0
       ? `这一步的输入里有图，但${parts.join('，')}；如果这一步要读图，先换一个能看图的执行官。`
       : ''
+    // 视觉 evidence 要求整组验收员都能看：建房时点名了看不见的验收员，就换人或改验收方式，
+    // 不让盲验收员混进最终这组票里。
+    if (roomType === 'studio' && requirement.verifierEvidence === true) {
+      const blind = members
+        .filter(member => member.roleKind === 'verifier' &&
+          member.body?.capabilities?.imagesChecked === true &&
+          member.body?.capabilities?.images !== true)
+        .map(member => member.name)
+      const unclear = members
+        .filter(member => member.roleKind === 'verifier' &&
+          member.body?.capabilities?.images !== true &&
+          member.body?.capabilities?.imagesChecked !== true)
+        .map(member => member.name)
+      if (blind.length > 0) {
+        throw new Error(`视觉交付要求验收员能看图；${blind.join('、')}看不到图，换一个能看图的验收员，或把这一步改成只判文字和检查结果`)
+      }
+      if (unclear.length > 0) {
+        throw new Error(`视觉交付要求验收员能看图；${unclear.join('、')}还没确认能不能看图，先检查这台机器上谁能看图`)
+      }
+    }
     return {
       members,
       approvalGates,

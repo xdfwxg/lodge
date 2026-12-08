@@ -145,6 +145,54 @@ test('a visual evidence plan does not build a room without eyes', async () => {
   }, engine), /没有能看图的验收员/)
 })
 
+test('a visual evidence room does not keep a blind verifier in the final pair', async () => {
+  const store = createStore({ dataDir: temp('lodge-vision-pair-data-') })
+  const engine = fakeEngine()
+  engine.instances = async () => [{
+    id: 'claude',
+    engine: 'claude',
+    available: true,
+    models: { default: 'x', options: ['x'] },
+    capabilities: { approvalReview: true, tools: true, contracts: true, images: true, imagesChecked: true },
+  }, {
+    id: 'pi',
+    engine: 'pi',
+    available: true,
+    models: { default: 'y', options: ['y'] },
+    capabilities: { approvalReview: true, tools: true, contracts: true, images: false, imagesChecked: true },
+  }]
+  await assert.rejects(() => run(store, {
+    goal: '把鸟图修好',
+    roomType: 'studio',
+    verify: 'manual',
+    repoPath: gitRepo(),
+    members: [
+      { role: 'lead', name: '规划' },
+      { role: 'worker', name: '执行' },
+      { role: 'verifier', name: '验收甲', engine: 'pi' },
+      { role: 'verifier', name: '验收乙', engine: 'claude' },
+    ],
+    plan: {
+      contract: {
+        outcomes: [{
+          id: 'out',
+          statement: '鸟图修好了',
+          observable: '鸟是完整的',
+          acceptance: { kind: 'evidence', examples: [{ input: '看 assets/bird.png', expect: '鸟是完整的' }] },
+        }],
+        boundaries: ['只改鸟图'],
+        nonGoals: ['不改其他文件'],
+      },
+      stages: [{
+        title: '修图',
+        deliverable: '鸟图完整',
+        clauseIds: ['out'],
+        packages: [{ title: '修图', files: ['assets/bird.png'], clauseIds: ['out'] }],
+      }],
+    },
+  }, engine), /验收甲看不到图/)
+})
+
 test('creation fails closed when the runtime cannot wake members with @', async () => {
   const store = createStore({ dataDir: temp('lodge-mentions-data-') })
   const engine = fakeEngine()

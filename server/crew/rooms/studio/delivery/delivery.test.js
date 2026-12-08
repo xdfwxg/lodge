@@ -49,6 +49,28 @@ test('a human release marks the stage accepted instead of rejected', () => {
   assert.equal(delivery.trace.stages[1].released, true)
 })
 
+test('one verifier seeing the image counts for the whole stage', () => {
+  // 高风险视觉交付会有两位验收员：一位看不见、一位真的看了。
+  // 整步不能因为盲的那位没看到就说“只看了文字”，像素数字也要读看过的那一票。
+  const mixed = [
+    messages[0],
+    { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 2, ts: 11, text: '没看图', meta: { stage: 1, pass: true, evidenceId: 'e1', visualMissing: true } },
+    { id: 'v2', kind: 'verdict', authorId: 'verifier-2', seq: 3, ts: 12, text: '看过图', meta: { stage: 1, pass: true, evidenceId: 'e1', judgment: { visual: { seen: true, colors: 9, contrast: 3 } } } },
+  ]
+  const current = room({
+    members: [
+      { id: 'verifier', name: '复核', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Verifier' } },
+      { id: 'verifier-2', name: '复核乙', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Verifier2' } },
+    ],
+    previews: [{ stage: 1, evidenceId: 'e1', path: '/tmp/a.png', audit: { blank: false } }],
+  })
+  const delivery = buildDelivery(current, mixed)
+  assert.equal(delivery.visualMissing, false)
+  assert.equal(delivery.vision.missing, false)
+  assert.equal(delivery.vision.seen, true)
+  assert.deepEqual(delivery.vision.numbers, { colors: 9, contrast: 3 })
+})
+
 test('visual facts come from the current result, not an old round', () => {
   const old = [
     { id: 'e0', kind: 'evidence', seq: 1, ts: 1, meta: { stage: 1, kind: 'result', changedFiles: ['src/a.js'] } },

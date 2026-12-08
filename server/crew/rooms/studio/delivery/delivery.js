@@ -214,11 +214,14 @@ export const buildDelivery = (room, messages = []) => {
     ?? [...stages].reverse().find(stage => (stage.results ?? []).length > 0)
     ?? null
   const visualVerdicts = visualStage?.verdicts ?? []
-  const visualMissing = visualVerdicts.some(verdict => verdict.visualMissing === true)
-  const lastVisual = visualVerdicts
+  const visuals = visualVerdicts
     .map(verdict => verdict.visual)
     .filter(value => value !== null && value !== undefined)
-    .at(-1) ?? null
+  // 整步的视觉事实按这一组人的票收口：有人真的看过就是看过，不能因为另一位
+  // 看不见就把整步说成“只看了文字”；反过来，所有票都没看到才算没核对。
+  const seenVisual = visuals.filter(value => value.seen === true).at(-1) ?? null
+  const lastVisual = seenVisual ?? visuals.at(-1) ?? null
+  const visualMissing = visualVerdicts.length > 0 && seenVisual === null
   const visionStates = verifiers.map(visionStateOf)
   const vision = previews.length === 0
     ? null

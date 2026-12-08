@@ -57,13 +57,16 @@ export const planVerifierCrew = ({ stages, executors = [], instances = [], prefe
       }
     }
   }
+  // 视觉要求落在最终这组人身上，不是落在候选池上：看不见的验收员不进这一拍，
+  // 否则“至少有一位能看”仍会让另一位盲验收员签字。
+  const pool = needsVision ? candidates.filter(candidate => candidate.vision) : candidates
   // 点名只点引擎：模型由那台引擎自己决定。视觉任务里点名的盲验收员不能顶掉能看的，
   // 否则“有眼睛”只停留在排序上，实际还是让看不见的人签字。
   const pinned = prefer === null || typeof prefer?.engine !== 'string'
     ? null
-    : (candidates.find(item => item.engine === prefer.engine) ?? null)
+    : (pool.find(item => item.engine === prefer.engine) ?? null)
   const preferred = pinned !== null && (!needsVision || pinned.vision) ? pinned : null
-  const ordered = preferred === null ? candidates : [preferred, ...candidates.filter(item => item !== preferred)]
+  const ordered = preferred === null ? pool : [preferred, ...pool.filter(item => item !== preferred)]
   const picked = []
   const usedVendors = new Set()
   for (const candidate of ordered) {

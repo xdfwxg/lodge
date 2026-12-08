@@ -198,6 +198,21 @@ test('a pinned blind verifier does not take the place of one that can see', () =
   assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
 })
 
+test('a visual high-risk step does not add a blind verifier as the second slot', () => {
+  const crew = planVerifierCrew({
+    stages: [{ packages: [{ files: ['assets/bird.svg'] }, { files: ['src/a.js'] }] }],
+    executors,
+    instances: [
+      instance('pi', 'pi', 'y'),
+      { ...instance('claude', 'claude', 'x'), capabilities: { tools: true, contracts: true, images: true } },
+    ],
+    requiresVision: true,
+  })
+  assert.equal(crew.slots, 2)
+  // 只有一位能看：这一拍就用这一位，不拿盲验收员把两位凑满。
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
+})
+
 test('a visual delivery gets eyes before independence', () => {
   const crew = planVerifierCrew({
     stages: stages(['assets/bird-fixed.svg']),
