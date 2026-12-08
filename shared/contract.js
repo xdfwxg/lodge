@@ -68,7 +68,7 @@ export const contractCoversProblemOf = (contract, goal) => {
       return key.length < 2 || !goalKey.includes(key)
     })
     if (invented !== undefined) {
-      return `契约要求「${outcome.id}」的 covers 有一句在目标里找不到：「${invented}」。原样抄目标里的句子，不要改写或补写。`
+      return `契约要求「${outcome.id}」的 covers 有一句在目标里找不到：「${invented}」。原样抄目标里的句子，不要改写或补写；一个 cover 只抄连续的一段，中间跳过别的句子时拆成多条 covers。`
     }
   }
   return ''
