@@ -66,7 +66,7 @@ test('a review refreshes room capabilities before writing its gate context', asy
   assert.ok(context.environment.checkedAt > 0)
 })
 
-test('a visual evidence review only asks verifiers that can see', async () => {
+test('a visual evidence review keeps a blind verifier for non-visual clauses', async () => {
   const root = mkdtempSync(join(tmpdir(), 'lodge-review-vision-'))
   const dir = id => {
     const path = join(root, id)
@@ -120,9 +120,9 @@ test('a visual evidence review only asks verifiers that can see', async () => {
     },
   })
   await review.request(0)
-  // 选人时可能还没换人；复核入口再核一次，盲验收员不进入这一拍。
-  assert.deepEqual(sent, ['verifier-2'])
-  assert.deepEqual(room.stages[0].reviewers, ['verifier-2'])
+  // 视觉阶段至少要有一位能看；盲验收员仍留在这一拍判文字和检查。
+  assert.deepEqual([...sent].sort(), ['verifier', 'verifier-2'])
+  assert.deepEqual([...(room.stages[0].reviewers ?? [])].sort(), ['verifier', 'verifier-2'])
 })
 
 test('a verifier reply without a verdict is nudged, then expires the review', async () => {

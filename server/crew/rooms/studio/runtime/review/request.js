@@ -74,8 +74,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   let ids = rawIds
   let outcome = rawOutcome
   if (visionRequired) {
-    const capable = rawIds.filter(id => memberOf(room, id)?.body?.capabilities?.images === true)
-    if (capable.length === 0) {
+    const sighted = rawIds.filter(id => memberOf(room, id)?.body?.capabilities?.images === true)
+    if (sighted.length === 0) {
       const state = visionGapOf(rawIds.map(id => ({ capabilities: memberOf(room, id)?.body?.capabilities ?? {} })))
       const text = state === 'unknown'
         ? '这一步要机器核对效果图，但这组验收员还没确认谁能看图；先检查这台机器上谁能看图，或把这一步改成只判文字。'
@@ -83,15 +83,10 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       store.appendMessage(roomId, { kind: 'system', text })
       reject('conflict', text)
     }
-    const removed = rawIds.filter(id => !capable.includes(id))
-    if (removed.length > 0) {
-      store.appendEvent(roomId, 'review.vision_filtered', { stage: stageIndex, removed })
-    }
-    ids = capable
-    outcome = {
-      ...rawOutcome,
-      verdicts: (Array.isArray(rawOutcome.verdicts) ? rawOutcome.verdicts : [])
-        .filter(verdict => capable.includes(verdict?.authorId)),
+    // 盲验收员仍留在这组人里判文字和检查；视觉条款只会进能看的人那一边的覆盖表。
+    const blindReviewers = rawIds.filter(id => !sighted.includes(id))
+    if (blindReviewers.length > 0) {
+      store.appendEvent(roomId, 'review.vision_split', { stage: stageIndex, sighted, blind: blindReviewers })
     }
   }
   let targets = decision.targets

@@ -57,9 +57,9 @@ export const planVerifierCrew = ({ stages, executors = [], instances = [], prefe
       }
     }
   }
-  // 视觉要求落在最终这组人身上，不是落在候选池上：看不见的验收员不进这一拍，
-  // 否则“至少有一位能看”仍会让另一位盲验收员签字。
-  const pool = needsVision ? candidates.filter(candidate => candidate.vision) : candidates
+  // 视觉阶段至少要有能看的人；盲验收员仍可以留下判文字和检查，
+  // 但视觉条款只会落到能看的那一位身上（复核入口按条款分票）。
+  const pool = candidates
   // 点名只点引擎：模型由那台引擎自己决定。视觉任务里点名的盲验收员不能顶掉能看的，
   // 否则“有眼睛”只停留在排序上，实际还是让看不见的人签字。
   const pinned = prefer === null || typeof prefer?.engine !== 'string'

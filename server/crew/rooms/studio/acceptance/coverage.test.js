@@ -49,6 +49,36 @@ test('a clause the platform already passed and bound does not have to be restate
   )
 })
 
+test('a blind verifier is not asked to cover visual clauses', () => {
+  const visualOutcomes = [
+    {
+      id: 'image',
+      statement: '鸟图完整',
+      observable: '看图',
+      acceptance: { kind: 'evidence', visual: true, examples: [{ input: '看图', expect: '完整' }] },
+    },
+    {
+      id: 'text',
+      statement: '说明写清',
+      observable: '读说明',
+      acceptance: { kind: 'evidence', visual: false, examples: [{ input: '读', expect: '写清' }] },
+    },
+  ]
+  const current = {
+    plan: { contract: { outcomes: visualOutcomes } },
+    stages: [{
+      clauseIds: ['image', 'text'],
+      packages: [{ clauseIds: ['image', 'text'], files: ['assets/bird.png', 'src/a.js'] }],
+    }],
+  }
+  const all = coverageNeedsOf({ room: current, stageIndex: 0, acceptance: [] }).map(item => item.id)
+  assert.deepEqual(all, ['image', 'text'])
+  const blind = coverageNeedsOf({ room: current, stageIndex: 0, acceptance: [], canSeeImages: false })
+  assert.deepEqual(blind.map(item => item.id), ['text'])
+  const sighted = coverageNeedsOf({ room: current, stageIndex: 0, acceptance: [], canSeeImages: true })
+  assert.deepEqual(sighted.map(item => item.id), ['image', 'text'])
+})
+
 test('contract coverage takes the clause id, or the requirement text when the id is missing', () => {
   const requirements = coverageClausesOf({ room: contractRoom([{ clauseIds: ['export'] }]), stageIndex: 0 })
   assert.deepEqual(coverageGapsOf({

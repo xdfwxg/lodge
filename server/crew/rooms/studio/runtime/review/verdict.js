@@ -95,14 +95,24 @@ export const consumeVerdict = async ({
   if (decision.action === 'nudge-refused') {
     pending.gateRefusedNudges = decision.count
     session.sync?.()
-    const clauses = coverageNeedsOf({ room, stageIndex: pending.stage, acceptance: pending.acceptance })
+    const clauses = coverageNeedsOf({
+      room,
+      stageIndex: pending.stage,
+      acceptance: pending.acceptance,
+      canSeeImages: memberOf(room, memberId)?.body?.capabilities?.images === true,
+    })
     void session.deliver(pending, verdictRetryPrompt({ clauses, refusals: decision.refusals })).catch(() => {})
     return true
   }
   if (decision.action === 'nudge-missing') {
     pending.verdictNudges = decision.count
     session.sync?.()
-    const clauses = coverageNeedsOf({ room, stageIndex: pending.stage, acceptance: pending.acceptance })
+    const clauses = coverageNeedsOf({
+      room,
+      stageIndex: pending.stage,
+      acceptance: pending.acceptance,
+      canSeeImages: memberOf(room, memberId)?.body?.capabilities?.images === true,
+    })
     void session.deliver(pending, verdictRetryPrompt({ clauses })).catch(() => {})
     return true
   }

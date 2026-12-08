@@ -212,41 +212,36 @@ export const createProvisioner = ({ engine }) => {
         body,
       }
     })
-    // 输入图是执行官的事：看不到或还没确认就照实说，不拿它去拦建房。
-    const blind = members
-      .filter(member => member.roleKind === 'executor' &&
-        member.body?.capabilities?.imagesChecked === true &&
-        member.body?.capabilities?.images !== true)
-      .map(member => member.name)
-    const unclear = members
-      .filter(member => member.roleKind === 'executor' &&
-        member.body?.capabilities?.images !== true &&
-        member.body?.capabilities?.imagesChecked !== true)
-      .map(member => member.name)
-    const parts = []
-    if (blind.length > 0) parts.push(`${blind.join('、')}看不到图`)
-    if (unclear.length > 0) parts.push(`${unclear.join('、')}还没确认能不能看图`)
-    const workerVisionNotice = requirement.workerInput && parts.length > 0
-      ? `这一步的输入里有图，但${parts.join('，')}；如果这一步要读图，先换一个能看图的执行官。`
-      : ''
-    // 视觉 evidence 要求整组验收员都能看：建房时点名了看不见的验收员，就换人或改验收方式，
-    // 不让盲验收员混进最终这组票里。
-    if (roomType === 'studio' && requirement.verifierEvidence === true) {
-      const blind = members
-        .filter(member => member.roleKind === 'verifier' &&
+    // 执行官要读输入里的图：看不见或没确认就停，不让他先开工再猜。
+    if (requirement.workerInput === true) {
+      const blindWorkers = members
+        .filter(member => member.roleKind === 'executor' &&
           member.body?.capabilities?.imagesChecked === true &&
           member.body?.capabilities?.images !== true)
         .map(member => member.name)
-      const unclear = members
-        .filter(member => member.roleKind === 'verifier' &&
+      const unclearWorkers = members
+        .filter(member => member.roleKind === 'executor' &&
           member.body?.capabilities?.images !== true &&
           member.body?.capabilities?.imagesChecked !== true)
         .map(member => member.name)
-      if (blind.length > 0) {
-        throw new Error(`视觉交付要求验收员能看图；${blind.join('、')}看不到图，换一个能看图的验收员，或把这一步改成只判文字和检查结果`)
+      if (blindWorkers.length > 0) {
+        throw new Error(`这一步的输入里有图，但${blindWorkers.join('、')}看不到图；换一个能看图的执行官，或去掉视觉输入`)
       }
-      if (unclear.length > 0) {
-        throw new Error(`视觉交付要求验收员能看图；${unclear.join('、')}还没确认能不能看图，先检查这台机器上谁能看图`)
+      if (unclearWorkers.length > 0) {
+        throw new Error(`这一步的输入里有图，但${unclearWorkers.join('、')}还没确认能不能看图；先检查这台机器上谁能看图`)
+      }
+    }
+    // 视觉 evidence 至少要有能看图的验收员；盲验收员可以留下判文字和检查，
+    // 视觉条款在复核时只进能看的那一位的覆盖表。
+    if (roomType === 'studio' && requirement.verifierEvidence === true) {
+      const verifierBodies = members
+        .filter(member => member.roleKind === 'verifier')
+        .map(member => ({ capabilities: member.body?.capabilities ?? {} }))
+      if (!verifierBodies.some(item => item.capabilities.images === true)) {
+        const state = visionGapOf(verifierBodies)
+        throw new Error(state === 'unknown'
+          ? '这一步要机器核对效果图，但这组验收员还没确认谁能看图；先检查这台机器上谁能看图，或把这一步改成只判文字和检查结果'
+          : '这一步要机器核对效果图，但这组验收员里没有能看图的；先换一位能看图的验收员，或把这一步改成只判文字和检查结果')
       }
     }
     return {
@@ -258,7 +253,6 @@ export const createProvisioner = ({ engine }) => {
       chatRoom,
       chatHost,
       bodyIssues,
-      workerVisionNotice,
     }
   }
 

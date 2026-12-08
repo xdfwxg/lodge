@@ -198,7 +198,7 @@ test('a pinned blind verifier does not take the place of one that can see', () =
   assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
 })
 
-test('a visual high-risk step does not add a blind verifier as the second slot', () => {
+test('a visual high-risk step keeps a blind verifier for non-visual clauses', () => {
   const crew = planVerifierCrew({
     stages: [{ packages: [{ files: ['assets/bird.svg'] }, { files: ['src/a.js'] }] }],
     executors,
@@ -209,8 +209,8 @@ test('a visual high-risk step does not add a blind verifier as the second slot',
     requiresVision: true,
   })
   assert.equal(crew.slots, 2)
-  // 只有一位能看：这一拍就用这一位，不拿盲验收员把两位凑满。
-  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
+  // 至少一位能看；盲的那位留下只判文字和检查，视觉条款在复核时不会进它的覆盖表。
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude', 'pi'])
 })
 
 test('a visual delivery gets eyes before independence', () => {

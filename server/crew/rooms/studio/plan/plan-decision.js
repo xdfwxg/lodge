@@ -174,23 +174,27 @@ export const decidePlan = ({
     ...verifierCrew.flatMap(item => controlHostsOf(byId.get(item.engine))),
   ])
   const notices = []
-  // 输入图是执行官的事，不是验收员的事：看不到就照实说，不拿它去拦组队。
+  // 输入图是执行官的事：看不见或没确认就停，不让他先开工再猜。
   if (requirement.workerInput) {
-    const blind = []
-    const unclear = []
-    for (const member of proposal.crew.executors) {
-      const instance = byId.get(member.engine)
-      const state = visionGapOf(instance === undefined ? [] : [instance])
-      const name = member.name || instance?.name || member.engine
-      if (state === 'available') continue
-      if (state === 'unavailable') blind.push(name)
-      else unclear.push(name)
-    }
-    if (blind.length > 0) {
-      notices.push(`这一步的输入里有图，但${blind.join('、')}看不到图；如果这一步要读图，先换一个能看图的执行官。`)
-    }
-    if (unclear.length > 0) {
-      notices.push(`这一步的输入里有图，但${unclear.join('、')}还没确认能不能看图；如果这一步要读图，先换一个能看图的执行官。`)
+    const blindExecutors = proposal.crew.executors
+      .filter(member => byId.get(member.engine)?.capabilities?.images !== true)
+      .map(member => member.name || byId.get(member.engine)?.name || member.engine)
+    if (blindExecutors.length > 0) {
+      const workerPool = ready.filter(fits)
+      const sighted = workerPool.filter(item => item?.capabilities?.images === true)
+      if (sighted.length > 0) {
+        return {
+          ok: false,
+          text: `这一步的输入里有图，执行官 ${blindExecutors.join('、')} 看不到图；换一个能看图的执行官（可用：${sighted.map(item => item.name ?? item.id).join('、')}），或去掉视觉输入。`,
+          plain: '这一步的输入里有图，但选中的执行官看不到图。',
+          fix: 'planner',
+        }
+      }
+      return {
+        ok: false,
+        action: 'stop-worker-vision',
+        visionState: visionGapOf(workerPool),
+      }
     }
   }
   const wantedVerifier = room.verifierPreference ?? null

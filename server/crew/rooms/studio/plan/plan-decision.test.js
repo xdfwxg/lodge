@@ -139,7 +139,7 @@ test('a human-judged visual plan does not require a vision verifier', () => {
   assert.equal(decision.verifiers.length, 1)
 })
 
-test('a visual input is reported on the executor, not forced onto the verifier', () => {
+test('a visual input with no sighted executor stops as a machine gap', () => {
   const decision = decidePlan({
     room: room({ goal: '把鸟图修好' }),
     proposal: proposal({
@@ -165,8 +165,42 @@ test('a visual input is reported on the executor, not forced onto the verifier',
     boundary: { checked: true, gaps: [] },
     workspaceCapabilities: { merge: true },
   })
-  assert.equal(decision.ok, true)
-  assert.ok(decision.notices.some(text => /输入里有图/.test(text)))
+  assert.equal(decision.action, 'stop-worker-vision')
+  assert.equal(decision.visionState, 'unknown')
+})
+
+test('a visual input with a sighted alternative asks the planner to switch executor', () => {
+  const decision = decidePlan({
+    room: room({ goal: '把鸟图修好' }),
+    proposal: proposal({
+      crew: { executors: [{ engine: 'pi' }] },
+      contract: {
+        outcomes: [{
+          id: 'out',
+          statement: '说明写好了',
+          acceptance: { kind: 'judgment', why: '由人看' },
+        }],
+      },
+      plan: {
+        inputs: ['assets/bird.png'],
+        stages: [{
+          title: '实现',
+          deliverable: 'ship',
+          clauseIds: ['out'],
+          packages: [{ title: '实现', files: ['src/app.js'], clauseIds: ['out'] }],
+        }],
+      },
+    }),
+    instances: [
+      instance('pi'),
+      { ...instance('claude'), capabilities: { approvalReview: true, tools: true, contracts: true, images: true, imagesChecked: true } },
+    ],
+    boundary: { checked: true, gaps: [] },
+    workspaceCapabilities: { merge: true },
+  })
+  assert.equal(decision.ok, false)
+  assert.equal(decision.fix, 'planner')
+  assert.match(decision.text, /换一个能看图的执行官/)
 })
 
 test('decidePlan turns unchecked or impossible sandbox facts into stop actions', () => {

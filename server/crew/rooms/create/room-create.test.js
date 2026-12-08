@@ -116,7 +116,7 @@ test('a visual evidence plan does not build a room without eyes', async () => {
     engine: 'claude',
     available: true,
     models: { default: 'x', options: ['x'] },
-    capabilities: { approvalReview: true, tools: true, contracts: true, images: false, imagesChecked: true },
+    capabilities: { approvalReview: true, tools: true, contracts: true, images: false, imagesChecked: true, scope: 'exact' },
   }]
   await assert.rejects(() => run(store, {
     goal: '把鸟图修好',
@@ -145,7 +145,7 @@ test('a visual evidence plan does not build a room without eyes', async () => {
   }, engine), /没有能看图的验收员/)
 })
 
-test('a visual evidence room does not keep a blind verifier in the final pair', async () => {
+test('a visual evidence room keeps a blind verifier beside a sighted one', async () => {
   const store = createStore({ dataDir: temp('lodge-vision-pair-data-') })
   const engine = fakeEngine()
   engine.instances = async () => [{
@@ -153,15 +153,15 @@ test('a visual evidence room does not keep a blind verifier in the final pair', 
     engine: 'claude',
     available: true,
     models: { default: 'x', options: ['x'] },
-    capabilities: { approvalReview: true, tools: true, contracts: true, images: true, imagesChecked: true },
+    capabilities: { approvalReview: true, tools: true, contracts: true, images: true, imagesChecked: true, scope: 'exact' },
   }, {
     id: 'pi',
     engine: 'pi',
     available: true,
     models: { default: 'y', options: ['y'] },
-    capabilities: { approvalReview: true, tools: true, contracts: true, images: false, imagesChecked: true },
+    capabilities: { approvalReview: true, tools: true, contracts: true, images: false, imagesChecked: true, scope: 'exact' },
   }]
-  await assert.rejects(() => run(store, {
+  const result = await run(store, {
     goal: '把鸟图修好',
     roomType: 'studio',
     verify: 'manual',
@@ -190,7 +190,35 @@ test('a visual evidence room does not keep a blind verifier in the final pair', 
         packages: [{ title: '修图', files: ['assets/bird.png'], clauseIds: ['out'] }],
       }],
     },
-  }, engine), /验收甲看不到图/)
+  }, engine)
+  assert.equal(result.ok, true, result.error)
+  assert.deepEqual(
+    result.body.room.members.filter(member => member.roleKind === 'verifier').map(member => member.name),
+    ['验收甲', '验收乙'],
+  )
+})
+
+test('a visual input room does not start with a blind executor', async () => {
+  const store = createStore({ dataDir: temp('lodge-worker-vision-data-') })
+  const engine = fakeEngine()
+  engine.instances = async () => [{
+    id: 'pi',
+    engine: 'pi',
+    available: true,
+    models: { default: 'y', options: ['y'] },
+    capabilities: { approvalReview: true, tools: true, contracts: true, images: false, imagesChecked: true, scope: 'exact' },
+  }]
+  await assert.rejects(() => run(store, {
+    goal: '<attached-image path="/base/a.png" name="a.png" /> 修一下',
+    roomType: 'studio',
+    verify: 'manual',
+    repoPath: gitRepo(),
+    members: [
+      { role: 'lead', name: '规划' },
+      { role: 'worker', name: '执行', engine: 'pi' },
+      { role: 'verifier', name: '验收' },
+    ],
+  }, engine), /看不到图/)
 })
 
 test('creation fails closed when the runtime cannot wake members with @', async () => {

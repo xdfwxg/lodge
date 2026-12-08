@@ -433,9 +433,6 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     })) {
       store.appendMessage(room.id, message)
     }
-    if (typeof provisioned.workerVisionNotice === 'string' && provisioned.workerVisionNotice !== '') {
-      store.appendMessage(room.id, { kind: 'system', text: provisioned.workerVisionNotice })
-    }
     if (!browserReady) {
       store.appendMessage(room.id, { kind: 'system', text: '浏览器没准备好，这间房的成员这次不查网页。' })
     }

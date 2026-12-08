@@ -214,6 +214,28 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     })
     if (waiting !== null) emit?.('room', waiting)
   }
+  // 执行官要读输入里的图：没有能看的人，先停，不让人开工后再猜。
+  const stopForWorkerVision = async state => {
+    const unknown = state === 'unknown'
+    const text = unknown
+      ? '这一步的输入里有图，但这台机器上还没确认执行官能不能看图。先检查这台机器上谁能看图，或去掉视觉输入。'
+      : '这一步的输入里有图，但这台机器上没有能看图的执行官。换一个能看图的模型，或去掉视觉输入。'
+    systemNotice({ store, roomId, text })
+    const waiting = applyRoundChange(store, roomId, current => {
+      if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
+      current.openQuestion = text
+      current.planBlock = {
+        plain: unknown
+          ? '这一步的输入里有图，但还没确认执行官能不能看图。'
+          : '这一步的输入里有图，但这台机器上没有能看图的执行官。',
+        fix: 'machine',
+        technical: unknown ? '还没确认执行官能不能看图' : '没有能看图的执行官',
+        at: Date.now(),
+      }
+      return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
+    })
+    if (waiting !== null) emit?.('room', waiting)
+  }
   // 边界事实只有一份：计划决定能写哪些文件，房间策略决定出网，机器的保护检查决定哪条保证不完整。
   const sandboxReady = typeof engine?.readiness === 'function' ? await engine.readiness().catch(() => null) : null
   const facts = sandboxFactsOf({
@@ -277,6 +299,10 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     }
     if (decision.action === 'stop-vision') {
       await stopForVision(decision.visionState)
+      return
+    }
+    if (decision.action === 'stop-worker-vision') {
+      await stopForWorkerVision(decision.visionState)
       return
     }
     await reject(decision)

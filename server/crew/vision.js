@@ -169,6 +169,46 @@ export const visionRequirementOf = ({ goal = '', plan = null, contract = null } 
   return { workerInput, verifierEvidence, humanVisual }
 }
 
+// 这一阶段哪些 clause 是“必须看图才能判”的：显式契约读 visual:true；
+// 旧契约没有声明时，只把出现视觉产出的包/阶段标出来。条款级复核靠它分流。
+export const visualClauseIdsOf = ({ plan = null, stage = null } = {}) => {
+  const ids = new Set()
+  if (stage === null || stage === undefined) return ids
+  const outcomes = Array.isArray(plan?.contract?.outcomes) ? plan.contract.outcomes : []
+  const explicit = outcomes.some(item => typeof item?.acceptance?.visual === 'boolean')
+  const acceptanceById = new Map(outcomes
+    .map(item => [item?.id, item?.acceptance])
+    .filter(([id, acceptance]) => typeof id === 'string' && id !== '' && acceptance !== null && typeof acceptance === 'object'))
+  const mark = clauseIds => {
+    for (const id of clauseIds) {
+      const acceptance = acceptanceById.get(id)
+      if (acceptance === undefined) continue
+      if (explicit ? acceptance.visual === true : true) ids.add(id)
+    }
+  }
+  const stageIds = Array.isArray(stage?.clauseIds) ? stage.clauseIds : []
+  const packages = Array.isArray(stage?.packages) ? stage.packages : []
+  if (explicit) {
+    mark(stageIds)
+    for (const pkg of packages) mark(Array.isArray(pkg?.clauseIds) ? pkg.clauseIds : [])
+    return ids
+  }
+  const deliverableVisual = mentionsVisualPath(stage?.deliverable)
+  const stageFilesVisual = (Array.isArray(stage?.files) ? stage.files : []).some(isVisualPath)
+  if (packages.length === 0) {
+    if (deliverableVisual || stageFilesVisual) mark(stageIds)
+    return ids
+  }
+  for (const pkg of packages) {
+    const visual = (Array.isArray(pkg?.files) ? pkg.files : []).some(isVisualPath) ||
+      deliverableVisual ||
+      stageFilesVisual
+    if (!visual) continue
+    mark(Array.isArray(pkg?.clauseIds) && pkg.clauseIds.length > 0 ? pkg.clauseIds : stageIds)
+  }
+  return ids
+}
+
 // 复核入口只关心这一步：同一份契约，把方案缩到当前阶段再看一次。
 export const stageVisionRequirementOf = ({ goal = '', plan = null, stage = null } = {}) => (
   visionRequirementOf({

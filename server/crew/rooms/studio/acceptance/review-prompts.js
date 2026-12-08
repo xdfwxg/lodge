@@ -6,6 +6,8 @@ import { needsVerifierOf } from './proofs.js'
 import { taskPackageOf } from '../../../task-package.js'
 import { goalCoverageOf, goalCoverageTextOf } from '../../../../../shared/goal-coverage.js'
 import { visionStateOf } from '../../../../../shared/capability-state.js'
+import { memberOf } from '../../../room-members.js'
+import { visualClauseIdsOf } from '../../../vision.js'
 import { tail } from '../text.js'
 
 export const VERDICT_FORMAT = `如果工具列表里有 submit_verdict，直接调用它提交判定；工具不可用时才按文本回复。文本回复第一行只写 通过 或 不通过，单独一行；第二行一句结论（不超过 50 字，说清结果是否达标）。${VERDICT_JSON_HINT}题面没写到的边界，挑一两个最能打穿规则的输入复核（例如 Unicode 标点、空串、连续符号）；发现问题直接判不通过并给证据。判词里写清你实际验了什么（跑了哪条命令、看了哪些文件、用了哪些输入），包括你亲手复跑的那一条。coverage 的 evidence 要写清“哪个输入、看到什么输出”或“读了哪个文件的哪一行”；只写“跑了 npm test”“测试全绿”不算证据。`
@@ -248,8 +250,14 @@ export const verifierPromptOf = ({
   // 平台判不了的，和契约给了例子的，都要验收员亲手核对；后者不能因为一条自身测试跑绿就省略。
   // needsVerifierOf 已经包含“有例子就必须人看”：例子是期望不是命令，平台不执行它。
   const byId = new Map((Array.isArray(acceptance) ? acceptance : []).map(item => [item?.id, item]))
+  // 视觉条款只由能看图的验收员覆盖；盲验收员判文字和检查，不把“没看过”写成通过。
+  const verifierVision = visionStateOf(memberOf(room, verifier))
+  const visualClauseIds = verifierVision === 'available'
+    ? new Set()
+    : visualClauseIdsOf({ plan: room?.plan ?? null, stage: room?.stages?.[stageIndex] ?? null })
   const handCheckItems = (Array.isArray(pkg.requirements) ? pkg.requirements : [])
     .filter(item => typeof item === 'string' || needsVerifierOf(byId.get(item.id)))
+    .filter(item => typeof item === 'string' || !visualClauseIds.has(item.id))
   const position = ids.length > 1
     ? `（${targets.indexOf(verifier) + 1}/${targets.length} 个本轮请求）`
     : ''
@@ -357,6 +365,9 @@ export const verifierPromptOf = ({
         '先核对契约自己：期望能不能从要求原话推出来；说不清是契约问题，写进 coverageGaps。',
         '例子与要求原话冲突时，以要求原话为准；把冲突写进 coverageGaps，不能拿例子当通过理由。',
       ]),
+    ...(visualClauseIds.size > 0
+      ? ['视觉结果由能看图的验收员核对；你只判文字和检查，不要声称看过图。']
+      : []),
     '执行官交回的检查只验过绑定，没验过它盯没盯住那句要求；它另外写的测试是被审对象，全绿不能当通过理由——测试和实现犯同一个错时两边都绿。目标说“去掉 X”，就要看到既不出现 X、也没拿别的字符顶替。',
     '通过之前必须亲手验过：至少读一个改动文件，或跑一条检查；只依据平台摘要判通过会被退回重问。检查覆盖不到的要求写进 coverageGaps：有缺口不能判通过。',
     pkg.stage?.behavior === 'preserve'
