@@ -56,7 +56,6 @@ function NewRoomDialog({
   const [error, setError] = useState(null)
   const goalId = useId()
   const nameId = useId()
-  const closeRef = useRef(null)
   const overlayProps = useOverlay({ label: '新房间', onClose, active: open })
 
   // 打开建房流程就是真实需要：还没检查过的引擎检查一次；列表本身从不执行程序。
@@ -81,12 +80,6 @@ function NewRoomDialog({
       cancelled = true
     }
   }, [open, engines, onRefresh])
-
-  useEffect(() => {
-    if (!open) return
-    const timer = setTimeout(() => closeRef.current?.focus(), 0)
-    return () => clearTimeout(timer)
-  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -397,7 +390,6 @@ function NewRoomDialog({
         h('h2', null, '新房间')),
       h('div', { className: 'crew-dialog-head' },
         h('button', {
-          ref: closeRef,
           type: 'button',
           className: 'crew-dialog-close',
           'aria-label': '关闭',

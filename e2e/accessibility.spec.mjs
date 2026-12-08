@@ -48,6 +48,24 @@ test('the sample delivery has no WCAG A/AA violations', async ({ page, request }
   await expectClean(page)
 })
 
+test('the new room dialog has no WCAG A/AA violations', async ({ page }) => {
+  // 只审对话框本身：整页审会把背后的灵动岛再扫一遍，30 秒不够。
+  test.setTimeout(60_000)
+  await page.goto('/')
+  await page.getByRole('button', { name: '新建房间' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await settle(page)
+  const results = await new AxeBuilder({ page })
+    .include('.crew-dialog')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze()
+  expect(results.violations.map(item => ({
+    id: item.id,
+    help: item.help,
+    nodes: item.nodes.map(node => ({ target: node.target.join(' '), html: node.html })),
+  }))).toEqual([])
+})
+
 test('a narrow dark room has no WCAG A/AA violations', async ({ page, request }) => {
   expect((await request.post('/api/rooms/sample')).ok()).toBe(true)
   await page.setViewportSize({ width: 390, height: 844 })
