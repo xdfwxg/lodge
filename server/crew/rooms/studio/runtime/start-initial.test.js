@@ -76,3 +76,35 @@ test('a fresh round does not search old history', async () => {
   assert.equal(searched, null)
   assert.doesNotMatch(sentText, /相关历史/)
 })
+
+test('a failed first dispatch leaves a visible setup stop instead of a silently idle room', async () => {
+  const room = roomOf()
+  room.workRound.plan = { stages: [] }
+  room.workRound.status = 'active'
+  const store = {
+    readRoom: () => room,
+    readMessages: () => [],
+    appendMessage: () => ({}),
+    appendEvent: () => ({ id: 'event-1', seq: 1 }),
+    updateRound: (_roomId, mutate) => {
+      const change = mutate(room.workRound)
+      return change === null ? null : room
+    },
+  }
+  await assert.rejects(startInitialStage({
+    store,
+    live: { startStage: async () => { throw new Error('base down') } },
+    room,
+    plan: { stages: [] },
+    align: false,
+    workers: [worker],
+    lead: planner,
+    worker,
+    roster: [planner, worker],
+    goal: '继续目标',
+    engines: [],
+  }), /base down/)
+  // 房和方案都在，只差一次派发：停因要看得见，用户说一句就能接回来。
+  assert.equal(room.workRound.blocked?.reason, 'setup')
+  assert.equal(room.workRound.blocked?.stage, 0)
+})

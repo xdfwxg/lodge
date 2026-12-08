@@ -144,6 +144,44 @@ test('a planner rework handoff is on record before the worker is woken', async (
   assert.deepEqual(handoff.payload.to, ['executor'])
 })
 
+test('a rework the base is too busy for is queued, not counted as a failure', async () => {
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+      { id: 'verifier', name: '验收员', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', ref: 'bot-ver', name: 'Verifier' } },
+    ],
+    workers: ['executor'],
+  })
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-old', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    roomType: 'studio', brief: {}, submittedAt: 1, context: {},
+  })
+  store.appendMessage('room-1', { kind: 'verdict', authorId: 'verifier', text: 'REJECT', meta: rejectMeta(0) })
+  const queued = []
+  const route = createPlannerRouting({
+    store,
+    roomId: 'room-1',
+    sendToMember: async () => ({ messageId: 'm' }),
+    handoff: {
+      trigger: async () => {
+        throw Object.assign(new Error('这一轮还在跑'), { status: 409 })
+      },
+    },
+    plannerNudges: new Set(),
+    queueWork: async payload => { queued.push(payload); return true },
+  })
+  route(room, 0, { reply: '返工\n改成写入欢迎语', turnId: 't-lead-busy-queue' }, [])
+  // 投递失败的回调在微任务里跑，等一拍再断言。
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(queued.length, 1)
+  assert.deepEqual(queued[0].only, ['executor'])
+  assert.equal(queued[0].rework, true)
+  assert.equal(store.messages.some(message => /重做没能交给/.test(message.text ?? '')), false)
+})
+
 test('a planner decision in a paused room is not routed', async () => {
   const room = makeRoom({
     state: 'paused',

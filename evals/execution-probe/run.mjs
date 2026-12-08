@@ -213,7 +213,12 @@ for (const testCase of allCases) {
           // 契约与工作包固定，测的是执行官，不是规划师。
           plan: {
             contract: {
-              outcomes: [{ id: 'goal', statement: 'answer 对正负都返回 42', observable: 'answer(-1) === 42' }],
+              outcomes: [{
+                id: 'goal',
+                statement: 'answer 对正负都返回 42',
+                observable: 'answer(-1) === 42',
+                acceptance: { kind: 'judgment', why: '探针看执行回合的结果与证明，不看验收文案' },
+              }],
               boundaries: ['只改 src/a.js'],
               nonGoals: ['不改 README'],
               assumptions: [],

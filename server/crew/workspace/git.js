@@ -564,9 +564,10 @@ export const probeWorktree = ({ path }) => {
 }
 
 // 复核副本是派生状态：坏了就按源仓库重建，不给房间留下一个打不开的副本。
-export const repairReviewCopy = ({ path, source }) => {
+export const repairReviewCopy = ({ path, source, branch = '' }) => {
   if (typeof path !== 'string' || path === '' || typeof source !== 'string' || source === '') return false
-  return rebuildWorktree({ path, branch: 'HEAD', source })
+  // 复核副本要回到这一拍验收的候选提交，不是源仓库 HEAD；没给 ref 时才退回 HEAD。
+  return rebuildWorktree({ path, branch: typeof branch === 'string' && branch !== '' ? branch : 'HEAD', source })
 }
 
 export const refreshReviewCopy = ({ path, branch, source }) => {
@@ -578,7 +579,9 @@ export const refreshReviewCopy = ({ path, branch, source }) => {
     if (!rebuildWorktree({ path, branch, source })) throw error
     repaired = true
   }
-  git(path, ['clean', '-fdx'])
+  // .lodge 是成员本地运行环境，不是交付内容：门禁靠它的 env 找到基座和渲染器。
+  // 复核副本可以丢掉别的未跟踪文件，不能把这份能力一起清掉。
+  git(path, ['clean', '-fdx', '-e', '.lodge'])
   stripTrackedSecrets(path)
   if (typeof source === 'string' && source !== '') syncLocalEnvironment(source, path, { copyEnv: false })
   return { repaired }

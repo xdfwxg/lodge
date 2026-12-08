@@ -184,7 +184,26 @@ export const createResume = ({
     }
     if (decision.action === 'mark-result') {
       if (decision.turnId !== '') {
-        await markResultReady(room, stageIndex, decision.turnId, true, decision.text)
+        // 续接 capture 时把这一回合的身份和边界交给同一个结果入口；
+        // 没有成员 id 时只能按房间集成目录算改动，属主和写边界都会错位。
+        const assignment = decision.assignmentId === null || typeof store.readAssignment !== 'function'
+          ? null
+          : store.readAssignment(decision.assignmentId, roomId)
+        await markResultReady(
+          room,
+          stageIndex,
+          decision.turnId,
+          true,
+          decision.text,
+          decision.memberId ?? '',
+          decision.grant ?? null,
+          {
+            scope: Array.isArray(assignment?.context?.repairScope) ? assignment.context.repairScope : [],
+            ...(decision.submission === null || decision.submission === undefined
+              ? {}
+              : { submission: decision.submission }),
+          },
+        )
       }
       return
     }

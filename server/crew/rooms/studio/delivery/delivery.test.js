@@ -36,6 +36,42 @@ test('a delivered result carries the boundary it actually ran in', () => {
   assert.deepEqual(delivery.stages[1].results[0].grant, grant)
 })
 
+test('a human release marks the stage accepted instead of rejected', () => {
+  const releasedMessages = [
+    ...messages.slice(0, 1),
+    { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 2, ts: 11, text: '还差一点', meta: { stage: 1, pass: false, evidenceId: 'e1' } },
+    { id: 'r1', kind: 'system', seq: 3, ts: 12, text: '人已放行这一步', meta: { kind: 'human_release', stage: 1 } },
+  ]
+  const delivery = buildDelivery(room(), releasedMessages)
+  assert.equal(delivery.stages[1].released, true)
+  assert.equal(delivery.stages[1].accepted, true)
+  assert.equal(delivery.summary.passed, true)
+  assert.equal(delivery.trace.stages[1].released, true)
+})
+
+test('visual facts come from the current result, not an old round', () => {
+  const old = [
+    { id: 'e0', kind: 'evidence', seq: 1, ts: 1, meta: { stage: 1, kind: 'result', changedFiles: ['src/a.js'] } },
+    { id: 'v0', kind: 'verdict', authorId: 'verifier', seq: 2, ts: 2, text: '没看图', meta: { stage: 1, pass: true, evidenceId: 'e0', visualMissing: true } },
+    { id: 'rw', kind: 'rework', seq: 3, ts: 3, text: '重做', meta: { stage: 1 } },
+    { id: 'e1', kind: 'evidence', seq: 4, ts: 4, meta: { stage: 1, kind: 'result', changedFiles: ['src/a.js'] } },
+    { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 5, ts: 5, text: '看过图', meta: { stage: 1, pass: true, evidenceId: 'e1', judgment: { visual: { seen: true, colors: 9, contrast: 3 } } } },
+  ]
+  const current = room({ previews: [{ stage: 1, evidenceId: 'e1', path: '/tmp/a.png', audit: { blank: false } }] })
+  const delivery = buildDelivery(current, old)
+  assert.equal(delivery.visualMissing, false)
+  assert.equal(delivery.vision.seen, true)
+})
+
+test('a room with no verifier does not claim every viewer cannot see', () => {
+  const current = room({
+    members: [],
+    previews: [{ stage: 1, evidenceId: 'e1', path: '/tmp/a.png', audit: { blank: false } }],
+  })
+  const delivery = buildDelivery(current, messages)
+  assert.equal(delivery.vision.declared, null)
+})
+
 test('a delivery reads its proof line from the check receipts', () => {
   const receipts = [{
     id: 'cr-1',

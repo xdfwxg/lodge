@@ -112,7 +112,23 @@ export const createChatRuntime = ({ store, engine, emit, refreshRoom, onSendTurn
       }
     },
 
-    resume: async () => {},
+    // 人点“接回”或监督面叫醒：把这一轮真的有动静地接回来。
+    // 只是摘掉“主持正在看”，不另开一轮；没有在跑的讨论时保持原样。
+    resume: async entry => {
+      const room = store.readRoom(entry.roomId)
+      if (room === null || room.state !== ROOM_STATE.active) return
+      if (room.chat?.hostThinking === true) {
+        const updated = store.updateRoom(entry.roomId, current => {
+          if (current.chat?.hostThinking !== true) return null
+          current.chat = { ...current.chat, hostThinking: false }
+          return { events: [] }
+        })
+        if (updated !== null) emit('room', updated)
+      }
+      if (chatFacade.runningOf(room) !== true) return
+      if (entry.chatRun?.isRunning?.() === true) return
+      await entry.chatRun.start(room, { resume: true })
+    },
 
     resumeIfRunning(entry, room) {
       if (room.chat?.hostThinking === true) {
@@ -172,14 +188,6 @@ export const createChatRuntime = ({ store, engine, emit, refreshRoom, onSendTurn
       })
       if (updated !== null) emit('room', updated)
       return updated
-    },
-
-    reviewConclusion(entry, room, options = {}) {
-      return entry.chatRun.reviewConclusion({
-        room: store.readRoom(room.id) ?? room,
-        reviewerId: options.reviewerId,
-        conclusion: options.conclusion,
-      })
     },
 
     cancel(entry) {

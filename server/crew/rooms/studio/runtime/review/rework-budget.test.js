@@ -30,14 +30,13 @@ test('a question already waiting is not overwritten by the budget notice', () =>
   assert.equal(stopForReworkBudget({ store, roomId: 'room-1', stage: 0 }), true)
 })
 
-test('gap and example relays count against the same stage budget', () => {
+test('contract-gap relays count against the stage budget', () => {
   const events = [
     { type: 'review.contract_gap_routed', payload: { stage: 1 } },
-    { type: 'review.example_routed', payload: { stage: 1 } },
     { type: 'review.contract_gap_routed', payload: { stage: 2 } },
     { type: 'review.gap_deferred', payload: { stage: 1 } },
   ]
-  assert.equal(contractRelaysUsedOf({ events, stage: 1 }), 2)
+  assert.equal(contractRelaysUsedOf({ events, stage: 1 }), 1)
   assert.equal(contractRelaysUsedOf({ events, stage: 2 }), 1)
   assert.equal(contractRelaysUsedOf({ events }), 0)
 })

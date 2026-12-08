@@ -4,6 +4,7 @@ import { stageGuidance } from '../../../prompt-modes.js'
 import { contractLimitsOf, taskPackageOf } from '../../../task-package.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
 import { attachmentTags } from '../../../../../shared/attachments.js'
+import { renderStateOf } from '../../../../../shared/capability-state.js'
 import { humanLabelOf } from '../../../human-name.js'
 
 // 平台已经量过的事，别让执行官再猜：同一阶段上一次复核在这份交付上跑出来的结果，
@@ -16,12 +17,7 @@ const measuredLines = (checks, id) => {
     : check.status === 'failed'
       ? `没跑绿${Number.isInteger(check.exit) ? `（退出码 ${check.exit}）` : ''}`
       : '没跑成'
-  const lines = [`  平台上次在这份交付上跑过：${sanitizeUntrusted(check.command ?? '契约例子', 200)} → ${label}`]
-  const failures = Array.isArray(check.exampleProbe?.failures) ? check.exampleProbe.failures : []
-  for (const failure of failures.slice(0, 2)) {
-    lines.push(`    例子没对上：${sanitizeUntrusted(failure.input ?? '', 160)} → 期望「${sanitizeUntrusted(failure.expect ?? '', 120)}」，实际「${sanitizeUntrusted(failure.actual ?? '', 120)}」`)
-  }
-  return lines
+  return [`  平台上次在这份交付上跑过：${sanitizeUntrusted(check.command ?? '检查', 200)} → ${label}`]
 }
 
 // 执行官的阶段交接包：由代码装配，规划师只决定交给谁，不转述事实。
@@ -69,9 +65,13 @@ export const studioWorkerPrompt = ({
   const dependsOn = Array.isArray(pkg.stage?.dependsOn) ? pkg.stage.dependsOn : []
   // 返工时把平台上一次的渲染图带上：执行官不必自己搭一套，就能看到被退回的样子。
   // 只给声明了图片能力的引擎；看不到图的引擎拿到附件只会多一条死信息。
+  const capabilities = pkg.environment?.capabilities ?? {}
+  const vision = capabilities.vision
   const workerMember = (Array.isArray(room?.members) ? room.members : [])
     .find(item => item?.id === memberId) ?? null
-  const canSeeImages = workerMember?.body?.capabilities?.images === true
+  // 信封里的 vision 是这一回合的事实；老任务包没有这一项时退回成员身体，缺省按看不到处理。
+  const canSeeImages = vision === 'available' ||
+    (vision === undefined && workerMember?.body?.capabilities?.images === true)
   const previews = !canSeeImages
     ? []
     : (Array.isArray(room?.previews) ? room.previews : [])
@@ -81,6 +81,22 @@ export const studioWorkerPrompt = ({
     const number = pkg.stages?.find(item => item.index === at)?.number
     return Number.isInteger(number) ? `第 ${number} 步` : `阶段 ${at + 1}`
   })
+  // 能力来自任务包里的同一份信封：没有渲染器就不承诺渲染工具，看不到图的引擎不教它用 Read 看。
+  const render = capabilities.render !== undefined
+    ? renderStateOf(capabilities.render)
+    : renderStateOf(room?.render)
+  const renderFormats = ['svg', 'html'].filter(key => render[key] === 'available').map(key => key.toUpperCase())
+  const renderUnknown = ['svg', 'html'].some(key => render[key] === 'unknown')
+  const canCompare = render.svg === 'available'
+  const renderLine = renderFormats.length > 0
+    ? canSeeImages
+      ? `要看渲染结果、切图${canCompare ? '或比较改图前后' : ''}，用 lodge_gate 的 render_image${canCompare ? ' / compare_images' : ''}：前者把 ${renderFormats.join('/')} 渲成 PNG（可给尺寸、倍率、背景、裁剪）${canCompare ? '，后者给像素差异和差异图' : ''}；出了 PNG 再用 Read 看。`
+      : `要看渲染结果，用 lodge_gate 的 render_image（把 ${renderFormats.join('/')} 渲成 PNG）${canCompare ? '；你读不了图像时，用 compare_images 的像素差异判断' : ''}。图和像素数字会交给验收员和人；看不到时会如实标。`
+    : renderUnknown
+      ? canSeeImages
+        ? '要看渲染结果、切图或比较改图前后，用 lodge_gate 的 render_image / compare_images：前者把 HTML/SVG 渲成 PNG（可给尺寸、倍率、背景、裁剪），后者给像素差异和差异图；出了 PNG 再用 Read 看。'
+        : '要看渲染结果，用 lodge_gate 的 render_image（把 HTML/SVG 渲成 PNG）和 compare_images（像素差异）；你读不了图像时按数字判断。图和像素数字会交给验收员和人；看不到时会如实标。'
+      : ''
   return [
     `当前步骤：${stepHeading}。这一步要交付：${sanitizeUntrusted(pkg.stage?.deliverable ?? pkg.goal ?? '', 500)}`,
     ...(stageMap === '' ? [] : [`整轮阶段：${stageMap}。${dependencyLabels.length === 0 ? '' : `依赖：${dependencyLabels.join('、')}；`}后面还有 ${remaining} 个交付步骤。`]),
@@ -113,8 +129,8 @@ export const studioWorkerPrompt = ({
       : [`你这个包负责的契约要求：${packageClauses.map(id => `[${sanitizeUntrusted(id, 40)}]`).join('、')}。这些要求由验收员逐条核，你只需要把东西做出来、并给出能重跑的检查。`]),
     // 验收例子、边界、proof 形状和 claim 都只写在先读文件里，prompt 不再抄第二份。
     '开工前读工作区里的 .crew/gate-context.json：验收例子、边界、proof 格式和 claim 都在这里。按其中的 claim 调用 lodge_gate_claim_task 认领，做完用 lodge_gate_submit_work 交回，字段按工具说明；没有认领或 claimId 对不上会被拒。',
-    // 视觉类交付要让引擎看见自己的结果：基座已经提供渲染能力，先把工具摆到它面前。
-    '要看渲染结果、切图或比较改图前后，用 lodge_gate 的 render_image / compare_images：前者把 HTML/SVG 渲成 PNG（可给尺寸、倍率、背景、裁剪），后者给像素差异和差异图；出了 PNG 再用 Read 看。',
+    // 视觉类交付要让引擎看见自己的结果：能力来自任务包，没声明就不承诺。
+    ...(renderLine === '' ? [] : [renderLine]),
     ...(hasContract ? ['边界、非目标和假设在 gate-context 的 contract 里；哪条假设不成立就停下来说明。'] : []),
     'proof 只放进 submit_work，不是工作区文件；辅助脚本要作为工作包文件随交付走，不要用 .lodge/、临时目录或工作区外的文件。',
     preserve

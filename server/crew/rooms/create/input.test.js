@@ -36,8 +36,14 @@ test('a supplied contract derives done and clause ids from its outcomes', () => 
     body: {
       plan: {
         contract: {
-          outcomes: [{ id: 'out', statement: '导出按钮能用', observable: '点导出会下载 CSV' }],
+          outcomes: [{
+            id: 'out',
+            statement: '导出按钮能用',
+            observable: '点导出会下载 CSV',
+            acceptance: { kind: 'judgment', why: '看导出的文件' },
+          }],
           boundaries: ['只改导出'],
+          nonGoals: ['不改导入'],
         },
         stages: [{ title: '实现', deliverable: '导出按钮能用' }],
       },
@@ -83,4 +89,41 @@ test('the verifier prompt variant is eval-only and validated', () => {
   const accepted = normalizeRequest({ goal: '做导出', roomType: 'studio', verify: 'manual', verifierPrompt: 'minimal' })
   assert.equal(accepted.verifierPrompt, 'minimal')
   assert.match(normalizeRequest({ goal: '做导出', roomType: 'studio', verify: 'manual', verifierPrompt: 'tiny' }).error, /full、domain 或 minimal/)
+})
+
+test('a supplied contract must carry boundaries, non-goals and acceptance like a planner proposal', () => {
+  const withContract = contract => normalizePlan({
+    body: {
+      plan: {
+        contract: {
+          outcomes: [{ id: 'out', statement: '导出按钮能用', observable: '点导出会下载 CSV', ...(contract.acceptance === undefined ? {} : { acceptance: contract.acceptance }) }],
+          ...(contract.boundaries === undefined ? {} : { boundaries: contract.boundaries }),
+          ...(contract.nonGoals === undefined ? {} : { nonGoals: contract.nonGoals }),
+        },
+        stages: [{ title: '实现', deliverable: '导出按钮能用', clauseIds: ['out'] }],
+      },
+    },
+  })
+  assert.match(withContract({ nonGoals: ['不改导入'], acceptance: { kind: 'judgment', why: '看文件' } }).error, /没有边界/)
+  assert.match(withContract({ boundaries: ['只改导出'], acceptance: { kind: 'judgment', why: '看文件' } }).error, /没有非目标/)
+  assert.match(withContract({ boundaries: ['只改导出'], nonGoals: ['不改导入'] }).error, /没有写怎么验收/)
+  assert.match(withContract({
+    boundaries: ['只改导出'],
+    nonGoals: ['不改导入'],
+    acceptance: { kind: 'evidence' },
+  }).error, /没有给例子/)
+  // 契约里没有的 clause id 不能被阶段引用。
+  const unknown = normalizePlan({
+    body: {
+      plan: {
+        contract: {
+          outcomes: [{ id: 'out', statement: '导出按钮能用', observable: '点导出会下载 CSV', acceptance: { kind: 'judgment', why: '看文件' } }],
+          boundaries: ['只改导出'],
+          nonGoals: ['不改导入'],
+        },
+        stages: [{ title: '实现', deliverable: '导出按钮能用', clauseIds: ['missing'] }],
+      },
+    },
+  })
+  assert.match(unknown.error, /契约里没有的要求/)
 })

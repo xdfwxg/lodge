@@ -299,6 +299,20 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     return composeRoomView(room)
   }
 
+  // 建房把项目、房间和第一轮当成一件事写：任何一张表失败都一起回滚，不留下半间房。
+  // 只包普通的写方法；不要在 fn 里再调自己开事务的方法（facts/assignments/updateRound）。
+  const transaction = fn => {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const result = fn()
+      db.exec('COMMIT')
+      return result
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
   // 只用于建房与种子；已有房间的状态变更走 updateRoom，避免丢更新。
   const writeRoom = room => {
     const version = Number(room.version ?? 1)
@@ -584,6 +598,7 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     writeProfile,
     backup,
     writeRoom,
+    transaction,
     updateRoom,
     updateRound,
     readRooms,

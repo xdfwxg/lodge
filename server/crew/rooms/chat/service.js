@@ -9,25 +9,6 @@ import { chatModeOf } from '../../../../shared/room-status.js'
 import { MENTION_ALL } from '../../../../shared/mentions.js'
 import { explicitRoundRequest } from './host-intent.js'
 
-// 结论复核选人：先避开最后一位发言人，再优先质疑立场，最后优先换一家厂商。
-const conclusionReviewerOf = (room, messages) => {
-  const members = Array.isArray(room?.members) ? room.members : []
-  if (members.length === 0) return null
-  const lastSpeaker = [...(Array.isArray(messages) ? messages : [])].reverse()
-    .find(message => (
-      message?.kind === 'chat' &&
-      message?.authorId !== 'you' &&
-      message?.authorId !== 'lodge' &&
-      members.some(member => member.id === message.authorId)
-    ))?.authorId
-  const pool = members.filter(member => member.id !== lastSpeaker)
-  const candidates = pool.length > 0 ? pool : members
-  const critics = candidates.filter(member => member.stance === 'critic')
-  const preferred = critics.length > 0 ? critics : candidates
-  const lastEngine = members.find(member => member.id === lastSpeaker)?.body?.engine
-  return preferred.find(member => member.body?.engine && member.body.engine !== lastEngine) ?? preferred[0] ?? null
-}
-
 // 聊天室只有 room.chat；结论之后继续聊，不经过工作室的 stages/gates，也不需要确认。
 
 export const createServiceChat = ({ store, live, emit }) => {
@@ -213,13 +194,12 @@ export const createServiceChat = ({ store, live, emit }) => {
     ) {
       return restart(room, { note: '' })
     }
-    // 用户的话先落进房间；主持的回复、开轮和点名都只是它之后的动作。
-    if (value !== '') appendMessage(room.id, { kind: 'chat', authorId: 'you', text: value })
     const mode = chatModeOf(room)
+    // 被拒绝的点名不能先落一条“幽灵消息”；先判断能不能叫，再决定要不要写房间。
     if (mentions.includes(MENTION_ALL)) {
-      return mode === 'open'
-        ? continueChat(room, { note: value, speakerIds: (room.members ?? []).map(member => member.id) }, { recordNote: false })
-        : fail('conflict', '这一轮还在讨论，等结论出来再叫所有人。')
+      if (mode !== 'open') return fail('conflict', '这一轮还在讨论，等结论出来再叫所有人。')
+      if (value !== '') appendMessage(room.id, { kind: 'chat', authorId: 'you', text: value })
+      return continueChat(room, { note: value, speakerIds: (room.members ?? []).map(member => member.id) }, { recordNote: false })
     }
     // 点名只叫今晚请到、且没被静音的人；静音是“先别说”，点名也不能绕过去。
     const castIds = Array.isArray(room.chat?.castIds) && room.chat.castIds.length > 0 ? room.chat.castIds : null
@@ -234,72 +214,16 @@ export const createServiceChat = ({ store, live, emit }) => {
       const names = named
         .map(id => (room.members ?? []).find(member => member.id === id)?.name)
         .filter(name => typeof name === 'string' && name !== '')
+      // live.send 自己会把人的话回显进房间（echoHumanMessage）；这里不再预写，否则同一句存两次。
       await live.send(room.id, value, {
         mentions: named,
         ...(names.length === 0 ? {} : { meta: { direct: names } }),
       })
       return ok({ accepted: true })
     }
+    if (value !== '') appendMessage(room.id, { kind: 'chat', authorId: 'you', text: value })
     return input(room, { note: value })
   }
 
-  // 只复核一条已经落库的结论；不新建轮次，也不改发言顺序。
-  const reviewConclusion = async (room, body = {}) => {
-    if (room.roomType !== 'chat') return fail('invalid', '不是聊天室')
-    if (!canRunChat(room)) return fail('conflict', '房间已经停了')
-    if (room.live !== true || typeof live.reviewChatConclusion !== 'function' || live.isAttached?.(room.id) !== true) {
-      return fail('conflict', '聊天室还没有连上 Agent')
-    }
-    const messages = readMessages(room.id)
-    const conclusion = typeof body.conclusionId === 'string' && body.conclusionId !== ''
-      ? messages.find(message => message.id === body.conclusionId && message.kind === 'chat_conclusion')
-      : [...messages].reverse().find(message => message.kind === 'chat_conclusion')
-    if (conclusion === undefined || conclusion === null) return fail('invalid', '没有找到这条结论')
-    const reviewer = conclusionReviewerOf(room, messages)
-    if (reviewer === null) {
-      // 没有别人可复核：说清这是“没人复核”，不是“复核通过”。
-      appendMessage(room.id, {
-        kind: 'system',
-        text: '房间里没有其他成员可以复核这条结论；按讨论记录转交。',
-        meta: { kind: 'conclusion_review', pass: null, skipped: true, conclusionId: conclusion.id },
-      })
-      return ok({ pass: true, skipped: true, room })
-    }
-    let result
-    try {
-      result = await live.reviewChatConclusion(room, {
-        reviewerId: reviewer.id,
-        conclusion: conclusion.text,
-      })
-    } catch (error) {
-      return fail('conflict', `结论复核没能开始：${String(error?.message ?? error)}`)
-    }
-    const lines = String(result?.text ?? '').trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-    const first = lines[0] ?? ''
-    const pass = /^(PASS|通过|没有问题|无问题)/i.test(first)
-    const detail = lines.slice(1).join(' ').slice(0, 300)
-    const text = pass
-      ? `${reviewer.name} 复核了结论：没有超出讨论记录。`
-      : `${reviewer.name} 复核了结论，指出可能有依据缺口${detail === '' ? '。' : `：${detail}`}`
-    const message = appendMessage(room.id, {
-      kind: 'system',
-      authorId: reviewer.id,
-      text,
-      meta: {
-        kind: 'conclusion_review',
-        pass,
-        reviewerId: reviewer.id,
-        conclusionId: conclusion.id,
-      },
-    })
-    return ok({
-      room,
-      pass,
-      detail,
-      reviewer: { id: reviewer.id, name: reviewer.name },
-      message,
-    })
-  }
-
-  return { continue: continueChat, handleMessage, input, restart, reviewConclusion }
+  return { continue: continueChat, handleMessage, input, restart }
 }

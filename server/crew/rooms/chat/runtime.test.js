@@ -190,3 +190,28 @@ test('chat allows read-only tools and denies write or exec', async () => {
   assert.deepEqual(answered.map(item => item.behavior), ['allow', 'allow', 'deny', 'deny'])
   assert.match(messages[0].text, /只放行只读工具/)
 })
+
+test('resuming a running chat round really restarts it instead of a no-op', async () => {
+  const { strategy, room } = setup()
+  room.state = 'active'
+  room.chat = { running: true, hostThinking: true, phase: 'discussing', round: 1 }
+  const starts = []
+  const entry = {
+    roomId: 'room-1',
+    chatRun: { isRunning: () => false, start: async (_room, options) => { starts.push(options) } },
+  }
+  await strategy.resume(entry)
+  // 主持的“正在看”被摘掉，这一轮从已说过的位置接着跑。
+  assert.equal(room.chat.hostThinking, false)
+  assert.deepEqual(starts, [{ resume: true }])
+
+  // 没有在跑的讨论：接回不另开一轮。
+  room.chat = { ...room.chat, running: false }
+  await strategy.resume(entry)
+  assert.equal(starts.length, 1)
+
+  // 已经在跑：不重复启动。
+  room.chat = { ...room.chat, running: true }
+  await strategy.resume({ ...entry, chatRun: { isRunning: () => true, start: async () => { starts.push({ duplicate: true }) } } })
+  assert.equal(starts.length, 1)
+})

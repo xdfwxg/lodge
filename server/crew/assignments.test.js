@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assignmentForTurn, closeAssignment, createAssignment, markDeliveryFailed, markSent, markSubmitted, updateAssignment } from './assignments.js'
+import { assignmentForTurn, closeAssignment, createAssignment, currentDispatchAssignment, markDeliveryFailed, markSent, markSubmitted, updateAssignment } from './assignments.js'
 import { dispatchFrom, tasksFrom } from './assignment-projections.js'
 import { compactRoom, pageAssignments } from './assignment-history.js'
 import { withAssignments } from './testing/room.js'
@@ -128,6 +128,39 @@ test('dispatch and tasks project from assignments without the room', () => {
   assert.equal(dispatch.base, 'base')
   const tasks = tasksFrom(assignments, 0, id => id.toUpperCase())
   assert.deepEqual(tasks.map(task => [task.title, task.status]), [['W1', 'reported'], ['W2', 'working']])
+})
+
+test('the current turn reads the latest sent handoff, so a repair scope is not lost', () => {
+  const { store } = makeStore({ id: 'room-1', stages: [] })
+  store.writeAssignment({
+    id: 'as-old', roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker',
+    reason: 'dispatch', sentAt: 100, submittedAt: 200, createdAt: 1, context: {},
+  })
+  store.writeAssignment({
+    id: 'as-repair', roomId: 'room-1', stageIndex: 0, fromMemberId: 'lead', toMemberId: 'worker',
+    reason: 'rework', sentAt: 300, createdAt: 2, context: { repairScope: ['src/a.js'] },
+  })
+  const current = currentDispatchAssignment(store, 'room-1', 0, 'worker')
+  assert.equal(current.id, 'as-repair')
+  assert.deepEqual(current.context.repairScope, ['src/a.js'])
+})
+
+test('a dispatch that never reached its member is failed, not still pending', () => {
+  const assignments = [
+    { id: 'a1', stageIndex: 0, toMemberId: 'w1', reason: 'dispatch', submittedAt: 1, context: {}, createdAt: 1 },
+    { id: 'a2', stageIndex: 0, toMemberId: 'w2', reason: 'dispatch', deliveryFailedAt: 2, context: {}, createdAt: 2 },
+  ]
+  const dispatch = dispatchFrom(assignments, 0)
+  // 没人被叫醒，就没人在回报：并行合并不能等一个不会来的结果。
+  assert.deepEqual(dispatch.pending, [])
+  assert.deepEqual(dispatch.failed, ['w2'])
+  // 同一条交接重发成功之后重新算等待。
+  const retried = dispatchFrom([
+    assignments[0],
+    { ...assignments[1], sentAt: 3 },
+  ], 0)
+  assert.deepEqual(retried.pending, ['w2'])
+  assert.deepEqual(retried.failed, [])
 })
 
 const seed = (store, over) => store.writeAssignment({

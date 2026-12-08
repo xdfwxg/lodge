@@ -8,8 +8,8 @@ const why = clause => (clause.acceptance?.kind === 'judgment'
   : clause.acceptance?.examples === undefined
     ? ''
     : `（契约给的例子：${clause.acceptance.examples.map(example => `${example.input} → ${example.expect}`).join('；')}）`)
-// 要验收员逐条给结论的要求：平台判不了的那些——只能人判的、检查绑不住这次改动的、例子没跑起来的。
-// 例子跑起来且对上了、检查也绑住了，这一条平台已经有事实，不再要验收员复述。
+// 要验收员逐条给结论的要求：平台判不了的那些——只能人判的、检查绑不住这次改动的、
+// 以及契约给了例子的。例子是期望不是命令，平台没跑过它，必须由验收员对照实际输出判。
 const needsJudgmentWith = acceptanceById => clause => needsVerifierOf(acceptanceById.get(clause.id))
 
 // 验收员的职责只有两件事，平台按结构检查，不靠提示词自觉：

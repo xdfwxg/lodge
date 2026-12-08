@@ -8,6 +8,7 @@ import { judgmentOf, verdictPassed } from '../../../../../shared/judgment.js'
 import { evidenceView } from '../../../evidence.js'
 import { acceptanceResidualOf } from '../../../acceptance-residual.js'
 import { goalCoverageOf } from '../../../../../shared/goal-coverage.js'
+import { visionStateOf } from '../../../../../shared/capability-state.js'
 
 const unique = values => [...new Set(values.filter(value => typeof value === 'string' && value !== ''))]
 
@@ -78,7 +79,7 @@ export const traceOfDelivery = (room, messages = []) => {
   const contract = room.plan?.contract ?? null
   const stages = (room.stages ?? []).map((stage, index) => {
     // 和完成前置条件读同一份：重做线之后、绑定最新结果的那条判定。
-    const { result, verdict, passed } = currentVerdictOf(messages, index)
+    const { result, verdict, passed, released } = currentVerdictOf(messages, index)
     return {
       index,
       title: stage.title,
@@ -91,6 +92,7 @@ export const traceOfDelivery = (room, messages = []) => {
       viewHash: result?.meta?.viewHash ?? null,
       verdictId: verdict?.id ?? null,
       passed,
+      released: released === true,
       ncrCount: messages.filter(message => (
         message.kind === 'rework' && (message.meta?.stage ?? 0) === index
       )).length,
@@ -161,8 +163,13 @@ export const buildDelivery = (room, messages = []) => {
         evidenceId: message.meta?.evidenceId ?? null,
         // 平台跑过的契约检查：结果卡直接引用这一份，不另存第二份。
         checks: Array.isArray(message.meta?.acceptanceChecks) ? message.meta.acceptanceChecks : [],
+        // 视觉核对和判定一起记：交付卡只说这一轮的事实，不读旧轮留下的标记。
+        visualMissing: message.meta?.visualMissing === true,
+        visual: message.meta?.judgment?.visual ?? null,
       }))
     const latestEvidence = results.at(-1) ?? null
+    // 人放行是晚于判定的一等事实：交付卡不能把这一步说成“验收员判退回”。
+    const current = currentVerdictOf(messages, index)
     return {
       index,
       title: stage.title,
@@ -174,6 +181,9 @@ export const buildDelivery = (room, messages = []) => {
       deliverable: stage.deliverable ?? null,
       results,
       verdicts,
+      // 这一步最后算不算过：放行覆盖退回；判定过就是过。
+      released: current.released === true,
+      accepted: current.passed === true,
       // 有收据时读收据；旧证据摘要只作老房间的回退。
       proof: proofReceiptViewOf({
         receipts: room.receipts,
@@ -194,22 +204,32 @@ export const buildDelivery = (room, messages = []) => {
       target: message.meta?.target ?? '',
       turnId: typeof message.turnId === 'string' ? message.turnId : null,
     }))
-  const visualMissing = messages.some(message => message.kind === 'verdict' && message.meta?.visualMissing === true)
   // 渲染图需要一双能看的眼睛；声明和实际看到分开记，不把声明当成已验证。
   const previews = Array.isArray(room.previews) ? room.previews : []
   const verifiers = (room.members ?? []).filter(member => (
     (member.roleKind ?? member.role) === 'verifier'
   ))
-  const deliveredStage = stages.at(-1)?.index ?? 0
-  const lastVisual = [...messages].reverse()
-    .filter(message => message.kind === 'verdict' && (message.meta?.stage ?? 0) === deliveredStage)
-    .map(message => message.meta?.judgment?.visual)
-    .find(value => value !== null && value !== undefined) ?? null
+  // 读最后一轮真正交付的那一步：重做前的视觉结论不能盖到这一轮上。
+  const visualStage = [...stages].reverse().find(stage => (stage.verdicts ?? []).length > 0)
+    ?? [...stages].reverse().find(stage => (stage.results ?? []).length > 0)
+    ?? null
+  const visualVerdicts = visualStage?.verdicts ?? []
+  const visualMissing = visualVerdicts.some(verdict => verdict.visualMissing === true)
+  const lastVisual = visualVerdicts
+    .map(verdict => verdict.visual)
+    .filter(value => value !== null && value !== undefined)
+    .at(-1) ?? null
+  const visionStates = verifiers.map(visionStateOf)
   const vision = previews.length === 0
     ? null
     : {
       needed: true,
-      declared: verifiers.some(member => member.body?.capabilities?.images === true),
+      // true：至少一位验收员能看；false：都测过且都不能看；null：没人可看或还没确认，不冒充。
+      declared: verifiers.length === 0
+        ? null
+        : visionStates.includes('available')
+          ? true
+          : visionStates.every(state => state === 'unavailable') ? false : null,
       checked: lastVisual !== null,
       seen: typeof lastVisual?.seen === 'boolean' ? lastVisual.seen : null,
       numbers: lastVisual === null ? null : { colors: lastVisual.colors ?? null, contrast: lastVisual.contrast ?? null },
@@ -221,7 +241,9 @@ export const buildDelivery = (room, messages = []) => {
   const completedAt = room.completedAt ?? (lastAt > 0 ? lastAt : null)
   // 当前这一轮的同类事实：和上一轮的摘要用同一组字段，卡上直接对比。
   const startedAt = Number(room.workRound?.startedAt)
-  const verifiedStages = stages.filter(stage => stage.kind === 'deliverable' && stage.verdicts.length > 0)
+  const verifiedStages = stages.filter(stage => (
+    stage.kind === 'deliverable' && (stage.verdicts.length > 0 || stage.released === true)
+  ))
   const summary = {
     completedAt,
     files: changedFiles.length,
@@ -234,7 +256,7 @@ export const buildDelivery = (room, messages = []) => {
       : null,
     passed: verifiedStages.length === 0
       ? null
-      : verifiedStages.every(stage => stage.verdicts.every(verdict => verdict.pass === true)),
+      : verifiedStages.every(stage => stage.accepted === true),
   }
   // 常驻承诺每周都会产出一次；标题应该是这一期，不是把同一句目标再抄一遍。
   const periodOf = ts => {

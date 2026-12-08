@@ -3,6 +3,7 @@
 import { engineReady } from '../../../../../shared/engine-readiness.js'
 import { engineFitsRoom } from '../../../../../shared/engine-fit.js'
 import { isProtectedPath } from '../../../protected-files.js'
+import { visionGapOf } from '../../../vision.js'
 
 // 高风险是机械可判的：同一阶段并行改文件，或改到依赖/锁文件/CI/.env。它决定开几位验收员。
 export const highRiskOf = stages => (Array.isArray(stages) ? stages : []).some(stage => (
@@ -16,32 +17,52 @@ export const verifierSlotsOf = stages => (highRiskOf(stages) ? 2 : 1)
 
 const vendorOf = item => item?.engine ?? item?.id ?? ''
 
-// 验收能力不做检测：默认每台引擎都按它最强的状态用。这里只按结构挑人——
-// 开几位、优先不同程序、点名的优先；不按过往记录排序，也不因为“没测过”拒人。
-export const planVerifierCrew = ({ stages, executors = [], instances = [], prefer = null }) => {
+// 验收能力不做通用检测：默认每台引擎都按它最强的状态用；视觉是唯一例外，
+// 契约要求机器看效果时，先用探测到的图片能力把“能不能看”确认下来。
+// 这里只按结构挑人——开几位、优先不同程序、点名的优先；不按过往记录排序，也不因为“没测过”拒人。
+export const planVerifierCrew = ({ stages, executors = [], instances = [], prefer = null, requiresVision = false }) => {
   const slots = highRiskOf(stages) ? 2 : 1
   const byId = new Map(instances.map(item => [item.id, item]))
   const executorVendors = new Set(executors.map(member => vendorOf(byId.get(member.engine) ?? member)))
   const independent = item => !executorVendors.has(item.vendor)
-  // 独立优先；同样独立时先选声明能看图的——视觉交付的预览要一双眼睛。
+  // 视觉交付先保有眼睛；其它交付独立优先。
+  // 两件事只能保一个时，要让任务性质决定谁先，而不是让验收员的优先级永远固定。
   const seesImages = item => item?.capabilities?.images === true
-  const candidates = instances
+  const needsVision = requiresVision === true
+  const eligible = instances
     .filter(item => item?.available !== false && typeof item?.id === 'string' && item.id !== '')
     .filter(item => engineReady(item, { requireActing: true }))
     // 验收员只连模型：自己的控制面放不进来、或没声明控制面的，都开不了这个位置。
     .filter(item => engineFitsRoom(item, null, { role: 'verifier' }))
+  const candidates = eligible
     .map(item => ({ engine: item.id, vendor: vendorOf(item), vision: seesImages(item) }))
     .sort((left, right) => (
+      (needsVision ? Number(right.vision) - Number(left.vision) : 0) ||
       Number(independent(right)) - Number(independent(left)) ||
       Number(right.vision) - Number(left.vision)
     ))
   if (candidates.length === 0) {
     return { error: '这台机器上没有可用的验收员模型；先装一个能读文件、跑命令的 Agent。' }
   }
-  // 点名只点引擎：模型由那台引擎自己决定。
-  const preferred = prefer === null || typeof prefer?.engine !== 'string'
+  // 要看图却没有一双能看的眼睛：不是组队偏好问题，是这一步做不了。停给人，不找个看不见的签字。
+  // “还没确认”和“确认看不见”分开说：探测失败不等于这台机器没有眼睛。
+  if (needsVision) {
+    const visionState = visionGapOf(eligible)
+    if (visionState !== 'available') {
+      return {
+        error: visionState === 'unknown'
+          ? '这一步要看效果图，但这台机器上还没确认谁能看图。'
+          : '这一步要看效果图，但这台机器上没有能看图的验收员。',
+        visionState,
+      }
+    }
+  }
+  // 点名只点引擎：模型由那台引擎自己决定。视觉任务里点名的盲验收员不能顶掉能看的，
+  // 否则“有眼睛”只停留在排序上，实际还是让看不见的人签字。
+  const pinned = prefer === null || typeof prefer?.engine !== 'string'
     ? null
     : (candidates.find(item => item.engine === prefer.engine) ?? null)
+  const preferred = pinned !== null && (!needsVision || pinned.vision) ? pinned : null
   const ordered = preferred === null ? candidates : [preferred, ...candidates.filter(item => item !== preferred)]
   const picked = []
   const usedVendors = new Set()

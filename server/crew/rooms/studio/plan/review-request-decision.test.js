@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { decideAcceptanceOutcome, decideClaimNudge, decideReviewRequest, decideReviewRound } from './review-request-decision.js'
+import { decideAcceptanceOutcome, decideClaimNudge, decideReviewRequest, decideReviewerSet, decideReviewRound } from './review-request-decision.js'
 
 const room = overrides => ({
   id: 'room-1',
@@ -41,6 +41,29 @@ test('claim nudge targets the assigned workers and carries the missing facts', (
   assert.deepEqual(decision.unchecked, ['c1'])
 })
 
+test('claim and check nudges happen once; after that the verifier judges the work', () => {
+  const first = decideClaimNudge({
+    room: room(),
+    stage: { assignees: ['worker'] },
+    stageIndex: 0,
+    messages: [],
+    unchecked: ['c1'],
+    workers: ['worker'],
+  })
+  assert.equal(first.action, 'nudge')
+  assert.equal(first.count, 1)
+  // 已经催过一次：同一份结果不再重复催，照常复核——交回的形状替代不了判定。
+  const second = decideClaimNudge({
+    room: room({ claimNudges: { 0: 1 } }),
+    stage: { assignees: ['worker'] },
+    stageIndex: 0,
+    messages: [],
+    unchecked: ['c1'],
+    workers: ['worker'],
+  })
+  assert.equal(second.action, 'none')
+})
+
 test('acceptance outcomes are pure: platform stalled, red check, reuse or proceed', () => {
   const stalled = decideAcceptanceOutcome({ acceptance: [{ id: 'c1', status: 'error' }], stageIndex: 0, evidence, messages: [] })
   assert.equal(stalled.action, 'platform-stalled')
@@ -57,6 +80,63 @@ test('acceptance outcomes are pure: platform stalled, red check, reuse or procee
   assert.equal(reused.action, 'reuse')
   assert.equal(reused.prior, prior)
   assert.equal(decideAcceptanceOutcome({ acceptance: [], stageIndex: 0, evidence, messages: [] }).action, 'proceed')
+})
+
+test('the reviewers of one review round stay fixed on the same evidence', () => {
+  // 同一份证据补发：固定组不变，只找还没回报的人；已经通过的票保留。
+  const continuing = decideReviewerSet({
+    ids: ['v1', 'v2'],
+    stored: ['v1', 'v2'],
+    reviewEvidenceId: 'e1',
+    evidenceId: 'e1',
+    verdicts: [{ authorId: 'v1' }],
+  })
+  assert.deepEqual(continuing.fixed, ['v1', 'v2'])
+  assert.deepEqual(continuing.targets, ['v2'])
+  assert.equal(continuing.sameEvidence, true)
+  // 后来加入的验收员不抬高一拍已经在跑的票数。
+  const joined = decideReviewerSet({
+    ids: ['v1', 'v2', 'v3'],
+    stored: ['v1', 'v2'],
+    reviewEvidenceId: 'e1',
+    evidenceId: 'e1',
+    verdicts: [{ authorId: 'v1' }],
+  })
+  assert.deepEqual(joined.fixed, ['v1', 'v2'])
+  assert.deepEqual(joined.targets, ['v2'])
+  // 被移除的验收员不再占这一拍的票。
+  const removed = decideReviewerSet({
+    ids: ['v2'],
+    stored: ['v1', 'v2'],
+    reviewEvidenceId: 'e1',
+    evidenceId: 'e1',
+    verdicts: [{ authorId: 'v1' }],
+  })
+  assert.deepEqual(removed.fixed, ['v2'])
+  assert.deepEqual(removed.targets, ['v2'])
+})
+
+test('a new evidence or an explicit recheck starts a fresh reviewer set', () => {
+  const nextEvidence = decideReviewerSet({
+    ids: ['v1', 'v2'],
+    stored: ['v1'],
+    reviewEvidenceId: 'e1',
+    evidenceId: 'e2',
+    verdicts: [{ authorId: 'v1' }],
+  })
+  assert.deepEqual(nextEvidence.fixed, ['v1', 'v2'])
+  assert.deepEqual(nextEvidence.targets, ['v1', 'v2'])
+  assert.equal(nextEvidence.sameEvidence, false)
+  const recheck = decideReviewerSet({
+    ids: ['v1', 'v2'],
+    stored: ['v1', 'v2'],
+    reviewEvidenceId: 'e1',
+    evidenceId: 'e1',
+    recheck: true,
+    verdicts: [{ authorId: 'v1' }],
+  })
+  assert.deepEqual(recheck.targets, ['v1', 'v2'])
+  assert.equal(recheck.sameEvidence, false)
 })
 
 test('a review round keeps counts and retry state without a session', () => {

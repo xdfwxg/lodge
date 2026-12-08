@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ensureDirInside, isWithin } from '../workspace/paths.js'
@@ -13,6 +13,7 @@ import { CONTRACT_COVERS_RULE, CONTRACT_EXAMPLE_RULE, MAX_EXAMPLE_FIELD, clauseI
 import { normalizeCrewProposal } from '../../../shared/crew-proposal.js'
 import { normalizeProof, proofSupported } from '../../../shared/proof.js'
 import { proofManifestProblem } from '../../../shared/proof-manifest.js'
+import { renderToolAvailabilityOf } from '../capability-envelope.js'
 import { randomUUID } from 'node:crypto'
 
 // 房间内置工具：判定类只接结构化字段；渲染/比较只碰成员自己的工作区，渲染器由基座声明。
@@ -22,9 +23,12 @@ import { randomUUID } from 'node:crypto'
 const gateContextOf = () => {
   try {
     const file = join(process.cwd(), '.crew', 'gate-context.json')
-    if (!existsSync(file)) return null
+    // 软链指到工作区外时不读：门禁上下文只认平台写进这个工作区的那一份。
+    if (!isWithin(process.cwd(), file) || !existsSync(file)) return null
     const parsed = JSON.parse(readFileSync(file, 'utf8'))
-    return Array.isArray(parsed?.requirements) ? parsed : null
+    return parsed !== null && typeof parsed === 'object' && (Array.isArray(parsed.requirements) || parsed.environment !== undefined)
+      ? parsed
+      : null
   } catch {
     return null
   }
@@ -32,16 +36,23 @@ const gateContextOf = () => {
 
 
 // 成员环境里的事实：基座声明的地址和渲染器。工具只读它，不猜端口或路径。
+// `.lodge/env` 在工作区里，成员能改写；基座地址以平台启动这个进程时给的 env 为准，
+// 文件里的值只能补渲染器这类成员侧事实，不能把工具请求带到别的地址。
 const memberEnvOf = () => {
   const values = {}
   try {
-    const text = readFileSync(join(process.cwd(), '.lodge', 'env'), 'utf8')
+    const envPath = join(process.cwd(), '.lodge', 'env')
+    // 文件被换成指到工作区外的软链时不读：成员自己的环境事实也有边界。
+    if (!isWithin(process.cwd(), envPath)) throw new Error('env outside workspace')
+    const text = readFileSync(envPath, 'utf8')
     for (const line of text.split('\n')) {
       if (line.startsWith('#') || !line.includes('=')) continue
       const at = line.indexOf('=')
       values[line.slice(0, at).trim()] = line.slice(at + 1).trim()
     }
   } catch {}
+  const platformBase = typeof process.env.LODGE_BASE_URL === 'string' ? process.env.LODGE_BASE_URL.trim() : ''
+  if (platformBase !== '') values.LODGE_BASE_URL = platformBase
   return values
 }
 
@@ -85,18 +96,6 @@ const parseFacts = text => {
     return null
   }
 }
-
-const renderBinOf = () => {
-  const bin = memberEnvOf().LODGE_RENDER_BIN
-  return typeof bin === 'string' && bin !== '' && existsSync(bin) ? bin : null
-}
-
-const runRender = (bin, args, timeoutMs = 120_000) => spawnSync(bin, args, {
-  cwd: process.cwd(),
-  encoding: 'utf8',
-  timeout: timeoutMs,
-  maxBuffer: 4 * 1024 * 1024,
-})
 
 // 基座入口的同步桥在适配层（server/*-bridge.mjs）；这里只交地址和请求。
 const CAPTURE_BRIDGE = fileURLToPath(new URL('../../base-capture-bridge.mjs', import.meta.url))
@@ -156,7 +155,9 @@ const claimFileOf = () => join(process.cwd(), '.crew', 'claim.json')
 const normalizeClaimFile = value => String(value ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '')
 const readClaim = () => {
   try {
-    return JSON.parse(readFileSync(claimFileOf(), 'utf8'))
+    const file = claimFileOf()
+    if (!isWithin(process.cwd(), file)) return null
+    return JSON.parse(readFileSync(file, 'utf8'))
   } catch {
     return null
   }
@@ -800,8 +801,11 @@ const callTool = (id, params) => {
       return toolFailure(id, `这些文件不在这一步的范围内：${outside.join('、')}。先调用 lodge_gate_request_scope 申请，或改回允许的文件。`)
     }
     try {
-      mkdirSync(join(process.cwd(), '.crew'), { recursive: true })
-      writeFileSync(claimFileOf(), JSON.stringify({
+      // .crew 可能被换成指到工作区外的软链；认领也只写进这个工作区。
+      const dir = ensureDirInside(process.cwd(), join(process.cwd(), '.crew'))
+      const file = join(dir, 'claim.json')
+      rmSync(file, { force: true })
+      writeFileSync(file, JSON.stringify({
         claimId: claimId === '' ? dispatchId : claimId,
         dispatchId: dispatchId === '' ? null : dispatchId,
         stage: context.stage,
@@ -1015,18 +1019,15 @@ const callTool = (id, params) => {
       if (background !== null) argv.push('--background', background)
       if (clip !== null) argv.push('--clip', clip.join(','))
       argv.push('--json')
+      // 输出位可能是成员换过的软链：先移除链接本身，再让基座写新文件。
+      try { rmSync(out, { force: true }) } catch {}
       const sandboxed = sandboxRender(argv, timeoutMs)
-      let facts = null
-      if (sandboxed !== null) {
-        if (sandboxed.error !== undefined) return toolFailure(id, `渲染失败：${sandboxed.error}`)
-        facts = sandboxed.facts
-      } else {
-        const bin = renderBinOf()
-        if (bin === null) return toolFailure(id, '这台机器的基座没有声明 SVG 渲染器。')
-        const result = runRender(bin, argv, timeoutMs)
-        if (result.status !== 0) return toolFailure(id, `渲染失败：${tailOf(result.stderr || result.stdout)}`)
-        facts = parseFacts(result.stdout)
+      if (sandboxed === null) {
+        // 工作区里的渲染器是成员可改的副本：不经过后台的受限执行，平台不直接跑它。
+        return toolFailure(id, '后台服务的受限执行不可用，暂时渲染不了；先确认后台服务在运行。')
       }
+      if (sandboxed.error !== undefined) return toolFailure(id, `渲染失败：${sandboxed.error}`)
+      const facts = sandboxed.facts
       if (facts?.ok !== true) return toolFailure(id, '渲染没有返回结果')
       const relativeOut = relative(process.cwd(), out)
       return toolOk(id, `渲染好了：${relativeOut}`, {
@@ -1046,10 +1047,13 @@ const callTool = (id, params) => {
       const bundledPath = join(process.cwd(), '.lodge', 'previews', `${stem}.bundled.html`)
       try {
         ensureDirInside(process.cwd(), dirname(bundledPath))
+        rmSync(bundledPath, { force: true })
         writeFileSync(bundledPath, bundled.html)
         captureFile = bundledPath
       } catch {}
     }
+    // 输出位可能是成员换过的软链：先移除链接本身，再让基座写新文件。
+    try { rmSync(out, { force: true }) } catch {}
     const payload = {
       file: captureFile,
       out,
@@ -1093,18 +1097,15 @@ const callTool = (id, params) => {
     const argv = ['compare', a, b, '--threshold', String(threshold)]
     if (out !== null) argv.push('--out', out)
     argv.push('--json')
-    const sandboxed = sandboxRender(argv, 120_000)
-    let facts = null
-    if (sandboxed !== null) {
-      if (sandboxed.error !== undefined) return toolFailure(id, `比较失败：${sandboxed.error}`)
-      facts = sandboxed.facts
-    } else {
-      const bin = renderBinOf()
-      if (bin === null) return toolFailure(id, '这台机器的基座没有声明图片比较器。')
-      const result = runRender(bin, argv, 120_000)
-      if (result.status !== 0) return toolFailure(id, `比较失败：${tailOf(result.stderr || result.stdout)}`)
-      facts = parseFacts(result.stdout)
+    if (out !== null) {
+      try { rmSync(out, { force: true }) } catch {}
     }
+    const sandboxed = sandboxRender(argv, 120_000)
+    if (sandboxed === null) {
+      return toolFailure(id, '后台服务的受限执行不可用，暂时比较不了；先确认后台服务在运行。')
+    }
+    if (sandboxed.error !== undefined) return toolFailure(id, `比较失败：${sandboxed.error}`)
+    const facts = sandboxed.facts
     if (facts?.ok !== true) return toolFailure(id, '比较没有返回结果')
     return toolOk(
       id,
@@ -1132,7 +1133,24 @@ export const handleMessage = message => {
     })
   }
   if (method === 'ping') return reply(id, {})
-  if (method === 'tools/list') return reply(id, { tools: GATE_TOOLS })
+  if (method === 'tools/list') {
+    // 工具面就是能力面：这一回合没有渲染能力，就不把渲染工具摆给引擎。
+    const context = gateContextOf()
+    const env = memberEnvOf()
+    const bin = typeof env.LODGE_RENDER_BIN === 'string' ? env.LODGE_RENDER_BIN : ''
+    const availability = renderToolAvailabilityOf(context?.environment?.capabilities, {
+      hasBin: bin !== '' && existsSync(bin),
+      hasBase: typeof env.LODGE_BASE_URL === 'string' && env.LODGE_BASE_URL !== '',
+    })
+    const tools = GATE_TOOLS.filter(tool => (
+      tool.name === 'render_image'
+        ? availability.renderImage
+        : tool.name === 'compare_images'
+          ? availability.compareImages
+          : true
+    ))
+    return reply(id, { tools })
+  }
   if (method === 'tools/call') {
     const response = callTool(id, message.params)
     const result = response?.result

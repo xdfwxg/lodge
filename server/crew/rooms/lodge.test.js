@@ -114,3 +114,48 @@ test('a base that is merely unreachable keeps the local Lodge room', async () =>
   assert.equal(cleared, false)
   assert.equal(room, existing)
 })
+
+test('a Lodge group missing from the base is repaired even when the host still exists', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'lodge-group-repair-'))
+  let current = {
+    id: LODGE_ROOM_ID,
+    archivedAt: null,
+    chatHost: { memberRef: 'bot-lodge', name: 'LodgeHostOld', displayName: 'Lodge' },
+    chatRoom: { id: 'gone-group', sessionRef: 'gone-thread' },
+  }
+  const store = {
+    readRoom: () => current,
+    updateRoom: (id, mutate) => {
+      const next = structuredClone(current)
+      mutate(next)
+      current = next
+      return current
+    },
+    appendMessage: () => ({ id: 'm1' }),
+  }
+  const engine = {
+    // 主持还在，群聊被基座丢了。
+    patchMemberBot: async () => {},
+    rooms: async () => [],
+    createMemberBot: async ({ name }) => ({ id: 'bot-new', name }),
+    createRoom: async () => ({ id: 'base-room-new', sessionRef: 'thread-new' }),
+    deleteRoom: async () => {},
+    deleteMemberBot: async () => {},
+  }
+  let detached = false
+  let attached = null
+  try {
+    const room = await ensureLodgeRoom({
+      store,
+      engine,
+      live: { attach: async value => { attached = value }, detach: () => { detached = true } },
+      workspace: { root: () => root },
+    })
+    assert.equal(detached, true)
+    assert.equal(room.chatRoom.id, 'base-room-new')
+    assert.equal(room.chatHost.memberRef, 'bot-new')
+    assert.equal(attached?.chatRoom?.id, 'base-room-new')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

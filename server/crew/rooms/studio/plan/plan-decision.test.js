@@ -79,6 +79,96 @@ test('decidePlan refuses missing inputs and a non-mergeable multi-executor plan'
   assert.match(parallel.text, /普通目录/)
 })
 
+test('a visual evidence plan stops when no available verifier can see images', () => {
+  const decision = decidePlan({
+    room: room({ goal: '把鸟图修好' }),
+    proposal: proposal({
+      crew: { executors: [{ engine: 'claude' }] },
+      contract: {
+        outcomes: [{
+          id: 'out',
+          statement: '鸟图修好了',
+          acceptance: { kind: 'evidence', examples: [{ input: '看 assets/bird.png', expect: '鸟是完整的' }] },
+        }],
+      },
+      plan: {
+        inputs: [],
+        stages: [{
+          title: '实现',
+          deliverable: 'ship',
+          clauseIds: ['out'],
+          packages: [{ title: '实现', files: ['assets/bird.png'], clauseIds: ['out'] }],
+        }],
+      },
+    }),
+    instances: [instance('claude')],
+    boundary: { checked: true, gaps: [] },
+    workspaceCapabilities: { merge: true },
+  })
+  assert.equal(decision.action, 'stop-vision')
+  assert.equal(decision.visionState, 'unknown')
+})
+
+test('a human-judged visual plan does not require a vision verifier', () => {
+  const decision = decidePlan({
+    room: room({ goal: '把鸟图修好' }),
+    proposal: proposal({
+      crew: { executors: [{ engine: 'claude' }] },
+      contract: {
+        outcomes: [{
+          id: 'out',
+          statement: '鸟图修好了',
+          acceptance: { kind: 'judgment', why: '由人看效果' },
+        }],
+      },
+      plan: {
+        inputs: [],
+        stages: [{
+          title: '实现',
+          deliverable: 'ship',
+          clauseIds: ['out'],
+          packages: [{ title: '实现', files: ['assets/bird.png'], clauseIds: ['out'] }],
+        }],
+      },
+    }),
+    instances: [instance('claude')],
+    boundary: { checked: true, gaps: [] },
+    workspaceCapabilities: { merge: true },
+  })
+  assert.equal(decision.ok, true)
+  assert.equal(decision.verifiers.length, 1)
+})
+
+test('a visual input is reported on the executor, not forced onto the verifier', () => {
+  const decision = decidePlan({
+    room: room({ goal: '把鸟图修好' }),
+    proposal: proposal({
+      crew: { executors: [{ engine: 'claude' }] },
+      contract: {
+        outcomes: [{
+          id: 'out',
+          statement: '说明写好了',
+          acceptance: { kind: 'judgment', why: '由人看' },
+        }],
+      },
+      plan: {
+        inputs: ['assets/bird.png'],
+        stages: [{
+          title: '实现',
+          deliverable: 'ship',
+          clauseIds: ['out'],
+          packages: [{ title: '实现', files: ['src/app.js'], clauseIds: ['out'] }],
+        }],
+      },
+    }),
+    instances: [instance('claude')],
+    boundary: { checked: true, gaps: [] },
+    workspaceCapabilities: { merge: true },
+  })
+  assert.equal(decision.ok, true)
+  assert.ok(decision.notices.some(text => /输入里有图/.test(text)))
+})
+
 test('decidePlan turns unchecked or impossible sandbox facts into stop actions', () => {
   assert.equal(decidePlan({
     room: room(),

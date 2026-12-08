@@ -19,6 +19,9 @@ const staleRule = context => {
     assignmentSentAt: context.assignment !== null && Number.isFinite(context.assignment.sentAt)
       ? context.assignment.sentAt
       : null,
+    assignmentSubmitted: context.assignment !== null && isSubmittedAssignment(context.assignment),
+    assignmentClosed: context.assignment !== null && isClosedAssignment(context.assignment),
+    stopReason: context.stopReason ?? '',
   })
   return stale.stale ? { outcome: 'stale', stale } : null
 }

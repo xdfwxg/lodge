@@ -83,13 +83,32 @@ test('a turn without a result asks for result capture; nothing at all starts the
   const capture = decideResume({
     room: room(),
     workers: ['worker'],
-    evidence: [{ meta: { kind: 'turn', turnId: 't1' }, text: '完成', authorId: 'worker' }],
+    evidence: [{
+      meta: {
+        kind: 'turn',
+        turnId: 't1',
+        workItemId: 'as-1',
+        grant: { work: 'read-write' },
+        proofSubmission: { kind: 'command', entry: 'npm test' },
+      },
+      text: '完成',
+      authorId: 'worker',
+    }],
     dispatch: null,
     openAssignments: [],
     stageIndex: 0,
     stage: { kind: 'deliverable' },
   })
-  assert.deepEqual(capture, { action: 'mark-result', turnId: 't1', text: '完成' })
+  // 续接时把捕获回合的身份、交接、边界和证明原样交给结果入口。
+  assert.deepEqual(capture, {
+    action: 'mark-result',
+    turnId: 't1',
+    text: '完成',
+    memberId: 'worker',
+    grant: { work: 'read-write' },
+    assignmentId: 'as-1',
+    submission: { kind: 'command', entry: 'npm test' },
+  })
   assert.equal(decideResume({
     room: room(),
     workers: ['worker'],

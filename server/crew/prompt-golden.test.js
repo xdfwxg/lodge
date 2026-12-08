@@ -24,7 +24,6 @@ test('the golden set covers every room engine', () => {
     'chat-host-structured',
     'chat-speaker-first',
     'chat-speaker-follow',
-    'chat-conclusion-review',
     'studio-alignment',
     'studio-worker-package',
   ])

@@ -1,9 +1,10 @@
 // 平台写给成员副本的门禁上下文（<工作副本>/.crew/gate-context.json）：
 // 这一步要覆盖的契约要求、平台判不了的那几条、以及能亲眼看到的要求自带的例子。
-// 验收员用它核对覆盖表（写错 clauseId 当场退回）；执行官用它交回前先跑一遍契约例子，
+// 验收员用它核对覆盖表（写错 clauseId 当场退回）；执行官用它把契约例子写进交回的检查，
 // 在还拿着代码的时候就把输出改对，而不是等复核判红、再把活推回规划师。
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { ensureDirInside } from '../../../workspace/paths.js'
 import { needsVerifierOf } from '../acceptance/proofs.js'
 import { contractLimitsOf, taskPackageOf } from '../../../task-package.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
@@ -46,9 +47,10 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
     ...(review === true ? {} : { proof: pkg.evidence.proof }),
     ...(review === true || contract === null ? {} : { contract }),
     // 能力也是这一步的事实：执行官的 gate-context 和验收员的复核信读同一份声明。
+    // checkedAt 是这一回合的来源/时效，不参与任务身份。
     ...(pkg.environment?.capabilities === undefined
       ? {}
-      : { environment: { capabilities: pkg.environment.capabilities } }),
+      : { environment: { capabilities: pkg.environment.capabilities, checkedAt: Date.now() } }),
     requirements: (Array.isArray(pkg.requirements) ? pkg.requirements : []).map(outcome => {
       if (typeof outcome === 'string') {
         return {
@@ -72,11 +74,13 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
 export const writeGateContext = ({ path, room, stageIndex, acceptance = [], claim = null, task = null, review = false }) => {
   if (typeof path !== 'string' || path === '') return false
   try {
-    const dir = join(path, '.crew')
-    mkdirSync(dir, { recursive: true })
+    // .crew 或文件本身可能被换成指到工作区外的软链：目录先验真实路径，文件先移除链接。
+    const dir = ensureDirInside(path, join(path, '.crew'))
     // 新的派发就是新的一拍：旧的认领不能沿用到下一次。
     rmSync(join(dir, 'claim.json'), { force: true })
-    writeFileSync(join(dir, 'gate-context.json'), JSON.stringify(gateContextOf({ room, stageIndex, acceptance, claim, task, review })))
+    const file = join(dir, 'gate-context.json')
+    rmSync(file, { force: true })
+    writeFileSync(file, JSON.stringify(gateContextOf({ room, stageIndex, acceptance, claim, task, review })))
     return true
   } catch {
     return false

@@ -14,13 +14,14 @@ import { leadMemberOf, workerIds } from '../../../room-members.js'
 import { closeDecisionHandoff } from './planner-turn.js'
 import { systemNotice } from '../../../notices.js'
 import { deliverSystem } from '../../../system-delivery.js'
+import { isBaseBusy } from '../../../base-busy.js'
 import { PLANNER_DECISION_KIND } from '../../../../../shared/states.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { roundGateOf } from '../round-gate.js'
 import { decidePlannerTurn, missingPlannerDecision } from '../plan/planner-decision.js'
 import { applyRoundChange } from '../../../rounds/command.js'
 
-export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, plannerNudges, expireCards = null }) => {
+export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, plannerNudges, expireCards = null, queueWork = null }) => {
   // 退回后规划师的第一行是决定；转交由系统投递，模型写不写 @ 都不影响下一棒。
   const routePlannerDecision = (room, stageIndex, turn, calls = []) => {
     const messages = store.readMessages(roomId)
@@ -187,6 +188,24 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
         parentAssignmentId: parents.get(target)?.id ?? null,
         beat: reworkNote?.id ? { message: reworkNote.id } : { verdict: String(verdictId) },
       }).catch(error => {
+        // 基座群聊正忙是暂时状态：交给持久队列，等它空出来再派，不记成“重做失败”。
+        if (isBaseBusy(error) && typeof queueWork === 'function') {
+          const roundId = (store.readRoom(roomId) ?? room)?.workRound?.id ?? room?.workRound?.id ?? null
+          void Promise.resolve(queueWork({
+            stageIndex,
+            rework: true,
+            note,
+            only: [target],
+            dedupeKey: `studio.dispatch:${roundId ?? ''}:${stageIndex}:rework-planner:${reworkNote?.id ?? verdictId}:${target}`,
+          })).then(queued => {
+            if (queued !== true) {
+              store.appendMessage(roomId, { kind: 'system', text: `重做交给${name}时后台还忙着；已经排队，空出来再继续。` })
+            }
+          }).catch(err => {
+            systemNotice({ store, roomId, text: `重做没能交给${name}；待处理。`, error: err })
+          })
+          return
+        }
         systemNotice({ store, roomId, text: `重做没能交给${name}；待处理。`, error })
       })
     })

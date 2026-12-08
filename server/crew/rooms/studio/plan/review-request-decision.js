@@ -51,6 +51,34 @@ export const decideReviewRequest = ({
   }
 }
 
+// 这一拍复核的验收员在发起时固定：同一份证据的补发沿用固定组，只找还没回报的人；
+// 换了证据或人要求再验一次就是新的一拍，按当前成员重新固定、票数从零开始。
+// 成员后来加入只影响下一拍；中途被移除的人不再占这一拍的票。
+export const decideReviewerSet = ({
+  ids = [],
+  stored = [],
+  reviewEvidenceId = '',
+  evidenceId = '',
+  recheck = false,
+  verdicts = [],
+} = {}) => {
+  const sameEvidence = recheck !== true && evidenceId !== '' && reviewEvidenceId === evidenceId
+  const fixed = sameEvidence
+    ? (Array.isArray(stored) && stored.length > 0
+      ? stored.filter(id => ids.includes(id))
+      : [...ids])
+    : [...ids]
+  const priorVerdicts = sameEvidence ? (Array.isArray(verdicts) ? verdicts : []) : []
+  return {
+    sameEvidence,
+    fixed,
+    priorVerdicts,
+    targets: sameEvidence
+      ? fixed.filter(id => !priorVerdicts.some(verdict => verdict?.authorId === id))
+      : fixed,
+  }
+}
+
 export const decideClaimNudge = ({
   room,
   stage,
@@ -62,7 +90,9 @@ export const decideClaimNudge = ({
   const claims = claimsOf({ messages, stage, stageIndex })
   const missingClaims = claims.used ? claims.unclaimed : []
   const nudges = Number(room.claimNudges?.[stageIndex] ?? 0)
-  if (unchecked.length > 0 || (missingClaims.length > 0 && nudges < 1)) {
+  // 认领和检查都只催一次：补交是让执行官补一次的机会，不是无限循环的条件。
+  // 催过还不全，就照常复核，由验收员按工作本身判——交回的形状替代不了判定。
+  if ((unchecked.length > 0 || missingClaims.length > 0) && nudges < 1) {
     const assignees = (Array.isArray(stage?.assignees) ? stage.assignees : []).filter(id => workers.includes(id))
     const targets = assignees.length > 0 ? assignees : workers
     if (targets.length > 0) {

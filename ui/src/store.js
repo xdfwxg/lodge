@@ -509,10 +509,12 @@ export function createStore() {
     allowSite: (host, reason, stage) => post(`/api/rooms/${state.activeId}/allow-site`, { host, reason, stage }),
     continueChat: note => post(`/api/rooms/${state.activeId}/chat-continue`, { note }),
     resumeChat: () => post(`/api/rooms/${state.activeId}/chat-resume`, {}),
-    reviewChatConclusion: conclusionId => post(`/api/rooms/${state.activeId}/chat-review`, { conclusionId }),
     // 讨论有了结论：同一间房进入执行。没有表单，交接由平台物化。
-    executeRoom: async (id, conclusionId = '') => {
-      const data = await post(`/api/rooms/${id}/execute`, { conclusionId })
+    executeRoom: async (id, conclusionId = '', options = {}) => {
+      const data = await post(`/api/rooms/${id}/execute`, {
+        conclusionId,
+        ...(options.handoffBriefReviewed === true ? { handoffBriefReviewed: true } : {}),
+      })
       if (data?.room === undefined) return { ok: false, error: failureText('这间房没能进入执行') }
       acceptRoom(data.room)
       try { await load() } catch {}

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { auditPng } from '../../../visual-audit.js'
 import { bundleHtml } from '../../../html-bundle.js'
+import { ensureDirInside, isWithin } from '../../../workspace/paths.js'
 
 const VISUAL = /\.(html?|svg|png|jpe?g|webp)$/i
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
@@ -46,11 +47,20 @@ export const verifierShotsOf = ({ shots, worktree, copy = copyFileSync } = {}) =
   return shots.map((shot, index) => {
     const source = typeof shot?.local === 'string' ? shot.local : ''
     if (source === '' || !existsSync(source)) return shot
+    // 预览源是成员副本里的文件，可能被换成指到工作区外的软链：不跟着链接读。
+    try {
+      if (lstatSync(source).isSymbolicLink()) return shot
+    } catch {
+      return shot
+    }
     const name = basename(shot?.name !== '' && typeof shot?.name === 'string' ? shot.name : source)
       .replace(/[^\w.-]+/g, '-') || `preview-${index + 1}`
     const target = join(dir, `${index + 1}-${name}`)
     try {
-      mkdirSync(dir, { recursive: true })
+      // 真正要复制时才建目录：目录可能是成员换过的软链，先验真实路径。
+      ensureDirInside(worktree, dir)
+      // 目标可能本身就是软链：先移除链接，再复制独立文件。
+      rmSync(target, { force: true })
       copy(source, target)
     } catch {
       return shot
@@ -78,20 +88,22 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
     root === ''
   ) return []
 
-  const dir = join(root, '.lodge', 'previews')
+  let dir = ''
+  try {
+    // 预览目录在成员工作区里，可能是换过的软链：先验真实路径再写。
+    dir = ensureDirInside(root, join(root, '.lodge', 'previews'))
+  } catch {
+    return []
+  }
   const previews = []
   // 首屏之外的页底只给第一个 HTML 交付物补一张，避免预览数量和耗时翻倍。
   let htmlBottomDone = false
   for (const relative of targets) {
     const kind = kindOf(relative)
     const source = join(root, relative)
-    if (kind === null || !existsSync(source)) continue
+    // 交付文件可能是指到工作区外的软链：不读、不渲染。
+    if (kind === null || !existsSync(source) || !isWithin(root, source)) continue
     const label = basename(relative).replace(/[^\w.-]+/g, '-')
-    try {
-      mkdirSync(dir, { recursive: true })
-    } catch {
-      return []
-    }
     let local = source
     let mime = MIME[extname(relative).toLowerCase()] ?? 'image/png'
     let missing = []
@@ -106,8 +118,13 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
         const captureFile = bundled.html === ''
           ? source
           : join(dir, `stage-${stage + 1}-${label}.bundled.html`)
-        if (captureFile !== source) writeFileSync(captureFile, bundled.html)
+        if (captureFile !== source) {
+          // 目标可能是成员换过的软链：先移除链接本身，再写预览副本。
+          rmSync(captureFile, { force: true })
+          writeFileSync(captureFile, bundled.html)
+        }
         htmlSource = bundled.html === '' ? readFileSync(source, 'utf8') : bundled.html
+        rmSync(local, { force: true })
         const shot = await capture({ file: captureFile, out: local, roots: [root], timeoutMs: 30_000 })
         if (shot === null || !existsSync(shot)) continue
         mime = 'image/png'
@@ -115,6 +132,7 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
         if (typeof render !== 'function') continue
         local = join(dir, `stage-${stage + 1}-${label}.png`)
         // 透明设计稿用棋盘格做底：人看得清，空白检测也不会把透明误判成没渲染。
+        rmSync(local, { force: true })
         const facts = await render({ root, file: source, out: local, width: 1200, background: 'checker', timeoutMs: 30_000 })
         if (facts?.out === undefined || !existsSync(facts.out)) continue
         local = facts.out
@@ -143,8 +161,10 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
       if (kind === 'html' && !htmlBottomDone && htmlSource !== '') {
         htmlBottomDone = true
         const bottomFile = join(dir, `stage-${stage + 1}-${label}.bottom.html`)
+        rmSync(bottomFile, { force: true })
         writeFileSync(bottomFile, bottomVariantOf(htmlSource))
         const bottomOut = join(dir, `stage-${stage + 1}-${label}.bottom.png`)
+        rmSync(bottomOut, { force: true })
         const bottomShot = await capture({ file: bottomFile, out: bottomOut, roots: [root], timeoutMs: 30_000 })
         if (bottomShot !== null && existsSync(bottomShot)) {
           const bottomBytes = readFileSync(bottomShot)
@@ -178,7 +198,7 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
     for (const relative of inputVisualsOf(inputs)) {
       const kind = kindOf(relative)
       const source = join(root, relative)
-      if (kind === null || kind === 'html' || !existsSync(source)) continue
+      if (kind === null || kind === 'html' || !existsSync(source) || !isWithin(root, source)) continue
       const label = `输入 · ${relative}`
       const fileLabel = basename(relative).replace(/[^\w.-]+/g, '-')
       try {
@@ -187,6 +207,7 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
         if (kind === 'svg') {
           if (typeof render !== 'function') continue
           local = join(dir, `stage-${stage + 1}-input-${fileLabel}.png`)
+          rmSync(local, { force: true })
           const facts = await render({ root, file: source, out: local, width: 1200, background: 'checker', timeoutMs: 30_000 })
           if (facts?.out === undefined || !existsSync(facts.out)) continue
           local = facts.out

@@ -5,7 +5,6 @@ import { taskPackageOf } from '../../task-package.js'
 import { studioWorkerPrompt } from './runtime/prompts.js'
 import { verifierPromptOf } from './acceptance/review-prompts.js'
 import { amendAcceptancePrompt } from './acceptance/amend-prompt.js'
-import { exampleMismatchPrompt } from './acceptance/example-prompt.js'
 import { buildDelivery, traceOfDelivery } from './delivery/delivery.js'
 
 // 交接完整性矩阵的第一片验收：每一棒缺哪一类事实，这里就红。
@@ -117,12 +116,9 @@ test('verifier → executor carries the full executor view plus the NCR', () => 
 test('verifier → planner carries the contract and the plan', () => {
   const current = room()
   const gap = amendAcceptancePrompt({ stageIndex: 1, stageTitle: '实现', gaps: [{ clauseId: 'c1', why: '没检查盯着' }], room: current })
-  const example = exampleMismatchPrompt({ stageIndex: 1, stageTitle: '实现', examples: [], reason: '', room: current })
-  for (const prompt of [gap, example]) {
-    assert.match(prompt, /当前契约：/)
-    assert.match(prompt, /\[c1\] 导出按钮能用/)
-    assert.match(prompt, /当前计划：/)
-  }
+  assert.match(gap, /当前契约：/)
+  assert.match(gap, /\[c1\] 导出按钮能用/)
+  assert.match(gap, /当前计划：/)
 })
 
 test('delivery carries the contract revision, every verdict and the trace snapshot', () => {

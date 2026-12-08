@@ -8,9 +8,12 @@ import { STAGE_STATUS } from '../../shared/states.js'
 import { stepHeadingAt, stepNumberAt } from '../../shared/step-label.js'
 import { canonicalJsonOf } from './contract-revision.js'
 import { coverageRequirementsOf, hasLaterWorkStage } from './rooms/studio/facade.js'
+import { memberOf } from './room-members.js'
+import { capabilityEnvelopeOf, stableCapabilitiesOf } from './capability-envelope.js'
 
 // 任务内容有独立的 schema 版本：以后加字段不会悄悄改变旧 hash 的含义。
-export const TASK_PACKAGE_SCHEMA_VERSION = 1
+// v2：environment.capabilities 从布尔事实变成能力信封（workspace / render / vision）。
+export const TASK_PACKAGE_SCHEMA_VERSION = 2
 
 const listOf = (value, limit = 6) => (
   Array.isArray(value) ? value.filter(item => item !== null && item !== undefined).slice(0, limit) : []
@@ -158,11 +161,8 @@ export const taskPackageOf = ({
     environment: {
       workspace: env?.workspace ?? memberId,
       tools: Array.isArray(env?.tools) ? env.tools : [],
-      capabilities: {
-        ...(room?.workspace?.capabilities ?? {}),
-        // 平台默认的视觉能力：任务包和 gate-context 都能看到，不用靠一句提示去猜。
-        ...(room?.render === null || room?.render === undefined ? {} : { render: room.render }),
-      },
+      // 完整信封给这一回合的提示词和 gate-context；成员级能力不进下面的 taskContent。
+      capabilities: capabilityEnvelopeOf({ room, member: memberOf(room, memberId), render: room?.render }),
     },
     history: {
       ...historyForTurnOf({ room, memberId, messages }),
@@ -200,7 +200,8 @@ export const taskPackageOf = ({
     contract: pkg.contract,
     inputs: pkg.inputs,
     baseline: pkg.baseline === null || pkg.baseline === undefined ? null : { head: pkg.baseline.head ?? '' },
-    environment: { capabilities: pkg.environment.capabilities },
+    // 任务身份只含房间级、跨成员稳定的能力；vision/role/时间戳不能改变同一阶段的 hash。
+    environment: { capabilities: stableCapabilitiesOf(pkg.environment.capabilities) },
   }
   return {
     ...pkg,

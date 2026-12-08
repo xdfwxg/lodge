@@ -58,6 +58,7 @@ export const consumeVerdict = async ({
   runCommand,
   advanceStage = null,
   handoffTrigger,
+  memberEnv = null,
   emit = null,
   queueWork = null,
 }) => {
@@ -193,8 +194,6 @@ export const consumeVerdict = async ({
             exit: item.exit,
             vacuous: item.vacuous === true,
             mutation: item.mutation ?? 'unknown',
-            // 契约例子跑没跑、对不对得上，和检查一样是判定那一刻的平台事实。
-            ...(item.exampleProbe === undefined ? {} : { exampleProbe: item.exampleProbe }),
           })),
         }
         : {}),
@@ -266,6 +265,7 @@ export const consumeVerdict = async ({
     reviewAssignment,
     advanceStage,
     handoffTrigger,
+    memberEnv,
     emit,
     queueWork,
   })

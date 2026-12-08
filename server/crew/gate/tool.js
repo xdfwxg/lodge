@@ -7,6 +7,16 @@ const SERVER_FILE = fileURLToPath(new URL('./mcp-server.js', import.meta.url))
 // 只声明这一个目录（产品自己的代码），外部的 MCP 服务器没有这一条。
 const READ_ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 let ready = null
+// 平台自己的事实（基座地址）走进程环境，不靠成员可写的 .lodge/env。
+// 组合根启动时设置一次；没设置时工具仍读文件，只用于成员侧渲染器这类事实。
+let platformEnv = {}
+
+export const setGatePlatformEnv = env => {
+  platformEnv = env !== null && typeof env === 'object'
+    ? Object.fromEntries(Object.entries(env).filter(([, value]) => typeof value === 'string' && value !== ''))
+    : {}
+  ready = null
+}
 
 // 内置工具只注册一次；失败时下一次建房再试，房间仍可退回文本判定。
 export const ensureGateServer = async engine => {
@@ -16,6 +26,7 @@ export const ensureGateServer = async engine => {
     const listed = await engine.mcp.list()
     const servers = Array.isArray(listed) ? listed : listed?.servers ?? []
     const existing = servers.find(server => server?.name === GATE_SERVER_NAME)
+    const hasPlatformEnv = Object.keys(platformEnv).length > 0
     if (existing !== undefined) {
       const commandChanged = typeof existing.command === 'string' &&
         (existing.command !== process.execPath ||
@@ -24,7 +35,7 @@ export const ensureGateServer = async engine => {
         existing.readRoots.length !== 1 || existing.readRoots[0] !== READ_ROOT
       const unmarked = existing.gated !== false
       try {
-        if ((commandChanged || unmarked || rootsChanged) && typeof engine.mcp.update === 'function') {
+        if ((commandChanged || unmarked || rootsChanged || hasPlatformEnv) && typeof engine.mcp.update === 'function') {
           await engine.mcp.update(GATE_SERVER_NAME, {
             command: process.execPath,
             args: [SERVER_FILE],
@@ -32,6 +43,7 @@ export const ensureGateServer = async engine => {
             // 平台自己的服务器：不过外部 MCP 网关（基座按这个字段决定，不认名字）。
             gated: false,
             readRoots: [READ_ROOT],
+            ...(hasPlatformEnv ? { env: platformEnv } : {}),
           })
         } else if (existing.enabled === false && typeof engine.mcp.patch === 'function') {
           await engine.mcp.patch(GATE_SERVER_NAME, { enabled: true })
@@ -48,6 +60,7 @@ export const ensureGateServer = async engine => {
       enabled: true,
       gated: false,
       readRoots: [READ_ROOT],
+      ...(hasPlatformEnv ? { env: platformEnv } : {}),
     })
     const added = Array.isArray(created) ? created : created?.servers ?? []
     const server = added.find(item => item?.name === GATE_SERVER_NAME)

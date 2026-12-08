@@ -79,6 +79,22 @@ test('刷新失败但按源仓库重建成功，仍然算可用', () => {
   assert.equal(result.repaired, true)
 })
 
+test('重建也回到这一拍复核的候选提交，不按源仓库 HEAD 重建', () => {
+  let current = 'broken'
+  const seen = []
+  const workspace = {
+    probeWorktree: () => current,
+    refreshReviewCopy: () => { throw new Error('checkout 失败') },
+    repairReviewCopy: payload => {
+      seen.push(payload)
+      current = 'ok'
+      return true
+    },
+  }
+  ensureCopyAt({ workspace, room, path: '/copy', ref: 'candidate-1' })
+  assert.equal(seen[0].branch, 'candidate-1')
+})
+
 test('刷新和重建都不行时如实抛错，带最后看到的状态', () => {
   const fake = fakeWorkspace({ state: 'broken', refresh: () => 'broken', repair: () => 'broken' })
   assert.throws(

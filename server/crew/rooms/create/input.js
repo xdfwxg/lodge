@@ -97,6 +97,22 @@ export const normalizePlan = ({ body }) => {
   let plan = null
   if (body.plan !== undefined && body.plan !== null) {
     const contract = normalizeContract(body.plan.contract)
+    // 建房时直接给方案也不能绕过规划师的契约规则：边界、非目标、每条要求的验收方式。
+    // 这些规则和规划师交方案时读同一份；少一条，执行官写什么都会被放过。
+    if (contract !== null) {
+      if (contract.boundaries.length === 0) return { error: '契约没有边界：写清这一步不能碰什么' }
+      if (contract.nonGoals.length === 0) return { error: '契约没有非目标：写清这一步不做什么' }
+      const unchecked = contract.outcomes.find(item => item.acceptance === undefined)
+      if (unchecked !== undefined) {
+        return { error: `契约要求「${unchecked.id}」没有写怎么验收：加 acceptance——能亲眼看到的写 {kind:"evidence"}，只能人判断的写 {kind:"judgment",why}` }
+      }
+      const noExample = contract.outcomes.find(item => (
+        item.acceptance?.kind === 'evidence' && item.acceptance.examples === undefined
+      ))
+      if (noExample !== undefined) {
+        return { error: `契约要求「${noExample.id}」是能亲眼看到的，但没有给例子：acceptance 写成 {kind:"evidence", examples:[…]}` }
+      }
+    }
     // 有契约时 done 是契约的投影，不再读第二份 done。
     const done = contract === null
       ? (Array.isArray(body.plan.done)
@@ -127,6 +143,13 @@ export const normalizePlan = ({ body }) => {
             .map(id => id.trim().slice(0, 40))
             .slice(0, 6)
           : []
+        if (contract !== null) {
+          const contractIds = new Set(contract.outcomes.map(outcome => outcome.id))
+          const unknown = clauseIds.filter(id => !contractIds.has(id))
+          if (unknown.length > 0) {
+            return { error: `第 ${index + 1} 步引用了契约里没有的要求：${unknown.join('、')}` }
+          }
+        }
         plannedStages.push({
           title,
           deliverable,

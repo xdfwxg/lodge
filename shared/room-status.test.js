@@ -100,6 +100,8 @@ test('chat status folds phase, running flags and the first message into one word
   assert.equal(chatStatusOf({ chat: { phase: 'concluded' } }), 'concluded')
   assert.equal(chatStatusOf({ chat: { phase: 'discussing', hostThinking: true } }), 'thinking')
   assert.equal(chatStatusOf({ chat: { phase: 'discussing', running: true } }), 'running')
+  // 连接断了，不能再拿上一拍的 running 说“正在聊”。
+  assert.equal(chatStatusOf({ state: 'active', connectionError: 'x', chat: { phase: 'discussing', running: true } }), 'paused')
   assert.equal(chatStatusOf({ chat: { phase: 'discussing', running: false, interrupted: true } }), 'paused')
   assert.equal(chatStatusOf({ chat: { phase: 'discussing' }, messages: said }), 'discussing')
   assert.equal(chatStatusOf({ chat: { phase: 'discussing' }, messages: [] }), 'idle')

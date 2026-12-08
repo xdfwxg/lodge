@@ -8,9 +8,18 @@ export const decideStaleTurn = ({
   startedAt = null,
   stageActivatedAt = null,
   assignmentSentAt = null,
+  assignmentSubmitted = false,
+  assignmentClosed = false,
+  stopReason = '',
 } = {}) => {
   if (role !== 'worker' || startedAt === null) return { stale: false }
   const name = memberDisplayName(room, memberId)
+  // 这一次交接已经交回/收口：后来的正常回合不是新结果，不能第二次写证据或再送审。
+  // 被停下/没交回的回合仍走停止规则——那里要亮“交付还悬着”的卡，不能被迟到规则吞掉。
+  if ((assignmentSubmitted === true || assignmentClosed === true) &&
+    (stopReason === '' || stopReason === 'completed')) {
+    return { stale: true, reason: 'assignment-submitted', noticeText: `${name} 的旧回合结果已忽略；这次交接已经交回过。` }
+  }
   if (stageActivatedAt !== null && startedAt < stageActivatedAt - 5000) {
     return { stale: true, reason: 'stage-started', noticeText: `${name} 的旧回合结果已忽略；这一步刚开始。` }
   }

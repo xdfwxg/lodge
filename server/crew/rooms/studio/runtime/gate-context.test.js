@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -140,5 +140,35 @@ test('the room render capability is in the gate context', () => {
     room: { ...room, render: { svg: true, html: true, raster: true } },
     stageIndex: 0,
   })
-  assert.deepEqual(context.environment.capabilities.render, { svg: true, html: true, raster: true })
+  assert.deepEqual(context.environment.capabilities.render, {
+    svg: 'available',
+    html: 'available',
+    raster: 'available',
+  })
+})
+
+test('the gate context never writes through a symlinked .crew or file', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lodge-gate-context-link-'))
+  const outside = mkdtempSync(join(tmpdir(), 'lodge-gate-context-outside-'))
+  try {
+    const secret = join(outside, 'secret.json')
+    writeFileSync(secret, 'ORIGINAL')
+    mkdirSync(join(root, '.crew'), { recursive: true })
+    symlinkSync(secret, join(root, '.crew', 'gate-context.json'))
+    assert.equal(writeGateContext({ path: root, room, stageIndex: 0 }), true)
+    // 链接被换成普通文件，工作区外那份没被改写。
+    assert.equal(readFileSync(secret, 'utf8'), 'ORIGINAL')
+    assert.equal(lstatSync(join(root, '.crew', 'gate-context.json')).isSymbolicLink(), false)
+    assert.match(readFileSync(join(root, '.crew', 'gate-context.json'), 'utf8'), /"stage":0/)
+
+    // .crew 本身被换成指到工作区外的软链：拒绝写入。
+    const root2 = mkdtempSync(join(tmpdir(), 'lodge-gate-context-dir-'))
+    symlinkSync(outside, join(root2, '.crew'))
+    assert.equal(writeGateContext({ path: root2, room, stageIndex: 0 }), false)
+    assert.equal(existsSync(join(outside, 'gate-context.json')), false)
+    rmSync(root2, { recursive: true, force: true })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
+  }
 })

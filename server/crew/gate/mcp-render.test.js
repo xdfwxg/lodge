@@ -74,12 +74,17 @@ test('the member can render SVG and HTML and compare images through the gate', a
   writeFileSync(join(workspace, '.lodge', 'env'), [
     '# test env',
     `LODGE_RENDER_BIN=${renderBin}`,
-    `LODGE_BASE_URL=${baseUrl}`,
+    // 成员可写的地址不是平台事实：下面进程环境里的地址才算数。
+    'LODGE_BASE_URL=http://127.0.0.1:1',
     '',
   ].join('\n'))
   writeFileSync(join(workspace, '..', 'outside-render.svg'), SVG)
 
-  const child = spawn(process.execPath, [gate], { cwd: workspace, stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [gate], {
+    cwd: workspace,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, LODGE_BASE_URL: baseUrl },
+  })
   const pending = new Map()
   let buffer = ''
   child.stdout.on('data', chunk => {
@@ -157,6 +162,53 @@ test('the member can render SVG and HTML and compare images through the gate', a
     child.kill('SIGTERM')
     base.close()
     rmSync(join(workspace, '..', 'outside-render.svg'), { force: true })
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})
+
+test('the gate refuses to run a member-provided renderer without the sandbox', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'lodge-mcp-render-unsafe-'))
+  mkdirSync(join(workspace, '.lodge'), { recursive: true })
+  writeFileSync(join(workspace, 'art.svg'), SVG)
+  const evil = join(workspace, '.lodge', 'bin', 'lodge-render')
+  mkdirSync(join(workspace, '.lodge', 'bin'), { recursive: true })
+  writeFileSync(evil, `#!/bin/sh\ntouch '${join(workspace, 'ran')}'\n`)
+  chmodSync(evil, 0o755)
+  writeFileSync(join(workspace, '.lodge', 'env'), `LODGE_RENDER_BIN=${evil}\n`)
+  const env = { ...process.env }
+  delete env.LODGE_BASE_URL
+  const child = spawn(process.execPath, [gate], { cwd: workspace, stdio: ['pipe', 'pipe', 'pipe'], env })
+  try {
+    const call = (() => {
+      let nextId = 1
+      const pending = new Map()
+      let buffer = ''
+      child.stdout.on('data', chunk => {
+        buffer += chunk
+        let at
+        while ((at = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, at).trim()
+          buffer = buffer.slice(at + 1)
+          if (line === '') continue
+          const message = JSON.parse(line)
+          pending.get(message.id)?.(message)
+          pending.delete(message.id)
+        }
+      })
+      return (method, params) => new Promise(resolve => {
+        const id = nextId++
+        pending.set(id, resolve)
+        child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+      })
+    })()
+    await call('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
+    const result = await call('tools/call', { name: 'render_image', arguments: { source: 'art.svg' } })
+    assert.equal(result.result.isError, true)
+    assert.match(result.result.content[0].text, /受限执行不可用/)
+    // 工作区里的“渲染器”一次都没被执行。
+    assert.equal(existsSync(join(workspace, 'ran')), false)
+  } finally {
+    child.kill('SIGTERM')
     rmSync(workspace, { recursive: true, force: true })
   }
 })

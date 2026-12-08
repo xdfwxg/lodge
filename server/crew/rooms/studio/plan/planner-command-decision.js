@@ -92,16 +92,3 @@ export const decideSignoffAutoConfirm = ({ room, isLead = false, messages = [], 
     !hasLaterWorkStage(room, stageIndex)
   )
 }
-
-// 例子没对上时平台已经把「期望 / 实际」给过规划师：再问人要输出只递一次，不暂停房间。
-export const decideExampleRequestion = ({ messages = [], stageIndex } = {}) => {
-  const routed = messages.map((message, index) => ({ message, index }))
-    .filter(item => item.message?.meta?.kind === 'example_routed' && (item.message.meta.stage ?? 0) === stageIndex)
-    .at(-1)
-  if (routed === undefined) return { requestion: false }
-  const after = messages.slice(routed.index + 1)
-  if (after.some(message => ['contract.amended', 'example_stuck', 'example_requestioned'].includes(message?.meta?.kind))) {
-    return { requestion: false }
-  }
-  return { requestion: true }
-}

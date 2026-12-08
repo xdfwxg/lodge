@@ -8,12 +8,38 @@ import { isOpenAssignment, markSubmitted } from '../../../assignments.js'
 import { verdictPassed } from '../../../../../shared/judgment.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { dispatchOf } from '../../../assignment-projections.js'
-import { isWorkStage } from './turn-utils.js'
+import { isAbsolute, resolve } from 'node:path'
+import { isWorkStage, repoPathOf } from './turn-utils.js'
+import { isWithin } from '../../../workspace/paths.js'
 import { vcsOf, workspaceOf } from './workspace.js'
 import { systemNotice } from '../../../notices.js'
 import { redactSecrets } from '../../../../../shared/secrets.js'
 import { enforceWriteBoundary } from './result.js'
 import { decideWorkerDuplicate } from '../plan/result-decision.js'
+
+// 工具入参里的文件只有落在这一回合自己的工作副本里才读：成员的路径输入不是平台路径。
+export const artifactOfCall = ({ call, root, files }) => {
+  if (typeof root !== 'string' || root === '' || typeof files?.exists !== 'function' || typeof files?.read !== 'function') return null
+  let input
+  try {
+    input = JSON.parse(call?.input ?? '{}')
+  } catch {
+    return null
+  }
+  const filePath = input?.file_path
+  if (typeof filePath !== 'string' || filePath === '') return null
+  const absolute = isAbsolute(filePath) ? resolve(filePath) : resolve(root, filePath)
+  if (!isWithin(root, absolute) || !files.exists(absolute)) return null
+  const content = files.read(absolute)
+  return {
+    path: absolute,
+    bytes: content.length,
+    sha256: createHash('sha256').update(content).digest('hex'),
+    content: content.length > 16_384
+      ? `${content.subarray(0, 16_384).toString('utf8')}\n…`
+      : content.toString('utf8'),
+  }
+}
 
 export const captureWorkerResult = async (deps) => {
   const {
@@ -70,25 +96,13 @@ export const captureWorkerResult = async (deps) => {
     }
 
     const artifacts = []
+    // 证据里的文件内容只读这位成员自己的工作副本：工具入参里的路径是成员写的，
+    // 不能拿它去读别的成员副本、工作区外或软链指向的地方。
+    const artifactRoot = repoPathOf(room, memberId)
     for (const call of calls) {
-      let input
-      try {
-        input = JSON.parse(call.input ?? '{}')
-      } catch {
-        continue
-      }
-      const filePath = input.file_path
-      if (typeof filePath !== 'string' || !files.exists(filePath)) continue
-      if (artifacts.some(item => item.path === filePath)) continue
-      const content = files.read(filePath)
-      artifacts.push({
-        path: filePath,
-        bytes: content.length,
-        sha256: createHash('sha256').update(content).digest('hex'),
-        content: content.length > 16_384
-          ? `${content.subarray(0, 16_384).toString('utf8')}\n…`
-          : content.toString('utf8'),
-      })
+      const artifact = artifactOfCall({ call, root: artifactRoot, files })
+      if (artifact === null || artifacts.some(item => item.path === artifact.path)) continue
+      artifacts.push(artifact)
     }
 
     const worked = (turn.toolCalls ?? 0) > 0 || artifacts.length > 0

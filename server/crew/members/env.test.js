@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -52,6 +52,40 @@ test('a declared render binary lands inside the member workspace', async () => {
     assert.doesNotMatch(readFileSync(plain.file, 'utf8'), /LODGE_RENDER_BIN/)
   } finally {
     rmSync(root, { recursive: true, force: true })
+    rmSync(binDir, { recursive: true, force: true })
+  }
+})
+
+test('the env file and render binary do not write through member symlinks', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'lodge-member-env-link-'))
+  const outside = mkdtempSync(join(tmpdir(), 'lodge-member-env-outside-'))
+  const binDir = mkdtempSync(join(tmpdir(), 'lodge-render-src-'))
+  try {
+    const secret = join(outside, 'secret.txt')
+    writeFileSync(secret, 'ORIGINAL\n')
+    mkdirSync(join(root, '.lodge', 'bin'), { recursive: true })
+    symlinkSync(secret, join(root, '.lodge', 'env'))
+    symlinkSync(secret, join(root, '.lodge', 'bin', 'lodge-render'))
+    const source = join(binDir, 'lodge-render')
+    writeFileSync(source, '#!/bin/sh\necho render\n')
+    chmodSync(source, 0o755)
+
+    const result = await writeMemberEnv({
+      room: { id: 'room-1' },
+      memberId: 'worker',
+      path: root,
+      render: { svg: true, bin: source },
+    })
+    // 链接被换成普通文件，工作区外的目标一个字节都没动。
+    assert.equal(readFileSync(secret, 'utf8'), 'ORIGINAL\n')
+    assert.equal(lstatSync(result.file).isSymbolicLink(), false)
+    assert.match(readFileSync(result.file, 'utf8'), /LODGE_ROOM_ID=room-1/)
+    const dest = join(root, '.lodge', 'bin', 'lodge-render')
+    assert.equal(lstatSync(dest).isSymbolicLink(), false)
+    assert.match(readFileSync(dest, 'utf8'), /echo render/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
     rmSync(binDir, { recursive: true, force: true })
   }
 })

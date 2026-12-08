@@ -17,7 +17,6 @@ import {
   decideAlignAutoConfirm,
   decideBootstrap,
   decideControlAction,
-  decideExampleRequestion,
   decidePlannerIntent,
   decideSignoffAutoConfirm,
 } from '../plan/planner-command-decision.js'
@@ -35,38 +34,6 @@ export const closeDecisionHandoff = ({ store, roomId, stageIndex, memberId, turn
   if (pending !== undefined) {
     markSubmitted(store, pending.id)
   }
-}
-
-// 例子没对上、规划师又问人要输出：这是平台已经递过的事实，不该停下来等人。
-// 递一次提醒；同一份证据上第二次再问，才按原来的问题流程暂停。
-const askedForExampleOutput = ({ store, roomId, stageIndex, sendToMember, lead }) => {
-  const messages = store.readMessages(roomId) ?? []
-  const decision = decideExampleRequestion({ messages, stageIndex })
-  if (!decision.requestion) return false
-  store.appendMessage(roomId, {
-    kind: 'system',
-    text: '规划师要的输出平台已经给过了；已经把那份例子再递给它一次。',
-    meta: { kind: 'example_requestioned', stage: stageIndex },
-  })
-  const prompt = [
-    '不要在群里问人要命令输出：例子的「期望 / 实际」平台已经原样给过你了，就是上面那条路由里的内容。',
-    '只能选一条：实现没做到就 lodge_gate_submit_decision（decision 写 rework，说清怎么算做到）；例子写错了就 lodge_gate_amend_acceptance，把 expect 改成命令原样打印出来的字。',
-    '不要再问人，也不要让执行官贴输出。',
-    INTERNAL_PROMPT_MARKER,
-  ].join('\n')
-  if (typeof sendToMember === 'function' && typeof lead === 'string' && lead !== '') {
-    void deliverSystem({
-      store,
-      roomId,
-      memberId: lead,
-      text: prompt,
-      label: '验收要求提醒',
-      send: (memberId, text, options) => sendToMember(memberId, text, options),
-    }).catch(error => {
-      systemNotice({ store, roomId, text: '提醒没有送到规划师；待处理。', error })
-    })
-  }
-  return true
 }
 
 export const handlePlannerTurn = async (deps) => {
@@ -291,16 +258,6 @@ export const handlePlannerTurn = async (deps) => {
   // 只是缺事实：记一个问题，暂停派活，等用户在下面回答。
   if (intent.action === 'question') {
     state.capturedTurns.add(turnId)
-    // 例子没对上时，平台已经把“期望 vs 实际”原样给过规划师。这时再问人要输出，
-    // 问的是一件平台已经答过的事——不暂停房间，把同一份事实再递一次，并说清下一步。
-    const asked = askedForExampleOutput({
-      store,
-      roomId,
-      stageIndex: room === null ? 0 : deliverableStageIndex(room),
-      sendToMember,
-      lead: memberId,
-    })
-    if (asked) return
     const canAsk = roundGateOf({ room, action: 'question.ask', by: COMMAND_BY.LEAD }).ok === true
     if (canAsk) {
       const updated = applyRoundChange(store, roomId, current => {

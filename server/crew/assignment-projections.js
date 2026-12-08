@@ -8,11 +8,14 @@ export const dispatchFrom = (assignments, stageIndex) => {
   for (const item of list) latestByMember.set(item.toMemberId, item)
   const items = [...latestByMember.values()]
   const workers = items.map(item => item.toMemberId)
+  // 没送到的交接没人会回报：它不算“还在等”。同一条交接之后重发成功（sentAt 有了），
+  // 才重新算等待；否则并行派发里一个成员送不到，其余人的合并永远等不齐。
+  const undelivered = item => item?.deliveryFailedAt != null && item?.sentAt == null
   const pending = items
-    .filter(isOpenAssignment)
+    .filter(item => isOpenAssignment(item) && !undelivered(item))
     .map(item => item.toMemberId)
   const failed = items
-    .filter(item => closeReasonOf(item) === 'failed')
+    .filter(item => closeReasonOf(item) === 'failed' || undelivered(item))
     .map(item => item.toMemberId)
   const first = items[0]
   return {

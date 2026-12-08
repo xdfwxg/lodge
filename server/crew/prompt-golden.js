@@ -1,4 +1,4 @@
-import { conclusionReviewPrompt, hostPrompt, speakerPrompt } from './rooms/chat/prompts.js'
+import { hostPrompt, speakerPrompt } from './rooms/chat/prompts.js'
 import { taskPackageOf } from './task-package.js'
 import { alignmentPrompt } from './rooms/create/prompts.js'
 import { studioWorkerPrompt } from './rooms/studio/runtime/prompts.js'
@@ -50,15 +50,6 @@ export const promptSamples = () => [
       note: '别写太长',
       brief: '先做最小版本',
       previous: { name: '甲', text: '先把检查写出来。' },
-    }),
-  },
-  {
-    name: 'chat-conclusion-review',
-    text: conclusionReviewPrompt({
-      room: chatRoom,
-      reviewer: { name: '乙' },
-      conclusion: '共识：先做最小版本；未定：下周上线。',
-      transcript: '甲：先做最小版本。\n乙：上线时间还没定。',
     }),
   },
   {

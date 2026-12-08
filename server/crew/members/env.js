@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { ensureDirInside } from '../workspace/paths.js'
 
@@ -11,6 +11,8 @@ const installRenderBin = ({ path, lodge, render }) => {
   try {
     const bin = ensureDirInside(path, join(lodge, 'bin'))
     const dest = join(bin, basename(source))
+    // 目标可能被成员换成指向工作区外的软链：先移除链接本身，再写独立副本。
+    rmSync(dest, { force: true })
     copyFileSync(source, dest)
     chmodSync(dest, 0o755)
     return dest
@@ -51,6 +53,8 @@ export const writeMemberEnv = async ({ room, memberId, path, port, render = null
     '',
   ].join('\n')
   const file = join(lodge, 'env')
+  // 先移除软链本身：writeFileSync 会跟着链接把内容写到工作区外。
+  rmSync(file, { force: true })
   writeFileSync(file, content)
   return { file, data, tmp, values }
 }

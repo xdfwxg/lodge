@@ -109,6 +109,18 @@ test('a result the review entry sent back is requested again after the executor 
   }
 })
 
+test('a worktree the platform cannot read is not captured as an empty delivery', async () => {
+  const ctx = setup(null, { changes: async () => ({ unread: true, files: [], diff: '', status: '' }) })
+  try {
+    await ctx.marker.markResultReady(ctx.room, 0, 't-unread', true, 'done', 'executor')
+    // 读不到改动就没有可信的交付事实：不写“结果已经好了”，也不送审。
+    assert.equal(ctx.messages.some(message => message.kind === 'evidence' && message.meta?.kind === 'result'), false)
+    assert.equal(ctx.room.blocked?.reason, 'unfixed')
+  } finally {
+    rmSync(ctx.source, { recursive: true, force: true })
+  }
+})
+
 test('the delivered evidence records a content hash for each output file', async () => {
   const ctx = setup({ entry: 'node ok.mjs', steps: [] })
   try {

@@ -7,6 +7,7 @@ import { normalizeSites } from '../../../../../shared/egress-scope.js'
 import { roomPolicyOf } from '../../../../../shared/room-policy.js'
 import { unsupportedGapsOf } from '../../../../../shared/round-boundary.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
+import { visionGapOf, visionRequirementOf } from '../../../vision.js'
 
 // 方案落地先在这里判断：能不能收、要不要等引擎登记、哪些成员和验收员可以开。
 // 建成员、写轮次、开阶段由 runtime 执行。
@@ -45,8 +46,14 @@ export const decidePlan = ({
   boundary,
   missingInputs = [],
   workspaceCapabilities = null,
+  visionRequirement = null,
 } = {}) => {
   const byId = new Map(instances.map(item => [item.id, item]))
+  const requirement = visionRequirement ?? visionRequirementOf({
+    goal: room?.goal ?? '',
+    plan: proposal.plan,
+    contract: proposal.contract,
+  })
   const blockedBy = unsupportedGapsOf(boundary)
   if (blockedBy.length > 0) return { ok: false, action: 'stop-gaps', gaps: blockedBy }
   if (boundary?.checked !== true) return { ok: false, action: 'stop-unchecked' }
@@ -152,7 +159,12 @@ export const decidePlan = ({
     executors: proposal.crew.executors,
     instances,
     prefer: room.verifierPreference ?? null,
+    requiresVision: requirement.verifierEvidence === true,
   })
+  // 机器缺的不是规划师能改的东西：别把“装一个能看图的模型”退给它，直接停下来告诉人。
+  if (verifierPlan.visionState !== undefined && verifierPlan.visionState !== 'available') {
+    return { ok: false, action: 'stop-vision', visionState: verifierPlan.visionState }
+  }
   if (verifierPlan.error !== undefined) {
     return { ok: false, text: verifierPlan.error, plain: '验收员没能按这台机器组起来。', fix: 'planner' }
   }
@@ -162,6 +174,25 @@ export const decidePlan = ({
     ...verifierCrew.flatMap(item => controlHostsOf(byId.get(item.engine))),
   ])
   const notices = []
+  // 输入图是执行官的事，不是验收员的事：看不到就照实说，不拿它去拦组队。
+  if (requirement.workerInput) {
+    const blind = []
+    const unclear = []
+    for (const member of proposal.crew.executors) {
+      const instance = byId.get(member.engine)
+      const state = visionGapOf(instance === undefined ? [] : [instance])
+      const name = member.name || instance?.name || member.engine
+      if (state === 'available') continue
+      if (state === 'unavailable') blind.push(name)
+      else unclear.push(name)
+    }
+    if (blind.length > 0) {
+      notices.push(`这一步的输入里有图，但${blind.join('、')}看不到图；如果这一步要读图，先换一个能看图的执行官。`)
+    }
+    if (unclear.length > 0) {
+      notices.push(`这一步的输入里有图，但${unclear.join('、')}还没确认能不能看图；如果这一步要读图，先换一个能看图的执行官。`)
+    }
+  }
   const wantedVerifier = room.verifierPreference ?? null
   if (wantedVerifier !== null && !verifierCrew.some(item => item.engine === wantedVerifier.engine)) {
     notices.push(`点名要用的验收员（${wantedVerifier.engine}）在这台机器上用不了；这一轮按规则挑了别的。`)

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
+import * as log from '../../log.js'
 import { created, fail } from '../../result.js'
 import { normalizePlan, normalizeRequest, resolveMembers } from './input.js'
 import { buildRoomRecord, initialRoomMessages } from './record.js'
@@ -20,6 +21,7 @@ import { uniqueRoomShort } from './short-id.js'
 import { buildRoundFromRoom, composeRoundView, shortTitleOf, studioFromRoom } from '../../rounds/record.js'
 import { retireRoomResources } from '../live/retire.js'
 import { renderFactsOf } from '../render-capability.js'
+import { visionRequirementOf } from '../../vision.js'
 
 const deliveryTitleFor = (goalTitle, handoffBrief) => {
   if (handoffBrief === null || handoffBrief === undefined) return goalTitle
@@ -86,6 +88,10 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     }
   }
   const resolvedPlan = mode.resolvePlan(plan, roster)
+  // 谁需要眼睛由契约决定：视觉输入归执行官，视觉交付被 evidence 要求盖住才要验收员看。
+  const visionRequirement = roomType.id === 'studio'
+    ? visionRequirementOf({ goal, plan, contract: plan?.contract })
+    : { workerInput: false, verifierEvidence: false }
   // 建房时直接带方案：并行与否由工作包决定，和规划师走 submit_plan 的规则一致。
   const roomOrchestration = resolvedPlan !== null && executorsNeeded(resolvedPlan.stages) > 1
     ? resolveOrchestration('parallel')
@@ -203,15 +209,32 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       try { ports.workspace.remove(sourceRepo) } catch {}
     }
   }
+  // 讨论期的成员身体、群和临时目录，只有在工作室存好、接上之后才算真正被替代。
+  // 提前退役或删除，工作室一旦没建起来，聊天室就再也接不回来。
+  const retireIntoRoom = async () => {
+    if (intoRoom === null) return
+    // 只删平台给聊天室生成的 plain 临时目录：它不进执行，讨论期的残留也不搬进交付。
+    // 人选的非 git 文件夹是用户的数据，一个文件都不能动；git 源（即使是平台生成的）
+    // 会被工作室接着用，删了就删掉了执行自己的源仓库。
+    if (
+      intoRoom.workspace?.provider === 'plain' &&
+      intoRoom.workspace?.sourceGenerated === true &&
+      typeof intoRoom.sourceRepo === 'string' &&
+      intoRoom.sourceRepo !== ''
+    ) {
+      try { ports.workspace.remove?.(intoRoom.sourceRepo) } catch {}
+    }
+    try {
+      await retireRoomResources({ engine, room: intoRoom })
+    } catch (error) {
+      // 工作室已经在跑；讨论期的旧成员留在基座里是清理问题，不能把这次执行判成失败。
+      log.warn(`[promote] room ${room?.id ?? ''} 讨论期的成员没有完全退出：${error?.message ?? error}`)
+    }
+  }
   try {
     if (intoRoom !== null) {
-      // 讨论用的成员身体和群在进入执行时不再用：先退掉，再按工作室开新的。
+      // 讨论用的成员身体和群在进入执行时不再用：先从 live 上摘下来，等工作室接上再退役它们。
       try { live.detach?.(intoRoom.id) } catch {}
-      // 聊天室自己的临时目录不搬进执行：讨论期的残留文件不能混进交付。
-      if (intoRoom.workspace?.provider === 'plain' && typeof intoRoom.sourceRepo === 'string' && intoRoom.sourceRepo !== '') {
-        try { ports.workspace.remove?.(intoRoom.sourceRepo) } catch {}
-      }
-      await retireRoomResources({ engine, room: intoRoom })
     }
     workspaces = await prepareWorkspace({ provider, sourceRepo, short, roster, workspacePort: ports.workspace })
     const goalTitle = shortTitleOf(goal)
@@ -229,6 +252,7 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       roomType: roomType.id,
       policy,
       desktop: workspaceCaps.desktop === true,
+      visionRequirement,
       })
     // 身体体检：没装好或没登录的模型在开工前就拦下，不把失败留到第一回合。
     const bodyIssues = (provisioned.bodyIssues ?? []).filter(item => item.issue !== '')
@@ -359,18 +383,12 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       sharedMemory = ports.memory?.shared?.({ sourceRepo, limit: 3 }) ?? []
     } catch {}
     if (sharedMemory.length > 0) room = { ...room, sharedMemory }
-    let projectId = null
-    if (project !== null && typeof project.northStar === 'string' && project.northStar !== '') {
-      const createdProject = store.writeProject({
-        id: `project-${short}`,
-        name: project.northStar.slice(0, 60),
-        northStar: project.northStar,
-      })
-      projectId = createdProject.id
-    }
+    const projectRecord = project !== null && typeof project.northStar === 'string' && project.northStar !== ''
+      ? { id: `project-${short}`, name: project.northStar.slice(0, 60), northStar: project.northStar }
+      : null
     const firstRound = buildRoundFromRoom({
       room,
-      projectId,
+      projectId: projectRecord?.id ?? null,
       ordinal: 1,
       status: ROUND_STATUS.active,
       inputs: body?.inputs ?? null,
@@ -384,8 +402,14 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
         version: intoRoom.version ?? room.version,
         name: intoRoom.name || room.name,
       }
-    store.writeRoom(studio)
-    store.writeWorkRound(firstRound)
+    // 项目、房间和第一轮是同一次建房：任何一张表写失败都一起回滚。
+    const commitRoom = () => {
+      if (projectRecord !== null) store.writeProject(projectRecord)
+      store.writeRoom(studio)
+      store.writeWorkRound(firstRound)
+    }
+    if (typeof store.transaction === 'function') store.transaction(commitRoom)
+    else commitRoom()
     room = composeRoundView(studio, firstRound)
     stored = true
     store.appendEvent(room.id, intoRoom === null ? 'room.created' : 'room.promoted', {
@@ -409,10 +433,15 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     })) {
       store.appendMessage(room.id, message)
     }
+    if (typeof provisioned.workerVisionNotice === 'string' && provisioned.workerVisionNotice !== '') {
+      store.appendMessage(room.id, { kind: 'system', text: provisioned.workerVisionNotice })
+    }
     if (!browserReady) {
       store.appendMessage(room.id, { kind: 'system', text: '浏览器没准备好，这间房的成员这次不查网页。' })
     }
     await live.attach(room, { resume: false })
+    // 工作室已经存好、接上，讨论时才退役旧的成员和群。
+    await retireIntoRoom()
     // 规划师只选引擎：把这台机器上、这间房等级里能开工的引擎列给它，模型由每台引擎自己决定。
     // 只连模型的房间不列需要自己控制面的引擎：列出来它也会选，平台再换一次只是白绕一圈。
     const engines = (typeof engine.instances === 'function' ? await engine.instances() : [])
@@ -437,6 +466,10 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
   } catch (error) {
     if (!stored) {
       await discard()
+      // 工作室没建起来：讨论时的成员和群还在，把聊天室接回 live，原来的讨论照旧能继续。
+      if (intoRoom !== null) {
+        try { await live.attach(intoRoom, { resume: false }) } catch {}
+      }
       throw new Error(`房间没能建起来：${plainRuntimeError(error)}`)
     }
     store.appendMessage(room.id, {

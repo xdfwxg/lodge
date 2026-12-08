@@ -3,7 +3,6 @@
 // 契约给的例子一起留下：同一个例子再出现时，它就是一句现成的判据。
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { EXAMPLE_RED } from '../acceptance/proofs.js'
 import { MAX_EXAMPLES } from '../../../../../shared/contract.js'
 
 const LIMIT = 40
@@ -34,8 +33,6 @@ export const rememberAcceptanceChecks = ({ projectId, checks = [] }) => {
     // 通过且绑定的检查留下；跑红的检查更要留下——它刚抓到过东西。
     if (check?.status !== 'passed' && check?.status !== 'failed') continue
     if (check?.vacuous === true && check?.mutation !== 'killed') continue
-    // 放过了和契约例子矛盾的实现：这条检查没盯住那句要求，不能当项目验收。
-    if (EXAMPLE_RED(check)) continue
     const statement = clean(check.statement ?? check.id)
     const command = clean(check.command)
     if (statement === '' || command === '') continue

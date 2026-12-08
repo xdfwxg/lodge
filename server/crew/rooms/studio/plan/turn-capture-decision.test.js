@@ -22,6 +22,30 @@ test('a worker turn that started before the stage or assignment is stale', () =>
   assert.equal(decideStaleTurn({ room, role: 'lead', startedAt: 0, stageActivatedAt: 7000 }).stale, false)
 })
 
+test('a turn on an already submitted handoff is late, not a second result', () => {
+  const late = decideStaleTurn({
+    room,
+    role: 'worker',
+    memberId: 'worker',
+    startedAt: 8000,
+    stageActivatedAt: 7000,
+    assignmentSentAt: 7000,
+    assignmentSubmitted: true,
+  })
+  assert.equal(late.stale, true)
+  assert.equal(late.reason, 'assignment-submitted')
+  assert.match(late.noticeText, /已经交回过/)
+  // 未交回的新回合照常处理。
+  assert.equal(decideStaleTurn({
+    room,
+    role: 'worker',
+    memberId: 'worker',
+    startedAt: 8000,
+    stageActivatedAt: 7000,
+    assignmentSentAt: 7000,
+  }).stale, false)
+})
+
 const stopped = overrides => decideStoppedTurn({
   room,
   stopReason: 'incomplete',

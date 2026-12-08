@@ -49,7 +49,8 @@ export const deriveWorkObligations = ({ room } = {}) => {
     const packages = Array.isArray(stage.packages) ? stage.packages : []
     assignees.forEach((memberId, packageIndex) => {
       const pkg = packages[packageIndex] ?? null
-      const key = `execute:${index}:${pkg?.title ?? packageIndex}`
+      // 和派发时用同一个语义键：包在阶段里的位置 + 标题，避免同名包撞在一起。
+      const key = `execute:${index}:${packageIndex}:${pkg?.title ?? packageIndex}`
       list.push(createWorkObligation({
         id: `obl-${key}`,
         kind: WORK_OBLIGATION_KIND.execute,
@@ -125,12 +126,15 @@ export const nextDispatchObligation = ({
 }
 
 // 派发时按语义键找当前的 open 义务；找不到返回 null，由调用方决定是否补建。
-export const openObligationOf = ({ obligations, kind, stage, ownerMemberId = null }) => {
+// 语义键必须一起比：同一位成员在同一阶段可能先后欠两个包的工作，
+// 只看“谁、哪一步、开着”会把上一包的义务当成这一包的。
+export const openObligationOf = ({ obligations, kind, stage, ownerMemberId = null, semanticKey = null }) => {
   const list = Array.isArray(obligations) ? obligations : []
   return list.find(item => (
     item?.kind === kind &&
     (stage === undefined || stage === null || item.stage === stage) &&
     (ownerMemberId === null || item.ownerMemberId === ownerMemberId) &&
+    (semanticKey === null || item.semanticKey === semanticKey) &&
     item.state === 'open'
   )) ?? null
 }

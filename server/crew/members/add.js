@@ -141,10 +141,15 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
           cwd: memberWorkspace.path,
         },
       })
-      // 工具面粒度是基座声明的事实：房间按成员权限收窄时读它。
+      // 能力是基座声明的事实：工具面粒度、能否看图，房间和提示词读同一份。
       incarnation.body = {
         ...incarnation.body,
-        capabilities: { ...(incarnation.body.capabilities ?? {}), scope: instance.capabilities?.scope },
+        capabilities: {
+          ...(incarnation.body.capabilities ?? {}),
+          images: instance.capabilities?.images === true,
+          imagesChecked: instance.capabilities?.imagesChecked === true,
+          scope: instance.capabilities?.scope,
+        },
       }
       await workspace.writeMemberEnv({ room: { id: room.id }, memberId: id, path: memberWorkspace.path, port: memberWorkspace.port })
       const refs = [...(room.members ?? []).map(member => member.body?.ref), incarnation.body.ref]

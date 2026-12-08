@@ -36,7 +36,7 @@ import { DEFAULT_VERIFIER_VARIANT, verifierPromptOf } from '../../acceptance/rev
 import { systemNotice } from '../../../../notices.js'
 import { claimsOf } from '../../acceptance/claims.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
-import { decideAcceptanceOutcome, decideClaimNudge, decideReviewRequest, decideReviewRound } from '../../plan/review-request-decision.js'
+import { decideAcceptanceOutcome, decideClaimNudge, decideReviewRequest, decideReviewerSet, decideReviewRound } from '../../plan/review-request-decision.js'
 import { WAIT_KIND, WAIT_TTL_MS, openWait } from '../../../../waits.js'
 import { applyRoundChange } from '../../../../rounds/command.js'
 
@@ -49,8 +49,12 @@ export const reviewBeatOf = ({ evidenceId, verifier, retried = false, amendedAt 
   { evidence: `review:${evidenceId}:${verifier}:${retried ? 'retry' : 'first'}${amendedAt > 0 ? `:a${amendedAt}` : ''}` }
 )
 
-export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, recheck = false, retried = false, reusePass = false, attempts = [], advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null }) => {
-  const room = store.readRoom(roomId)
+export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, memberEnv = null, refreshCapabilities = null, recheck = false, retried = false, reusePass = false, attempts = [], advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null }) => {
+  const storedRoom = store.readRoom(roomId)
+  // 复核也是这一轮的一拍：先对一次基座能力，再建任务包和 gate-context。
+  const room = typeof refreshCapabilities === 'function'
+    ? (await refreshCapabilities(storedRoom)) ?? storedRoom
+    : storedRoom
   const messages = store.readMessages(roomId)
   const events = typeof store.readEvents === 'function' ? store.readEvents(roomId, 5000) : []
   const decision = decideReviewRequest({
@@ -62,7 +66,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     reusePass,
   })
   if (decision.ok !== true) reject(decision.code, decision.text)
-  const { stage, outcome, ids, evidence, targets, blind } = decision
+  const { stage, outcome, ids, evidence, blind } = decision
+  let targets = decision.targets
   // 执行官要认领这一步的每一条要求，并给每条 evidence 要求一条检查：
   // 平台做集合对账，不靠验收员从整段 diff 反推“做没做、凭什么算做到”。
   // 第一次缺：把结果退回给执行官补齐（或说清为什么没做）；补过还不全，就照常复核，
@@ -125,6 +130,19 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       to: evidence.id,
     })
   }
+  // 这一拍复核的验收员固定在同一份证据上：补发只找还没回报的那几位，
+  // 不把固定组换成“还没回报的子集”，否则后来加入的成员永远凑不齐这一轮。
+  // 换了证据或人要求再验一次，就是新的一拍：按当前成员重新固定，票数从零开始。
+  const reviewerSet = decideReviewerSet({
+    ids,
+    stored: stage?.reviewers,
+    reviewEvidenceId: stage?.reviewEvidenceId,
+    evidenceId: evidence.id,
+    recheck,
+    verdicts: outcome.verdicts,
+  })
+  const { fixed, targets: roundTargets, sameEvidence } = reviewerSet
+  targets = roundTargets
   if (targets.length === 0) reject('conflict', '所有验收员都已回报')
 
   const meta = evidence.meta
@@ -378,10 +396,11 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   // 自动重发的上限跟着这一份证据走，并且要能扛过重启：以前它只在内存里，
   // 重启后同一份证据又能再自动重发一次，交接也会再多一条。
   const roundDecision = decideReviewRound({
-    ids,
+    ids: fixed,
     outcome,
     stageIndex,
-    recheck,
+    // 新的一拍从零开始；同一份证据的补发沿用已经收到的通过票。
+    recheck: recheck === true || !sameEvidence,
     evidence,
     retried,
     roomRetried: room?.reviewRetried ?? null,
@@ -395,7 +414,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     current.reviewRetried = { evidenceId: evidence.id, retried: alreadyRetried, at: Date.now() }
     // 本轮复核的验收员在发起时固定；之后加成员只影响下一轮，不回头改这一轮的结论。
     if (Array.isArray(current.stages) && current.stages[stageIndex] !== undefined) {
-      current.stages[stageIndex].reviewers = [...targets]
+      current.stages[stageIndex].reviewers = [...fixed]
+      current.stages[stageIndex].reviewEvidenceId = evidence.id
     }
     return { events: [] }
   })
@@ -431,11 +451,11 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       const currentRoom = store.readRoom(roomId) ?? room
       const roundId = currentRoom.workRound?.id ?? currentRoom.activeRoundId ?? null
       const obligations = Array.isArray(currentRoom.workRound?.obligations) ? currentRoom.workRound.obligations : []
-      const hit = openObligationOf({ obligations, kind: 'verify', stage: stageIndex, ownerMemberId: verifier })
+      const semanticKey = `verify:${stageIndex}:${verifier}`
+      const hit = openObligationOf({ obligations, kind: 'verify', stage: stageIndex, ownerMemberId: verifier, semanticKey })
       if (hit !== null) {
         verifyObligationId = hit.id
       } else if (roundId !== null) {
-        const semanticKey = `verify:${stageIndex}:${verifier}`
         const obligation = nextDispatchObligation({
           obligations,
           kind: 'verify',
@@ -498,6 +518,18 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     // 写错 clauseId 当场退回让模型补，不用等回合结束、房间再起一回合。
     try {
       const copyRoot = room.worktrees?.[verifier] ?? room.repoPath
+      // 复核副本刚刷新过；重写成员环境，门禁才能用这一回合的基座地址和渲染器。
+      if (typeof memberEnv === 'function') {
+        try {
+          await memberEnv({ room: { id: roomId }, memberId: verifier, path: copyRoot, port: room.ports?.[verifier] })
+        } catch (error) {
+          store.appendEvent(roomId, 'review.env_unwritten', {
+            stage: stageIndex,
+            verifier,
+            reason: String(error?.message ?? error),
+          })
+        }
+      }
       // 每条要求都带上“平台判得了吗”：判得了的不用验收员逐条复述，判不了的才要他写。
       if (!writeGateContext({ path: copyRoot, room, stageIndex, acceptance, task, review: true })) {
         throw new Error('gate-context 写不进去')

@@ -257,6 +257,23 @@ export const createRoundActions = deps => {
           await live.send(room.id, promptText, { mentions: lead === null ? [] : [lead], ...(inputs === null ? {} : { inputs }) })
           return accepted({ accepted: true })
         }
+        // 首轮没能启动、方案已经落库：这一步还在等一次派发。用户说一句，就把同一阶段重新开起来，
+        // 不再把话交给规划师（它没有新方案可交，房间会一直停在这里）。
+        if (room.roomType === 'studio' && room.blocked?.reason === 'setup' &&
+          room.workRound?.plan !== null && room.workRound?.plan !== undefined) {
+          const workIndex = (room.stages ?? []).findIndex(stage => (
+            stage?.kind === 'deliverable' && stage?.state === STAGE_STATE.active
+          ))
+          if (workIndex >= 0 && typeof live.startStage === 'function') {
+            if (promptText !== '') appendMessage(room.id, { kind: 'chat', authorId: 'you', text: promptText })
+            try {
+              await live.startStage(room, workIndex)
+            } catch (error) {
+              return fail('conflict', `这一步没能重新开起来：${String(error?.message ?? error).slice(0, 200)}`)
+            }
+            return accepted({ accepted: true })
+          }
+        }
         if (live.isAttached(room.id) !== true) return fail('conflict', '房间现在没有连上，稍后再试')
         if (live.busyReview(room.id)) return fail('conflict', '验收员还在看，等结论出来再继续')
         const mode = roomModeOfRoom(room)
@@ -268,7 +285,7 @@ export const createRoundActions = deps => {
             // 主持已经决定开房：从这里真正建出来。少这一步，决定会被平台悄悄丢掉。
             const intent = handled?.body?.intent ?? null
             if (handled?.ok === true && intent?.action === 'open') {
-              return openRoomFromIntent({ deps, room, decision: intent, text, attachments })
+              return openRoomFromIntent({ deps, room, decision: intent, text, attachments: promptAttachments, inputs })
             }
             return handled
           }
@@ -429,7 +446,10 @@ export const createRoundActions = deps => {
         : [...messages].reverse().find(message => message.kind === 'chat_conclusion')
       if (conclusion === undefined || conclusion === null) return fail('conflict', '讨论还没有结论；先把这一轮收口')
       if (typeof executeRoom !== 'function') return fail('conflict', '这一版还不能从讨论进入执行')
-      const result = await executeRoom(room, { handoffBrief: conclusion.meta?.handoffBrief ?? null })
+      const result = await executeRoom(room, {
+        handoffBrief: conclusion.meta?.handoffBrief ?? null,
+        handoffBriefReviewed: body?.handoffBriefReviewed === true,
+      })
       if (result?.ok !== true) return result
       const updated = result.body?.room ?? readRoom(room.id) ?? room
       emit('room', updated)
@@ -437,7 +457,6 @@ export const createRoundActions = deps => {
     },
     'chat-continue': async ({ room, readBody }) => chat.continue(room, await readBody()),
     'chat-resume': async ({ room, readBody }) => chat.restart(room, await readBody()),
-    'chat-review': async ({ room, readBody }) => chat.reviewConclusion(room, await readBody()),
 
     'reject-plan': async ({ room, readBody }) => {
       const gate = roundGateOf({ room, action: 'round.reject', by: COMMAND_BY.SYSTEM })

@@ -142,7 +142,11 @@ function Composer({
     // 先别清空：服务端拒绝或断网时，用户写的内容要还在。
     void Promise.resolve()
       .then(() => onSend(text, { mentions, ...(files.length === 0 ? {} : { attachments: files }) }))
-      .then(() => {
+      .then(result => {
+        // store.post 失败会返回 null；不能把“没送出去”当成成功清掉草稿。
+        if (result === null || result?.ok === false) {
+          throw new Error(result?.error ?? '没发出去')
+        }
         setDraft('')
         writeDraft(draftKey, '')
         pickedMentions.current = []

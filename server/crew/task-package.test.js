@@ -92,11 +92,11 @@ test('the base task package carries goal, inputs, acceptance and evidence from t
     sha256: 'hash-a',
     index: 0,
   }])
-  assert.deepEqual(pkg.environment, {
-    workspace: 'worker',
-    tools: ['read', 'write'],
-    capabilities: { vcs: 'git' },
-  })
+  assert.equal(pkg.environment.workspace, 'worker')
+  assert.deepEqual(pkg.environment.tools, ['read', 'write'])
+  assert.equal(pkg.environment.capabilities.workspace.vcs, 'git')
+  // 房间事实还没检查过渲染时是 unknown，不是“没有”。
+  assert.deepEqual(pkg.environment.capabilities.render, { svg: 'unknown', html: 'unknown', raster: 'unknown' })
   assert.equal(pkg.history.scope, 'studio:round-1:0')
   assert.equal(pkg.history.transcript.path, '/tmp/task-package-room/.crew/rooms/room-1/transcript.jsonl')
   assert.match(pkg.history.brief, /房间目标：把导出做出来/)
@@ -234,10 +234,30 @@ test('a package without a contract still carries stage, inputs and proof', () =>
 })
 
 
+test('vision is member-specific and stays out of the task identity', () => {
+  const seeing = {
+    ...room,
+    members: [
+      { id: 'worker', name: '执行官', role: 'worker', body: { capabilities: { images: true, imagesChecked: true } } },
+      { id: 'verifier', name: '验收员', role: 'verifier', body: { capabilities: { images: false, imagesChecked: true } } },
+    ],
+  }
+  const worker = taskPackageOf({ room: seeing, memberId: 'worker' })
+  const verifier = taskPackageOf({ room: seeing, memberId: 'verifier' })
+  assert.equal(worker.environment.capabilities.vision, 'available')
+  assert.equal(verifier.environment.capabilities.vision, 'unavailable')
+  // 同一阶段交给不同成员必须是同一个任务：vision/role 不进 taskContent。
+  assert.equal(worker.taskContentHash, verifier.taskContentHash)
+  assert.equal('vision' in worker.taskContent.environment.capabilities, false)
+})
+
 test('the room render capability is a task-package fact', () => {
   const render = { svg: true, html: true, raster: true }
   const pkg = taskPackageOf({ room: { ...room, render }, memberId: 'worker' })
-  assert.deepEqual(pkg.environment.capabilities.render, render)
-  // 落进带 hash 的任务内容：三份提示词和 gate-context 读到同一份声明。
-  assert.deepEqual(pkg.taskContent.environment.capabilities.render, render)
+  const states = { svg: 'available', html: 'available', raster: 'available' }
+  assert.deepEqual(pkg.environment.capabilities.render, states)
+  // 房间级能力落进带 hash 的任务内容；成员级字段（vision/role）不进来。
+  assert.deepEqual(pkg.taskContent.environment.capabilities.render, states)
+  assert.equal('vision' in pkg.taskContent.environment.capabilities, false)
+  assert.equal('role' in pkg.taskContent.environment.capabilities, false)
 })

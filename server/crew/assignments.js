@@ -86,6 +86,14 @@ export const activeDispatchAssignments = (store, roomId, stageIndex) => (
   assignmentsForStage(store, roomId, stageIndex).filter(isWorkAssignment)
 )
 
+// 这位成员此刻真正在做的交接：唯一一条已经开始（sentAt）且未收口的派发；
+// 有多条时取最新的那条。回合中的写边界要读它的 repairScope，不能只读工作包。
+export const currentDispatchAssignment = (store, roomId, stageIndex, memberId) => (
+  activeDispatchAssignments(store, roomId, stageIndex)
+    .filter(item => item.toMemberId === memberId && isOpenAssignment(item) && item.sentAt != null)
+    .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0] ?? null
+)
+
 export const assignmentForTurn = (store, roomId, stageIndex, memberId, claimId = null) => {
   const list = activeDispatchAssignments(store, roomId, stageIndex)
     .filter(item => item.toMemberId === memberId)

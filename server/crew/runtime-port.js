@@ -54,7 +54,7 @@ export const RUNTIME_OPTIONAL_METHODS = Object.freeze(['selfCheck'])
 export const LIVE_METHODS = Object.freeze([
   'attach', 'isAttached', 'send', 'sendToMember',
   'startChat', 'continueChat', 'startStage', 'reworkStage', 'retryMember',
-  'busyReview', 'reviewChatConclusion', 'hostIntent',
+  'busyReview', 'hostIntent',
 ])
 
 export const assertLivePort = live => {

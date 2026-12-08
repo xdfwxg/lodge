@@ -78,10 +78,16 @@ export const decideResume = ({
     return { action: 'none' }
   }
   if (latestTurn !== undefined) {
+    // 续接也要认回这一回合的身份：是谁交的、哪份交接、带着什么边界和证明。
+    // 丢了成员身份会把结果记到房间集成分支上，属主、写边界和证据全都错位。
     return {
       action: 'mark-result',
       turnId: typeof latestTurn.meta?.turnId === 'string' ? latestTurn.meta.turnId : '',
       text: latestTurn.text ?? '',
+      memberId: typeof latestTurn.authorId === 'string' ? latestTurn.authorId : '',
+      grant: latestTurn.meta?.grant ?? null,
+      assignmentId: typeof latestTurn.meta?.workItemId === 'string' ? latestTurn.meta.workItemId : null,
+      submission: latestTurn.meta?.proofSubmission ?? null,
     }
   }
   if (dispatch?.stage === stageIndex && (dispatch.stalled === true || dispatch.timedOut === true)) {

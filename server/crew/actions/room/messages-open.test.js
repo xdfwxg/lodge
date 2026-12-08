@@ -108,3 +108,44 @@ test('a room whose budget is spent stops and asks instead of waking another mode
   assert.equal(room.pauseReason, 'budget')
   assert.equal(messages.at(-1).kind, 'system')
 })
+
+test('a studio whose first dispatch never started is resumed by a word', async () => {
+  const appended = []
+  const started = []
+  const room = {
+    id: 'room-studio',
+    kind: 'room',
+    roomType: 'studio',
+    state: 'active',
+    live: true,
+    blocked: { stage: 0, reason: 'setup' },
+    workRound: { id: 'round-1', status: 'active', plan: { stages: [] } },
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active' }],
+    members: [],
+  }
+  const actions = createRoundActions({
+    store: { readRoom: () => room, readMessages: () => [] },
+    live: {
+      isAttached: () => true,
+      busyReview: () => false,
+      startStage: async (value, index) => { started.push({ roomId: value.id, index }) },
+    },
+    emit: () => {},
+    readRoom: () => room,
+    updateRound: () => null,
+    appendMessage: (_roomId, message) => {
+      appended.push(message)
+      return { id: `m${appended.length}`, ...message }
+    },
+  })
+  const result = await actions.messages({
+    roomId: room.id,
+    room,
+    readBody: async () => ({ text: '继续' }),
+  })
+  assert.equal(result.ok, true)
+  // 不交给规划师：方案已经落库，只差一次派发；这一步重新开起来。
+  assert.deepEqual(started, [{ roomId: room.id, index: 0 }])
+  assert.equal(appended[0]?.text, '继续')
+  assert.equal(appended[0]?.authorId, 'you')
+})

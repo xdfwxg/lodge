@@ -189,8 +189,12 @@ test('prepares isolated member workspaces and refreshes the verifier copy', () =
     assert.equal(readFileSync(join(verifier, 'hello.txt'), 'utf8'), readFileSync(join(executor, 'hello.txt'), 'utf8'))
 
     writeFileSync(join(verifier, 'scratch.txt'), 'discard me\n')
+    // 门禁靠 .lodge/env 找到基座和渲染器；刷新复核副本不能把这份能力清掉。
+    mkdirSync(join(verifier, '.lodge'), { recursive: true })
+    writeFileSync(join(verifier, '.lodge', 'env'), 'LODGE_BASE_URL=http://base\n')
     refreshReviewCopy({ path: verifier, branch: workspaces.branches.executor })
     assert.equal(existsSync(join(verifier, 'scratch.txt')), false)
+    assert.equal(readFileSync(join(verifier, '.lodge', 'env'), 'utf8'), 'LODGE_BASE_URL=http://base\n')
     assert.equal(readFileSync(join(verifier, 'hello.txt'), 'utf8'), 'crew ok\n')
   } finally {
     cleanupRoom({ source: sourceRepo, workspaces })

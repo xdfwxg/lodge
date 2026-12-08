@@ -31,11 +31,11 @@ test('a clause the platform already passed and bound does not have to be restate
     coverageNeedsOf({ room: current, stageIndex: 0, acceptance }).map(item => item.id),
     ['docs'],
   )
-  // 没跑过、跑红、改动前也绿、例子没对上：都还要验收员亲手给证据。
+  // 没跑过、跑红、改动前也绿、契约给了例子：都还要验收员亲手给证据。
   for (const result of [
     { id: 'export', status: 'failed' },
     { id: 'export', status: 'passed', vacuous: true, mutation: 'survived' },
-    { id: 'export', status: 'passed', vacuous: false, exampleProbe: { status: 'mismatched' } },
+    { id: 'export', status: 'passed', vacuous: false, examples: [{ input: 'a', expect: 'b' }] },
   ]) {
     assert.deepEqual(
       coverageNeedsOf({ room: current, stageIndex: 0, acceptance: [result] }).map(item => item.id),

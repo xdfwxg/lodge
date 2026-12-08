@@ -47,18 +47,6 @@ test('no project means no suite', () => {
   assert.deepEqual(rememberAcceptanceChecks({ projectId: '', checks: [] }), [])
 })
 
-test('a check that let the contract example fail is not kept as project acceptance', () => {
-  // 平台跑绿的检查放过了和契约例子矛盾的实现：它没盯住那句要求，不该当成下个任务的判据。
-  const kept = rememberAcceptanceChecks({
-    projectId: 'p-mismatch',
-    checks: [
-      { id: 'blind', statement: '放过了', command: 'npm test', status: 'passed', exampleProbe: { status: 'mismatched' } },
-      { id: 'real', statement: '盯住了', command: 'node real.mjs', status: 'passed' },
-    ],
-  })
-  assert.deepEqual(kept.map(item => item.command), ['node real.mjs'])
-})
-
 test('an executor check that only binds through mutation still goes into the suite, with its example', () => {
   // 执行官写的检查常带新测试：起点上也绿，但把实现退回后会红——这就算绑住了这次改动。
   const kept = rememberAcceptanceChecks({

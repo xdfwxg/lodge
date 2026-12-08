@@ -11,7 +11,6 @@ export const ROOM_ACTIONS = Object.freeze([
   'decision',
   'chat-continue',
   'chat-resume',
-  'chat-review',
   'execute',
   'resume',
   'interrupt',

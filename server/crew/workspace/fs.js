@@ -26,7 +26,11 @@ export const syncLocalEnvironment = (source, target, { copyEnv = true, nodeModul
     for (const name of ['.env', '.env.local']) {
       const from = join(source, name)
       const to = join(target, name)
-      if (!existsSync(from) || existsSync(to)) continue
+      if (!existsSync(from)) continue
+      // 目标可能是指到工作区外的悬空软链：existsSync 看不见它，copyFileSync 却会跟着写出去。
+      let targetTaken = false
+      try { lstatSync(to); targetTaken = true } catch {}
+      if (targetTaken) continue
       try {
         copyFileSync(from, to)
         chmodSync(to, statSync(from).mode & 0o777)

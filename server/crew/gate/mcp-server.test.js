@@ -19,7 +19,8 @@ test('the gate server speaks the minimal MCP handshake', () => {
 
 test('the gate server lists the judgment tools and the planner rewind tool', () => {
   const response = handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'claim_task', 'submit_plan', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round', 'request_scope', 'render_image', 'compare_images'])
+  // 没有这一回合的能力信封、也没有成员环境时，渲染工具不冒充可用。
+  assert.deepEqual(response.result.tools.map(tool => tool.name), ['submit_verdict', 'submit_decision', 'submit_work', 'claim_task', 'submit_plan', 'amend_acceptance', 'ask_decision', 'ask_question', 'rewind_stage', 'stop_round', 'resume_round', 'request_scope'])
   assert.equal(GATE_TOOLS[0].inputSchema.required.includes('reason'), true)
   // actionRequired 是规划决定字段，不属于验收判定；留在 schema 里会把模型带偏。
   assert.equal('actionRequired' in GATE_TOOLS[0].inputSchema.properties, false)

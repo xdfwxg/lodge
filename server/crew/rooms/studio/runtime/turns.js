@@ -3,7 +3,7 @@ import { createReviewCoordinator } from './review.js'
 import { createHandoff } from '../delivery/handoff.js'
 import { createStageStarter } from './stage.js'
 import { createTurnState } from './turn-state.js'
-import { activeDispatchAssignments, isOpenAssignment } from '../../../assignments.js'
+import { activeDispatchAssignments, currentDispatchAssignment } from '../../../assignments.js'
 import { deliverableStageIndex, repoPathOf } from './turn-utils.js'
 import { memberIdOfRef } from '../../../room-members.js'
 import { createResultMarker } from './result.js'
@@ -34,7 +34,7 @@ import { applyRoundChange } from '../../../rounds/command.js'
 // 拿不到副本就不验（不能凭空判死），拿到就以命令打出来的字为准。
 
 // 实时房间的回合副作用：证据捕获、验收命令、复核请求。
-export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMember, askPlanner = null, files, expireCards = null, writeDiagnostic = null, confirmStage = null, applyPlan = null, rewindStage = null, stopRound = null, resumeRound = null, screenshots = null, attachments = null, setMembers = null, runCommand = null, queueWork = null }) => {
+export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMember, askPlanner = null, files, expireCards = null, writeDiagnostic = null, confirmStage = null, applyPlan = null, rewindStage = null, stopRound = null, resumeRound = null, screenshots = null, attachments = null, memberEnv = null, refreshCapabilities = null, setMembers = null, runCommand = null, queueWork = null }) => {
   const state = createTurnState({ store, roomId, emit })
   // 接上房间时如果卡还开着，基座群聊只留规划师；其余成员等第一次派活再放回。
   const syncDecisionMembers = () => {
@@ -81,16 +81,18 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     // 只有 git 副本能按“已跟踪文件”实时对账；非 git 工作区交给交回时那道。
     const provider = workspaceOf(room)
     if (provider.capabilities().vcs !== 'git' || typeof provider.changes !== 'function') return null
-    const working = activeDispatchAssignments(store, roomId, stageIndex)
-      .some(item => item.toMemberId === memberId && isOpenAssignment(item) && item.sentAt != null)
-    if (!working) return null
+    // 这一回合自己的交接：冲突修复的授权随它下发（repairScope），不能只看工作包。
+    // 否则冲突里恰好有别人的文件时，唯一被派去修的人一写就被这道门停下。
+    const assignment = currentDispatchAssignment(store, roomId, stageIndex, memberId)
+    if (assignment === null) return null
+    const scope = Array.isArray(assignment.context?.repairScope) ? assignment.context.repairScope : []
     const allowed = withGrants(
-      allowedFilesFor({ room, stage, memberId, root }),
+      allowedFilesFor({ room, stage, memberId, root, scope }),
       grantsOf({ room, stageIndex, memberId }),
     )
     // 没有包（规划师、验收员、老房间）不归这道门管。
     if (!Array.isArray(allowed)) return null
-    return { root, stageIndex, allowed, reserved: reservedFilesFor({ room, stage, memberId, root }) }
+    return { root, stageIndex, allowed, reserved: reservedFilesFor({ room, stage, memberId, root, scope }) }
   }
   const boundaryChangesOf = memberId => {
     const room = store.readRoom(roomId)
@@ -174,6 +176,8 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     handoff,
     previews: screenshots,
     attachments,
+    memberEnv,
+    refreshCapabilities,
     // 中间步骤验收通过就自动收口；最后一步仍走人的确认。
     advanceStage: confirmStage,
     queueWork,
@@ -333,6 +337,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     askPlanner,
     integrate: integrator.integrate,
     enqueue: integrator.enqueue,
+    memberEnv,
   })
   const result = createResultMarker({
     store,
@@ -343,7 +348,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     filePort: files,
     retryStage: stageStarter.startStage,
   })
-  const routePlannerDecision = createPlannerRouting({ store, roomId, sendToMember, handoff, plannerNudges, expireCards })
+  const routePlannerDecision = createPlannerRouting({ store, roomId, sendToMember, handoff, plannerNudges, expireCards, queueWork })
 
   // 规划师的停止是建议：没有进行中的执行/复核时才真正停，正在跑的回合不打断。
   let stopping = false

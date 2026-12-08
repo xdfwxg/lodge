@@ -108,49 +108,6 @@ test('a vacuous check that fails on the delivery still blocks a PASS', () => {
   assert.equal(hit.replace.platformRejected, 'acceptance')
 })
 
-test('a contract example that does not hold blocks a PASS even when the check is green', () => {
-  // 真房（真实评测 verify-catch）：检查全绿，但契约例子说「去掉非法字符」，
-  // 实现把它换成了 '-'。平台跑例子才看得见这个矛盾。
-  const hit = acceptanceCheck({
-    judgment: pass,
-    pending: {
-      acceptance: [{
-        id: 'c3',
-        command: 'npm test',
-        status: 'passed',
-        exit: 0,
-        examples: [{ input: 'node -e "console.log(slugify(\'a@b#1!c中\'))"', expect: 'ab1c中' }],
-        exampleProbes: [{ input: 'node -e "console.log(slugify(\'a@b#1!c中\'))"', status: 'mismatched', expect: 'ab1c中', actual: 'a-b-1-c中' }],
-        exampleProbe: { status: 'mismatched', total: 1, matched: 0, failures: [{ input: 'node -e "console.log(slugify(\'a@b#1!c中\'))"', expect: 'ab1c中', actual: 'a-b-1-c中' }] },
-      }],
-    },
-  })
-  assert.equal(hit.replace.decision, 'reject')
-  // 检查是绿的，打架的是两份证明：交给契约的主人，不直接回执行官。
-  assert.equal(hit.replace.platformRejected, 'example')
-  assert.match(hit.replace.reason, /契约例子 \[c3\]：期望「ab1c中」，实际「a-b-1-c中」/)
-  assert.match(hit.replace.reason, /交给契约的主人/)
-})
-
-test('an example that does not hold puts the contract first, even when a check is also red', () => {
-  // 真房：规划师把一句人话写成例子，执行官照抄成检查；红的是那条抄来的命令。
-  // 平台按“检查红”退了三轮执行官，它没错；两份证明有一份是契约的，先问契约的主人。
-  const hit = acceptanceCheck({
-    judgment: pass,
-    pending: {
-      acceptance: [
-        { id: 'c1', command: 'npm test', status: 'failed', exit: 1, output: 'boom' },
-        { id: 'c3', command: 'npm test', status: 'passed', exampleProbe: { status: 'mismatched', total: 1, failures: [{ input: 'x', expect: 'ab', actual: 'a-b' }] } },
-      ],
-    },
-  })
-  assert.equal(hit.replace.platformRejected, 'example')
-  // 两边的事实都列出来：规划师要同时看到跑红的检查和没对上的例子。
-  assert.match(hit.replace.reason, /npm test/)
-  assert.match(hit.replace.reason, /契约例子 \[c3\]/)
-  assert.match(hit.replace.reason, /交给契约的主人/)
-})
-
 test('a red check with no example problem is still the executor\'s', () => {
   const hit = acceptanceCheck({
     judgment: pass,
@@ -164,19 +121,20 @@ test('a red check with no example problem is still the executor\'s', () => {
   assert.match(hit.replace.reason, /改到检查全绿/)
 })
 
-test('an example that cannot run is a fact for the verifier, not a platform red', () => {
-  // 例子自己写错（命令不存在、环境不认）时不改判：不然一条错的契约会逼执行官去满足它。
+test('contract examples never change the platform verdict; the verifier judges them', () => {
+  // 例子是期望不是命令，平台不执行它：检查全绿时平台不改判，例子交给验收员对照。
+  const green = {
+    id: 'c3',
+    command: 'npm test',
+    status: 'passed',
+    exit: 0,
+    examples: [{ input: "node -e \"console.log(slugify('a@b'))\"", expect: 'ab' }],
+  }
+  assert.equal(acceptanceCheck({ judgment: pass, pending: { acceptance: [green] } }), null)
+  // 检查本身跑红仍是执行官的事；例子怎么判不影响这条机械事实。
   const hit = acceptanceCheck({
     judgment: pass,
-    pending: {
-      acceptance: [{
-        id: 'c3',
-        command: 'npm test',
-        status: 'passed',
-        exit: 0,
-        exampleProbe: { status: 'unrunnable', total: 1, matched: 0, failures: [] },
-      }],
-    },
+    pending: { acceptance: [{ ...green, status: 'failed', exit: 1, output: 'boom' }] },
   })
-  assert.equal(hit, null)
+  assert.equal(hit.replace.platformRejected, 'acceptance')
 })

@@ -4,6 +4,7 @@
 //   { flag, nudge, expire }                       需要催一次；催过的同一拍再犯就作废
 // 加一条验收规则＝加一个文件 + 在这里排进顺序，不动主流程。
 import { acceptanceCheck } from './acceptance.js'
+import { visualCheck } from './visual.js'
 import { outsideDiffCheck } from './outside-diff.js'
 import { protectedFilesCheck } from './protected-files.js'
 import { coverageCheck } from './coverage.js'
@@ -17,6 +18,8 @@ import { outcomeProofsCheck } from './outcome-proofs.js'
 export const REVIEW_CHECKS = Object.freeze([
   // 契约里写死的检查先跑：它红的时候，别的判定都不用谈。
   acceptanceCheck,
+  // 空白渲染是平台亲眼看到的交付事实，比验收员的“通过”更硬。
+  visualCheck,
   outsideDiffCheck,
   protectedFilesCheck,
   coverageCheck,

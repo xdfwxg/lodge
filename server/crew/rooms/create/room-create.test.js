@@ -108,6 +108,43 @@ test('a studio room is refused when the base sandbox is off', async () => {
   assert.match(result.error, /沙箱没有打开/)
 })
 
+test('a visual evidence plan does not build a room without eyes', async () => {
+  const store = createStore({ dataDir: temp('lodge-vision-gate-data-') })
+  const engine = fakeEngine()
+  engine.instances = async () => [{
+    id: 'claude',
+    engine: 'claude',
+    available: true,
+    models: { default: 'x', options: ['x'] },
+    capabilities: { approvalReview: true, tools: true, contracts: true, images: false, imagesChecked: true },
+  }]
+  await assert.rejects(() => run(store, {
+    goal: '把鸟图修好',
+    roomType: 'studio',
+    verify: 'manual',
+    repoPath: gitRepo(),
+    members: [{ role: 'lead', name: '规划' }, { role: 'worker', name: '执行' }, { role: 'verifier', name: '验收' }],
+    plan: {
+      contract: {
+        outcomes: [{
+          id: 'out',
+          statement: '鸟图修好了',
+          observable: '鸟是完整的',
+          acceptance: { kind: 'evidence', examples: [{ input: '看 assets/bird.png', expect: '鸟是完整的' }] },
+        }],
+        boundaries: ['只改鸟图'],
+        nonGoals: ['不改其他文件'],
+      },
+      stages: [{
+        title: '修图',
+        deliverable: '鸟图完整',
+        clauseIds: ['out'],
+        packages: [{ title: '修图', files: ['assets/bird.png'], clauseIds: ['out'] }],
+      }],
+    },
+  }, engine), /没有能看图的验收员/)
+})
+
 test('creation fails closed when the runtime cannot wake members with @', async () => {
   const store = createStore({ dataDir: temp('lodge-mentions-data-') })
   const engine = fakeEngine()
@@ -479,8 +516,8 @@ test('a supplied plan with independent packages creates a parallel room', async 
     plan: {
       contract: {
         outcomes: [
-          { id: 'a', statement: 'a.txt 有 A', observable: 'a.txt 包含 A' },
-          { id: 'b', statement: 'b.txt 有 B', observable: 'b.txt 包含 B' },
+          { id: 'a', statement: 'a.txt 有 A', observable: 'a.txt 包含 A', acceptance: { kind: 'judgment', why: '看文件内容' } },
+          { id: 'b', statement: 'b.txt 有 B', observable: 'b.txt 包含 B', acceptance: { kind: 'judgment', why: '看文件内容' } },
         ],
         boundaries: ['只改两个文件'],
         nonGoals: ['不改其他文件'],
@@ -836,6 +873,152 @@ test('a chat room enters execution in place instead of opening a second room', a
   assert.equal(engine.deleted.includes('host-old'), true)
   assert.equal(engine.deleted.includes('chat-old'), true)
   assert.deepEqual(room.members.map(member => member.role), ['lead'])
+  // 人选的非 git 文件夹是用户数据：进入执行只换工作区，不删这个目录。
+  assert.equal(existsSync(scratch), true)
+})
+
+test('promotion removes only the chat room’s platform-generated temp folder', async () => {
+  const store = createStore({ dataDir: temp('lodge-promote-temp-data-') })
+  const scratch = temp('lodge-promote-temp-chat-')
+  const chat = {
+    id: `room-${Math.random().toString(16).slice(2, 10)}`,
+    kind: 'room',
+    roomType: 'chat',
+    name: '临时讨论',
+    goal: '先聊清楚再动手',
+    state: 'active',
+    live: true,
+    repoPath: scratch,
+    sourceRepo: scratch,
+    workspace: { provider: 'plain', capabilities: { vcs: 'none', isolation: 'none' }, sourceGenerated: true },
+    members: [],
+    chatRoom: { id: 'chat-temp', sessionRef: 'thread-temp' },
+    chatHost: { memberRef: 'host-temp' },
+    messages: [],
+    version: 1,
+    createdAt: 1_700_000_000_001,
+  }
+  store.writeRoom(chat)
+  const engine = fakeEngine()
+  const result = await run(
+    store,
+    { roomType: 'studio', goal: chat.goal, name: chat.name },
+    engine,
+    null,
+    null,
+    null,
+    store.readRoom(chat.id),
+  )
+  assert.equal(result.ok, true)
+  // 平台生成的讨论目录跟着讨论一起收掉；它不属于交付。
+  assert.equal(existsSync(scratch), false)
+})
+
+test('promotion keeps a generated git source that the studio itself reuses', async () => {
+  const store = createStore({ dataDir: temp('lodge-promote-git-data-') })
+  const repo = gitRepo()
+  const chat = {
+    id: `room-${Math.random().toString(16).slice(2, 10)}`,
+    kind: 'room',
+    roomType: 'chat',
+    name: '仓库里讨论',
+    goal: '在仓库里做一处改动',
+    state: 'active',
+    live: true,
+    repoPath: repo,
+    sourceRepo: repo,
+    // 没选文件夹的聊天室也会拿到一个平台生成的 git 源；工作室进入执行时沿用它。
+    workspace: { provider: 'git', capabilities: { vcs: 'git' }, sourceGenerated: true },
+    members: [],
+    chatRoom: { id: 'chat-git', sessionRef: 'thread-git' },
+    chatHost: { memberRef: 'host-git' },
+    messages: [],
+    version: 1,
+    createdAt: 1_700_000_000_002,
+  }
+  store.writeRoom(chat)
+  const result = await run(
+    store,
+    { roomType: 'studio', goal: chat.goal, name: chat.name },
+    fakeEngine(),
+    null,
+    null,
+    null,
+    store.readRoom(chat.id),
+  )
+  assert.equal(result.ok, true)
+  assert.equal(result.body.room.sourceRepo, repo)
+  // 执行用的是同一个源仓库；退役讨论成员时不能把源一起删掉。
+  assert.equal(existsSync(repo), true)
+})
+
+test('a failed promotion reattaches the chat instead of taking the discussion down with it', async () => {
+  const store = createStore({ dataDir: temp('lodge-promote-fail-data-') })
+  const scratch = temp('lodge-promote-fail-chat-')
+  const chat = {
+    id: `room-${Math.random().toString(16).slice(2, 10)}`,
+    kind: 'room',
+    roomType: 'chat',
+    name: '羽仙记结尾',
+    goal: '把结尾改得更看得见',
+    state: 'active',
+    live: true,
+    repoPath: scratch,
+    sourceRepo: scratch,
+    workspace: { provider: 'plain', capabilities: { vcs: 'none', isolation: 'none' } },
+    members: [],
+    chatRoom: { id: 'chat-old', sessionRef: 'thread-old' },
+    chatHost: { memberRef: 'host-old' },
+    messages: [],
+    version: 3,
+    createdAt: 1_700_000_000_000,
+  }
+  store.writeRoom(chat)
+  const base = fakeEngine()
+  const engine = {
+    ...base,
+    // 成员身体建不起来：工作室停在存储之前，聊天室必须原样回来。
+    createMemberBot: async () => { throw new Error('基座没起来') },
+  }
+  const events = []
+  const live = {
+    attach: async room => { events.push(`attach:${room.roomType}`) },
+    detach: id => { events.push(`detach:${id}`) },
+    startStage: async () => {},
+    startChat: async () => {},
+    sendToMember: async () => ({ messageId: null }),
+  }
+  await assert.rejects(
+    createRealRoom({
+      store,
+      engine,
+      live,
+      emit: () => {},
+      body: { roomType: 'studio', goal: chat.goal, name: chat.name },
+      workspace: null,
+      ports: createCrewPorts(),
+      parentRoom: null,
+      intoRoom: store.readRoom(chat.id),
+    }),
+    /房间没能建起来/,
+  )
+  // 先摘下来，失败后原样接回去；旧的成员和群一个都没退，讨论的临时目录也还在。
+  assert.deepEqual(events, [`detach:${chat.id}`, 'attach:chat'])
+  assert.deepEqual(engine.deleted, [])
+  assert.equal(existsSync(scratch), true)
+  assert.equal(store.readRoom(chat.id).roomType, 'chat')
+})
+
+test('a failed first-round write leaves no half-built room or project', async () => {
+  const store = createStore({ dataDir: temp('lodge-create-transaction-') })
+  store.writeWorkRound = () => { throw new Error('round write failed') }
+  await assert.rejects(
+    run(store, { roomType: 'studio', goal: '把导出按钮做出来', verify: 'manual' }, fakeEngine()),
+    /房间没能建起来/,
+  )
+  // 项目、房间和第一轮同一次提交：轮次写失败，房间和项目也一起回滚。
+  assert.deepEqual(store.readRooms(), [])
+  assert.deepEqual(store.readProjects(), [])
 })
 
 test('only a chat room can enter execution', async () => {

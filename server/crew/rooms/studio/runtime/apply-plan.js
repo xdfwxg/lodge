@@ -11,6 +11,7 @@ import { activateStage } from '../plan/stage-transitions.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { roundGateOf } from '../round-gate.js'
 import { instancesAtNeed } from '../../../instances.js'
+import { probeVisionForTask, syncMemberVision, visionRequirementOf } from '../../../vision.js'
 import { boundaryOf, sandboxFactsOf } from '../../../../../shared/round-boundary.js'
 import { isAbsolutePath } from '../../../../../shared/crew-proposal.js'
 import { decidePlan, preparePlan } from '../plan/plan-decision.js'
@@ -54,6 +55,16 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     store.appendMessage(roomId, {
       kind: 'system',
       text: lead === null || toldLead ? text : `${text}（没能通知规划师，它下一次提交还会撞上同一条规则。）`,
+    })
+    return
+  }
+  // 房间在等人回答规划师的问题：方案落地会把这个待答问题清掉，等于替人答了。
+  // 只有方案被退回时的问题（带 planBlock）例外——那份问题就是等下一版方案来回答的。
+  if (typeof room.openQuestion === 'string' && room.openQuestion.trim() !== '' &&
+    (room.planBlock === null || room.planBlock === undefined)) {
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: '房间还在等你回答上面的问题；先回答，再让规划师提交方案。',
     })
     return
   }
@@ -180,6 +191,29 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     })
     if (waiting !== null) emit?.('room', waiting)
   }
+  // 要看图却没有一双能看的眼睛：不是规划师能改的措辞问题，也不是空画面；这一轮先停给人。
+  // “还没确认”和“确认看不见”分开说：探测失败不能冒充这台机器没有眼睛。
+  const stopForVision = async state => {
+    const unknown = state === 'unknown'
+    const text = unknown
+      ? '这一步要看效果图，但这台机器上还没确认谁能看图。先检查这台机器上谁能看图，或把这一步改成只判文字和检查结果。'
+      : '这一步要看效果图，但这台机器上没有能看图的验收员。先装一个能看图的模型，或把这一步改成只判文字和检查结果。'
+    systemNotice({ store, roomId, text })
+    const waiting = applyRoundChange(store, roomId, current => {
+      if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
+      current.openQuestion = text
+      current.planBlock = {
+        plain: unknown
+          ? '这一步要看效果图，但这台机器上还没确认谁能看图。'
+          : '这一步要看效果图，但这台机器上没有能看图的验收员。',
+        fix: 'machine',
+        technical: unknown ? '还没确认谁能看图' : '没有能看图的验收员',
+        at: Date.now(),
+      }
+      return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
+    })
+    if (waiting !== null) emit?.('room', waiting)
+  }
   // 边界事实只有一份：计划决定能写哪些文件，房间策略决定出网，机器的保护检查决定哪条保证不完整。
   const sandboxReady = typeof engine?.readiness === 'function' ? await engine.readiness().catch(() => null) : null
   const facts = sandboxFactsOf({
@@ -207,6 +241,21 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     }
     instances = await engine.instances()
   }
+  // “谁需要眼睛”由契约决定：视觉输入归执行官，视觉交付只有被 evidence 要求盖住时才需要验收员看。
+  const visionRequirement = visionRequirementOf({
+    goal: room.goal,
+    plan: proposal.plan,
+    contract: proposal.contract,
+  })
+  // 方案里出现要看的结果时，先问这台机器上谁能看；否则组队只会按“没声明”当成看不见。
+  instances = await probeVisionForTask({
+    engine,
+    instances,
+    visual: visionRequirement.workerInput || visionRequirement.verifierEvidence,
+  })
+  // 探测结果写回了引擎事实；老成员的身体也要跟着更新，否则提示词还按“看不见”教它。
+  const synced = syncMemberVision({ store, roomId, instances })
+  if (synced !== null) emit?.('room', synced)
 
   const decision = decidePlan({
     room,
@@ -215,6 +264,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     boundary,
     missingInputs,
     workspaceCapabilities: workspaceOf(room).capabilities(),
+    visionRequirement,
   })
   if (decision.ok !== true) {
     if (decision.action === 'stop-gaps') {
@@ -223,6 +273,10 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     }
     if (decision.action === 'stop-unchecked') {
       await stopForUnchecked()
+      return
+    }
+    if (decision.action === 'stop-vision') {
+      await stopForVision(decision.visionState)
       return
     }
     await reject(decision)
@@ -288,16 +342,104 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     crew.push({ role: '验收员', ...verifier, memberId: verifierResult.body.memberId })
   }
 
-  // 风险等级随队伍一起落库：开几位验收员由它决定。
-  applyRoundChange(store, roomId, current => {
-    current.highRisk = highRisk === true
-    return { events: [] }
-  })
-
   const current = store.readRoom(roomId)
   // 启动态只有规划师，房间的交付路径还指着规划师的只读副本；组队后改到第一位执行官的 worktree。
   const firstWorker = crew.find(item => item.role === '执行官')
   const workerPath = firstWorker === undefined ? '' : (current.worktrees?.[firstWorker.memberId] ?? '')
+  let contractRevision = null
+  let workIndex = -1
+  try {
+    // 风险等级随队伍一起落库：开几位验收员由它决定。
+    applyRoundChange(store, roomId, round => {
+      round.highRisk = highRisk === true
+      return { events: [] }
+    })
+    // 合同的第一版身份：哈希 + revision + 变更记录；计划从它推导，不另写一份契约。
+    contractRevision = nextContractRevision({
+      contract: proposal.contract,
+      actor: 'planner',
+      reason: '方案提交',
+    })
+    const planForStages = {
+      ...proposal.plan,
+      contract: contractRevision === null
+        ? proposal.contract
+        : {
+          ...proposal.contract,
+          revision: contractRevision.revision,
+          hash: contractRevision.hash,
+          parentHash: contractRevision.parentHash,
+          changes: contractRevision.changes,
+        },
+      stages: proposal.plan.stages.map(stage => ({
+        title: stage.title,
+        deliverable: stage.deliverable ?? '',
+        behavior: stage.behavior === 'preserve' ? 'preserve' : 'change',
+        ...(Array.isArray(stage.clauseIds) ? { clauseIds: stage.clauseIds } : {}),
+        ...(Array.isArray(stage.packages)
+          ? {
+            packages: stage.packages.map(item => ({
+              title: item.title,
+              files: item.files ?? [],
+              clauseIds: [...new Set((Array.isArray(item.clauseIds) ? item.clauseIds : []).map(String).filter(Boolean))],
+            })),
+          }
+          : {}),
+      })),
+    }
+    const built = buildStages({
+      title: String(current.goal ?? '').trim() || current.name,
+      plan: planForStages,
+      align: true,
+    })
+    // 对齐这一步由方案本身收口；第一步工作阶段直接开跑。
+    const stages = withStepIdentity({
+      goalId: current.workRound?.goalId ?? current.activeRoundId ?? 'round',
+      roundId: current.workRound?.id ?? current.activeRoundId ?? 'round',
+      stages: built.stages,
+      previousStages: current.stages,
+      contractRevision: planForStages.contract?.revision ?? null,
+    }).map((stage, index) => (
+      index === 0 ? { ...stage, state: STAGE_STATE.passed, passedAt: Date.now() } : stage
+    ))
+    workIndex = stages.findIndex((stage, index) => index > 0 && stage.spine !== true)
+    // 计划落库是这一拍的提交点：它和成员是同一件事。落不进去就把刚开出来的成员撤掉，
+    // 但对齐的等待保留——下一版方案可以从干净状态再来，不会留下“有人没计划”的半间房。
+    const committed = applyRoundChange(store, roomId, round => {
+      round.plan = planForStages
+      round.stages = stages
+      // 方案落地：上一次停在等人的原因不再成立，卡片收掉。
+      round.planBlock = null
+      round.lastPlanBlock = null
+      round.openQuestion = null
+      // 界面房间停在“等你看合同”；评测/脚本房间平台校验后直接开工。
+      round.contractApproval = current.approval === 'human' ? 'pending' : 'approved'
+      // 开工前的边界卡：计划能写什么、这台机器的保护检查过没有，随轮次保存，界面和回执读同一份。
+      // 引擎自己的控制面和开发网站分开写：它是引擎启动要连的，不是这轮干活要去的。
+      round.boundary = { ...boundary, engineSites }
+      // 有独立工作包时，这一轮按并行派发；单个包仍按流水线。编排和计划同一次提交。
+      round.orchestration = needed > 1 ? 'parallel' : round.orchestration
+      if (workIndex >= 0) activateStage(round, workIndex)
+      return { events: [{ type: 'plan.applied', payload: { members: crew.map(item => item.memberId), stages: stages.length } }] }
+    })
+    if (committed === null) throw new Error('这一轮已经不在了')
+  } catch (error) {
+    await rollback()
+    try {
+      await reject({
+        text: `方案没能落地：${String(error?.message ?? error).slice(0, 300)}`,
+        plain: '方案没能落地，再试一次',
+      })
+    } catch {
+      // 轮次本身写不进去时，至少留一条房间消息，别让这一拍静默消失。
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: '方案没能落地；成员已经撤回，稍后再试一次。',
+      })
+    }
+    return
+  }
+  // 计划已经落库，再把交付路径改到第一位执行官的 worktree。
   if (typeof workerPath === 'string' && workerPath !== '') {
     store.updateRoom?.(roomId, roomNow => {
       roomNow.repoPath = workerPath
@@ -310,70 +452,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       return { events: [] }
     })
   }
-  // 合同的第一版身份：哈希 + revision + 变更记录；计划从它推导，不另写一份契约。
-  const contractRevision = nextContractRevision({
-    contract: proposal.contract,
-    actor: 'planner',
-    reason: '方案提交',
-  })
-  const planForStages = {
-    ...proposal.plan,
-    contract: contractRevision === null
-      ? proposal.contract
-      : {
-        ...proposal.contract,
-        revision: contractRevision.revision,
-        hash: contractRevision.hash,
-        parentHash: contractRevision.parentHash,
-        changes: contractRevision.changes,
-      },
-    stages: proposal.plan.stages.map(stage => ({
-      title: stage.title,
-      deliverable: stage.deliverable ?? '',
-      behavior: stage.behavior === 'preserve' ? 'preserve' : 'change',
-      ...(Array.isArray(stage.clauseIds) ? { clauseIds: stage.clauseIds } : {}),
-      ...(Array.isArray(stage.packages)
-        ? {
-          packages: stage.packages.map(item => ({
-            title: item.title,
-            files: item.files ?? [],
-            clauseIds: [...new Set((Array.isArray(item.clauseIds) ? item.clauseIds : []).map(String).filter(Boolean))],
-          })),
-        }
-        : {}),
-    })),
-  }
-  const built = buildStages({
-    title: String(current.goal ?? '').trim() || current.name,
-    plan: planForStages,
-    align: true,
-  })
-  // 对齐这一步由方案本身收口；第一步工作阶段直接开跑。
-  const stages = withStepIdentity({
-    goalId: current.workRound?.goalId ?? current.activeRoundId ?? 'round',
-    roundId: current.workRound?.id ?? current.activeRoundId ?? 'round',
-    stages: built.stages,
-    previousStages: current.stages,
-    contractRevision: planForStages.contract?.revision ?? null,
-  }).map((stage, index) => (
-    index === 0 ? { ...stage, state: STAGE_STATE.passed, passedAt: Date.now() } : stage
-  ))
-  const workIndex = stages.findIndex((stage, index) => index > 0 && stage.spine !== true)
-  applyRoundChange(store, roomId, round => {
-    round.plan = planForStages
-    round.stages = stages
-    // 方案落地：上一次停在等人的原因不再成立，卡片收掉。
-    round.planBlock = null
-    round.lastPlanBlock = null
-    round.openQuestion = null
-    // 界面房间停在“等你看合同”；评测/脚本房间平台校验后直接开工。
-    round.contractApproval = current.approval === 'human' ? 'pending' : 'approved'
-    // 开工前的边界卡：计划能写什么、这台机器的保护检查过没有，随轮次保存，界面和回执读同一份。
-    // 引擎自己的控制面和开发网站分开写：它是引擎启动要连的，不是这轮干活要去的。
-    round.boundary = { ...boundary, engineSites }
-    if (workIndex >= 0) activateStage(round, workIndex)
-    return { events: [{ type: 'plan.applied', payload: { members: crew.map(item => item.memberId), stages: stages.length } }] }
-  })
   // 合同版本是事实，计划只是它的投影；平台自动批准只用于脚本/评测房间，
   // 界面房间的人批准由 approveContract 转换补上（下一刀）。
   if (contractRevision !== null) {
@@ -405,11 +483,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       }
     }
   }
-  // 有独立工作包时，这一轮按并行派发；单个包仍按流水线。orchestration 属于轮次。
-  applyRoundChange(store, roomId, current => {
-    current.orchestration = needed > 1 ? 'parallel' : current.orchestration
-    return { events: [] }
-  })
   const crewText = crew.map(item => `${item.role} ${memberDisplayName(store.readRoom(roomId), item.memberId)}（${item.engine}）`).join('、')
   store.appendMessage(roomId, { kind: 'system', text: `队伍已经开好：${crewText}。` })
   for (const swap of swaps) {

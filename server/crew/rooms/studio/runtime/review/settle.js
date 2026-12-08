@@ -17,7 +17,6 @@ import { systemNotice } from '../../../../notices.js'
 import { amendAcceptancePrompt } from '../../acceptance/amend-prompt.js'
 import { createHash } from 'node:crypto'
 import { CHECK_RED } from '../../acceptance/proofs.js'
-import { exampleMismatchPrompt } from '../../acceptance/example-prompt.js'
 import { OWNER, ownerOfFacts, rejectionFactsOf } from './owners.js'
 import { studioWorkerPrompt } from '../prompts.js'
 import { writeGateContext } from '../gate-context.js'
@@ -57,6 +56,7 @@ export const settleReview = ({
   reviewAssignment = undefined,
   advanceStage = null,
   handoffTrigger,
+  memberEnv = null,
   queueWork = null,
   emit = null,
 }) => {
@@ -346,9 +346,8 @@ export const settleReview = ({
       ? (relay.kind === 'rework' ? OWNER.executor : OWNER.planner)
       : ownerOfFacts(facts)
     // 缺口是契约问题：只要这一拍没有交付本身的事实，就由规划师改契约。
-    const gapOnly = owner === OWNER.planner && facts.includes('coverage-gap') && !facts.includes('example-mismatch')
-    const contractRelay = owner === OWNER.planner &&
-      (facts.includes('coverage-gap') || facts.includes('example-mismatch'))
+    const gapOnly = owner === OWNER.planner && facts.includes('coverage-gap')
+    const contractRelay = owner === OWNER.planner && facts.includes('coverage-gap')
     // 重做已经在跑时，别同时叫规划师改验收方式：两边会抢同一个回合，
     // 规划师看起来在替执行官干活。缺口留给重做回来后的下一次复核。
     if (contractRelay &&
@@ -414,92 +413,6 @@ export const settleReview = ({
           beat: pending.evidenceId ? { evidence: String(pending.evidenceId) } : { fresh: true },
         }).catch(error => {
           systemNotice({ store, roomId, text: '没能叫规划师补上检查；稍后会自动再试。', error })
-        })
-        return true
-      }
-    }
-    // 检查全绿、只有契约例子没对上：两份证明在打架，平台不判谁错，交契约的主人。
-    // 规划师要么退回执行官（实现没做到），要么改掉例子（契约写错）。
-    if (owner === OWNER.planner && facts.includes('example-mismatch')) {
-      const lead = leadMemberOf(room)?.id
-      if (typeof lead === 'string' && lead !== '') {
-        const examples = (Array.isArray(pending.acceptance) ? pending.acceptance : [])
-          .filter(item => item?.exampleProbe?.status === 'mismatched')
-          .map(item => ({ id: item.id, ...item.exampleProbe }))
-        store.appendEvent(roomId, 'review.example_routed', {
-          stage: pending.stage,
-          verifier: pending.verifier,
-          examples: examples.map(item => item.id ?? ''),
-        })
-        // 同一份交付问过两次还没定下来：不再绕圈，直接交给人。
-        // 契约例子反复对不上，说明要么实现没做到、要么例子写错——这是人的一件事，不是再问一次。
-        const asked = (store.readMessages(roomId) ?? []).filter(message => (
-          message.meta?.kind === 'example_routed' &&
-          message.meta?.evidenceId === pending.evidenceId
-        )).length
-        if (asked >= 2) {
-          store.appendMessage(roomId, {
-            kind: 'system',
-            text: '例子和交付两次都对不上；这一步交给你定：退回重做，或改目标里的例子。',
-            meta: { kind: 'example_stuck', stage: pending.stage },
-          })
-          store.appendEvent(roomId, 'review.example_stuck', {
-            stage: pending.stage,
-            evidenceId: pending.evidenceId,
-          })
-          return true
-        }
-        store.appendMessage(roomId, {
-          kind: 'system',
-          text: '检查都绿了，但例子没对上；交给规划师判断是改实现还是改例子。',
-          meta: { kind: 'example_routed', stage: pending.stage, evidenceId: pending.evidenceId },
-        })
-        // 换人先落卡：投递失败也要让人知道这一棒交给了规划师。
-        appendHandoffProjection({
-          store,
-          roomId,
-          room,
-          from: pending.verifier,
-          targets: [lead],
-          message: to => handoffText.exampleMismatch({ names: to.map(id => memberDisplayName(room, id)).join('、@') }),
-          meta: {
-            stage: pending.stage,
-            reason: 'decision',
-            dedupeKey: `example:${pending.stage}:${verdictMessage.id}:${lead}`,
-          },
-        })
-        void handoffTrigger({
-          room,
-          stage,
-          index: pending.stage,
-          from: pending.verifier,
-          to: lead,
-          reason: 'decision',
-          prompt: exampleMismatchPrompt({
-            stageIndex: pending.stage,
-            stageTitle,
-            examples,
-            reason,
-            room,
-          }),
-          parentAssignmentId: reviewAssignment?.id ?? null,
-          // 问的是“这几条例子和交付对不上”：例子变了就是新问题，必须真的再问一次。
-          // 只按证据 id 去重的话，规划师改完契约后平台会以为“已经问过”，一声不响地把房间晾住（真房 18 分钟）。
-          // 每问一次就是一个新问题：例子内容可能一模一样（项目刚改、例子还那样），
-          // 但“再问一次”本身是新的。只按内容去重会让第二次问被悄悄吞掉（真房：第二次没发出去，房间晾住）。
-          // 所以这一拍说的是 fresh，而不是拼一个“证据 + 指纹 + 次数”的键。
-          beat: { fresh: true },
-        }).then(sent => {
-          // 交接如果被去重吞掉（返回的是旧的那份），房间必须知道：否则它停在这里，没人看得见。
-          if (sent !== null && sent !== undefined && sent.status !== 'sent') {
-            store.appendMessage(roomId, {
-              kind: 'system',
-              text: '这次交接和之前一次完全相同，没有重复发出；这一步还停在这里。',
-              meta: { kind: 'handoff_deduped', stage: pending.stage },
-            })
-          }
-        }).catch(error => {
-          systemNotice({ store, roomId, text: '没能叫规划师判断例子；稍后会自动再试。', error })
         })
         return true
       }
@@ -743,7 +656,7 @@ export const settleReview = ({
           parentAssignmentId: parent?.id ?? null,
           beat: { message: String(reworkNote?.id ?? verdictMessage.id) },
           // 新一拍要有自己的 gate-context 和 claimId；旧 claim 不能沿用到返工。
-          beforeSend: assignment => {
+          beforeSend: async assignment => {
             const memberPath = currentRoom.worktrees?.[target] ?? currentRoom.repoPath
             if (typeof memberPath !== 'string' || memberPath === '') {
               store.appendEvent(roomId, 'dispatch.context_unwritten', {
@@ -753,6 +666,19 @@ export const settleReview = ({
                 reason: 'no_workspace',
               })
               return
+            }
+            // 返工也是新的一拍：成员环境跟着这一回合重写，和正常派发走同一条路径。
+            if (typeof memberEnv === 'function') {
+              try {
+                await memberEnv({ room: { id: roomId }, memberId: target, path: memberPath, port: currentRoom.ports?.[target] })
+              } catch (error) {
+                store.appendEvent(roomId, 'dispatch.env_unwritten', {
+                  stage: pending.stage,
+                  memberId: target,
+                  assignmentId: assignment.id,
+                  reason: String(error?.message ?? error),
+                })
+              }
             }
             const claim = {
               files: allowedFilesFor({ room: currentRoom, stage, memberId: target, root: memberPath }) ?? [],

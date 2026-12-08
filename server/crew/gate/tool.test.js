@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ensureGateServer, roomToolsFor } from './tool.js'
+import { ensureGateServer, roomToolsFor, setGatePlatformEnv } from './tool.js'
 
 test('the gate server is registered once and only planners and verifiers load it', async () => {
   const servers = []
@@ -38,4 +38,26 @@ test('the gate server is registered once and only planners and verifiers load it
   assert.deepEqual(roomToolsFor({ role: 'lead' }), ['lodge_gate'])
   assert.deepEqual(roomToolsFor({ role: 'verifier' }), ['lodge_gate'])
   assert.deepEqual(roomToolsFor({ role: 'worker' }), [])
+})
+
+test('the platform base URL travels in the gate process environment, not the member file', async () => {
+  const created = []
+  const engine = {
+    mcp: {
+      list: async () => ({ servers: [] }),
+      create: async payload => {
+        created.push(payload)
+        return { ok: true }
+      },
+      update: async () => ({ ok: true }),
+      patch: async () => ({ ok: true }),
+    },
+  }
+  setGatePlatformEnv({ LODGE_BASE_URL: 'http://127.0.0.1:8799' })
+  try {
+    assert.equal(await ensureGateServer(engine), true)
+    assert.deepEqual(created[0].env, { LODGE_BASE_URL: 'http://127.0.0.1:8799' })
+  } finally {
+    setGatePlatformEnv({})
+  }
 })

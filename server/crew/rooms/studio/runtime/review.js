@@ -18,6 +18,8 @@ export const createReviewCoordinator = ({
   handoff = null,
   previews = null,
   attachments = null,
+  memberEnv = null,
+  refreshCapabilities = null,
   advanceStage = null,
   runCommand = runCheck,
   emit = null,
@@ -53,10 +55,10 @@ export const createReviewCoordinator = ({
   return {
     request: (stageIndex, options = {}) => startReview({
       ...options,
-      store, roomId, session, stageIndex, handoffTrigger, previews, attachments, advanceStage, sendToMember, runCommand, emit,
+      store, roomId, session, stageIndex, handoffTrigger, previews, attachments, memberEnv, refreshCapabilities, advanceStage, sendToMember, runCommand, emit,
     }),
     consume: params => consumeVerdict({
-      store, roomId, session, runCommand, advanceStage, handoffTrigger, emit, queueWork, ...params,
+      store, roomId, session, runCommand, advanceStage, handoffTrigger, memberEnv, emit, queueWork, ...params,
     }),
     // 验收员这一回合没跑完（被停下、失败）：复核不能就这么挂着等人等到超时。
     // 一次抖动不等于一次停摆：平台先把这一拍重发一次（同一位验收员、同一份证据），
@@ -81,6 +83,8 @@ export const createReviewCoordinator = ({
           handoffTrigger,
           previews,
           attachments,
+          memberEnv,
+          refreshCapabilities,
           retried: true,
           // 第一拍的停止带进新一拍：最后那张收据要能说清“谁、试过什么”。
           attempts: [{ verifier: memberId, text: reason, reason: 'stopped', at: Date.now() }],

@@ -22,5 +22,4 @@ export const handoffText = Object.freeze({
   // 缺的是“有没有检查盯着这条要求”，不是实现不对；下一步是补检查，不是重做。
   missingCheck: ({ names }) => `@${names} 有几条要求没有检查盯着，去补上检查。`,
   // 两份说法打架：平台不替人判谁错，交给定的人决定改哪边。
-  exampleMismatch: ({ names }) => `@${names} 例子和交付对不上，定一下改哪边。`,
 })

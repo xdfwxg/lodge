@@ -52,6 +52,11 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
   // 跑绿跑红都只是命令的姿势，不是反例。清单门口拒同一类命令，这里也不跑。
   const stateful = attempts.filter(attempt => vcsStateCommandOf(attempt.command) !== '')
   const runnable = attempts.filter(attempt => attempt.tooLong !== true && vcsStateCommandOf(attempt.command) === '')
+  const effective = {
+    ...judgment,
+    ...(tooLong.length === 0 ? {} : { falsifyTooLong: tooLong.length }),
+    ...(stateful.length === 0 ? {} : { falsifyIgnored: stateful.map(attempt => attempt.command) }),
+  }
   if (runnable.length === 0 && tooLong.length > 0) {
     if (pending.falsifyTooLongNudged !== true) {
       return {
@@ -79,11 +84,6 @@ export const falsifyCheck = async ({ pending, judgment, room, memberId, store, r
       }
     }
     return { replace: { ...effective, falsifyRuns: [], falsifyUnverified: true } }
-  }
-  const effective = {
-    ...judgment,
-    ...(tooLong.length === 0 ? {} : { falsifyTooLong: tooLong.length }),
-    ...(stateful.length === 0 ? {} : { falsifyIgnored: stateful.map(attempt => attempt.command) }),
   }
   const copy = room.worktrees?.[pending.verifier]
   const workspace = workspaceOf(current)

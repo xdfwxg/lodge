@@ -118,6 +118,8 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
     let added = []
     try {
       const dirty = await provider.changes({ path: repoPath })
+      // 读不到工作区不是“没有改动”：把它当成空交付会写出一份假的干净结果。
+      if (dirty?.unread === true) return { files: [], diff: '', status: '', added: [], unread: true }
       files = dirty.files ?? []
       diff = dirty.diff ?? ''
       status = dirty.status ?? ''
@@ -203,7 +205,19 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
     }
     const acceptedRef = candidate ?? head
     const baseline = room.stageBases?.[stageIndex] ?? room.startHead ?? null
-    const { files, diff, status, added } = await collect(room, repoPath, stageIndex, candidate, head, baseline)
+    const collected = await collect(room, repoPath, stageIndex, candidate, head, baseline)
+    if (collected.unread === true) {
+      // 工作区读不出来：没有可信的交付事实，不能写“结果已经好了”送去复核。
+      systemNotice({ store, roomId, text: '这一步的改动没能读出来；先确认工作副本，再继续。' })
+      applyRoundChange(store, roomId, current => {
+        if (!Array.isArray(current.stages) || current.stages[stageIndex] === undefined) return null
+        if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON.unfixed) return null
+        current.blocked = { stage: stageIndex, reason: BLOCKED_REASON.unfixed, memberId, at: Date.now() }
+        return { events: [{ type: 'stage.blocked', payload: { stage: stageIndex, reason: BLOCKED_REASON.unfixed } }] }
+      })
+      return
+    }
+    const { files, diff, status, added } = collected
     // 执行官自己 commit 过时，工作区是干净的；写边界只看脏文件会被绕开。
     // 这里按“候选/HEAD 对基线”的改动再核一次，包外的照样记成事实，交给验收拦。
     let committedOutOfBounds = null
@@ -473,6 +487,13 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
     try {
       await review.request(stageIndex, resend.recheck ? { recheck: true } : {})
     } catch (error) {
+      // 复核没发出去：证据不能记成“已经送审”，否则同一份结果不会再叫验收员。
+      try {
+        store.upsertMessage({
+          ...evidenceMessage,
+          meta: { ...evidenceMessage.meta, reviewRequested: false, reviewFailed: true },
+        })
+      } catch {}
       // 平台自己没把复核发出去：当场把这一步标成等人，别让房间继续显示“进行中”。
       applyRoundChange(store, roomId, current => {
         if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON['review-start']) return null

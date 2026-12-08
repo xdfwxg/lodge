@@ -37,7 +37,7 @@ test('one plan obligation, one execute per package, one verify per verifier', ()
   assert.equal(plan[0].state, 'completed', '对齐由规划师提交收口')
   assert.equal(execute.length, 2)
   assert.deepEqual(execute.map(item => item.ownerMemberId), ['worker-a', 'worker-b'])
-  assert.deepEqual(execute.map(item => item.semanticKey), ['execute:1:正文', 'execute:1:测试'])
+  assert.deepEqual(execute.map(item => item.semanticKey), ['execute:1:0:正文', 'execute:1:1:测试'])
   assert.equal(verify.length, 1)
   assert.equal(verify[0].ownerMemberId, 'verifier-1')
   assert.ok(list.every(item => item.contractRevision === 3 && item.planRevision === 2))
@@ -64,8 +64,24 @@ test('a rework opens a new attempt linked to its parent, same semantic key', () 
 test('dispatch finds the open obligation for this member and stage', () => {
   const list = deriveWorkObligations({ room: room() })
   const hit = openObligationOf({ obligations: list, kind: 'execute', stage: 1, ownerMemberId: 'worker-b' })
-  assert.equal(hit.semanticKey, 'execute:1:测试')
+  assert.equal(hit.semanticKey, 'execute:1:1:测试')
   assert.equal(openObligationOf({ obligations: list, kind: 'execute', stage: 1, ownerMemberId: 'lead' }), null)
+})
+
+test('two open obligations for one member do not collide by owner alone', () => {
+  const obligations = [
+    { id: 'o-a', kind: 'execute', semanticKey: 'execute:1:0:正文', stage: 1, ownerMemberId: 'worker', state: 'open' },
+    { id: 'o-b', kind: 'execute', semanticKey: 'execute:1:1:测试', stage: 1, ownerMemberId: 'worker', state: 'open' },
+  ]
+  assert.equal(openObligationOf({
+    obligations,
+    kind: 'execute',
+    stage: 1,
+    ownerMemberId: 'worker',
+    semanticKey: 'execute:1:1:测试',
+  }).id, 'o-b')
+  // 没有语义键的老调用仍按成员/阶段找，保持原来的行为。
+  assert.equal(openObligationOf({ obligations, kind: 'execute', stage: 1, ownerMemberId: 'worker' }).id, 'o-a')
 })
 
 test('a redispatch after rewind opens the next attempt linked to the previous one', () => {

@@ -1,4 +1,4 @@
-import { createElement as h, useMemo } from 'react'
+import { createElement as h, useMemo, useState } from 'react'
 import { ApprovalCard } from '../../approval-card.js'
 import { ChatLine } from '../../message-cards.js'
 import { CopyButton, IconAction } from '../../primitives.js'
@@ -10,6 +10,7 @@ import { hostLabelOf } from '../host.js'
 import { chatStudioSeed } from '../../room-seeds.js'
 import { fileOpenerOf } from '../../file-links.js'
 import { ChatOpeningCard } from './opening-card.js'
+import { HandoffBriefReview } from '../handoff-brief-review.js'
 import { scopeIsValid } from '../../../../shared/attempt.js'
 
 const TIME_GAP = 5 * 60 * 1000
@@ -20,6 +21,61 @@ const timeLabel = ts => {
   if (date.toDateString() === now.toDateString()) return time
   const year = date.getFullYear() === now.getFullYear() ? '' : `${date.getFullYear()}年`
   return `${year}${date.getMonth() + 1}月${date.getDate()}日 ${time}`
+}
+
+// 结论卡的主动作。真实房间在执行前先让人确认交接简报里的分歧；没有分歧就直接进。
+// 合同审批仍由平台的 approval:'human' 拦住，这里是交接简报这一层。
+function ConclusionAction({ message, room, onExecute, onStartStudio }) {
+  const [reviewing, setReviewing] = useState(false)
+  const [reviewed, setReviewed] = useState(false)
+  const brief = message.meta?.handoffBrief ?? null
+  const needsReview = Array.isArray(brief?.disagreements) && brief.disagreements.length > 0
+  if (typeof onExecute !== 'function' || room.live !== true) {
+    return typeof onStartStudio === 'function' && room.live !== true
+      ? h(IconAction, {
+        icon: StudioIcon,
+        label: '转成工作室',
+        onClick: () => onStartStudio(chatStudioSeed({
+          room,
+          conclusion: message.text,
+          handoffBrief: message.meta?.handoffBrief,
+          conclusionId: message.id,
+        })),
+      })
+      : null
+  }
+  if (needsReview && reviewing) {
+    return h('div', { className: 'crew-conclusion-review' },
+      h(HandoffBriefReview, {
+        handoffBrief: brief,
+        reviewed,
+        onReviewed: setReviewed,
+        sourceName: room.name ?? '',
+      }),
+      h('div', { className: 'crew-state-actions' },
+        h('button', {
+          type: 'button',
+          className: 'crew-ghost',
+          onClick: () => setReviewing(false),
+        }, '再聊聊'),
+        h('button', {
+          type: 'button',
+          className: 'crew-accept',
+          disabled: reviewed !== true,
+          onClick: () => onExecute(message.id, { handoffBriefReviewed: true }),
+        }, '按这个开工')))
+  }
+  return h('button', {
+    type: 'button',
+    className: 'crew-link crew-conclusion-execute',
+    onClick: () => {
+      if (needsReview) {
+        setReviewing(true)
+        return
+      }
+      onExecute(message.id)
+    },
+  }, '开始执行')
 }
 
 function Timeline({
@@ -59,26 +115,12 @@ function Timeline({
           fileRoot,
         }),
         h('div', { className: 'crew-hover-actions crew-conclusion-actions' },
-          // 真实房间：结论卡上只有一个下一步——在同一间房里开始执行。
-          typeof onExecute === 'function' && room.live === true
-            ? h('button', {
-              type: 'button',
-              className: 'crew-link crew-conclusion-execute',
-              onClick: () => onExecute(message.id),
-            }, '开始执行')
-            // 示例房没有模型可执行：仍走“打开交付示例”，那是演示而不是产品动作。
-            : typeof onStartStudio === 'function' && room.live !== true
-              ? h(IconAction, {
-                icon: StudioIcon,
-                label: '转成工作室',
-                onClick: () => onStartStudio(chatStudioSeed({
-                  room,
-                  conclusion: message.text,
-                  handoffBrief: message.meta?.handoffBrief,
-                  conclusionId: message.id,
-                })),
-              })
-              : null,
+          h(ConclusionAction, {
+            message,
+            room,
+            onExecute,
+            onStartStudio,
+          }),
           // 复制在最右边：它是这张卡的次要动作，位置稳定，不随主按钮变化。
           h(CopyButton, {
             text: message.text,

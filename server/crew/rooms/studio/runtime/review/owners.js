@@ -19,8 +19,9 @@ export const REJECT_FACTS = Object.freeze({
   'proof-red': OWNER.executor,
   'falsify-red': OWNER.executor,
   'binding-weak': OWNER.executor,
-  // 契约和交付打架，或者契约漏了行为：只有契约的主人能改。
-  'example-mismatch': OWNER.planner,
+  // 平台渲染出来接近空白：视觉交付本身没做到，执行官能修。
+  'visual-blank': OWNER.executor,
+  // 契约漏了行为：只有契约的主人能改。
   'coverage-gap': OWNER.planner,
   // 重做预算用完、合并冲突：规划师决定再重做一次还是交给人。
   'rework-budget': OWNER.planner,
@@ -36,8 +37,8 @@ export const rejectionFactsOf = ({
   platformFault = false,
 }) => [
   ...(platformFault ? ['platform-fault'] : []),
-  ...(platformRejected === 'example' ? ['example-mismatch'] : []),
-  ...(platformRejected !== '' && platformRejected !== 'example' ? ['check-red'] : []),
+  ...(platformRejected === 'visual' ? ['visual-blank'] : []),
+  ...(platformRejected !== '' && platformRejected !== 'visual' ? ['check-red'] : []),
   ...(redAcceptance ? ['check-red'] : []),
   ...(judgmentFailed ? ['judgment-fail'] : []),
   ...(gapCount > 0 ? ['coverage-gap'] : []),

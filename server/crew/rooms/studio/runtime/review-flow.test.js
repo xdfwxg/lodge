@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { judgmentOf } from '../../../../../shared/judgment.js'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { mock } from 'node:test'
@@ -31,6 +31,39 @@ test('live turn helpers keep stage and verdict semantics', async () => {
   assert.deepEqual(parsePlannerDecision('返工\n改成写入欢迎语'), { kind: 'rework', note: '改成写入欢迎语' })
   assert.deepEqual(parsePlannerDecision('REWORK\nredo it'), { kind: 'rework', note: 'redo it' })
   assert.equal(parsePlannerDecision('交给人\n需要你决定权限').kind, 'human')
+})
+
+test('a review refreshes room capabilities before writing its gate context', async () => {
+  const room = makeRoom({
+    verifiers: ['verifier'],
+    render: { svg: false, html: false, raster: false },
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    meta: { stage: 0, kind: 'result', resultText: '', diff: '' },
+  })
+  let refreshed = 0
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: 'm1' }),
+    refreshCapabilities: async current => {
+      refreshed += 1
+      return { ...current, render: { svg: true, html: true, raster: true } }
+    },
+  })
+  await review.request(0)
+  assert.equal(refreshed, 1)
+  const context = JSON.parse(readFileSync(join(room.worktrees.verifier, '.crew', 'gate-context.json'), 'utf8'))
+  assert.deepEqual(context.environment.capabilities.render, {
+    svg: 'available',
+    html: 'available',
+    raster: 'available',
+  })
+  assert.ok(context.environment.checkedAt > 0)
 })
 
 test('a verifier reply without a verdict is nudged, then expires the review', async () => {
@@ -2021,6 +2054,8 @@ test('a normal PASS verdict references the check receipt instead of copying its 
         reason: '达标',
         outsideDiff: '无',
         coverage: [{ item: '能跑', evidence: '看过检查输出' }],
+        // 契约给了例子：例子是期望不是命令，验收员必须逐条给结论。
+        judgments: [{ clauseId: 'c1', decision: 'pass', evidence: '照着例子核对过输出' }],
         falsify: [{ command: 'node --test' }],
       }),
     }, proofCall],

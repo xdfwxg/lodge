@@ -97,6 +97,8 @@ export const chatStatusOf = (room, messages = room?.messages) => {
   if (room?.archivedAt) return CHAT_STATUS.archived
   if (room?.state === ROOM_STATE.paused) return CHAT_STATUS.paused
   if (room?.state === ROOM_STATE.stopped) return CHAT_STATUS.stopped
+  // 连接断了就没有人在聊：上一拍的 running 标记还没清也不能说“正在聊”。
+  if (typeof room?.connectionError === 'string' && room.connectionError !== '') return CHAT_STATUS.paused
   const chat = room?.chat ?? {}
   if (chat.phase === CHAT_STATUS.summarizing) return CHAT_STATUS.summarizing
   if (chat.phase === CHAT_STATUS.concluded) return CHAT_STATUS.concluded

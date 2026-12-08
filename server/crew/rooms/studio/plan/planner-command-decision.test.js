@@ -4,7 +4,6 @@ import {
   decideAlignAutoConfirm,
   decideBootstrap,
   decideControlAction,
-  decideExampleRequestion,
   decidePlannerIntent,
   decideSignoffAutoConfirm,
 } from './planner-command-decision.js'
@@ -118,13 +117,3 @@ test('signoff auto-confirms only after a passed verdict with no later work stage
   }), false)
 })
 
-test('a planner asking for output the platform already routed is re-asked once', () => {
-  const routed = { seq: 1, meta: { kind: 'example_routed', stage: 0 } }
-  assert.deepEqual(decideExampleRequestion({ messages: [routed], stageIndex: 0 }), { requestion: true })
-  assert.deepEqual(decideExampleRequestion({
-    messages: [routed, { seq: 2, meta: { kind: 'example_requestioned', stage: 0 } }],
-    stageIndex: 0,
-  }), { requestion: false })
-  assert.deepEqual(decideExampleRequestion({ messages: [], stageIndex: 0 }), { requestion: false })
-  assert.deepEqual(decideExampleRequestion({ messages: [routed], stageIndex: 1 }), { requestion: false })
-})

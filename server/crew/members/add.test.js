@@ -135,6 +135,26 @@ test('adding an executor appends a member with a body and a station', async () =
   assert.deepEqual(added.body.spec.skills, skillsForRole('worker'))
 })
 
+test('an added member keeps the engine image capability the platform measured', async () => {
+  // 引擎能不能看图是基座的事实；成员身体不记这一条，提示词和交付卡就永远以为它看不见。
+  const { add, room } = harness({
+    instances: [
+      {
+        id: 'claude',
+        engine: 'claude',
+        name: 'Claude',
+        available: true,
+        authenticated: true,
+        models: { default: 'sonnet', options: [{ id: 'sonnet' }] },
+        capabilities: { approvalReview: true, tools: true, contracts: true, images: true },
+      },
+    ],
+  })
+  const result = await add.add(room, { role: 'executor', name: '执行官二号', engine: 'claude', model: 'sonnet' })
+  assert.equal(result.ok, true, result.error)
+  assert.equal(room.members.at(-1).body.capabilities.images, true)
+})
+
 test('a model without a tool surface is refused in its own words', async () => {
   const { add, calls, engine, room } = harness()
   engine.instances = async () => [

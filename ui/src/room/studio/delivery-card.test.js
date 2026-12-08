@@ -128,6 +128,30 @@ test('the delivery sheet shows goal, stages, verdicts and files', async () => {
   assert.match(text(tree), /在文件夹打开/)
 })
 
+test('a step the person released says so instead of quoting the verifier’s rejection', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      goal: '保存后刷新仍生效',
+      stages: [{
+        index: 0,
+        title: '实现',
+        kind: 'deliverable',
+        state: 'passed',
+        released: true,
+        accepted: true,
+        results: [{ id: 'e1', changedFiles: [] }],
+        verdicts: [{ id: 'v1', authorId: 'v1', pass: false, text: '还差一点' }],
+        changedFiles: [],
+      }],
+      changedFiles: [],
+    },
+  }))
+  assert.match(text(tree), /你放行了这一步/)
+  assert.doesNotMatch(text(tree), /验收员判退回/)
+})
+
 test('the goal is the user message, not repeated on the result card', async () => {
   const { DeliveryCard } = await load()
   const tree = render(DeliveryCard({
@@ -564,6 +588,20 @@ test('the sheet says when this room has no verifier that can see images', async 
     },
   }))
   assert.match(text(tree), /这间房的验收员看不到图，效果图没有核对/)
+  assert.equal(copyIssueOf(text(tree)), null)
+})
+
+test('the sheet says when vision is still unknown, not that the verifier cannot see', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '设置页保存',
+      stages: [],
+      changedFiles: [],
+      vision: { needed: true, declared: null, checked: false, seen: null, numbers: null, missing: false },
+    },
+  }))
+  assert.match(text(tree), /验收员能不能看图还没确认/)
   assert.equal(copyIssueOf(text(tree)), null)
 })
 

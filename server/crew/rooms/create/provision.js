@@ -9,29 +9,17 @@ import { approvalOf } from '../../../../shared/room-policy.js'
 import { independenceOf } from '../../independence.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../../shared/desktop-mcp.js'
 import { desktopGrant } from '../../../desktop-mcp.js'
+import { probeVisionForTask, visionGapOf } from '../../vision.js'
 
-// 这一轮带图时，先让还没声明图片能力的引擎真的看一张图，再选人。
-// 结果缓存在基座引擎事实里；同一版二进制不会每间房都重跑。
-export const probeVisionForGoal = async ({ engine, instances, goal }) => {
-  if (typeof goal !== 'string' || !/<attached-image\b/.test(goal) || typeof engine?.probeVision !== 'function') {
-    return instances
-  }
-  const candidates = instances.filter(item => item?.available === true
-    && engineReady(item, { requireActing: true })
-    && item.capabilities?.images !== true
-    && item.capabilities?.imagesChecked !== true)
-  if (candidates.length === 0) return instances
-  await Promise.allSettled(candidates.map(item => engine.probeVision(item.id)))
-  return instancesAtNeed(engine)
-}
+// 验收员先要眼睛：有声明能看图的实例就先选它，其中再优先不同厂商。
+// 视觉任务没有能看图的验收员时由建房入口直接停下；非视觉任务才退回跨厂商独立复核。
+// 只有能动手、交得回、且确认只连模型的引擎才进候选；装了但没登录/没模型的不算。
+const availableVerifiersOf = (instances, policy = null) => (instances ?? []).filter(item => item?.available === true
+  && engineReady(item, { requireActing: true })
+  && engineFitsRoom(item, policy, { role: 'verifier' }))
 
-// 验收员先要眼睛：有声明能看图的实例就先选它，其中再优先不同厂商；
-// 没有能看图的，才退回跨厂商独立复核。两者只能保一个时，先保有眼睛。
 export const pickVerifierEngine = (instances, workerKinds, policy = null) => {
-  // 只有能动手、交得回、且确认只连模型的引擎才进候选；装了但没登录/没模型的不算。
-  const available = (instances ?? []).filter(item => item?.available === true
-    && engineReady(item, { requireActing: true })
-    && engineFitsRoom(item, policy, { role: 'verifier' }))
+  const available = availableVerifiersOf(instances, policy)
   const vision = available.filter(item => item?.capabilities?.images === true)
   const chosen = vision.find(item => !workerKinds.has(item.engine)) ??
     vision[0] ??
@@ -52,11 +40,30 @@ export const createProvisioner = ({ engine }) => {
   const createdRooms = []
   let cleanupExtra = null
 
-  const provision = async ({ roster, short, title, goal, handoffBrief = null, workspaces, roomType = 'studio', align = false, policy = null, desktop = false }) => {
+  const provision = async ({ roster, short, title, goal, handoffBrief = null, workspaces, roomType = 'studio', align = false, policy = null, desktop = false, visionRequirement = null }) => {
     const mode = roomModeForType(roomType)
+    const requirement = visionRequirement ?? { workerInput: false, verifierEvidence: false }
     // 建房是真实需要：先检查一次，才谈谁能在这一回合干活。
     let instances = await instancesAtNeed(engine)
-    instances = await probeVisionForGoal({ engine, instances, goal })
+    // 目标带图，或方案里已经写明要看图：都要先探测，才知道这台机器上谁真能看。
+    instances = await probeVisionForTask({
+      engine,
+      instances,
+      visual: requirement.workerInput === true || requirement.verifierEvidence === true,
+    })
+    // 视觉交付被 evidence 要求盖住：没有能看图的验收员就不盖房，不让看不见的人签字。
+    if (roomType === 'studio' && requirement.verifierEvidence === true) {
+      const eligible = availableVerifiersOf(instances, policy)
+      if (eligible.length === 0) {
+        throw new Error('这台机器上没有可用的验收员模型；先装一个能读文件、跑命令的 Agent')
+      }
+      const state = visionGapOf(eligible)
+      if (state !== 'available') {
+        throw new Error(state === 'unknown'
+          ? '这一步要看效果图，但这台机器上还没确认谁能看图；先检查这台机器上谁能看图，或把这一步改成只判文字和检查结果'
+          : '这一步要看效果图，但这台机器上没有能看图的验收员；先装一个能看图的模型，或把这一步改成只判文字和检查结果')
+      }
+    }
     const engineKind = id => instances.find(item => item.id === id)?.engine ?? id
     // “会不会先问你外部动作”是驱动的一项能力，不是能不能进房间的门票；
     // 进工作室看的是能动手 + 交得回（requireActing）。原生审批通道与网关审批
@@ -69,7 +76,14 @@ export const createProvisioner = ({ engine }) => {
     // 工人先建，验收员才有事实可依；没有显式引擎时优先选不同厂商。
     const ordered = [...roster].sort((a, b) => (kindOf(a) === 'verifier' ? 1 : 0) - (kindOf(b) === 'verifier' ? 1 : 0))
     // 默认编制里写的是历史厂商名；真正用谁由这台机器决定：选第一台能动手、交得回的引擎。
-    const defaultEngine = instances.find(item => engineReady(item, { requireActing: true }))
+    // 输入有图时，默认执行官先选能看图的；点名了的引擎仍然照点名的来，下面照实提示。
+    const readyWorkers = instances.filter(item => (
+      engineReady(item, { requireActing: true }) &&
+      engineFitsRoom(item, policy, { role: 'worker' })
+    ))
+    const defaultEngine = (requirement.workerInput
+      ? readyWorkers.find(item => item?.capabilities?.images === true)
+      : null) ?? readyWorkers[0]
     const defaultOf = id => instances.find(item => item.id === id)
     for (const member of ordered) {
       let requestedEngine = member.engineExplicit === true ? member.engine : (defaultEngine?.id ?? member.engine)
@@ -116,6 +130,7 @@ export const createProvisioner = ({ engine }) => {
           ...incarnation.body,
           capabilities: {
             images: instance.capabilities?.images === true,
+            imagesChecked: instance.capabilities?.imagesChecked === true,
             scope: instance.capabilities?.scope,
             tools: {
               read: member.permissions?.read === true,
@@ -197,6 +212,23 @@ export const createProvisioner = ({ engine }) => {
         body,
       }
     })
+    // 输入图是执行官的事：看不到或还没确认就照实说，不拿它去拦建房。
+    const blind = members
+      .filter(member => member.roleKind === 'executor' &&
+        member.body?.capabilities?.imagesChecked === true &&
+        member.body?.capabilities?.images !== true)
+      .map(member => member.name)
+    const unclear = members
+      .filter(member => member.roleKind === 'executor' &&
+        member.body?.capabilities?.images !== true &&
+        member.body?.capabilities?.imagesChecked !== true)
+      .map(member => member.name)
+    const parts = []
+    if (blind.length > 0) parts.push(`${blind.join('、')}看不到图`)
+    if (unclear.length > 0) parts.push(`${unclear.join('、')}还没确认能不能看图`)
+    const workerVisionNotice = requirement.workerInput && parts.length > 0
+      ? `这一步的输入里有图，但${parts.join('，')}；如果这一步要读图，先换一个能看图的执行官。`
+      : ''
     return {
       members,
       approvalGates,
@@ -206,6 +238,7 @@ export const createProvisioner = ({ engine }) => {
       chatRoom,
       chatHost,
       bodyIssues,
+      workerVisionNotice,
     }
   }
 

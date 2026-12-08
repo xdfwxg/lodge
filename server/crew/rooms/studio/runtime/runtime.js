@@ -10,6 +10,7 @@ import { queueGateOf } from '../round-gate.js'
 import { busyBaseDeferral } from '../../../base-busy.js'
 import { applyRoundChange } from '../../../rounds/command.js'
 import { refreshRenderCapability } from '../../render-capability.js'
+import { syncMemberVision } from '../../../vision.js'
 import { slowStageCandidateOf, slowStageOf, slowStageTextOf } from './slow-stage.js'
 import { deliverableStageIndex } from './turn-utils.js'
 
@@ -64,15 +65,27 @@ export const createStudioRuntime = ({
     return delivered
   }
 
-  // 派发前对一次基座能力：房间生命周期里基座可能装了浏览器或换了机器。
+  // 派发/复核前对一次基座能力：房间生命周期里基座可能装了浏览器或换了机器。
   // 读不到就保留旧事实；变了才写回，任务包和提示词读到的就是这一轮的事实。
-  const startStageFresh = async (entry, room, index, options = {}) => {
+  const refreshRoomCapabilities = async room => {
     let fresh = store.readRoom(room.id) ?? room
     try {
       if (typeof ports.renderInfo === 'function') {
         fresh = refreshRenderCapability({ store, room: fresh, info: await ports.renderInfo() }) ?? fresh
       }
     } catch {}
+    // 老成员的图片能力也要跟着引擎事实走：新房间建好后再探测到的能力，不能只停在引擎上。
+    try {
+      if (typeof engine?.instances === 'function') {
+        const instances = await engine.instances()
+        fresh = syncMemberVision({ store, roomId: fresh.id, instances }) ?? fresh
+      }
+    } catch {}
+    return fresh
+  }
+
+  const startStageFresh = async (entry, room, index, options = {}) => {
+    const fresh = await refreshRoomCapabilities(room)
     return entry.turns.startStage(fresh, index, options)
   }
 
@@ -105,6 +118,9 @@ export const createStudioRuntime = ({
         files: ports.files,
         screenshots: ports.screenshots ?? null,
         attachments: ports.attachments ?? null,
+        // 每次派发/复核都重写成员环境：门禁靠它找基座和渲染器，能力事实每回合刷新。
+        memberEnv: ports.workspace?.writeMemberEnv ?? null,
+        refreshCapabilities: refreshRoomCapabilities,
         writeDiagnostic: ports.roomFiles?.writeDiagnostic,
         confirmStage,
         applyPlan,

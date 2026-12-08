@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -10,6 +10,52 @@ test('html, svg and raster deliverables become visual evidence', () => {
     visualFilesOf(['a.html', 'design.md', 'b.htm', 'c.svg', 'd.png', 'e.jpg', 'f.webp', 'g.css']),
     ['a.html', 'b.htm', 'c.svg', 'd.png', 'e.jpg', 'f.webp'],
   )
+})
+
+test('a changed file that is a symlink outside the copy is not previewed', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'lodge-preview-link-'))
+  const outside = mkdtempSync(join(tmpdir(), 'lodge-preview-outside-'))
+  try {
+    writeFileSync(join(outside, 'secret.png'), Buffer.from([1, 2, 3]))
+    writeFileSync(join(outside, 'secret.html'), '<html><body>secret</body></html>')
+    mkdirSync(join(repo, 'out'), { recursive: true })
+    symlinkSync(join(outside, 'secret.png'), join(repo, 'out', 'link.png'))
+    symlinkSync(join(outside, 'secret.html'), join(repo, 'out', 'link.html'))
+    const uploads = []
+    const result = await ensurePreviews({
+      room: { id: 'room-p', repoPath: repo, previews: [] },
+      stageIndex: 0,
+      evidence: { id: 'ev-link', meta: { changedFiles: ['out/link.png', 'out/link.html'] } },
+      capture: async ({ out }) => { writeFileSync(out, Buffer.from([1])); return out },
+      attachments: { uploadImage: async bytes => { uploads.push(bytes.length); return { path: '/tmp/a.png' } } },
+      updateRound: (id, mutate) => mutate({ id: 'room-p', previews: [] }),
+    })
+    assert.deepEqual(result, [])
+    assert.deepEqual(uploads, [])
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+test('a preview source symlink is copied as-is, not followed', () => {
+  const worktree = mkdtempSync(join(tmpdir(), 'lodge-preview-shot-'))
+  const outside = mkdtempSync(join(tmpdir(), 'lodge-preview-shot-outside-'))
+  try {
+    writeFileSync(join(outside, 'secret.png'), Buffer.from([1, 2, 3]))
+    const source = join(outside, 'secret.png')
+    symlinkSync(source, join(outside, 'link.png'))
+    const shots = verifierShotsOf({
+      shots: [{ local: join(outside, 'link.png'), path: '/base/link.png' }],
+      worktree,
+    })
+    assert.equal(shots[0].path, '/base/link.png')
+    // 没有复制出预览文件。
+    assert.equal(existsSync(join(worktree, '.lodge', 'previews')), false)
+  } finally {
+    rmSync(worktree, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
+  }
 })
 
 test('an html deliverable is captured once and remembered on the room', async () => {

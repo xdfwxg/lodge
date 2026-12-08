@@ -46,24 +46,6 @@ const settle = ({ room: current, judgment, acceptance, store: existing = null, t
   return { store, calls }
 }
 
-test('green checks with a failed contract example go to the planner, not back to the executor', () => {
-  // 检查全绿、契约例子没对上：两份证明打架，平台不判谁错，交给契约的主人。
-  const { store, calls } = settle({
-    room: room(),
-    judgment: { decision: 'reject', reason: '契约例子没对上', platformRejected: 'example' },
-    acceptance: [{ id: 'c6', command: 'npm test', status: 'passed', exampleProbe: { status: 'mismatched', expect: '退出码 0', actual: '…' } }],
-  })
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].to, 'planner')
-  assert.equal(calls[0].reason, 'decision')
-  assert.match(calls[0].prompt, /没对上/)
-  assert.match(calls[0].prompt, /lodge_gate_amend_acceptance/)
-  assert.match(calls[0].prompt, /lodge_gate_submit_decision/)
-  // 执行官不该拿到重做，账上也不该落一笔返工。
-  assert.equal(store.messages.some(message => message.kind === 'rework'), false)
-  assert.ok(store.events.some(event => event.type === 'review.example_routed'))
-})
-
 test('a coverage-gap handoff stays on record even when delivery fails', () => {
   const { store } = settle({
     room: room(),
@@ -96,6 +78,36 @@ test('a rework handoff stays on record even when delivery fails', () => {
   assert.ok(handoff)
   assert.equal(handoff.payload.from, 'verifier')
   assert.deepEqual(handoff.payload.to, ['executor'])
+})
+
+test('a reviewer-started rework rewrites the member environment before the handoff', async () => {
+  const current = room()
+  const store = fakeStore(current)
+  const envCalls = []
+  settleReview({
+    store,
+    roomId: 'room-1',
+    session: sessionOf({ passed: 0, rejects: 1, required: 1, total: 1, requests: new Map(), evidenceId: 'e1' }),
+    room: current,
+    pending: { stage: 0, verifier: 'verifier', evidenceId: 'e1', acceptance: [] },
+    judgment: { decision: 'reject', reason: '实现不对', judgments: [{ decision: 'fail' }] },
+    gate: null,
+    turn: { reply: '' },
+    name: '验收员',
+    pass: false,
+    verdictMessage: { id: 'v1' },
+    reviewAssignment: undefined,
+    advanceStage: null,
+    memberEnv: async options => { envCalls.push(options) },
+    handoffTrigger: async args => {
+      await args.beforeSend({ id: 'a-1' })
+      return { id: 'a-1' }
+    },
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(envCalls.length, 1)
+  assert.equal(envCalls[0].memberId, 'executor')
+  assert.equal(envCalls[0].path, current.worktrees.executor)
 })
 
 test('the same check failing the same way twice goes to the person, not a third rework', () => {

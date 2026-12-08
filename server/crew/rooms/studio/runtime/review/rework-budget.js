@@ -32,11 +32,11 @@ export const stopForReworkBudget = ({ store, roomId, stage, emit = null }) => st
   text: `这一步已经退回 ${REWORK_LIMIT} 次了：让成员继续改、换个更简单的做法，或者停下。`,
 })
 
-// 同一阶段“交给规划师改契约”的次数：缺口交接和例子打架都算一次。
+// 同一阶段“交给规划师改契约”的次数：只数覆盖缺口交接。
 // 只看房间事件，不另存计数器；重启后照样数得对。
 export const contractRelaysUsedOf = ({ events = [], stage } = {}) => (Array.isArray(events) ? events : [])
   .filter(event => (
-    (event?.type === 'review.contract_gap_routed' || event?.type === 'review.example_routed') &&
+    event?.type === 'review.contract_gap_routed' &&
     (event?.payload?.stage ?? 0) === stage
   ))
   .length

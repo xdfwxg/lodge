@@ -91,6 +91,13 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
   const deliveredStage = [...stages].reverse().find(stage => (stage.verdicts ?? []).length > 0)
     ?? [...stages].reverse().find(stage => (stage.results ?? []).length > 0)
   const deliveredChecks = uniqueChecksOf(deliveredStage?.verdicts ?? [])
+  // 最后这一步算不算过：人放行覆盖退回；验收员判过就是过。
+  // 只读这一步，不把前面某一步的退回算到结果头上。
+  const released = deliveredStage?.released === true
+  const deliveredVerdicts = deliveredStage?.verdicts ?? []
+  const accepted = released || (typeof deliveredStage?.accepted === 'boolean'
+    ? deliveredStage.accepted
+    : deliveredVerdicts.length > 0 && deliveredVerdicts.every(verdict => verdict.pass === true))
   // 交付时把“平台能自己判的”和“还要人判断的”分开说；数字只来自契约，不另算一份。
   const acceptance = delivery.acceptance ?? null
   const residualJudgments = Array.isArray(acceptance?.residual) ? acceptance.residual : []
@@ -127,7 +134,6 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
     verdict,
   ])).values()]
   const passedVerdicts = byAuthor(verdicts.filter(verdict => verdict.pass === true))
-  const failedVerdicts = byAuthor(verdicts.filter(verdict => verdict.pass !== true))
   const firstVerdict = passedVerdicts.find(verdict => typeof verdict.text === 'string' && verdict.text.trim() !== '') ?? null
   const [openError, setOpenError] = useState(null)
   // 已交付之后人看过才决定退回：要写清改什么，退回才有意义。
@@ -215,13 +221,15 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
     ? ''
     : vision.missing === true
       ? '这次验收只看了文字，效果图没有核对。'
-      : vision.declared === false
-        ? '这间房的验收员看不到图，效果图没有核对。'
-        : vision.checked === true && vision.seen === false
-          ? '验收员这次没有看到效果图，结论只按文字和检查数据。'
-          : vision.unloaded > 0
-            ? `效果图有 ${vision.unloaded} 个外部资源没有加载，可能缺样式或字体。`
-            : ''
+      : vision.declared === null
+        ? '验收员能不能看图还没确认；效果图没有机器核对。'
+        : vision.declared === false
+          ? '这间房的验收员看不到图，效果图没有核对。'
+          : vision.checked === true && vision.seen === false
+            ? '验收员这次没有看到效果图，结论只按文字和检查数据。'
+            : vision.unloaded > 0
+              ? `效果图有 ${vision.unloaded} 个外部资源没有加载，可能缺样式或字体。`
+              : ''
   const acceptanceNode = acceptanceText === ''
     ? null
     : h('div', { className: 'studio-delivery-audit' },
@@ -266,10 +274,12 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
         h('h3', { className: 'studio-delivery-name' }, nameText === '' ? '这次做出来的' : nameText),
         h('p', {
           className: 'studio-delivery-status',
-          ...(verdicts.length === 0 ? {} : { 'data-pass': failedVerdicts.length === 0 }),
-        }, verdicts.length === 0
-          ? '已交付 · 未验收'
-          : failedVerdicts.length === 0 ? '验收员判通过' : '验收员判退回'),
+          ...((deliveredStage?.verdicts ?? []).length === 0 && released !== true ? {} : { 'data-pass': accepted }),
+        }, released
+          ? '你放行了这一步'
+          : (deliveredStage?.verdicts ?? []).length === 0
+            ? '已交付 · 未验收'
+            : accepted ? '验收员判通过' : '验收员判退回'),
         visionCaveat === '' ? null : h('p', { className: 'studio-delivery-qualified crew-field-hint' }, visionCaveat),
         gallery.length > 0
           ? h('div', { className: 'studio-delivery-gallery', role: 'group', 'aria-label': '结果图片' },

@@ -250,7 +250,12 @@ test('the applied boundary rides with the result evidence', async () => {
   })
   const grant = { work: 'read-write', scratch: 'read-write', network: 'proxy', read: 'deny-list' }
   await turns.captureTurn({ turnId: 't-grant', reply: '做完了', toolCalls: 1, grant }, 'bot-exec')
-  const evidence = store.messages.find(message => message.kind === 'evidence' && message.meta?.kind === 'result')
+  // 结果标记由 markResultReady 异步落库；自检/重派会让它比回合捕获晚一点。
+  let evidence = null
+  for (let attempt = 0; attempt < 100 && evidence === null; attempt += 1) {
+    evidence = store.messages.find(message => message.kind === 'evidence' && message.meta?.kind === 'result') ?? null
+    if (evidence === null) await new Promise(resolve => setTimeout(resolve, 10))
+  }
   assert.ok(evidence)
   assert.deepEqual(evidence.meta.grant, grant, 'the boundary the platform applied is recorded with the result')
 })

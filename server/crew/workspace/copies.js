@@ -28,10 +28,11 @@ export const copyHealth = ({ workspace, path }) => {
 }
 
 // 尽力把一份坏了的副本按源仓库重建；provider 不会修就如实说不会。
-const repair = ({ workspace, room, path }) => {
+const repair = ({ workspace, room, path, ref = '' }) => {
   if (typeof workspace?.repairReviewCopy !== 'function') return false
   const source = typeof room?.sourceRepo === 'string' ? room.sourceRepo : ''
-  return workspace.repairReviewCopy({ path, source, from: room?.repoPath }) === true
+  // 重建也要回到这一拍复核的候选提交：按源仓库 HEAD 重建会让验收员看错一份树。
+  return workspace.repairReviewCopy({ path, source, from: room?.repoPath, branch: ref }) === true
 }
 
 // 复核前把副本刷到这一拍：先刷新（provider 自己会顺手修坏掉的 git 台账），
@@ -50,7 +51,7 @@ export const ensureCopyAt = ({ workspace, room, path, ref = '' }) => {
   try {
     workspace.refreshReviewCopy({ path, branch: ref, source, from: room?.repoPath })
   } catch (error) {
-    if (!repair({ workspace, room, path })) throw error
+    if (!repair({ workspace, room, path, ref })) throw error
   }
   const after = copyHealth({ workspace, path })
   if (after === COPY_STATE.ok) {
@@ -61,7 +62,7 @@ export const ensureCopyAt = ({ workspace, room, path, ref = '' }) => {
       recreated: before === COPY_STATE.missing,
     }
   }
-  if (repair({ workspace, room, path }) && copyHealth({ workspace, path }) === COPY_STATE.ok) {
+  if (repair({ workspace, room, path, ref }) && copyHealth({ workspace, path }) === COPY_STATE.ok) {
     return {
       state: COPY_STATE.ok,
       repaired: before === COPY_STATE.broken,

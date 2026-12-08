@@ -299,6 +299,9 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
       roomType: 'studio',
       goal: room.goal,
       name: room.name,
+      // 进入执行和界面建房同一条规则：合同由人看过再开始，交接简报的分歧由人确认。
+      approval: 'human',
+      ...(input.handoffBriefReviewed === true ? { handoffBriefReviewed: true } : {}),
       handoffBrief: input.handoffBrief ?? null,
       ...(room.workRound?.inputs === undefined || room.workRound.inputs === null ? {} : { inputs: room.workRound.inputs }),
     },

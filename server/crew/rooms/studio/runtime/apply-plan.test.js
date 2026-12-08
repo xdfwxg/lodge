@@ -708,3 +708,32 @@ test('an engine written as its CLI name is recognised from the machine, not gues
   }))
   assert.equal(ctx.room.members.some(member => member.body?.engine === 'claude'), true)
 })
+
+test('a failed plan commit takes the new members back with it', async () => {
+  const ctx = setup()
+  const updateRound = ctx.store.updateRound
+  let failed = false
+  ctx.store.updateRound = (id, mutate) => {
+    // 成员已经开出来、计划还没落库：这一次写失败不能留下“有人没计划”的半间房。
+    if (!failed && ctx.room.members.length > 2) {
+      failed = true
+      throw new Error('round write failed')
+    }
+    return updateRound(id, mutate)
+  }
+  await ctx.applier('room-1', proposal())
+  assert.equal(failed, true)
+  assert.deepEqual(ctx.room.members.map(member => member.role), ['lead'])
+  assert.equal(ctx.room.workRound.plan, null)
+  // 这一版按退回处理：规划师会收到一次带原因的提醒，房间不留下半支队伍。
+  assert.equal(ctx.room.workRound.planRejections, 1)
+})
+
+test('a plan does not land over a question the person still has to answer', async () => {
+  const ctx = setup()
+  ctx.room.openQuestion = '你要导出成 CSV 还是 Excel？'
+  await ctx.applier('room-1', proposal())
+  assert.equal(ctx.room.workRound.plan, null)
+  assert.equal(ctx.room.members.length, 1)
+  assert.ok(ctx.messages.some(message => /先回答/.test(message.text ?? '')))
+})

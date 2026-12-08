@@ -9,7 +9,7 @@ const room = {
   goal: '把导出按钮做出来',
   plan: { done: ['导出按钮能用'] },
   stages: [{ title: '实现', kind: 'deliverable', state: 'active', deliverable: '导出按钮能用' }],
-  members: [{ id: 'v', name: '验收员', role: 'verifier' }],
+  members: [{ id: 'v', name: '验收员', role: 'verifier', body: { capabilities: { images: true } } }],
   worktrees: { v: '/tmp/worktree' },
 }
 
@@ -187,7 +187,15 @@ test('contract examples reach the verifier even when the platform check passed',
     evidence: { id: 'e1' },
     meta: {},
     messages: [],
-    acceptance: [{ id: 'c3', status: 'passed', exit: 0, vacuous: true, mutation: 'killed' }],
+    acceptance: [{
+      id: 'c3',
+      status: 'passed',
+      exit: 0,
+      vacuous: true,
+      mutation: 'killed',
+      // 真实检查带着契约例子；例子是期望不是命令，平台没跑过它。
+      examples: [{ input: "slugify('a_b+c')", expect: "'abc'" }],
+    }],
   })
   assert.match(prompt, /a_b\+c/)
   assert.match(prompt, /'abc'/)
@@ -244,8 +252,6 @@ test('the platform-run contract checks and their failure output reach the verifi
       { id: 'weak', command: 'test -f a', status: 'passed', exit: 0, output: '', vacuous: true },
       { id: 'survived', command: 'node survived.mjs', status: 'passed', exit: 0, output: '', mutation: 'survived' },
       { id: 'killed', command: 'node killed.mjs', status: 'passed', exit: 0, output: '', mutation: 'killed' },
-      { id: 'example-red', command: 'npm test -- slug', status: 'passed', exit: 0, output: '', exampleProbe: { status: 'mismatched', total: 1, matched: 0, failures: [{ input: 'slugify(...)', expect: 'ab1c中', actual: 'a-b-1-c中' }] } },
-      { id: 'example-broken', command: 'node probe.mjs', status: 'passed', exit: 0, output: '', exampleProbe: { status: 'unrunnable', total: 1, matched: 0, failures: [] } },
     ],
   })
   assert.match(prompt, /验收检查已经由平台在交付副本里跑过/)
@@ -456,6 +462,94 @@ test('input reference images are called out so they are not mistaken for the del
   assert.match(prompt, /输入 · assets\/ref\.png/)
 })
 
+test('a checked-blind verifier gets the pixel numbers, not image tags it cannot see', () => {
+  const blindRoom = {
+    ...room,
+    members: [{ id: 'v', name: '验收员', role: 'verifier', body: { capabilities: { images: false, imagesChecked: true } } }],
+  }
+  const prompt = verifierPromptOf({
+    room: blindRoom,
+    stage: blindRoom.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    evidence: { id: 'e1' },
+    meta: { diff: '', changedFiles: [] },
+    messages: [],
+    shots: [{
+      path: '/tmp/attachments/page.png',
+      name: 'page.png',
+      label: 'out/page.svg',
+      audit: { colors: 120, contrast: 5, blank: false, notes: ['尺寸 1200×900'] },
+    }],
+  })
+  assert.doesNotMatch(prompt, /attached-image/)
+  assert.match(prompt, /这台引擎看不到图像/)
+  assert.match(prompt, /120/)
+  assert.match(prompt, /visual：\{"seen": false\}/)
+  assert.doesNotMatch(prompt, /"seen": true/)
+})
+
+test('an unchecked verifier is told vision is unconfirmed, not that it cannot see', () => {
+  const unknownRoom = {
+    ...room,
+    members: [{ id: 'v', name: '验收员', role: 'verifier', body: { capabilities: { images: false } } }],
+  }
+  const prompt = verifierPromptOf({
+    room: unknownRoom,
+    stage: unknownRoom.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    evidence: { id: 'e1' },
+    meta: { diff: '', changedFiles: [] },
+    messages: [],
+    shots: [{
+      path: '/tmp/attachments/page.png',
+      name: 'page.png',
+      label: 'out/page.svg',
+      audit: { colors: 120, contrast: 5, blank: false, notes: ['尺寸 1200×900'] },
+    }],
+  })
+  assert.doesNotMatch(prompt, /attached-image/)
+  assert.match(prompt, /还没确认这台引擎能不能看图/)
+  assert.doesNotMatch(prompt, /这台引擎看不到图像/)
+  assert.match(prompt, /visual：\{"seen": false\}/)
+})
+
+test('a sighted verifier must cite the audit numbers, and a blank render is not seen', () => {
+  const base = {
+    room,
+    stage: room.stages[0],
+    stageIndex: 0,
+    verifier: 'v',
+    evidence: { id: 'e1' },
+    meta: { diff: '', changedFiles: [] },
+    messages: [],
+  }
+  const seen = verifierPromptOf({
+    ...base,
+    shots: [{
+      path: '/tmp/attachments/page.png',
+      name: 'page.png',
+      label: 'out/page.svg',
+      audit: { colors: 120, contrast: 5, blank: false, notes: ['尺寸 1200×900'] },
+    }],
+  })
+  assert.match(seen, /attached-image/)
+  assert.match(seen, /visual：\{"seen": true, "colors": 120, "contrast": 5\}/)
+  const blank = verifierPromptOf({
+    ...base,
+    shots: [{
+      path: '/tmp/attachments/blank.png',
+      name: 'blank.png',
+      label: 'out/blank.svg',
+      audit: { colors: 0, contrast: 1, blank: true, notes: ['接近空白'] },
+    }],
+  })
+  assert.match(blank, /直接判不通过/)
+  assert.match(blank, /visual 写 \{"seen": false\}/)
+  assert.doesNotMatch(blank, /"seen": true/)
+})
+
 test('the verifier sees how many requirements have checks and how many need judgment', () => {
   const contractRoom = {
     ...room,
@@ -520,7 +614,7 @@ test('the verifier sees a goal sentence the contract did not pick up', () => {
       },
     },
     stages: [{ title: '实现', kind: 'deliverable', state: 'active', deliverable: '导出按钮能用', clauseIds: ['c1'] }],
-    members: [{ id: 'v', name: '验收员', role: 'verifier' }],
+    members: [{ id: 'v', name: '验收员', role: 'verifier', body: { capabilities: { images: true } } }],
   }
   const prompt = verifierPromptOf({
     room,

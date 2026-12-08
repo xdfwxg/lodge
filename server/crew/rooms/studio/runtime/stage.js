@@ -46,7 +46,7 @@ const reworkBeatOf = (store, roomId, stageIndex) => {
   return ''
 }
 
-export const createStageStarter = ({ store, roomId, emit, handoff = null, sendToMember = null, askPlanner = null, integrate, enqueue }) => {
+export const createStageStarter = ({ store, roomId, emit, handoff = null, sendToMember = null, askPlanner = null, integrate, enqueue, memberEnv = null }) => {
   const handoffTrigger = handoff?.trigger ?? (async ({ to, prompt }) => sendToMember?.(to, prompt))
   const startStage = async (room, index, { note = '', rework = false, retry = false, only = null, beat = null } = {}) => {
     const stage = room.stages[index]
@@ -134,13 +134,25 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       const existing = Array.isArray(current.workRound?.obligations) ? current.workRound.obligations : []
       const ids = new Map()
       const facts = []
+      const stagePackages = Array.isArray(stage?.packages) ? stage.packages : []
       for (const target of targets) {
-        const hit = openObligationOf({ obligations: existing, kind: 'execute', stage: index, ownerMemberId: target.memberId })
+        // 包的稳定身份是它在阶段里的位置，不是这一次派发的相对顺序：
+        // 只重派一部分人时，同一个包不能因为数组下标变了就换一条义务。
+        const packageIndex = Array.isArray(target.workPackage)
+          ? -1
+          : stagePackages.indexOf(target.workPackage)
+        const semanticKey = `execute:${index}:${packageIndex >= 0 ? packageIndex : 'all'}:${target.workPackage?.title ?? target.memberId}`
+        const hit = openObligationOf({
+          obligations: existing,
+          kind: 'execute',
+          stage: index,
+          ownerMemberId: target.memberId,
+          semanticKey,
+        })
         if (hit !== null) {
           ids.set(target.memberId, hit.id)
           continue
         }
-        const semanticKey = `execute:${index}:${target.workPackage?.title ?? target.memberId}`
         const obligation = nextDispatchObligation({
           obligations: existing,
           kind: 'execute',
@@ -150,7 +162,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
           contractRevision: current.stages?.[index]?.contractRevision ?? current.plan?.contract?.revision ?? null,
           planRevision: current.planRevision ?? 1,
           scope: {
-            packageIndex: targets.indexOf(target),
+            packageIndex,
             packageTitle: target.workPackage?.title ?? '',
             clauseIds: Array.isArray(target.clauseIds) ? target.clauseIds : [],
           },
@@ -271,7 +283,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     // 执行官的工作副本里也放一份门禁上下文：交回时 gate 会按契约例子先自查，
     // 在还拿着代码的时候就能把输出改对，而不是等复核判红、再把活推回规划师。
     // 上下文必须在交接写完之后、真正送出之前落盘：claim id 就是这一拍交接的 id。
-    const writeContext = (worker, assignment) => {
+    const writeContext = async (worker, assignment) => {
       const memberPath = room.worktrees?.[worker]
       if (typeof memberPath !== 'string' || memberPath === '') {
         store.appendEvent(roomId, 'dispatch.context_unwritten', {
@@ -281,6 +293,19 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
           reason: 'no_workspace',
         })
         throw new Error(`gate context could not be written for ${worker}: no workspace`)
+      }
+      // 门禁的基座地址和渲染器副本每回合重写：不同步能力事实和 .lodge/env 就会各说各话。
+      if (typeof memberEnv === 'function') {
+        try {
+          await memberEnv({ room: { id: roomId }, memberId: worker, path: memberPath, port: room.ports?.[worker] })
+        } catch (error) {
+          store.appendEvent(roomId, 'dispatch.env_unwritten', {
+            stage: index,
+            memberId: worker,
+            assignmentId: assignment.id,
+            reason: String(error?.message ?? error),
+          })
+        }
       }
       const claim = {
         files: allowedFilesFor({ room, stage, memberId: worker, root: memberPath }) ?? [],
@@ -292,7 +317,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         room,
         stageIndex: index,
         claim,
-          task,
+        task,
       })) {
         store.appendEvent(roomId, 'dispatch.context_unwritten', {
           stage: index,

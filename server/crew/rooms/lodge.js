@@ -126,6 +126,17 @@ export const ensureLodgeRoom = async ({ store, engine, live, workspace, emit = (
         missingBase = error?.status === 404
       }
     }
+    // 主持还在、群没了也是断了一半：基座里查不到这间群聊就一起换掉。
+    if (!missingBase && typeof engine.rooms === 'function' &&
+      typeof existing.chatRoom?.id === 'string' && existing.chatRoom.id !== '') {
+      try {
+        const listed = await engine.rooms()
+        const ids = (Array.isArray(listed) ? listed : listed?.rooms ?? []).map(item => item?.id)
+        if (!ids.includes(existing.chatRoom.id)) missingBase = true
+      } catch {
+        // 读不到列表就当基座暂时不可达，保留本地房间。
+      }
+    }
     if (!missingBase) return restored ?? existing
     // 基座里没有这位主持了：换一位主持、重开一段群聊，房间和对话留在原地。
     // 人看到的记录是产品真相；基座线程只是通道，通道没了就换一段，不连房间一起删。

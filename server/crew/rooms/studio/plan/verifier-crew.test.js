@@ -147,7 +147,7 @@ test('between equally independent verifiers, the one that can see images goes fi
     ],
   })
   assert.deepEqual(crew.verifiers.map(item => item.engine), ['kimi'])
-  // 独立性仍然优先：同厂商的视觉引擎不能挤掉独立的普通引擎。
+  // 普通交付里独立性仍然优先：同厂商的视觉引擎不能挤掉独立的普通引擎。
   const other = planVerifierCrew({
     stages: stages(['src/a.js']),
     executors,
@@ -157,4 +157,58 @@ test('between equally independent verifiers, the one that can see images goes fi
     ],
   })
   assert.deepEqual(other.verifiers.map(item => item.engine), ['pi'])
+})
+
+test('a visual step with no image-capable verifier stops instead of picking a blind one', () => {
+  const crew = planVerifierCrew({
+    stages: stages(['assets/bird-fixed.svg']),
+    executors,
+    instances: [{
+      ...instance('pi', 'pi', 'y'),
+      capabilities: { tools: true, contracts: true, images: false, imagesChecked: true },
+    }],
+    requiresVision: true,
+  })
+  assert.equal(crew.visionState, 'unavailable')
+  assert.match(crew.error, /没有能看图的验收员/)
+})
+
+test('an unchecked vision capability says it is unchecked, not missing', () => {
+  const crew = planVerifierCrew({
+    stages: stages(['assets/bird-fixed.svg']),
+    executors,
+    instances: [instance('pi', 'pi', 'y')],
+    requiresVision: true,
+  })
+  assert.equal(crew.visionState, 'unknown')
+  assert.match(crew.error, /还没确认/)
+})
+
+test('a pinned blind verifier does not take the place of one that can see', () => {
+  const crew = planVerifierCrew({
+    stages: stages(['assets/bird-fixed.svg']),
+    executors,
+    instances: [
+      instance('pi', 'pi', 'y'),
+      { ...instance('claude', 'claude', 'x'), capabilities: { tools: true, contracts: true, images: true } },
+    ],
+    prefer: { engine: 'pi' },
+    requiresVision: true,
+  })
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
+})
+
+test('a visual delivery gets eyes before independence', () => {
+  const crew = planVerifierCrew({
+    stages: stages(['assets/bird-fixed.svg']),
+    executors,
+    instances: [
+      instance('pi', 'pi', 'y'),
+      { ...instance('claude', 'claude', 'x'), capabilities: { tools: true, contracts: true, images: true } },
+    ],
+    requiresVision: true,
+  })
+  // 看图是这个任务的前提；同厂商的视觉验收员也比看不见的独立验收员有用。
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['claude'])
+  assert.equal(crew.selfReview, true)
 })

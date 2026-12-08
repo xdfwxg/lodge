@@ -15,7 +15,6 @@ const samples = {
   retry: { names: '执行官', stage: 2, title: '改标题' },
   plannerDecides: { names: '规划师', stage: 2 },
   missingCheck: { names: '规划师' },
-  exampleMismatch: { names: '规划师' },
 }
 
 test('every handoff line speaks to people, not about the acceptance machine', () => {
@@ -43,8 +42,6 @@ test('handoff lines are written in one place', () => {
 
 test('a delivery with no check watching a requirement asks for the check, not a rework', () => {
   assert.equal(handoffText.missingCheck({ names: '规划师' }), '@规划师 有几条要求没有检查盯着，去补上检查。')
-  // 两份说法打架时只提交给能定的人，不替人判谁错。
-  assert.equal(handoffText.exampleMismatch({ names: '规划师' }), '@规划师 例子和交付对不上，定一下改哪边。')
 })
 
 test('a step number is added once even when the title carries one', () => {

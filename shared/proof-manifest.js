@@ -1,7 +1,8 @@
 // 证明是交回里唯一可执行的东西：entry 与 steps 随 submit_work 提交、在交付副本里跑。
 // 平台只认它，角色不再提交自由命令；读 VCS 状态的命令在这里就拒绝——改动绑定是平台自己的证明。
-// 带前置参数也算：`git -C repo status`、`git --no-pager diff`。
-const VCS_STATE = /(^|[\s;&|(])git\s+(?:-C\s+\S+\s+)?(?:--?[A-Za-z0-9][A-Za-z0-9-]*\s+)*(status|diff|log|ls-files|show-ref|rev-parse)\b/
+// 带前置参数也算：`git -C repo status`、`git -c core.pager=cat diff`、`git --git-dir=.git status`；
+// 包在 shell 引号里也算：`bash -c 'git status'` 不能因为前面多了一个引号就漏掉。
+const VCS_STATE = /(^|[\s;&|('"`])git\s+(?:(?:-C\s+\S+\s+)|(?:-c\s+\S+\s+)|(?:--?[A-Za-z0-9][A-Za-z0-9-]*(?:=\S+)?\s+))*(status|diff|log|ls-files|show-ref|rev-parse)\b/
 // 成员私有目录（.lodge/）不随交付走，干净副本里没有；辅助文件要放进仓库。
 const PRIVATE_SUPPORT = /(^|[\s"'=])(?:\.lodge[\\/]|\/\.lodge\/)/i
 

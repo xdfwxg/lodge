@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { fstatSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createCrewPorts } from './crew/crew-ports.js'
+import { setGatePlatformEnv } from './crew/gate/tool.js'
 import { createLiveRooms } from './crew/rooms/live/live.js'
 import { createRoomScheduler } from './crew/rooms/scheduler.js'
 import { ensureLodgeRoom } from './crew/rooms/lodge.js'
@@ -224,6 +225,8 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     // 成员工具要调基座的浏览器渲染入口，地址随环境交进去。
     baseUrl: baseForAttachments.baseUrl,
   })
+  // 判定工具进程的基座地址由平台注入，不从成员可写的 .lodge/env 读。
+  setGatePlatformEnv({ LODGE_BASE_URL: ports.baseUrl })
   // progress.md 是给人看的镜像：每次房间事件都写一遍 + fsync 没必要，合并到 1.5 秒一次。
   let progressTimer = null
   let progressPending = null
