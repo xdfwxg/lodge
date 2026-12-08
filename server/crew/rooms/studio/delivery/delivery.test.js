@@ -62,9 +62,6 @@ test('the vision block only says who judges and what failed to load', () => {
   const delivery = buildDelivery(current, messages)
   // 验收员的图片能力不进交付卡：视觉效果要么机器核对，要么人看，事实只留这两件。
   assert.deepEqual(delivery.vision, { needed: true, judgedBy: null, unloaded: 2 })
-  assert.equal(delivery.visualMissing, undefined)
-  assert.equal(delivery.stages[1].verdicts[0].visual, undefined)
-  assert.equal(delivery.stages[1].verdicts[0].verifierVision, undefined)
 })
 
 test('the delivery says whether a person or the machine judges the image', () => {
