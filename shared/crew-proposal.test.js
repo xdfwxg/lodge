@@ -38,6 +38,31 @@ test('a plan with an over-long example is refused with the fix', () => {
   assert.match(result.error, /脚本/)
 })
 
+test('visual inputs must also be inputs, and must actually be visual', () => {
+  const missing = normalizeCrewProposal(proposal({
+    plan: { ...proposal().plan, inputs: [], visualInputs: ['assets/a.png'] },
+  }))
+  assert.match(missing.error, /没有写进 plan\.inputs/)
+
+  const notVisual = normalizeCrewProposal(proposal({
+    plan: { ...proposal().plan, inputs: ['src/a.js'], visualInputs: ['src/a.js'] },
+  }))
+  assert.match(notVisual.error, /不是图片或 HTML/)
+
+  const ok = normalizeCrewProposal(proposal({
+    plan: { ...proposal().plan, inputs: ['assets/a.png'], visualInputs: ['assets/a.png'] },
+  }))
+  assert.equal(ok.error, undefined)
+  assert.deepEqual(ok.proposal.plan.visualInputs, ['assets/a.png'])
+
+  // 明确声明“这些输入不用看图”也要保留空数组，不能和“没声明”混在一起。
+  const explicitNone = normalizeCrewProposal(proposal({
+    plan: { ...proposal().plan, inputs: ['assets/a.png'], visualInputs: [] },
+  }))
+  assert.equal(explicitNone.error, undefined)
+  assert.deepEqual(explicitNone.proposal.plan.visualInputs, [])
+})
+
 test('a plan and crew normalize into bounded fields', () => {
   const result = normalizeCrewProposal({
     why: ' 先做最小版 ',

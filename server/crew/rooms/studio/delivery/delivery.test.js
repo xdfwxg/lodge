@@ -90,6 +90,33 @@ test('vision declared comes from the voters, not a later member', () => {
   assert.equal(delivery.vision.missing, true)
 })
 
+test('the delivery says whether a person or the machine judges the image', () => {
+  const build = outcomes => buildDelivery(room({
+    plan: { contract: { outcomes } },
+    stages: [
+      { title: '对齐', kind: 'decision', state: 'passed' },
+      {
+        title: '实现',
+        kind: 'deliverable',
+        state: 'passed',
+        deliverable: '鸟图完整',
+        clauseIds: outcomes.map(item => item.id),
+        packages: [{ files: ['assets/bird.png'], clauseIds: outcomes.map(item => item.id) }],
+      },
+    ],
+    previews: [{ stage: 1, evidenceId: 'e1', path: '/tmp/a.png', audit: { blank: false } }],
+  }), messages)
+  const machine = build([{ id: 'out', statement: '鸟图完整', acceptance: { kind: 'evidence', visual: true, examples: [{ input: '看图', expect: '完整' }] } }])
+  assert.equal(machine.vision.judgedBy, 'machine')
+  const human = build([{ id: 'out', statement: '鸟图完整', acceptance: { kind: 'judgment', visual: true, why: '人看' } }])
+  assert.equal(human.vision.judgedBy, 'human')
+  const mixed = build([
+    { id: 'out', statement: '鸟图完整', acceptance: { kind: 'evidence', visual: true, examples: [{ input: '看图', expect: '完整' }] } },
+    { id: 'human', statement: '风格合适', acceptance: { kind: 'judgment', visual: true, why: '人看' } },
+  ])
+  assert.equal(mixed.vision.judgedBy, 'mixed')
+})
+
 test('visual facts come from the current result, not an old round', () => {
   const old = [
     { id: 'e0', kind: 'evidence', seq: 1, ts: 1, meta: { stage: 1, kind: 'result', changedFiles: ['src/a.js'] } },

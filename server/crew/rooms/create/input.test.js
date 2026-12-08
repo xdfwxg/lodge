@@ -14,6 +14,44 @@ test('every stage names what it delivers, not how to verify it', () => {
   assert.equal('acceptance' in planned.plan.stages[0], false)
 })
 
+test('create plans keep declared inputs and visual inputs', () => {
+  const planned = normalizePlan({
+    body: {
+      plan: {
+        done: ['结果能核对'],
+        inputs: ['assets/source.png'],
+        visualInputs: ['assets/source.png'],
+        stages: [{ title: '实现', deliverable: '做完' }],
+      },
+    },
+  })
+  assert.equal(planned.error, undefined)
+  assert.deepEqual(planned.plan.inputs, ['assets/source.png'])
+  assert.deepEqual(planned.plan.visualInputs, ['assets/source.png'])
+  const explicitNone = normalizePlan({
+    body: {
+      plan: {
+        done: ['结果能核对'],
+        inputs: ['assets/source.png'],
+        visualInputs: [],
+        stages: [{ title: '实现', deliverable: '做完' }],
+      },
+    },
+  })
+  assert.deepEqual(explicitNone.plan.visualInputs, [])
+  const stray = normalizePlan({
+    body: {
+      plan: {
+        done: ['结果能核对'],
+        inputs: [],
+        visualInputs: ['assets/source.png'],
+        stages: [{ title: '实现', deliverable: '做完' }],
+      },
+    },
+  })
+  assert.match(stray.error, /没有写进 plan\.inputs/)
+})
+
 test('the create path refuses to choose flow: orchestration and assignees belong to the system', () => {
   assert.match(normalizeRequest({
     goal: '做导出',

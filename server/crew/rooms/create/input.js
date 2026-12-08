@@ -2,9 +2,10 @@ import { roomModeForType } from '../kinds.js'
 import { resolveOrchestration } from '../../orchestration/index.js'
 import { resolveRoomType } from '../kinds.js'
 import { normalizeHandoffBrief } from '../../../../shared/handoff-brief.js'
-import { normalizeContract } from '../../../../shared/contract.js'
+import { contractVisualProblemOf, normalizeContract } from '../../../../shared/contract.js'
 import { normalizeReceipt } from '../../../../shared/receipt.js'
 import { stripAttachmentTags } from '../../../../shared/attachments.js'
+import { isVisualPath } from '../../../../shared/artifact.js'
 import { normalizeRoomPolicy } from '../../../../shared/room-policy.js'
 import {
   DEFAULT_TEMPLATE_ID,
@@ -100,6 +101,8 @@ export const normalizePlan = ({ body }) => {
     // 建房时直接给方案也不能绕过规划师的契约规则：边界、非目标、每条要求的验收方式。
     // 这些规则和规划师交方案时读同一份；少一条，执行官写什么都会被放过。
     if (contract !== null) {
+      const visualProblem = contractVisualProblemOf(contract)
+      if (visualProblem !== '') return { error: visualProblem }
       if (contract.boundaries.length === 0) return { error: '契约没有边界：写清这一步不能碰什么' }
       if (contract.nonGoals.length === 0) return { error: '契约没有非目标：写清这一步不做什么' }
       const unchecked = contract.outcomes.find(item => item.acceptance === undefined)
@@ -186,10 +189,33 @@ export const normalizePlan = ({ body }) => {
         .map(item => ({ question: item.question.trim().slice(0, 300), answer: item.answer.trim().slice(0, 300) }))
         .slice(0, 3)
       : []
+    const inputs = Array.isArray(body.plan.inputs)
+      ? body.plan.inputs
+        .filter(item => typeof item === 'string' && item.trim() !== '')
+        .map(item => item.trim().slice(0, 200))
+        .slice(0, 20)
+      : []
+    const hasVisualInputs = Array.isArray(body.plan.visualInputs)
+    const visualInputs = Array.isArray(body.plan.visualInputs)
+      ? body.plan.visualInputs
+        .filter(item => typeof item === 'string' && item.trim() !== '')
+        .map(item => item.trim().slice(0, 200))
+        .slice(0, 20)
+      : []
+    const strayVisualInputs = visualInputs.filter(path => !inputs.includes(path))
+    if (strayVisualInputs.length > 0) {
+      return { error: `plan.visualInputs 里的这些文件没有写进 plan.inputs：${strayVisualInputs.join('、')}；视觉输入也要在 inputs 里` }
+    }
+    const nonVisualInputs = visualInputs.filter(path => !isVisualPath(path))
+    if (nonVisualInputs.length > 0) {
+      return { error: `plan.visualInputs 里这些不是图片或 HTML：${nonVisualInputs.join('、')}；这里只放需要看图的输入` }
+    }
     plan = {
       done,
       answers,
       stages: plannedStages,
+      ...(inputs.length === 0 ? {} : { inputs }),
+      ...(hasVisualInputs ? { visualInputs } : {}),
       ...(contract === null ? {} : { contract }),
       ...(typeof body.plan.prose === 'string' && body.plan.prose.trim() !== ''
         ? { prose: body.plan.prose.trim().slice(0, 2000) }

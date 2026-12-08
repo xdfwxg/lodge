@@ -9,6 +9,7 @@ import { evidenceView } from '../../../evidence.js'
 import { acceptanceResidualOf } from '../../../acceptance-residual.js'
 import { goalCoverageOf } from '../../../../../shared/goal-coverage.js'
 import { visionStateOf } from '../../../../../shared/capability-state.js'
+import { stageVisionRequirementOf } from '../../../vision.js'
 
 const unique = values => [...new Set(values.filter(value => typeof value === 'string' && value !== ''))]
 
@@ -230,10 +231,23 @@ export const buildDelivery = (room, messages = []) => {
       return member === undefined ? null : visionStateOf(member)
     })
     .filter(state => state === 'available' || state === 'unavailable' || state === 'unknown')
+  const planStage = visualStage === null ? null : room.stages?.[visualStage.index]
+  const stageVision = planStage === null || planStage === undefined
+    ? null
+    : stageVisionRequirementOf({ goal: room.goal, plan: room.plan, stage: planStage })
+  const judgedBy = stageVision === null
+    ? null
+    : stageVision.verifierEvidence && stageVision.humanVisual
+      ? 'mixed'
+      : stageVision.verifierEvidence
+        ? 'machine'
+        : stageVision.humanVisual ? 'human' : null
   const vision = previews.length === 0
     ? null
     : {
       needed: true,
+      // 这一步的视觉结果该由机器核对，还是由人判断；两者都有时是 mixed。
+      judgedBy,
       // true：至少一位投票的验收员能看；false：都测过且都不能看；null：没人可看或还没确认，不冒充。
       declared: visionStates.length === 0
         ? null

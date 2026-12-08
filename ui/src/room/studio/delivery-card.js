@@ -217,19 +217,26 @@ export function DeliveryCard({ delivery: goalDelivery, onDiscussChat = null, onK
       h('span', { className: 'crew-field-hint' }, '不会自动发到远端；确认后再走外部动作。')))
   // 结果卡只说结果；过程、证据、边界和检查都在“详情”里，不再汇总到卡片正面。
   const vision = delivery.vision ?? null
+  const unloadedCaveat = vision !== null && vision.unloaded > 0
+    ? ` 效果图有 ${vision.unloaded} 个外部资源没有加载，可能缺样式或字体。`
+    : ''
   const visionCaveat = vision === null
     ? ''
-    : vision.missing === true
-      ? '这次验收只看了文字，效果图没有核对。'
-      : vision.declared === null
-        ? '验收员能不能看图还没确认；效果图没有机器核对。'
-        : vision.declared === false
-          ? '这间房的验收员看不到图，效果图没有核对。'
-          : vision.checked === true && vision.seen === false
-            ? '验收员这次没有看到效果图，结论只按文字和检查数据。'
-            : vision.unloaded > 0
-              ? `效果图有 ${vision.unloaded} 个外部资源没有加载，可能缺样式或字体。`
-              : ''
+    : vision.judgedBy === 'human'
+      ? `这一步的效果图由你看；验收员只判文字和检查。${unloadedCaveat}`
+      : vision.judgedBy === 'mixed'
+        ? `机器核对了一部分效果，另一部分由你看。${unloadedCaveat}`
+        : vision.missing === true
+          ? '这次验收只看了文字，效果图没有核对。'
+          : vision.declared === null
+            ? '验收员能不能看图还没确认；效果图没有机器核对。'
+            : vision.declared === false
+              ? '这间房的验收员看不到图，效果图没有核对。'
+              : vision.checked === true && vision.seen === false
+                ? '验收员这次没有看到效果图，结论只按文字和检查数据。'
+                : vision.unloaded > 0
+                  ? `效果图有 ${vision.unloaded} 个外部资源没有加载，可能缺样式或字体。`
+                  : ''
   const acceptanceNode = acceptanceText === ''
     ? null
     : h('div', { className: 'studio-delivery-audit' },

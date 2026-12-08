@@ -111,44 +111,62 @@ export const visionGapOf = (instances = []) => {
 export const visionRequirementOf = ({ goal = '', plan = null, contract = null } = {}) => {
   const inputs = Array.isArray(plan?.inputs) ? plan.inputs : []
   const stages = Array.isArray(plan?.stages) ? plan.stages : []
+  // 新方案显式写 visualInputs；旧方案没有这一项时，才退回“输入像不像图”。
+  const declaredVisualInputs = Array.isArray(plan?.visualInputs) ? plan.visualInputs : null
+  const visualInputs = declaredVisualInputs === null ? inputs.filter(isVisualPath) : declaredVisualInputs
   const attached = /<attached-image\b/.test(String(goal ?? ''))
-  const workerInput = attached || inputs.some(isVisualPath)
-  if (!attached && !planNeedsVision({ inputs, stages })) {
-    return { workerInput: false, verifierEvidence: false }
+  const workerInput = attached || visualInputs.length > 0
+  const outcomes = Array.isArray(contract?.outcomes) ? contract.outcomes : []
+  // 契约里只要有一条写了 visual 布尔值，就按显式声明走；否则旧契约退回扩展名启发式。
+  const explicit = outcomes.some(item => typeof item?.acceptance?.visual === 'boolean')
+  const explicitVisual = outcomes.some(item => item?.acceptance?.visual === true)
+  if (!attached && !explicitVisual && !planNeedsVision({ inputs, stages })) {
+    return { workerInput: false, verifierEvidence: false, humanVisual: false }
   }
-  const evidenceIds = new Set((Array.isArray(contract?.outcomes) ? contract.outcomes : [])
-    .filter(item => item?.acceptance?.kind === 'evidence')
-    .map(item => item?.id)
-    .filter(id => typeof id === 'string' && id !== ''))
-  if (evidenceIds.size === 0) return { workerInput, verifierEvidence: false }
+  const acceptanceById = new Map(outcomes
+    .map(item => [item?.id, item?.acceptance])
+    .filter(([id, acceptance]) => typeof id === 'string' && id !== '' && acceptance !== null && typeof acceptance === 'object'))
   let verifierEvidence = false
+  let humanVisual = false
+  const mark = ids => {
+    for (const id of ids) {
+      const acceptance = acceptanceById.get(id)
+      if (acceptance === undefined) continue
+      if (explicit && acceptance.visual !== true) continue
+      if (acceptance.kind === 'evidence') verifierEvidence = true
+      if (acceptance.kind === 'judgment') humanVisual = true
+    }
+  }
   for (const stage of stages) {
     const stageIds = Array.isArray(stage?.clauseIds) ? stage.clauseIds : []
     const deliverableVisual = mentionsVisualPath(stage?.deliverable)
     const stageFilesVisual = (Array.isArray(stage?.files) ? stage.files : []).some(isVisualPath)
     const packages = Array.isArray(stage?.packages) ? stage.packages : []
-    if (packages.length === 0) {
-      if ((deliverableVisual || stageFilesVisual) && stageIds.some(id => evidenceIds.has(id))) {
-        verifierEvidence = true
-        break
+    if (explicit) {
+      // 显式声明时，条款自己说要不要看图，不再要求文件名长得像图。
+      const ids = new Set(stageIds)
+      for (const pkg of packages) {
+        for (const id of Array.isArray(pkg?.clauseIds) ? pkg.clauseIds : []) ids.add(id)
       }
+      mark([...ids])
+      continue
+    }
+    if (packages.length === 0) {
+      if (deliverableVisual || stageFilesVisual) mark(stageIds)
       continue
     }
     for (const pkg of packages) {
       const visual = (Array.isArray(pkg?.files) ? pkg.files : []).some(isVisualPath) ||
         deliverableVisual ||
         stageFilesVisual
+      if (!visual) continue
       const clauseIds = Array.isArray(pkg?.clauseIds) && pkg.clauseIds.length > 0
         ? pkg.clauseIds
         : stageIds
-      if (visual && clauseIds.some(id => evidenceIds.has(id))) {
-        verifierEvidence = true
-        break
-      }
+      mark(clauseIds)
     }
-    if (verifierEvidence) break
   }
-  return { workerInput, verifierEvidence }
+  return { workerInput, verifierEvidence, humanVisual }
 }
 
 // 复核入口只关心这一步：同一份契约，把方案缩到当前阶段再看一次。

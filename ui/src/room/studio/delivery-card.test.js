@@ -605,6 +605,35 @@ test('the sheet says when vision is still unknown, not that the verifier cannot 
   assert.equal(copyIssueOf(text(tree)), null)
 })
 
+test('a human-judged visual result asks the person to look, not calls it unchecked', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '鸟图',
+      stages: [],
+      changedFiles: [],
+      vision: { needed: true, judgedBy: 'human', declared: false, checked: false, seen: null, numbers: null, missing: true },
+    },
+  }))
+  assert.match(text(tree), /这一步的效果图由你看/)
+  assert.doesNotMatch(text(tree), /这次验收只看了文字/)
+  assert.equal(copyIssueOf(text(tree)), null)
+})
+
+test('a mixed visual result says part machine, part person', async () => {
+  const { DeliveryCard } = await load()
+  const tree = render(DeliveryCard({
+    delivery: {
+      name: '鸟图',
+      stages: [],
+      changedFiles: [],
+      vision: { needed: true, judgedBy: 'mixed', declared: true, checked: false, seen: null, numbers: null, missing: true },
+    },
+  }))
+  assert.match(text(tree), /机器核对了一部分效果，另一部分由你看/)
+  assert.equal(copyIssueOf(text(tree)), null)
+})
+
 test('the sheet says previews may miss external assets', async () => {
   const { DeliveryCard } = await load()
   const tree = render(DeliveryCard({

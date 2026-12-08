@@ -51,7 +51,7 @@ test('vision requirements split executor inputs from verifier evidence', () => {
     },
     contract,
   })
-  assert.deepEqual(evidenceOutput, { workerInput: false, verifierEvidence: true })
+  assert.deepEqual(evidenceOutput, { workerInput: false, verifierEvidence: true, humanVisual: false })
 
   const humanOutput = visionRequirementOf({
     plan: {
@@ -60,7 +60,7 @@ test('vision requirements split executor inputs from verifier evidence', () => {
     },
     contract,
   })
-  assert.deepEqual(humanOutput, { workerInput: false, verifierEvidence: false })
+  assert.deepEqual(humanOutput, { workerInput: false, verifierEvidence: false, humanVisual: true })
 
   const inputOnly = visionRequirementOf({
     plan: {
@@ -69,7 +69,50 @@ test('vision requirements split executor inputs from verifier evidence', () => {
     },
     contract,
   })
-  assert.deepEqual(inputOnly, { workerInput: true, verifierEvidence: false })
+  assert.deepEqual(inputOnly, { workerInput: true, verifierEvidence: false, humanVisual: false })
+})
+
+test('explicit visual flags beat the extension heuristic', () => {
+  const contract = {
+    outcomes: [
+      { id: 'text', acceptance: { kind: 'evidence', visual: false, examples: [{ input: '跑', expect: 'ok' }] } },
+      { id: 'human', acceptance: { kind: 'judgment', visual: true, why: '人看' } },
+    ],
+  }
+  const textOnly = visionRequirementOf({
+    plan: {
+      inputs: [],
+      stages: [{ clauseIds: ['text'], packages: [{ clauseIds: ['text'], files: ['assets/report.html'] }] }],
+    },
+    contract,
+  })
+  // 契约说这条 HTML 结果不用看图，扩展名不再替它做决定。
+  assert.deepEqual(textOnly, { workerInput: false, verifierEvidence: false, humanVisual: false })
+
+  const humanVisual = visionRequirementOf({
+    plan: {
+      inputs: [],
+      stages: [{ clauseIds: ['human'], packages: [{ clauseIds: ['human'], files: ['assets/report.html'] }] }],
+    },
+    contract,
+  })
+  assert.deepEqual(humanVisual, { workerInput: false, verifierEvidence: false, humanVisual: true })
+
+  const explicitNoVision = visionRequirementOf({
+    plan: { inputs: ['assets/source.png'], visualInputs: [], stages: [] },
+    contract,
+  })
+  assert.deepEqual(explicitNoVision, { workerInput: false, verifierEvidence: false, humanVisual: false })
+
+  // 声明是图，就不靠扩展名：文件名不像图也照样按条款要眼睛。
+  const unusualName = visionRequirementOf({
+    plan: {
+      inputs: [],
+      stages: [{ clauseIds: ['eye'], packages: [{ clauseIds: ['eye'], files: ['out/result'] }] }],
+    },
+    contract: { outcomes: [{ id: 'eye', acceptance: { kind: 'evidence', visual: true, examples: [{ input: '看图', expect: '完整' }] } }] },
+  })
+  assert.deepEqual(unusualName, { workerInput: false, verifierEvidence: true, humanVisual: false })
 })
 
 test('syncMemberVision writes the room only when a member capability changed', () => {

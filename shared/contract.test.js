@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CONTRACT_EXAMPLE_RULE, contractCoversProblemOf, evidenceExamplesOf, invalidatesChecks, normalizeContract } from './contract.js'
+import { CONTRACT_EXAMPLE_RULE, contractCoversProblemOf, contractVisualProblemOf, evidenceExamplesOf, invalidatesChecks, normalizeContract } from './contract.js'
 
 test('a contract keeps observable outcomes and stable ids', () => {
   const contract = normalizeContract({
@@ -38,6 +38,40 @@ test('the example rule separates deleting from replacing', () => {
   assert.match(CONTRACT_EXAMPLE_RULE, /删掉\/去掉/)
   assert.match(CONTRACT_EXAMPLE_RULE, /不能用别的字符顶替/)
   assert.match(CONTRACT_EXAMPLE_RULE, /删除和替换成 - 结果相同/)
+})
+
+test('an acceptance declares whether the result itself is visual', () => {
+  const contract = normalizeContract({
+    outcomes: [
+      { id: 'image', statement: '鸟图完整', observable: '看图', acceptance: { kind: 'evidence', visual: true, examples: [{ input: '看图', expect: '完整' }] } },
+      { id: 'text', statement: '说明写清', observable: '读说明', acceptance: { kind: 'judgment', why: '人读', visual: false } },
+    ],
+  })
+  assert.equal(contract.outcomes[0].acceptance.visual, true)
+  assert.equal(contract.outcomes[1].acceptance.visual, false)
+})
+
+test('visual declarations are all-or-none across a contract', () => {
+  const partial = normalizeContract({
+    outcomes: [
+      { id: 'a', statement: '图', observable: '图完整', acceptance: { kind: 'evidence', visual: true, examples: [{ input: '看图', expect: '完整' }] } },
+      { id: 'b', statement: '文', observable: '文字', acceptance: { kind: 'judgment', why: '人读' } },
+    ],
+  })
+  assert.match(contractVisualProblemOf(partial), /每条 acceptance/)
+  const complete = normalizeContract({
+    outcomes: [
+      { id: 'a', statement: '图', observable: '图完整', acceptance: { kind: 'evidence', visual: true, examples: [{ input: '看图', expect: '完整' }] } },
+      { id: 'b', statement: '文', observable: '文字', acceptance: { kind: 'judgment', visual: false, why: '人读' } },
+    ],
+  })
+  assert.equal(contractVisualProblemOf(complete), '')
+  const old = normalizeContract({
+    outcomes: [
+      { id: 'a', statement: '图', observable: '图完整', acceptance: { kind: 'evidence', examples: [{ input: '看图', expect: '完整' }] } },
+    ],
+  })
+  assert.equal(contractVisualProblemOf(old), '')
 })
 
 test('a long example command survives intact', () => {

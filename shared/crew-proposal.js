@@ -1,8 +1,9 @@
 // 规划师提交的“方案 + 队伍”只在这里归一化形状；模型是否存在、厂商是否独立、
 // 工作区能不能并行，都由服务端再校验，不把 structuredContent 当授权。
-import { MAX_EXAMPLE_FIELD, clauseIdOf, contractCoversProblemOf, contractExampleTooLongOf, normalizeContract } from './contract.js'
+import { MAX_EXAMPLE_FIELD, clauseIdOf, contractCoversProblemOf, contractExampleTooLongOf, contractVisualProblemOf, normalizeContract } from './contract.js'
 import { isProofPath } from './proof.js'
 import { isTestPath } from './test-paths.js'
+import { isVisualPath } from './artifact.js'
 
 const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 const list = (value, max, each) => (Array.isArray(value) ? value.map(each).filter(item => item !== null).slice(0, max) : [])
@@ -71,6 +72,8 @@ export const normalizeCrewProposal = (input, { goal = '' } = {}) => {
   }
   const contract = normalizeContract(input.contract)
   if (contract === null) return { error: '方案里没有目标契约：写清可观察结果、边界、非目标和假设' }
+  const visualProblem = contractVisualProblemOf(contract)
+  if (visualProblem !== '') return { error: visualProblem }
   if (contract.boundaries.length === 0) return { error: '契约没有边界：写清这一步不能碰什么' }
   if (contract.nonGoals.length === 0) return { error: '契约没有非目标：写清这一步不做什么' }
   // 每条要求都要在动手前定下怎么算做到；没有验收方式的要求，执行官写什么都会被放过。
@@ -176,6 +179,17 @@ export const normalizeCrewProposal = (input, { goal = '' } = {}) => {
   // 读的文件由规划师点名，平台不去猜：目标里提到、又不在工作包里的路径，
   // 要么是这一步的产出（进包），要么是输入（写进 plan.inputs）。没有第三种。
   const inputs = list(input.plan?.inputs ?? [], 20, item => cleanPath(text(item, 200))).filter(Boolean)
+  // 只读输入里需要看图的，单独点名；它必须是 inputs 的子集，平台才能同时找到路径和用途。
+  const hasVisualInputs = Array.isArray(input.plan?.visualInputs)
+  const visualInputs = list(input.plan?.visualInputs ?? [], 20, item => cleanPath(text(item, 200))).filter(Boolean)
+  const strayVisualInputs = visualInputs.filter(path => !inputs.includes(path))
+  if (strayVisualInputs.length > 0) {
+    return { error: `plan.visualInputs 里的这些文件没有写进 plan.inputs：${strayVisualInputs.join('、')}；视觉输入也要在 inputs 里，平台才能找到它` }
+  }
+  const nonVisualInputs = visualInputs.filter(path => !isVisualPath(path))
+  if (nonVisualInputs.length > 0) {
+    return { error: `plan.visualInputs 里这些不是图片或 HTML：${nonVisualInputs.join('、')}；这里只放需要看图的输入` }
+  }
   const rawExecutors = Array.isArray(input.crew?.executors) ? input.crew.executors : []
   if (rawExecutors.length > 3) return { error: '执行官最多 3 位' }
   const executors = rawExecutors.map(memberOf)
@@ -191,7 +205,12 @@ export const normalizeCrewProposal = (input, { goal = '' } = {}) => {
       assumptions: list(input.assumptions, 6, item => text(item, 300)).filter(Boolean),
       notDoing: list(input.notDoing, 6, item => text(item, 300)).filter(Boolean),
       contract,
-      plan: { done, inputs, stages: stages.map(({ index, ...stage }) => stage) },
+      plan: {
+        done,
+        inputs,
+        ...(hasVisualInputs ? { visualInputs } : {}),
+        stages: stages.map(({ index, ...stage }) => stage),
+      },
       crew: { executors },
     },
   }

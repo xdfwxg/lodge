@@ -94,6 +94,14 @@ export const exampleTooLongOf = value => {
   return null
 }
 
+// visual 要么整份契约都写，要么整份都不写（旧契约）。只写一半会让“没写”被当成“不是视觉”。
+export const contractVisualProblemOf = contract => {
+  const outcomes = Array.isArray(contract?.outcomes) ? contract.outcomes : []
+  const declared = outcomes.filter(outcome => typeof outcome?.acceptance?.visual === 'boolean').length
+  if (declared === 0 || declared === outcomes.length) return ''
+  return '每条 acceptance 都要写 visual：图或渲染结果上判断写 true，文字或检查就够写 false；不要只写一部分'
+}
+
 export const contractExampleTooLongOf = contract => {
   for (const outcome of Array.isArray(contract?.outcomes) ? contract.outcomes : []) {
     const tooLong = exampleTooLongOf(outcome?.acceptance)
@@ -122,13 +130,20 @@ export const invalidatesChecks = (before, after) =>
 
 const acceptanceOf = value => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  // 这个结果要不要看渲染图，由规划师在契约里声明；旧契约没有这一项时，
+  // 需求函数才退回文件扩展名的启发式，不把“没声明”当成“不是视觉”。
+  const visual = typeof value.visual === 'boolean' ? value.visual : undefined
   if (value.kind === 'evidence') {
     const examples = evidenceExamplesOf(value)
-    return examples === null ? { kind: 'evidence' } : { kind: 'evidence', examples }
+    return {
+      kind: 'evidence',
+      ...(visual === undefined ? {} : { visual }),
+      ...(examples === null ? {} : { examples }),
+    }
   }
   if (value.kind === 'judgment') {
     const why = text(value.why, 300)
-    return why === '' ? null : { kind: 'judgment', why }
+    return why === '' ? null : { kind: 'judgment', why, ...(visual === undefined ? {} : { visual }) }
   }
   return null
 }
