@@ -13,7 +13,7 @@ import { systemNotice } from '../../notices.js'
 import { INTERNAL_PROMPT_MARKER } from '../../internal-prompts.js'
 import { openRoomFromIntent } from './lodge.js'
 import { siteOf } from '../../../../shared/egress-scope.js'
-import { queueStudioEffect, roundGateOf } from '../../rooms/studio/runtime/facade.js'
+import { COMMAND_SOURCE, dispatchCommandOf, queueStudioEffect, roundGateOf } from '../../rooms/studio/runtime/facade.js'
 import { COMMAND_BY } from '../../../../shared/studio-commands.js'
 import { applyRoundChange } from '../../rounds/command.js'
 
@@ -151,7 +151,7 @@ export const createRoundActions = deps => {
             roomId,
             roundId: updated.workRound?.id ?? round.id,
             kind: 'studio.dispatch',
-            payload: { stageIndex: workIndex },
+            payload: dispatchCommandOf({ stageIndex: workIndex, source: COMMAND_SOURCE.PLATFORM }),
             dedupeKey: `studio.dispatch:${updated.workRound?.id ?? round.id}:${workIndex}:1`,
             fallback: () => live.startStage?.(updated, workIndex),
           })
@@ -267,7 +267,20 @@ export const createRoundActions = deps => {
           if (workIndex >= 0 && typeof live.startStage === 'function') {
             if (promptText !== '') appendMessage(room.id, { kind: 'chat', authorId: 'you', text: promptText })
             try {
-              await live.startStage(room, workIndex)
+              const roundId = room.workRound?.id ?? room.activeRoundId ?? null
+              const queued = await queueStudioEffect({
+                store,
+                live,
+                roomId: room.id,
+                roundId,
+                kind: 'studio.dispatch',
+                payload: dispatchCommandOf({ stageIndex: workIndex, source: COMMAND_SOURCE.PLATFORM }),
+                dedupeKey: `studio.dispatch:${roundId ?? ''}:${workIndex}:setup`,
+                fallback: () => live.startStage(room, workIndex),
+              })
+              if (queued.handled !== true && queued.queued !== true) {
+                return fail('upstream', '这一步没能重新开起来；稍后再试')
+              }
             } catch (error) {
               return fail('conflict', `这一步没能重新开起来：${String(error?.message ?? error).slice(0, 200)}`)
             }

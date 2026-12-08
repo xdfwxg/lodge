@@ -96,3 +96,47 @@ test('a room without acceptance keeps the old review rules', () => {
   const hit = verifierScopeCheck({ pending: { stage: 0, acceptance: [] }, room: old, judgment: judgment({ decision: 'reject' }) })
   assert.equal(hit, null)
 })
+
+test('a PASS does not need judgments for human visual clauses', () => {
+  const visualRoom = {
+    plan: {
+      contract: {
+        outcomes: [
+          { id: 'c1', statement: '画面好看', observable: '看图', acceptance: { kind: 'judgment', visual: true, why: '人看' } },
+          { id: 'c2', statement: '文件存在', observable: '检查', acceptance: { kind: 'evidence', visual: false } },
+        ],
+      },
+    },
+    stages: [{ clauseIds: ['c1', 'c2'] }],
+  }
+  const hit = verifierScopeCheck({
+    pending: { stage: 0, acceptance: [{ id: 'c2', status: 'passed', command: 'test -f out' }] },
+    room: visualRoom,
+    judgment: { decision: 'pass', coverage: [], judgments: [] },
+  })
+  assert.equal(hit, null)
+})
+
+test('an evidence outcome with examples is covered, not judged', () => {
+  const exampleRoom = {
+    plan: {
+      contract: {
+        outcomes: [
+          { id: 'c1', statement: '命令通过', observable: '退出 0', acceptance: { kind: 'evidence', visual: false, examples: [{ input: 'npm test', expect: 'ok' }] } },
+          { id: 'c2', statement: '语气自然', observable: '读一遍', acceptance: { kind: 'judgment', visual: false, why: '读' } },
+        ],
+      },
+    },
+    stages: [{ clauseIds: ['c1', 'c2'] }],
+  }
+  const hit = verifierScopeCheck({
+    pending: { stage: 0, acceptance: [{ id: 'c1', status: 'passed', command: 'npm test' }] },
+    room: exampleRoom,
+    judgment: {
+      decision: 'pass',
+      coverage: [{ clauseId: 'c1', item: '命令通过', evidence: 'npm test 输出 ok' }],
+      judgments: [{ clauseId: 'c2', decision: 'pass', evidence: '读了三句' }],
+    },
+  })
+  assert.equal(hit, null)
+})

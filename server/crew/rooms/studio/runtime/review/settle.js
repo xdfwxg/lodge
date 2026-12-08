@@ -549,7 +549,10 @@ export const settleReview = ({
           stageIndex: pending.stage,
           rework: true,
           note,
+          source: 'verifier',
+          actor: 'verifier',
           only: relay.targets,
+          beat: reworkNote?.id ? { message: reworkNote.id } : null,
           dedupeKey: `studio.dispatch:${roundId}:${pending.stage}:rework:${reworkNote?.id ?? verdictMessage.id}`,
         })).then(queued => {
           if (queued !== true) {

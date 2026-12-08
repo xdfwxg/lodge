@@ -7,7 +7,7 @@
 | 你要改什么 | 先读 | 最小验证 |
 | --- | --- | --- |
 | 产品规则、角色、验收契约、判断 | `Lodge.md` | `npm run check:docs`；文案改动跑 `npm test` |
-| Agent 平台、服务端、队列、沙箱、运行 | `docs/bots.md` 的「实现结构」「运行与恢复」 | `node --test <改动文件>.test.js`；基座/驱动改动加 `npm run check:base` |
+| Agent 平台、服务端、队列、沙箱、运行 | `docs/bots.md` 的「实现结构」「运行与恢复」 | `npm run check:chain`；`node --test <改动文件>.test.js`；基座/驱动改动加 `npm run check:base` |
 | 提示词、技能、MCP 工具面 | `Lodge.md` 的「能力归属」、`docs/bots.md` 的「角色技能与房间投影」 | `npm run check:prompts`、`npm test`；基座/驱动改动加 `npm run check:base` |
 | 界面、交互、文案 | `docs/bots.md` 的「界面与文案」、`shared/product-copy.js` | `npm run test:ui`、`npm test` |
 | 验收用例、门禁 | `docs/bots.md` 的「验收与真实运行」、`scripts/gates.mjs` | `npm run check:acceptance` |
@@ -21,6 +21,7 @@
 | 开发 | `npm run dev` |
 | 基座 | `npm run base:rs:serve` |
 | 单测 | `npm test`；单个文件 `node --test <file>` |
+| 链路快检（≤60 秒） | `npm run check:chain` |
 | UI 端到端 | `npm run test:ui` |
 | 构建 | `npm run build` |
 | 真实评测 | `npm run eval:rooms`（Lodge 8787 + 基座 8799 同时在线） |
@@ -28,7 +29,7 @@
 
 单项门禁见 `scripts/gates.mjs`；常用 `check:unused`、`check:deps`、`check:undef`、`check:facts`、`check:base-vocab`、`check:skills`、`check:prompts`、`check:base`、`check:sandbox`、`check:docs`、`check:acceptance`、`check:regressions`。
 
-- 增量改动只跑改动文件对应的定向测试和必要单项门禁。
+- 增量改动只跑改动文件对应的定向测试和必要单项门禁；派发、队列、阶段转移先跑 `npm run check:chain`（≤60 秒）。真实房间评测不拿来当内环，按用户明确要求再跑。
 - 默认不主动跑 CI 或门禁；只有用户明确说跑时才跑 `npm run check:done`。门禁清单只有 `scripts/gates.mjs` 一份，`check:ci` 和发版共用；每步 15 分钟上界，失败按失败处理，不降级成提示。
 - 本地钩子当前已关闭；不要自动接回。需要时再 `npm run setup:hooks`（提交前跑 `npm test`；推送前 ≤3 个文件且 ≤50 行只跑 `npm test`，其余跑 `npm run check:done -- --changed`；门禁脚本本身改动或用户要求时跑完整 `npm run check:done`），`git config --unset core.hooksPath` 关掉。CI 默认不自动跑，需要时手动触发。
 

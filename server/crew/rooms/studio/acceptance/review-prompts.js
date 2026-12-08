@@ -357,6 +357,9 @@ export const verifierPromptOf = ({
       ]
       : [
         '下面这些要求需要你亲手核对（平台判不了的，或契约给了例子的），并在 coverage 里逐条给结论（clauseId 和 item 原样抄，evidence 写你实际读过、跑过、看到什么）；其余要求平台已经跑过，在 reason 里一句话说明你核对过什么就行。',
+        ...(handCheckItems.some(item => typeof item === 'object' && item.acceptance?.kind === 'judgment')
+          ? ['标成 judgment 的条款还要同时写进 judgments：clauseId、pass/fail 和证据；coverage 行也照抄同一句要求。']
+          : []),
         ...handCheckItems.map(item => (
           typeof item === 'string'
             ? `- ${sanitizeUntrusted(item, 300)}`

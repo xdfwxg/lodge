@@ -24,7 +24,7 @@ const room = (over = {}) => ({
   ...over,
 })
 
-const setup = (initial, { busyReview = false } = {}) => {
+const setup = (initial, { busyReview = false, effects = null } = {}) => {
   let current = initial
   const messages = []
   const store = withAssignments({
@@ -55,6 +55,13 @@ const setup = (initial, { busyReview = false } = {}) => {
       messages.push(stored)
       return stored
     },
+    ...(effects === null ? {} : {
+      appendFacts: ({ effects: batch, actor }) => {
+        const saved = batch.map((effect, at) => ({ ...effect, actor, id: `e-${effects.length + at + 1}`, availableAt: 0 }))
+        effects.push(...saved)
+        return { effects: saved }
+      },
+    }),
   })
   const calls = []
   const stages = createServiceStages({
@@ -98,6 +105,45 @@ test('rework records the human objection and re-dispatches the active stage', as
   assert.equal(ctx.calls[0].note, '方向不对')
   assert.equal(ctx.store.readAssignment('as-work').closeReason, 'failed')
   assert.equal(ctx.room().lastPlannerDecision ?? null, null)
+})
+
+test('a human rework goes through the persistent queue with its source', async () => {
+  const effects = []
+  const ctx = setup(room(), { effects })
+  ctx.store.writeAssignment({
+    id: 'as-work', roomId: 'room-1', stageIndex: 0, toMemberId: 'worker', reason: 'dispatch',
+    brief: {}, context: {}, })
+  const result = await ctx.stages.rework(ctx.room(), { stage: 0, note: '方向不对' })
+  assert.equal(result.ok, true)
+  const effect = effects.find(item => item.kind === 'studio.dispatch')
+  assert.ok(effect)
+  assert.equal(effect.payload.rework, true)
+  assert.equal(effect.payload.note, '方向不对')
+  // 缺了来源，队列里的重做会被当成验收员退回，执行官和旁白都会说错人。
+  assert.equal(effect.payload.source, 'you')
+  assert.equal(effect.actor, 'you')
+  // 同一拍的身份随效果走：两次重做挨得近时，队列能丢掉旧的那一拍。
+  assert.equal(effect.payload.beat.message, 'm-1')
+})
+
+test('a human rewind keeps the human source on the queued rework', async () => {
+  const effects = []
+  const ctx = setup(room({
+    stages: [
+      { title: '实现', kind: 'deliverable', state: 'passed', deliverable: 'ship it', tasks: [] },
+      { title: '回归', kind: 'deliverable', state: 'active', deliverable: 'regress', tasks: [] },
+      { title: '验收与结论', kind: 'decision', state: 'pending' },
+    ],
+  }), { effects })
+  const result = await ctx.stages.rewind(ctx.room(), { stage: 0, note: '目标理解错了，回到第一步' })
+  assert.equal(result.ok, true)
+  const effect = effects.find(item => item.kind === 'studio.dispatch')
+  assert.ok(effect)
+  assert.equal(effect.payload.rework, true)
+  assert.equal(effect.payload.source, 'you')
+  assert.equal(effect.actor, 'you')
+  // 同一拍的身份随效果走：两次重做挨得近时，队列能丢掉旧的那一拍。
+  assert.equal(effect.payload.beat.message, 'm-1')
 })
 
 test('a planner tool can rewind while its own turn is busy', async () => {
@@ -272,6 +318,26 @@ test('accepting an intermediate stage starts the next one by itself', async () =
   assert.equal(result.ok, true)
   await Promise.resolve()
   assert.deepEqual(ctx.calls.filter(call => call.startStage !== undefined), [{ startStage: 1 }])
+})
+
+test('accepting an intermediate stage queues the next dispatch so a busy base cannot lose it', async () => {
+  const effects = []
+  const ctx = setup(room({
+    roomType: 'studio',
+    stages: [
+      { title: '实现', kind: 'deliverable', state: 'active', deliverable: 'ship it', tasks: [] },
+      { title: '回归', kind: 'deliverable', state: 'pending', deliverable: 'regression pass', tasks: [] },
+      { title: '验收与结论', kind: 'decision', state: 'pending' },
+    ],
+  }), { effects })
+  ctx.messages.push({ id: 'e-1', seq: 1, kind: 'evidence', meta: { stage: 0, kind: 'result', proof: { status: 'verified', exit: 0, weak: false }, files: ['src/a.js', 'src/a.test.js'] } })
+  ctx.messages.push({ id: 'v-1', seq: 2, kind: 'verdict', authorId: 'verifier', meta: { stage: 0, pass: true, evidenceId: 'e-1' } })
+  const result = ctx.stages.accept(ctx.room(), { stage: 0 })
+  assert.equal(result.ok, true)
+  const effect = effects.find(item => item.kind === 'studio.dispatch')
+  assert.ok(effect)
+  assert.equal(effect.payload.stageIndex, 1)
+  assert.equal(effect.payload.rework, false)
 })
 
 

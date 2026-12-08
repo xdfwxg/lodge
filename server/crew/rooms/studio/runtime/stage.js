@@ -22,10 +22,13 @@ import { taskPackageOf } from '../../../task-package.js'
 import { DECISION_STATUS } from '../../../../../shared/decision.js'
 import { stepNumberAt, stepTitleOf } from '../../../../../shared/step-label.js'
 
-// 规划师只在“重做带着新的决定”时补一句；房间还在等人拍板时不再叫它——
-// 否则每一拍都叫一次，规划师只会反复提交已经定过的方案（真房：复核退回后连续空转）。
-export const plannerNarrationWanted = ({ rework = false, note = '', room = null } = {}) => (
+// 规划师只在“人带着新决定重做”时补一句；验收员的退回理由已经随交接发出，
+// 不再为它多开一个规划师回合（会和执行官抢同一个群聊回合）。
+// 房间还在等人拍板时也不叫它——否则每一拍都叫一次，规划师只会反复提交已经定过的方案。
+// 旁白是 best-effort，不能变成派活的前置条件。
+export const plannerNarrationWanted = ({ rework = false, note = '', room = null, source = 'you' } = {}) => (
   rework === true &&
+  source === 'you' &&
   typeof note === 'string' && note.trim() !== '' &&
   room?.pendingDecision?.status !== DECISION_STATUS.open &&
   !(typeof room?.openQuestion === 'string' && room.openQuestion.trim() !== '')
@@ -46,9 +49,9 @@ const reworkBeatOf = (store, roomId, stageIndex) => {
   return ''
 }
 
-export const createStageStarter = ({ store, roomId, emit, handoff = null, sendToMember = null, askPlanner = null, integrate, enqueue, memberEnv = null }) => {
+export const createStageStarter = ({ store, roomId, emit, handoff = null, sendToMember = null, askPlanner = null, integrate, enqueue, memberEnv = null, queueWork = null }) => {
   const handoffTrigger = handoff?.trigger ?? (async ({ to, prompt }) => sendToMember?.(to, prompt))
-  const startStage = async (room, index, { note = '', rework = false, retry = false, only = null, beat = null } = {}) => {
+  const startStage = async (room, index, { note = '', source = 'you', rework = false, retry = false, only = null, beat = null } = {}) => {
     const stage = room.stages[index]
     if (stage?.kind !== 'deliverable') return
     const stepNumber = stepNumberAt(room.stages, index) ?? index + 1
@@ -201,7 +204,20 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     // 重做的“这一拍”＝最近一条重做消息；平台自己的重派没有那条消息，
     // 就由调用方指认是哪一次重试（beat）。两边都没有时按“同一件事”去重，
     // 而上一拍的交接已经失败，handoff 会给新的一拍生成新的 id，不会被吞掉。
-    const reworkMessageId = rework ? reworkBeatOf(store, roomId, index) : ''
+    const latestReworkId = rework ? reworkBeatOf(store, roomId, index) : ''
+    const reworkMessageId = rework
+      ? (typeof beat?.message === 'string' && beat.message !== '' ? beat.message : latestReworkId)
+      : ''
+    // 后一拍已经存在时，旧拍的排队动作不能在群里再把执行官叫一次。
+    if (rework && typeof beat?.message === 'string' && beat.message !== '' &&
+      latestReworkId !== '' && latestReworkId !== beat.message) {
+      store.appendEvent?.(roomId, 'dispatch.stale', {
+        stage: index,
+        beat: beat.message,
+        latest: latestReworkId,
+      })
+      return
+    }
     const handoffBeat = reworkMessageId !== '' ? { message: reworkMessageId } : beat
     // 投影只 @ 一次：同一拍（同一条重做消息 / 同一次重试）重放时不再刷屏。
     const beatKey = reworkMessageId !== '' ? reworkMessageId : (beat === null ? '' : JSON.stringify(beat))
@@ -222,6 +238,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       index,
       rework,
       note,
+      source,
       readOnly,
       workspace: {
         candidate: workspaceCaps.candidate === true,
@@ -247,37 +264,53 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         dedupeKey: `dispatch:${room.activeRoundId ?? room.workRound?.id ?? ''}:${index}:${assignees.join(',')}:${beatKey || 'dispatch'}`,
       },
     })
-    // 正常派活不再叫规划师重复说话：计划已经说了做什么。
-    // 只有重做**带着新的决定**（退回理由）时才让规划师补一句；平台自己的重派
-    // （回合没跑完、例子对不上）没有新决定可补——问一句只会多一回合，还可能问完没人接。
-    // 真房：重派先问了规划师，那一问没起来，房间干等十五分钟到派活超时。
-    if (typeof askPlanner === 'function' && plannerNarrationWanted({ rework, note, room })) {
-      const assigneeNames = assignees.map(id => memberDisplayName(room, id)).join('、')
-      const history = historyBriefOf({ store, room, query: stage?.title ?? room.goal, before: Date.now() })
-      if (history.messageIds.length > 0) {
-        store.appendEvent(roomId, 'history.brief', { stage: index, messageIds: history.messageIds })
-      }
-      const planPrompt = [
-        `第 ${stepNumber} 步「${stepTitleOf(sanitizeUntrusted(stage.title, 120))}」要交给${assigneeNames}。`,
-        `房间目标（原文，不要改写）：${sanitizeUntrusted(room.goal, 2000)}`,
-        `这一步的交付物：${sanitizeUntrusted(stage.deliverable ?? room.goal ?? '', 500)}`,
-        rework && note !== '' ? `${humanLabelOf()}补充（原文，必须保留）：${sanitizeUntrusted(note, 2000)}` : '',
-        parallel
-          ? '在群里只用一句话说清这步怎么做；不要复述对齐内容或交付物；交接由系统投递，不写名字或 @；系统会把完整任务分别送进执行官各自的工作副本。'
-          : '在群里只用一句话说清这步怎么做；不要复述对齐内容或交付物；交接由系统投递，不写名字或 @；系统会把完整任务送进执行官手里。',
-        '派发时保留目标里的硬要求：文件名、路径、内容、行数、格式和范围；不要改写成更宽松的说法。',
-        '不要写自己的名字，不要分点、小标题或第二段。',
-        history.text,
-      ].filter(Boolean).join('\n')
-      // 只叫它说一句，不等它开口：交接里已经有这一步做什么和退回理由。
-      // 旁白允许丢：成员忙就记一条事实，不再往房间里塞一条“没开口”的系统消息。
-      void Promise.resolve(askPlanner(planPrompt)).catch(error => {
-        if (isBaseBusy(error)) {
-          store.appendEvent?.(roomId, 'narration.skipped', { stage: index, reason: 'busy' })
-          return
+    // 规划师旁白是可选解释：稍后再叫它，不能挡在执行官开工前面。
+    // 基座同一群聊一次只跑一个回合；先叫规划师会让执行官的投递拿到 409，
+    // 队列重试又再叫规划师，形成“投递失败 → 唤醒规划师 → 投递更忙”的循环。
+    const narrate = () => {
+      try {
+        // 只有人带着新决定重做时才让规划师补一句；验收员退回理由已经随交接发出，
+        // 平台自己的重派也没有新决定可补——问一句只会多一回合，还可能和执行官抢群聊。
+        // 同一条重做消息只叫规划师说一次：队列重试、拆包重派不能反复唤醒它。
+        const wantsNarration = typeof askPlanner === 'function' && plannerNarrationWanted({ rework, note, room, source })
+        const narrationClaimed = !wantsNarration ? false : reworkMessageId === '' ||
+          typeof store.appendEvent !== 'function' ||
+          store.appendEvent(roomId, 'narration.requested', { stage: index, source }, {
+            idempotencyKey: `narration:${roomId}:${reworkMessageId}`,
+          }) !== null
+        if (wantsNarration && narrationClaimed) {
+          const assigneeNames = assignees.map(id => memberDisplayName(room, id)).join('、')
+          const history = historyBriefOf({ store, room, query: stage?.title ?? room.goal, before: Date.now() })
+          if (history.messageIds.length > 0) {
+            store.appendEvent(roomId, 'history.brief', { stage: index, messageIds: history.messageIds })
+          }
+          const planPrompt = [
+            `第 ${stepNumber} 步「${stepTitleOf(sanitizeUntrusted(stage.title, 120))}」要交给${assigneeNames}。`,
+            `房间目标（原文，不要改写）：${sanitizeUntrusted(room.goal, 2000)}`,
+            `这一步的交付物：${sanitizeUntrusted(stage.deliverable ?? room.goal ?? '', 500)}`,
+            rework && note !== ''
+              ? `${source === 'verifier' ? '验收员退回理由' : `${humanLabelOf()}补充`}（原文，必须保留）：${sanitizeUntrusted(note, 2000)}`
+              : '',
+            parallel
+              ? '在群里只用一句话说清这步怎么做；不要复述对齐内容或交付物；交接由系统投递，不写名字或 @；系统会把完整任务分别送进执行官各自的工作副本。'
+              : '在群里只用一句话说清这步怎么做；不要复述对齐内容或交付物；交接由系统投递，不写名字或 @；系统会把完整任务送进执行官手里。',
+            '派发时保留目标里的硬要求：文件名、路径、内容、行数、格式和范围；不要改写成更宽松的说法。',
+            '不要写自己的名字，不要分点、小标题或第二段。',
+            history.text,
+          ].filter(Boolean).join('\n')
+          // 只叫它说一句，不等它开口：交接里已经有这一步做什么和退回理由。
+          // 旁白允许丢：成员忙就记一条事实，不再往房间里塞一条“没开口”的系统消息。
+          void Promise.resolve(askPlanner(planPrompt)).catch(error => {
+            if (isBaseBusy(error)) {
+              store.appendEvent?.(roomId, 'narration.skipped', { stage: index, reason: 'busy' })
+              return
+            }
+            systemNotice({ store, roomId, text: '规划师没有开口；这一步先按交接里的说明继续。', error, show: false })
+          })
         }
-        systemNotice({ store, roomId, text: '规划师没有开口；这一步先按交接里的说明继续。', error, show: false })
-      })
+      } catch (error) {
+        systemNotice({ store, roomId, text: '规划师旁白没能发出；交接照常继续。', error, show: false })
+      }
     }
 
     // 执行官的工作副本里也放一份门禁上下文：交回时 gate 会按契约例子先自查，
@@ -350,6 +383,8 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       })
       // 派活送出即开始等待：预期事件是这位执行官交回的结果。
       openWait({ store, roomId, kind: WAIT_KIND.dispatch, stage: index, owner: worker })
+      // 执行官已经开工，再叫规划师补一句；它忙就丢旁白，不挡这一拍。
+      narrate()
       return
     }
 
@@ -409,6 +444,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
     for (const worker of delivered) {
       openWait({ store, roomId, kind: WAIT_KIND.dispatch, stage: index, owner: worker })
     }
+    if (delivered.length > 0) narrate()
     const failed = settled
       .map((result, at) => (result.status === 'rejected' ? assignees[at] : null))
       .filter(Boolean)
@@ -416,8 +452,32 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       store.appendEvent(roomId, 'stage.dispatch_failed', { stage: index, workers: failed })
       store.appendMessage(roomId, {
         kind: 'system',
-        text: `${failed.map(worker => memberDisplayName(room, worker)).join('、')} 没能开工；其余成员继续。`,
+        text: `${failed.map(worker => memberDisplayName(room, worker)).join('、')} 没能开工；其余成员继续，失败的分支会重试。`,
       })
+      // 并行派发里只补失败的分支：已经开工的不能因为兄弟失败再被叫一次。
+      if (typeof queueWork === 'function') {
+        const current = store.readRoom(roomId) ?? room
+        const roundId = current?.workRound?.id ?? current?.activeRoundId ?? null
+        void Promise.resolve(queueWork({
+          stageIndex: index,
+          rework,
+          note,
+          source,
+          actor: 'platform',
+          only: failed,
+          beat: handoffBeat,
+          dedupeKey: `studio.dispatch:${roundId ?? ''}:${index}:failed:${beatKey || failed.join(',')}`,
+        })).then(queued => {
+          if (queued !== true) {
+            store.appendMessage(roomId, {
+              kind: 'system',
+              text: `${failed.map(worker => memberDisplayName(room, worker)).join('、')} 的分支没能重新排队；稍后再试。`,
+            })
+          }
+        }).catch(error => {
+          systemNotice({ store, roomId, text: '失败分支没能重新排队；待处理。', error })
+        })
+      }
       const dispatch = dispatchOf(store, roomId, index)
       if (dispatch !== null && dispatch.pending.length === 0) {
         const remaining = dispatch.workers.filter(id => !failed.includes(id))

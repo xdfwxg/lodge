@@ -10,6 +10,8 @@ export const outcomeProofGaps = ({ room, messages = [] }) => {
   for (const outcome of outcomes) {
     const id = typeof outcome?.id === 'string' ? outcome.id : ''
     if (id === '') continue
+    // 只能人判断的要求没有机器证明：它们的完成由复核判定或人看过再定，不在这里要 proof。
+    if (outcome?.acceptance?.kind === 'judgment') continue
     const stage = stages.findIndex(item => Array.isArray(item?.clauseIds) && item.clauseIds.includes(id))
     if (stage < 0) {
       gaps.push({ id, stage: null, status: 'no-stage', statement: outcome.statement ?? '' })

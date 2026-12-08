@@ -55,15 +55,20 @@ test('a failed immediate send leaves the effect in the queue for the scheduler',
   assert.equal(store.db.prepare('SELECT status FROM work_item WHERE room_id = ?').get('room-1').status, 'done')
 }))
 
-test('the same dedupe key does not create a second queue item', () => withStore(async store => {
-  const live = { handleWork: async () => true }
+test('the same dedupe key does not create a second queue item or dispatch twice', () => withStore(async store => {
+  let ran = 0
+  const live = { handleWork: async () => { ran += 1; return true } }
   const options = {
     store, live, roomId: 'room-1', roundId: 'round-1',
     kind: 'studio.dispatch', payload: { stageIndex: 1 }, dedupeKey: 'dispatch:3',
   }
   await queueStudioEffect(options)
   const second = await queueStudioEffect(options)
-  assert.equal(second.queued, false)
+  // 已经有一份在队列里（或已经做完）：对调用方仍是“队列接住了”，
+  // 但不能再通过 fallback 当场派一次。
+  assert.equal(second.queued, true)
+  assert.equal(second.handled, false)
+  assert.equal(ran, 1)
   const count = store.db.prepare('SELECT COUNT(*) AS n FROM work_item WHERE room_id = ?').get('room-1').n
   assert.equal(count, 1)
 }))

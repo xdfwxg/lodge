@@ -585,3 +585,37 @@ test('a failed git read is reported as unread, not as a clean worktree', async (
   assert.equal(state.unread, true)
   assert.equal(state.status, '')
 })
+
+test('a candidate commit declares the source repo root for the worktree metadata', () => {
+  const sourceRepo = repo()
+  const worktreeRoot = mkdtempSync(join(tmpdir(), 'crew-worktrees-source-'))
+  const previous = process.env.CREW_WORKTREE_ROOT
+  process.env.CREW_WORKTREE_ROOT = worktreeRoot
+  const calls = []
+  setGitRunner(input => {
+    calls.push(input)
+    return localGitRunner(input)
+  })
+  let workspaces = null
+  try {
+    workspaces = prepareRoom({ source: sourceRepo, short: 'srcroot', members: membersFor('delivery-triad') })
+    calls.length = 0
+    const executor = workspaces.members.executor.path
+    writeFileSync(join(executor, 'render.png'), 'png\n')
+    assert.equal(typeof submit({ path: executor, source: sourceRepo, turnId: 't1', name: 'Room' }), 'string')
+    assert.ok(calls.length > 0)
+    for (const call of calls) {
+      assert.ok(
+        call.roots.includes(sourceRepo),
+        `git ${call.args.join(' ')} must declare the source repo root`,
+      )
+    }
+  } finally {
+    setGitRunner(localGitRunner)
+    if (workspaces !== null) cleanupRoom({ source: sourceRepo, workspaces })
+    if (previous === undefined) delete process.env.CREW_WORKTREE_ROOT
+    else process.env.CREW_WORKTREE_ROOT = previous
+    rmSync(sourceRepo, { recursive: true, force: true })
+    rmSync(worktreeRoot, { recursive: true, force: true })
+  }
+})

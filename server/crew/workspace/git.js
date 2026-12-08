@@ -526,9 +526,11 @@ export const integrate = ({ path, branch, keepConflict = false }) => {
 // 并行成员在自己的 worktree 里工作；每次派发（含重做）先对齐到这一阶段的起点。
 export const resetMemberWorktree = ({ path, ref, source }) => {
   if (typeof path !== 'string' || path === '' || typeof ref !== 'string' || ref === '') return false
-  git(path, ['reset', '--hard', '-q', ref])
+  // reset/clean 写的是源仓库 .git/worktrees 下的 index，和候选提交同一份边界。
+  const roots = typeof source === 'string' && source !== '' ? [source] : []
+  git(path, ['reset', '--hard', '-q', ref], { roots })
   // 不带 -x，并显式保留房间运行记录与本地环境；它们不是交付内容。
-  git(path, ['clean', '-fd', '-q', '-e', '.crew', '-e', '.lodge', '-e', 'node_modules', '-e', '.env', '-e', '.env.*'])
+  git(path, ['clean', '-fd', '-q', '-e', '.crew', '-e', '.lodge', '-e', 'node_modules', '-e', '.env', '-e', '.env.*'], { roots })
   if (typeof source === 'string' && source !== '') syncLocalEnvironment(source, path, { copyEnv: false })
   return true
 }
@@ -540,7 +542,7 @@ const rebuildWorktree = ({ path, branch, source }) => {
   try {
     git(source, ['worktree', 'prune'])
     rmSync(path, { recursive: true, force: true })
-    git(source, ['worktree', 'add', '--detach', path, branch])
+    git(source, ['worktree', 'add', '--detach', path, branch], { roots: [dirname(path)] })
     ensureLocalExcludes(path, dirname(path))
     stripTrackedSecrets(path)
     return true
@@ -588,30 +590,34 @@ export const refreshReviewCopy = ({ path, branch, source }) => {
 }
 
 // 复核前把执行改动提交成候选；房间运行记录与本地环境不进入候选 commit。
-export const submit = ({ path, turnId, name }) => {
+// worktree 的 index 和 refs 在源仓库的 .git/worktrees 下，只声明工作副本会让基座拒绝写；
+// 源仓库是产品自己声明的根，一起交给受控 git，而不是要求用户把仓库放在某个目录。
+export const submit = ({ path, source = '', turnId, name }) => {
+  const roots = typeof source === 'string' && source !== '' ? [source] : []
+  const gitAt = args => git(path, args, { roots })
   // 不用 exclude pathspec：当 .env 被 .gitignore 忽略时，git add 会直接报 ignored 错误。
-  git(path, ['add', '-A', '--', '.'])
+  gitAt(['add', '-A', '--', '.'])
   for (const item of LOCAL_ONLY) {
     try {
-      git(path, ['reset', '-q', '--', item])
+      gitAt(['reset', '-q', '--', item])
     } catch {}
   }
   // 只看真正 staged 的交付改动：工作树里只有 .crew/.env 时没有候选，不能把它当提交失败。
-  const staged = git(path, ['diff', '--cached', '--name-only', '--', '.']).trim()
+  const staged = gitAt(['diff', '--cached', '--name-only', '--', '.']).trim()
   if (staged === '') return null
   const message = `crew: candidate${turnId === undefined ? '' : ` ${turnId}`}${name ? ` · ${name}` : ''}`
   try {
-    git(path, [...GIT_IDENTITY, 'commit', '-q', '-m', message])
+    gitAt([...GIT_IDENTITY, 'commit', '-q', '-m', message])
   } catch (error) {
     if (/nothing to commit|no changes added to commit/i.test(String(error?.message ?? error))) {
       try {
-        git(path, ['reset', '-q'])
+        gitAt(['reset', '-q'])
       } catch {}
       return null
     }
     throw error
   }
-  return git(path, ['rev-parse', 'HEAD']).trim()
+  return gitAt(['rev-parse', 'HEAD']).trim()
 }
 
 // 完成/停止后清掉非交付成员工作区；保留房间交付仓库与候选分支，人仍可重建 worktree 查看。

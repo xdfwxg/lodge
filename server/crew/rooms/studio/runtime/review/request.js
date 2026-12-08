@@ -508,6 +508,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         try {
           commit = workspaceOf(room).submit({
             path: room.worktrees[verifier],
+            source: room.sourceRepo ?? room.repoPath ?? '',
             turnId: `probe-${stageIndex}`,
             name: 'review patch',
           })

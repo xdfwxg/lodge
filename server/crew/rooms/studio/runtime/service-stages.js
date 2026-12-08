@@ -13,6 +13,7 @@ import { ROOM_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 import { passStage, rewindTo } from '../plan/stage-transitions.js'
 import { decideAccept, decideRetry, decideRework, decideRewind } from '../plan/stage-commands.js'
 import { queueStudioEffect } from '../effects/queue.js'
+import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
 import { applyRoundChange } from '../../../rounds/command.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { roundGateOf } from '../round-gate.js'
@@ -204,7 +205,26 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       if (gate.ok !== true) {
         systemNotice({ store, roomId: room.id, text: `这一步过了，但下一步没有开始：${gate.text}` })
       } else {
-        void Promise.resolve(live.startStage(room, next)).catch(error => {
+        const roundId = room.workRound?.id ?? room.activeRoundId ?? null
+        // 同一阶段被退回再通过是新的一次推进：去重键跟着这一次通过的时刻走，
+        // 不能只按阶段号，否则第二次通过会被上一次的 done 效果挡住。
+        const passedAt = updated.stages?.[index]?.passedAt ?? Date.now()
+        // 通过判定是在验收员回合里落下的，基座群聊可能还没空出来。
+        // 走持久效果：当场送不出去就留队，空出来再派，不能把新阶段留在“active 但没人开工”。
+        void queueStudioEffect({
+          store,
+          live,
+          roomId: room.id,
+          roundId,
+          kind: 'studio.dispatch',
+          payload: dispatchCommandOf({ stageIndex: next, source: COMMAND_SOURCE.PLATFORM }),
+          dedupeKey: `studio.dispatch:${roundId ?? ''}:${next}:advance:${index}:${passedAt}`,
+          fallback: () => live.startStage(room, next),
+        }).then(queued => {
+          if (queued.handled !== true && queued.queued !== true) {
+            systemNotice({ store, roomId: room.id, text: '这一步过了，但下一步没能开始；待处理。' })
+          }
+        }).catch(error => {
           systemNotice({ store, roomId: room.id, text: '这一步过了，但下一步没能开始；待处理。', error })
         })
       }
@@ -223,7 +243,29 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     const message = appendMessage(room.id, decision.message)
     appendHumanContext({ store, roomId: room.id, ...decision.context })
     if (room.live === true && typeof live.retryMember === 'function') {
-      void live.retryMember(room, decision.index, decision.memberId, decision.note).catch(error => {
+      const roundId = room.workRound?.id ?? room.activeRoundId ?? null
+      void queueStudioEffect({
+        store,
+        live,
+        roomId: room.id,
+        roundId,
+        actor: 'you',
+        kind: 'studio.dispatch',
+        payload: dispatchCommandOf({
+          stageIndex: decision.index,
+          rework: true,
+          note: decision.note,
+          source: COMMAND_SOURCE.YOU,
+          only: [decision.memberId],
+          ...(message?.id === undefined ? {} : { beat: { message: message.id } }),
+        }),
+        dedupeKey: `studio.dispatch:${roundId ?? ''}:${decision.index}:retry:${message?.id ?? Date.now()}`,
+        fallback: () => live.retryMember(room, decision.index, decision.memberId, decision.note),
+      }).then(queued => {
+        if (queued.handled !== true && queued.queued !== true) {
+          systemNotice({ store, roomId: room.id, text: '这一分支没能重试；待处理。' })
+        }
+      }).catch(error => {
         systemNotice({ store, roomId: room.id, text: '这一分支没能重试；待处理。', error })
       })
     } else {
@@ -260,7 +302,30 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     emit('room', updated)
     expireCards(room.id, '这一步已经重做了')
     if (room.live === true && typeof live.reworkStage === 'function') {
-      void live.reworkStage(updated, index, note).catch(error => {
+      const roundId = updated.workRound?.id ?? room.workRound?.id ?? null
+      // 人点重做时基座可能还在跑别的回合：先把这一拍落成效果，当场送不出去就留队，
+      // 来源写清是人，执行官和规划师都不会把这句当成验收员的退回理由。
+      void queueStudioEffect({
+        store,
+        live,
+        roomId: room.id,
+        roundId,
+        actor: 'you',
+        kind: 'studio.dispatch',
+        payload: dispatchCommandOf({
+          stageIndex: index,
+          rework: true,
+          note,
+          source: COMMAND_SOURCE.YOU,
+          ...(message?.id === undefined ? {} : { beat: { message: message.id } }),
+        }),
+        dedupeKey: `studio.dispatch:${roundId ?? ''}:${index}:rework:${message?.id ?? Date.now()}`,
+        fallback: () => live.reworkStage(updated, index, note),
+      }).then(queued => {
+        if (queued.handled !== true && queued.queued !== true) {
+          systemNotice({ store, roomId: room.id, text: '重做没能开始；待处理。' })
+        }
+      }).catch(error => {
         systemNotice({ store, roomId: room.id, text: '重做没能开始；待处理。', error })
       })
     } else {
@@ -317,7 +382,7 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       }
     }
     closeStageObligations(room.id, updated.workRound?.id ?? room.workRound?.id, index, 'obligation.rewound')
-    appendMessage(room.id, decision.message)
+    const reworkMessage = appendMessage(room.id, decision.message)
     appendHumanContext({ store, roomId: room.id, ...decision.context })
     for (const notice of decision.laterMessages) appendMessage(room.id, notice)
     emit('room', updated)
@@ -339,8 +404,15 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
           roomId: room.id,
           roundId,
           kind: 'studio.dispatch',
-          payload: { stageIndex: index, rework: true, note },
-          dedupeKey: `studio.dispatch:${roundId}:${index}:rewind:${Date.now()}`,
+          payload: dispatchCommandOf({
+            stageIndex: index,
+            rework: true,
+            note,
+            source: COMMAND_SOURCE.YOU,
+            ...(reworkMessage?.id === undefined ? {} : { beat: { message: reworkMessage.id } }),
+          }),
+          actor: 'you',
+          dedupeKey: `studio.dispatch:${roundId}:${index}:rewind:${reworkMessage?.id ?? Date.now()}`,
           fallback: () => live.reworkStage?.(updated, index, note),
         })
         if (queued.handled !== true && queued.queued !== true) {

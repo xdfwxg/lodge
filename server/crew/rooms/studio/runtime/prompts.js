@@ -31,6 +31,7 @@ export const studioWorkerPrompt = ({
   index,
   rework = false,
   note = '',
+  source = 'you',
   readOnly = false,
   workspace = {},
   port,
@@ -142,7 +143,13 @@ export const studioWorkerPrompt = ({
     // note 不只是“上轮做错了”：平台重派时的补充（比如上一回合被写边界停下、改了哪些文件）
     // 也要原样交到这一回合，否则它只会照着同样的做法再撞一次。
     rework
-      ? `${humanLabelOf()}说上一轮结果不对：${note === '' ? '没有补充说明，请重新对照目标。' : sanitizeUntrusted(note, 2000)}。先重读目标、done 和约束；如果目标理解有误，先在回复里指出并停止；否则按新要求重做。`
+      ? note === ''
+        ? source === 'you'
+          ? '你让这一步重新做了一遍。先重读目标、done 和约束，按新要求完成。'
+          : source === 'planner'
+            ? '规划师重新安排了这一步。先重读目标、done 和约束，按新要求完成。'
+            : '平台重新派发这一步：上一轮没有交回结果。先重读目标、done 和约束，按新要求完成。'
+        : `${source === 'verifier' ? '验收员' : source === 'planner' ? '规划师' : source === 'you' ? humanLabelOf() : '平台'}说上一轮结果不对：${sanitizeUntrusted(note, 2000)}。先重读目标、done 和约束；如果目标理解有误，先在回复里指出并停止；否则按新要求重做。`
       : note === ''
         ? ''
         : `平台补充：${sanitizeUntrusted(note, 2000)}`,

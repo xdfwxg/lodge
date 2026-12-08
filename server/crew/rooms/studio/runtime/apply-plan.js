@@ -18,6 +18,7 @@ import { decidePlan, preparePlan } from '../plan/plan-decision.js'
 import { nextContractRevision } from '../../../contract-revision.js'
 import { withStepIdentity } from '../../../rounds/step-identity.js'
 import { queueStudioEffect } from '../effects/queue.js'
+import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
 import { applyRoundChange } from '../../../rounds/command.js'
 
 // 退回是平台在教规划师改：给三次机会再停下来问人。三次都改不对，说明不是措辞问题。
@@ -499,7 +500,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
         roomId,
         roundId,
         kind: 'studio.dispatch',
-        payload: { stageIndex: workIndex },
+        payload: dispatchCommandOf({ stageIndex: workIndex, source: COMMAND_SOURCE.PLATFORM }),
         dedupeKey: `studio.dispatch:${roundId}:${workIndex}:1`,
         fallback: () => {
           const current = store.readRoom(roomId)

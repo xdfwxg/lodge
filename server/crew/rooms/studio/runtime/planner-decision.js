@@ -21,7 +21,7 @@ import { roundGateOf } from '../round-gate.js'
 import { decidePlannerTurn, missingPlannerDecision } from '../plan/planner-decision.js'
 import { applyRoundChange } from '../../../rounds/command.js'
 
-export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, plannerNudges, expireCards = null, queueWork = null }) => {
+export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, plannerNudges, expireCards = null, queueWork = null, reworkStage = null }) => {
   // 退回后规划师的第一行是决定；转交由系统投递，模型写不写 @ 都不影响下一棒。
   const routePlannerDecision = (room, stageIndex, turn, calls = []) => {
     const messages = store.readMessages(roomId)
@@ -159,6 +159,40 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
       meta: { stage: stageIndex, source: 'planner', note, verdictId, judgment },
     })
     if (typeof expireCards === 'function') expireCards()
+    // 规划师决定的重做也只走一个派发口：持久效果，队列当场跑一次，忙就留队。
+    // 直接 starter/handoff 只保留给没有队列的测试回退。
+    if (typeof queueWork === 'function') {
+      const roundId = (store.readRoom(roomId) ?? room)?.workRound?.id ?? room?.workRound?.id ?? null
+      void Promise.resolve(queueWork({
+        stageIndex,
+        rework: true,
+        note,
+        source: 'planner',
+        actor: 'planner',
+        only: targets,
+        beat: reworkNote?.id ? { message: reworkNote.id } : null,
+        dedupeKey: `studio.dispatch:${roundId ?? ''}:${stageIndex}:rework-planner:${reworkNote?.id ?? verdictId}`,
+      })).then(queued => {
+        if (queued !== true) {
+          store.appendMessage(roomId, { kind: 'system', text: '重做交给执行官时后台还忙着；已经排队，空出来再继续。' })
+        }
+      }).catch(err => {
+        systemNotice({ store, roomId, text: '重做没能交给执行官；待处理。', error: err })
+      })
+      return true
+    }
+    if (typeof reworkStage === 'function') {
+      void Promise.resolve(reworkStage(store.readRoom(roomId) ?? room, stageIndex, {
+        rework: true,
+        note,
+        source: 'planner',
+        only: targets,
+        beat: reworkNote?.id ? { message: reworkNote.id } : { verdict: String(verdictId) },
+      })).catch(error => {
+        systemNotice({ store, roomId, text: '重做没能交给执行官；待处理。', error })
+      })
+      return true
+    }
     // 换人先落卡：投递失败也要让人看见规划师把重做交给了谁。
     appendHandoffProjection({
       store,
@@ -195,7 +229,10 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
             stageIndex,
             rework: true,
             note,
+            source: 'planner',
+            actor: 'planner',
             only: [target],
+            beat: reworkNote?.id ? { message: reworkNote.id } : null,
             dedupeKey: `studio.dispatch:${roundId ?? ''}:${stageIndex}:rework-planner:${reworkNote?.id ?? verdictId}:${target}`,
           })).then(queued => {
             if (queued !== true) {

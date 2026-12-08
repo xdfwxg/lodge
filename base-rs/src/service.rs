@@ -35,6 +35,21 @@ pub struct Started {
     pub send_id: String,
 }
 
+// 平台自己的 MCP 工具随引擎进程在回合沙箱里。把“你在沙箱里”作为平台事实交给它：
+// 工具回连基座失败时，只有在这个标记下才允许直接跑工作区里的渲染器副本——
+// 副本是成员可改的，不能在沙箱外跑；在同一个沙箱里跑，权限不比成员自己跑更多。
+fn mark_sandboxed_platform_mcp(mut server: Value) -> Value {
+    if let Some(object) = server.as_object_mut() {
+        if !matches!(object.get("env"), Some(Value::Object(_))) {
+            object.insert("env".to_string(), json!({}));
+        }
+        if let Some(values) = object.get_mut("env").and_then(Value::as_object_mut) {
+            values.insert("LODGE_IN_TURN_SANDBOX".to_string(), json!("1"));
+        }
+    }
+    server
+}
+
 #[derive(Debug)]
 pub enum StartError {
     NotFound(String),
@@ -569,7 +584,11 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
                     object.remove("gated");
                 }
                 let spec = if platform_owned {
-                    server
+                    if sandbox.is_some() {
+                        mark_sandboxed_platform_mcp(server)
+                    } else {
+                        server
+                    }
                 } else {
                     // 工作区已经同意的提供方（`mcp.auto`）沿用同一份声明：不再逐条问。
                     let ask = approval
@@ -760,6 +779,19 @@ mod tests {
     use super::{network_for, with_control_hosts};
     use crate::drivers::DriverKind;
     use crate::sandbox::Network;
+
+    #[test]
+    fn platform_mcp_gets_the_sandbox_marker_and_keeps_its_own_env() {
+        let marked = super::mark_sandboxed_platform_mcp(serde_json::json!({
+            "command": "node",
+            "env": { "LODGE_BASE_URL": "http://127.0.0.1:8799" },
+        }));
+        assert_eq!(marked["env"]["LODGE_IN_TURN_SANDBOX"], "1");
+        assert_eq!(marked["env"]["LODGE_BASE_URL"], "http://127.0.0.1:8799");
+        // 没有 env 的平台工具也要拿到这个事实。
+        let bare = super::mark_sandboxed_platform_mcp(serde_json::json!({ "command": "node" }));
+        assert_eq!(bare["env"]["LODGE_IN_TURN_SANDBOX"], "1");
+    }
 
     #[test]
     fn only_loopback_mcp_urls_become_local_ports() {

@@ -15,6 +15,8 @@ import { systemNotice } from '../../../notices.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { BLOCKED_REASON } from '../../../../../shared/states.js'
 import { roundGateOf } from '../round-gate.js'
+import { queueStudioEffect } from '../effects/queue.js'
+import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
 import { applyRoundChange } from '../../../rounds/command.js'
 
 // 工作室建房后的第一次派发：先对齐，或直接交给主成员/执行官。
@@ -48,7 +50,20 @@ export const startInitialStage = async ({
       return room
     }
     try {
-      await live.startStage(room, decision.stageIndex)
+      const roundId = room.workRound?.id ?? room.activeRoundId ?? null
+      const queued = await queueStudioEffect({
+        store,
+        live,
+        roomId: room.id,
+        roundId,
+        kind: 'studio.dispatch',
+        payload: dispatchCommandOf({ stageIndex: decision.stageIndex, source: COMMAND_SOURCE.PLATFORM }),
+        dedupeKey: `studio.dispatch:${roundId ?? ''}:${decision.stageIndex}:initial`,
+        fallback: () => live.startStage(room, decision.stageIndex),
+      })
+      if (queued.handled !== true && queued.queued !== true) {
+        throw new Error('第一次派发没有进入队列')
+      }
     } catch (error) {
       // 方案已经在库里，只差这一次派发：标成“组队没能开始”，用户说一句就能把同一阶段接回来。
       applyRoundChange(store, room.id, current => {

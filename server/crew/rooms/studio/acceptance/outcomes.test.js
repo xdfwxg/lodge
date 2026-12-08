@@ -50,3 +50,22 @@ test('an outcome nobody owns is a gap too', () => {
 test('a room without a contract has nothing to reconcile', () => {
   assert.deepEqual(outcomeProofGaps({ room: { stages: [] }, messages: [] }), [])
 })
+
+test('judgment outcomes are not required to carry a machine proof', () => {
+  const judgmentRoom = room({
+    plan: {
+      contract: {
+        outcomes: [
+          { id: 'c1', statement: '文件存在', acceptance: { kind: 'evidence' } },
+          { id: 'c2', statement: '画面好看', acceptance: { kind: 'judgment', visual: true, why: '人看' } },
+        ],
+      },
+    },
+    stages: [{ clauseIds: ['c1', 'c2'], state: 'active' }],
+  })
+  const gaps = outcomeProofGaps({
+    room: judgmentRoom,
+    messages: [evidence(0, 'verified')],
+  })
+  assert.deepEqual(gaps, [])
+})

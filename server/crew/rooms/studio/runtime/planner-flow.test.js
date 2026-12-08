@@ -885,7 +885,13 @@ test('a solo planner turn does not close the alignment before the crew exists', 
 })
 
 test('a parallel rework decided by the planner goes into the member private worktree', async () => {
+  registerWorkspaceProvider('test-live-planner-rework-parallel', {
+    capabilities: () => ({ candidate: false, merge: true, isolation: 'worktree' }),
+    head: () => 'base',
+  })
   const room = makeRoom({
+    workspace: { provider: 'test-live-planner-rework-parallel' },
+    orchestration: 'parallel',
     leadMemberId: 'planner',
     members: [
       { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
@@ -1105,16 +1111,118 @@ test('a rework note reaches the worker even when the planner speaks without @', 
       assert.ok(store.events.some(event => (
         event.type === 'handoff.recorded' && event.payload.reason === 'rework'
       )))
+      // 旁白不能挡在执行官开工前面：基座同一群聊一次只跑一个回合。
+      assert.equal(prompts.length, 1, 'worker must be dispatched before planner narration')
       return '按用户的补充重做。'
     },
     integrate: async () => {},
     enqueue: task => task(),
   })
+  // 重做消息是这一拍的唯一身份：同一条重做消息重试时，规划师只被叫一次。
+  store.appendMessage('room-1', { kind: 'rework', meta: { stage: 0 }, text: '验收退回' })
   await starter.startStage(room, 0, { rework: true, note: '版本号 1.2.0' })
   assert.match(plannerPrompts[0], new RegExp(`${DEFAULT_HUMAN_NAME}补充（原文，必须保留）：版本号 1.2.0`))
   assert.equal(prompts.length, 1)
   assert.equal(prompts[0].memberId, 'executor')
   assert.match(prompts[0].prompt, /版本号 1.2.0/)
+  await starter.startStage(room, 0, { rework: true, note: '版本号 1.2.0' })
+  assert.equal(plannerPrompts.length, 1, 'the same rework beat must not wake the planner twice')
+
+  // 验收员退回的理由不能写成“千寻说的”：消费者看到的是谁说的；
+  // 也不为验收员再开一个规划师回合，理由已经随交接发给执行官。
+  store.appendMessage('room-1', { kind: 'rework', meta: { stage: 0 }, text: '验收退回' })
+  await starter.startStage(room, 0, { rework: true, note: '三处断口', source: 'verifier' })
+  assert.equal(plannerPrompts.length, 1, 'a verifier rework must not wake the planner')
+  assert.match(prompts.at(-1).prompt, /验收员说上一轮结果不对/)
+  assert.doesNotMatch(prompts.at(-1).prompt, new RegExp(`${DEFAULT_HUMAN_NAME}说上一轮结果不对`))
+})
+
+test('a stale queued rework never dispatches the worker', async () => {
+  const room = makeRoom({
+    workers: ['executor'],
+    members: [
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
+    ],
+  })
+  const store = fakeStore(room)
+  const oldBeat = store.appendMessage('room-1', { kind: 'rework', meta: { stage: 0 }, text: '旧退回' })
+  store.appendMessage('room-1', { kind: 'rework', meta: { stage: 0 }, text: '新退回' })
+  const prompts = []
+  const starter = createStageStarter({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    handoff: { trigger: async () => { prompts.push('sent'); return {} } },
+    sendToMember: async () => ({ messageId: 'm' }),
+    integrate: async () => {},
+    enqueue: task => task(),
+  })
+  await starter.startStage(room, 0, { rework: true, note: '旧退回', beat: { message: oldBeat.id } })
+  assert.deepEqual(prompts, [])
+  assert.ok(store.events.some(event => event.type === 'dispatch.stale'))
+})
+
+test('a failed branch in a parallel dispatch is requeued by itself', async () => {
+  registerWorkspaceProvider('test-live-failed-branch', {
+    capabilities: () => ({ candidate: false, merge: true, isolation: 'worktree' }),
+    head: () => 'base',
+  })
+  const room = makeRoom({
+    workspace: { provider: 'test-live-failed-branch' },
+    orchestration: 'parallel',
+    repoPath: '/repo',
+    workers: ['executor', 'executor-2'],
+    members: [
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
+      { id: 'executor-2', name: '执行官二号', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec2' } },
+    ],
+  })
+  const store = fakeStore(room)
+  const sent = []
+  const queued = []
+  const starter = createStageStarter({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      if (memberId === 'executor-2') throw new Error('base busy')
+      sent.push(memberId)
+      return { messageId: 'm' }
+    },
+    queueWork: async payload => { queued.push(payload); return true },
+    integrate: async () => {},
+    enqueue: task => task(),
+  })
+  await starter.startStage(room, 0)
+  assert.deepEqual(sent, ['executor'])
+  assert.deepEqual(queued.map(item => item.only), [['executor-2']])
+  assert.equal(queued[0].rework, false)
+})
+
+test('a failed worker handoff never wakes the planner', async () => {
+  const room = makeRoom({
+    workers: ['executor'],
+    members: [
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
+    ],
+  })
+  const store = fakeStore(room)
+  const plannerPrompts = []
+  const starter = createStageStarter({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    handoff: { trigger: async () => { throw new Error('room busy') } },
+    sendToMember: async () => ({ messageId: 'm' }),
+    askPlanner: async prompt => { plannerPrompts.push(prompt) },
+    integrate: async () => {},
+    enqueue: task => task(),
+  })
+  await assert.rejects(
+    () => starter.startStage(room, 0, { rework: true, note: '退回' }),
+    /room busy/,
+  )
+  assert.equal(plannerPrompts.length, 0, 'a failed worker handoff must not wake the planner')
 })
 
 test('a verifier pass hands the summary to the planner', async () => {

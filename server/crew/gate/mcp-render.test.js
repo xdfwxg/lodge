@@ -83,8 +83,10 @@ test('the member can render SVG and HTML and compare images through the gate', a
   const child = spawn(process.execPath, [gate], {
     cwd: workspace,
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, LODGE_BASE_URL: baseUrl },
+    // 基座给平台 MCP 的沙箱标记：回连失败时才允许跑同一沙箱里的渲染器副本。
+    env: { ...process.env, LODGE_BASE_URL: baseUrl, LODGE_IN_TURN_SANDBOX: '1' },
   })
+  let baseClosed = false
   const pending = new Map()
   let buffer = ''
   child.stdout.on('data', chunk => {
@@ -158,9 +160,18 @@ test('the member can render SVG and HTML and compare images through the gate', a
 
     const escaped = await tool('render_image', { source: '../outside-render.svg' })
     assert.equal(escaped.result.isError, true)
+
+    // 沙箱里的平台工具回连基座失败时，跑同一个沙箱里的渲染器副本；
+    // 没有这个沙箱标记的测试在下一条用例里，必须拒绝执行。
+    await new Promise(resolve => base.close(resolve))
+    baseClosed = true
+    const local = await tool('render_image', { source: 'art.svg', out: 'local.png', width: 64 })
+    assert.equal(local.result.isError, undefined, local.result.content?.[0]?.text)
+    assert.equal(local.result.structuredContent.out, 'local.png')
+    assert.equal(existsSync(join(workspace, 'local.png')), true)
   } finally {
     child.kill('SIGTERM')
-    base.close()
+    if (!baseClosed) base.close()
     rmSync(join(workspace, '..', 'outside-render.svg'), { force: true })
     rmSync(workspace, { recursive: true, force: true })
   }

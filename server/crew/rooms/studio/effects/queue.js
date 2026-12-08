@@ -17,12 +17,15 @@ export const queueStudioEffect = async ({
     actor,
     effects: [{ kind, payload, dedupeKey }],
   })
-  const effect = queued?.effects?.[0]
   // 测试替身没有事实层/队列：保留直接执行，不让行为在单测里消失。
-  if (effect === undefined) {
+  if (queued === undefined || queued === null) {
     if (typeof fallback === 'function') await fallback()
     return { queued: false, handled: typeof fallback === 'function' }
   }
+  const effect = queued.effects?.[0]
+  // 同一个 dedupeKey 已经有一份在队列里（或已经做完）：不是“没有队列”，
+  // 不能再走 fallback 当场派一次；否则去重的意义刚好被这一步抵消。
+  if (effect === undefined) return { queued: true, handled: false }
   if (typeof live.handleWork !== 'function') {
     if (typeof fallback === 'function') await fallback()
     return { queued: true, handled: typeof fallback === 'function' }

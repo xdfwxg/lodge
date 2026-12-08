@@ -179,7 +179,7 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
     let candidate = null
     try {
       if (repoPath !== null && provider.capabilities().candidate === true) {
-        candidate = provider.submit({ path: repoPath, turnId, name: room.name })
+        candidate = provider.submit({ path: repoPath, source: room.sourceRepo ?? room.repoPath ?? '', turnId, name: room.name })
         if (candidate !== null) store.appendEvent(roomId, 'room.candidate', { stage: stageIndex, turnId, commit: candidate })
       }
     } catch (error) {

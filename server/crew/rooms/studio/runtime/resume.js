@@ -32,6 +32,7 @@ export const createResume = ({
   integrator,
   review,
   stageStarter,
+  queueWork = null,
   markResultReady,
   confirmStage = null,
 }) => {
@@ -109,7 +110,16 @@ export const createResume = ({
         }
         if (item.prompt === '') {
           try {
-            await stageStarter.startStage(room, stageIndex, { only: [item.memberId], rework: item.reason === 'rework' })
+            if (typeof queueWork === 'function') {
+              await queueWork({
+                stageIndex,
+                rework: item.reason === 'rework',
+                source: 'platform',
+                only: [item.memberId],
+              })
+            } else {
+              await stageStarter.startStage(room, stageIndex, { only: [item.memberId], rework: item.reason === 'rework', source: 'platform' })
+            }
           } catch (error) {
             systemNotice({ store, roomId, text: '上次没做完的这一步没能继续；待处理。', error })
           }
@@ -209,7 +219,11 @@ export const createResume = ({
     }
     if (decision.action === 'start-stage') {
       if (!can('dispatch', room, stageIndex)) return
-      await stageStarter.startStage(room, stageIndex)
+      if (typeof queueWork === 'function') {
+        await queueWork({ stageIndex, source: 'platform' })
+      } else {
+        await stageStarter.startStage(room, stageIndex, { source: 'platform' })
+      }
     }
   }
 

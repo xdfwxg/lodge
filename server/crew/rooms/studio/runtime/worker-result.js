@@ -169,7 +169,7 @@ export const captureWorkerResult = async (deps) => {
         let candidate = null
         if (worktree !== undefined && workspaceOf(current).capabilities().candidate === true) {
           try {
-            candidate = workspaceOf(current).submit({ path: worktree, turnId, name: current.name })
+            candidate = workspaceOf(current).submit({ path: worktree, source: current.sourceRepo ?? current.repoPath ?? '', turnId, name: current.name })
             if (candidate !== null) store.appendEvent(roomId, 'room.candidate', { stage, turnId, memberId, commit: candidate })
           } catch (error) {
             systemNotice({ store, roomId, text: '这一步没法准备检查；结果由你确认。', error })

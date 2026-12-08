@@ -57,17 +57,28 @@ test('the sandbox gate tool stays shape-only; state is checked at capture', () =
   assert.ok(!text.includes('commandRefusal'), 'gate tool must not keep a second state table')
 })
 
-test('the inline queue path asks the gate before starting a stage', () => {
-  // handleWork 过门不代表 queueWork 内联执行过门；真房就是在这里把返工派进了暂停/等人的房间。
+test('the inline queue path uses the one queue helper', () => {
+  // 内联入队不再自己写 appendFacts/claimWork/门；和外部入口共用 queueStudioEffect。
   const text = readFileSync(join(root, 'server/crew/rooms/studio/runtime/runtime.js'), 'utf8')
   const start = text.indexOf('queueWork: async')
   const end = text.indexOf('expireCards:')
   assert.ok(start >= 0 && end > start)
   const inline = text.slice(start, end)
-  assert.ok(inline.includes('queueGateOf'), 'inline queueWork must ask queueGateOf')
+  assert.ok(inline.includes('queueStudioEffect'), 'inline queueWork must use queueStudioEffect')
+  assert.ok(!inline.includes('appendFacts'), 'inline queueWork must not enqueue by itself')
+  assert.ok(!inline.includes('claimWork'), 'inline queueWork must not claim by itself')
+})
+
+test('the queue executor asks the gate before running a command', () => {
+  const text = readFileSync(join(root, 'server/crew/rooms/studio/runtime/runtime.js'), 'utf8')
+  const start = text.indexOf('const handleWorkFor')
+  const end = text.indexOf('return {', start)
+  assert.ok(start >= 0 && end > start)
+  const executor = text.slice(start, end)
+  assert.ok(executor.includes('queueGateOf'), 'handleWorkFor must ask queueGateOf')
   assert.ok(
-    inline.indexOf('queueGateOf') < inline.indexOf('startStageFresh'),
-    'inline queueWork must ask the gate before starting the stage',
+    executor.indexOf('queueGateOf') < executor.indexOf('runDispatch('),
+    'handleWorkFor must ask the gate before running the dispatch',
   )
 })
 
@@ -79,4 +90,33 @@ test('the entry point list matches every actual gate caller', () => {
     .map(file => `server/crew/${file}`)
     .sort()
   assert.deepEqual(actual, ENTRY_POINTS.map(([file]) => file).sort())
+})
+
+test('production dispatch has one port: live stage calls stay inside test fallbacks', () => {
+  // 生产入口只写 studio.dispatch 命令；直接叫 live 只留给没有队列的测试替身。
+  // 新加一条直接调用会在下一次门禁里暴露，不用再靠人记得。
+  const files = readdirSync(join(root, 'server/crew'), { recursive: true })
+    .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
+  const offenders = []
+  for (const file of files) {
+    const path = join(root, 'server/crew', file)
+    const lines = readFileSync(path, 'utf8').split('\n')
+    for (const [at, line] of lines.entries()) {
+      if (!/live\.(?:startStage|reworkStage|retryMember)\(/.test(line)) continue
+      // apply-plan 的 fallback 是多行闭包，单独放行；其余必须在 fallback: 这一行。
+      if (file === 'rooms/studio/runtime/apply-plan.js') continue
+      if (line.includes('fallback:')) continue
+      offenders.push(`${file}:${at + 1}`)
+    }
+  }
+  assert.deepEqual(offenders, [])
+})
+
+test('dispatch commands carry their source; no caller-side noteFrom is left', () => {
+  const files = readdirSync(join(root, 'server/crew'), { recursive: true })
+    .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
+  const offenders = files.filter(file => (
+    readFileSync(join(root, 'server/crew', file), 'utf8').includes('noteFrom')
+  ))
+  assert.deepEqual(offenders, [])
 })

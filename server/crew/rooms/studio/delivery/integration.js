@@ -283,7 +283,7 @@ export const createStageIntegrator = ({ store, roomId, emit, markProgress, reque
     let candidate = null
     try {
       candidate = workspaceOf(room).capabilities().candidate === true
-        ? workspaceOf(room).submit({ path: integration, turnId, name: room.name })
+        ? workspaceOf(room).submit({ path: integration, source: room.sourceRepo ?? room.repoPath ?? '', turnId, name: room.name })
         : null
     } catch (error) {
       systemNotice({ store, roomId, text: '合改动时没能留下结果；待处理。', error })

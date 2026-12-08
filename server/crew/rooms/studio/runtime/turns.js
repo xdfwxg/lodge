@@ -338,6 +338,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     integrate: integrator.integrate,
     enqueue: integrator.enqueue,
     memberEnv,
+    queueWork,
   })
   const result = createResultMarker({
     store,
@@ -348,7 +349,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     filePort: files,
     retryStage: stageStarter.startStage,
   })
-  const routePlannerDecision = createPlannerRouting({ store, roomId, sendToMember, handoff, plannerNudges, expireCards, queueWork })
+  const routePlannerDecision = createPlannerRouting({ store, roomId, sendToMember, handoff, plannerNudges, expireCards, queueWork, reworkStage: stageStarter.startStage })
 
   // 规划师的停止是建议：没有进行中的执行/复核时才真正停，正在跑的回合不打断。
   let stopping = false
@@ -420,6 +421,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     integrator,
     review,
     stageStarter,
+    queueWork,
     markResultReady: result.markResultReady,
     confirmStage,
   })

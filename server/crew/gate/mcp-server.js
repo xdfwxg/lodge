@@ -121,6 +121,24 @@ const localRenderBin = () => {
 
 // 基座声明了地址、工作区里又有渲染器副本时，渲染命令交给基座的受限执行：
 // 进程树、内存、磁盘和断网都由基座守，MCP 进程不直接跑 agent 的输入。
+// 基座给平台 MCP 进程打的“你在回合沙箱里”标记：此时基座回环不可达是已知边界，
+// 但渲染器副本就在同一个沙箱里；直接跑它不会比成员自己跑得到更多权限。
+// 没有这个标记时绝不本地跑：平台 MCP 若在沙箱外，成员可改的二进制不能直接执行。
+const localSandboxedRender = (bin, argv, timeoutMs) => {
+  const run = spawnSync(bin, argv, {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    timeout: timeoutMs,
+    maxBuffer: 4 * 1024 * 1024,
+  })
+  if (run.error !== undefined && run.error !== null) {
+    return { error: String(run.error.message ?? run.error) }
+  }
+  if (run.status !== 0) return { error: tailOf(run.stderr || run.stdout) }
+  const facts = parseFacts(run.stdout)
+  return facts === null ? { error: '渲染没有返回结果' } : { facts }
+}
+
 const sandboxRender = (argv, timeoutMs) => {
   const baseUrl = memberEnvOf().LODGE_BASE_URL
   const bin = localRenderBin()
@@ -131,7 +149,13 @@ const sandboxRender = (argv, timeoutMs) => {
     { work: process.cwd(), command, roots: [process.cwd()], timeoutMs },
     timeoutMs,
   )
-  if (result.status === 0) return { error: result.error ?? '基座连不上' }
+  if (result.status === 0) {
+    // 沙箱里的平台工具连不上基座：走同一个沙箱里的渲染器副本，而不是把基座端口放开。
+    if (process.env.LODGE_IN_TURN_SANDBOX === '1') {
+      return localSandboxedRender(bin, argv, timeoutMs)
+    }
+    return { error: result.error ?? '基座连不上' }
+  }
   if (result.status !== 200) return { error: tailOf(result.body) }
   const run = parseFacts(result.body)
   if (run === null) return { error: '基座没有返回结果' }

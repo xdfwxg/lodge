@@ -7,6 +7,8 @@ import { systemNotice } from '../../../notices.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { foreignReadsOf } from '../acceptance/read-boundary.js'
 import { queueGateOf } from '../round-gate.js'
+import { queueStudioEffect } from '../effects/queue.js'
+import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
 import { busyBaseDeferral } from '../../../base-busy.js'
 import { applyRoundChange } from '../../../rounds/command.js'
 import { refreshRenderCapability } from '../../render-capability.js'
@@ -89,6 +91,82 @@ export const createStudioRuntime = ({
     return entry.turns.startStage(fresh, index, options)
   }
 
+  // 派发的唯一执行器：内联队列和调度器都只把命令交到这里，旧拍检查也只看命令。
+  const runDispatch = async (entry, room, command) => {
+    const beat = command.beat
+    if (command.rework && typeof beat?.message === 'string' && beat.message !== '') {
+      const latest = [...store.readMessages(room.id)].reverse().find(message => (
+        message?.kind === 'rework' && (message.meta?.stage ?? 0) === command.stageIndex
+      ))
+      if (typeof latest?.id === 'string' && latest.id !== beat.message) {
+        store.appendEvent?.(room.id, 'work.dropped', {
+          kind: 'studio.dispatch',
+          reason: 'stale-rework',
+          beat: beat.message,
+          latest: latest.id,
+        })
+        return
+      }
+    }
+    await startStageFresh(entry, room, command.stageIndex, command.rework
+      ? {
+        rework: true,
+        note: command.note,
+        source: command.source,
+        beat: command.beat,
+        ...(command.only.length > 0 ? { only: command.only } : {}),
+      }
+      : {})
+  }
+
+  // 队列的唯一执行入口：调度器和内联入队都走这一份，不再各写一套门/重试。
+  const handleWorkFor = async (entry, event) => {
+    const room = store.readRoom(event.roomId) ?? null
+    if (room === null) return false
+    // 到点再核对一次房间：停轮、重开、退回、决策卡都会让旧动作过期；
+    // 过期的直接丢，等人在场的推迟，不能把执行官派进一个已经不等它的房间。
+    if (event.kind === 'studio.dispatch' || event.kind === 'studio.review') {
+      const gate = queueGateOf({ room, event })
+      if (gate?.defer !== undefined) {
+        store.deferWork?.(event.id, { availableAt: Date.now() + 30_000, leaseToken: event.leaseToken })
+        throw Object.assign(new Error(`房间在等人（${gate.defer}）；稍后再来`), { deferred: true })
+      }
+      if (gate?.drop !== undefined) {
+        store.completeWork?.(event.id, { leaseToken: event.leaseToken })
+        store.appendEvent?.(room.id, 'work.dropped', { kind: event.kind, reason: gate.drop })
+        return true
+      }
+    }
+    // 基座群聊回合还在跑：换个到点时间再来，这一拍不算尝试，也不把交接记成失败。
+    const runEffect = async action => {
+      try {
+        await action()
+        return true
+      } catch (error) {
+        const availableAt = busyBaseDeferral({ error, createdAt: event.createdAt })
+        if (availableAt === null) throw error
+        store.deferWork?.(event.id, { availableAt, leaseToken: event.leaseToken })
+        throw Object.assign(new Error('基座群聊还在跑；等它空出来再派'), { deferred: true })
+      }
+    }
+    if (event.kind === 'studio.dispatch') {
+      let command = null
+      try {
+        command = dispatchCommandOf(event.payload ?? {})
+      } catch {
+        return false
+      }
+      // 旧拍检查在 runDispatch 里；这里只负责过门和基座忙时推迟。
+      return runEffect(() => runDispatch(entry, room, command))
+    }
+    if (event.kind === 'studio.review') {
+      const stageIndex = event.payload?.stageIndex
+      if (!Number.isInteger(stageIndex) || stageIndex < 0) return false
+      return runEffect(() => entry.turns.requestReview(stageIndex))
+    }
+    return false
+  }
+
   return {
     owns: typeId => typeId === 'studio',
 
@@ -128,61 +206,29 @@ export const createStudioRuntime = ({
         stopRound,
         resumeRound,
         setMembers,
-        // 返工/退回的效果走持久队列：先写事实和 work_item，再当场跑一次；失败留队重试。
-        queueWork: async ({ stageIndex, rework = false, note = '', only = null, dedupeKey = null } = {}) => {
+        // 内联入队和外部效果共用同一个入队助手；执行仍只走 handleWorkFor。
+        queueWork: async (params = {}) => {
           const current = store.readRoom(room.id) ?? room
           const roundId = current.workRound?.id ?? current.activeRoundId ?? null
           if (roundId === null) return false
-          const queued = store.appendFacts?.({
+          let command = null
+          try {
+            command = dispatchCommandOf(params)
+          } catch {
+            return false
+          }
+          const result = await queueStudioEffect({
+            store,
+            live: { handleWork: event => handleWorkFor(entry, event) },
             roomId: room.id,
             roundId,
-            actor: 'verifier',
-            effects: [{ kind: 'studio.dispatch', payload: { stageIndex, rework, note, only }, dedupeKey }],
+            actor: command.actor,
+            kind: 'studio.dispatch',
+            payload: command,
+            dedupeKey: params.dedupeKey ?? null,
+            fallback: () => runDispatch(entry, store.readRoom(room.id) ?? current, command),
           })
-          const effect = queued?.effects?.[0]
-          if (effect === undefined) return false
-          // 当场执行也先领租约：和调度器、效果队列共用同一个 token 收口。
-          const claimed = store.claimWork?.(room.id, {
-            id: effect.id,
-            countAttempt: false,
-            now: Math.max(Date.now(), Number(effect.availableAt) || 0),
-          })
-          if (claimed === null || claimed === undefined) return false
-          // 内联执行也是队列的一种：到点再核对一次房间，等人/暂停时推迟，
-          // 旧轮次的动作直接丢弃。不能只让调度器 handleWork 过门。
-          const gate = queueGateOf({
-            // 领完租约再看一眼最新房间：这期间房间可能刚被人暂停或换了轮次。
-            room: store.readRoom(room.id) ?? current,
-            event: { kind: 'studio.dispatch', roundId, payload: { stageIndex } },
-          })
-          if (gate?.defer !== undefined) {
-            if (typeof store.deferWork === 'function') {
-              store.deferWork(claimed.id, {
-                availableAt: Date.now() + 30_000,
-                leaseToken: claimed.leaseToken,
-              })
-            } else {
-              store.failWork?.(claimed.id, `房间在等人（${gate.defer}）；稍后再来`, {
-                leaseToken: claimed.leaseToken,
-              })
-            }
-            return false
-          }
-          if (gate?.drop !== undefined) {
-            store.completeWork?.(claimed.id, { leaseToken: claimed.leaseToken })
-            store.appendEvent?.(room.id, 'work.dropped', { kind: 'studio.dispatch', reason: gate.drop })
-            return true
-          }
-          try {
-            await startStageFresh(entry, store.readRoom(room.id) ?? current, stageIndex, rework
-              ? { rework: true, note, ...(Array.isArray(only) && only.length > 0 ? { only } : {}) }
-              : {})
-            store.completeWork?.(claimed.id, { leaseToken: claimed.leaseToken })
-            return true
-          } catch (error) {
-            store.failWork?.(claimed.id, error?.message ?? error, { leaseToken: claimed.leaseToken })
-            return false
-          }
+          return result.handled === true || result.queued === true
         },
         expireCards: () => {
           const task = approvals.expireApprovals(entry, room.id, '这一步已经重做了')
@@ -292,54 +338,6 @@ export const createStudioRuntime = ({
     sendToMember: (entry, room, memberId, text, options = {}) => sendMember(room.id, room, memberId, text, options),
 
     // 持久队列到期后执行的工作室效果；调度器不认识阶段，只按 kind 交回来。
-    handleWork: async (entry, event) => {
-      const room = store.readRoom(event.roomId) ?? null
-      if (room === null) return false
-      // 到点再核对一次房间：停轮、重开、退回、决策卡都会让旧动作过期；
-      // 过期的直接丢，等人在场的推迟，不能把执行官派进一个已经不等它的房间。
-      if (event.kind === 'studio.dispatch' || event.kind === 'studio.review') {
-        const gate = queueGateOf({ room, event })
-        if (gate?.defer !== undefined) {
-          store.deferWork?.(event.id, { availableAt: Date.now() + 30_000, leaseToken: event.leaseToken })
-          throw Object.assign(new Error(`房间在等人（${gate.defer}）；稍后再来`), { deferred: true })
-        }
-        if (gate?.drop !== undefined) {
-          store.completeWork?.(event.id, { leaseToken: event.leaseToken })
-          store.appendEvent?.(room.id, 'work.dropped', { kind: event.kind, reason: gate.drop })
-          return true
-        }
-      }
-      // 基座群聊回合还在跑：换个到点时间再来，这一拍不算尝试，也不把交接记成失败。
-      const runEffect = async action => {
-        try {
-          await action()
-          return true
-        } catch (error) {
-          const availableAt = busyBaseDeferral({ error, createdAt: event.createdAt })
-          if (availableAt === null) throw error
-          store.deferWork?.(event.id, { availableAt, leaseToken: event.leaseToken })
-          throw Object.assign(new Error('基座群聊还在跑；等它空出来再派'), { deferred: true })
-        }
-      }
-      if (event.kind === 'studio.dispatch') {
-        const stageIndex = event.payload?.stageIndex
-        if (!Number.isInteger(stageIndex) || stageIndex < 0) return false
-        const rework = event.payload?.rework === true
-        const note = typeof event.payload?.note === 'string' ? event.payload.note : ''
-        const only = Array.isArray(event.payload?.only) && event.payload.only.length > 0 ? event.payload.only : null
-        return runEffect(() => startStageFresh(
-          entry,
-          room,
-          stageIndex,
-          rework ? { rework: true, note, ...(only === null ? {} : { only }) } : {},
-        ))
-      }
-      if (event.kind === 'studio.review') {
-        const stageIndex = event.payload?.stageIndex
-        if (!Number.isInteger(stageIndex) || stageIndex < 0) return false
-        return runEffect(() => entry.turns.requestReview(stageIndex))
-      }
-      return false
-    },
+    handleWork: (entry, event) => handleWorkFor(entry, event),
   }
 }
