@@ -69,7 +69,8 @@ test('reduced motion stops the island animations', async ({ page, request }) => 
         const target = animation.effect?.target
         const timing = animation.effect?.getComputedTiming()
         const inside = target instanceof Element && (root.contains(target) || panel?.contains(target) === true)
-        return inside && Number(timing?.duration) > 0 && timing?.iterations !== 0
+        // 减少动态效果的实现把过渡压成 .01ms 的瞬间，不是动画；只抓真正还会跑的那一档。
+        return inside && Number(timing?.duration) > 1 && timing?.iterations !== 0
       })
       .map(animation => animation.animationName ?? animation.constructor.name)
   })
