@@ -1,8 +1,7 @@
-import { blockedEventOf, blockedOf } from '../block.js'
+import { markBlocked } from '../blocked-write.js'
 import { closeAssignment } from '../../../assignments.js'
 import { decideComplete, decideFinish } from '../plan/complete-decision.js'
 import { traceOfDelivery } from '../delivery/delivery.js'
-import { applyRoundChange } from '../../../rounds/command.js'
 import { BLOCKED_REASON, STAGE_STATE } from '../../../../../shared/states.js'
 
 // 收口的执行器：判断在 plan/complete-decision.js，这里只把 effect 列表落到 store 和文件。
@@ -15,17 +14,15 @@ export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
     const stages = Array.isArray(room.stages) ? room.stages : []
     const active = stages.findIndex(stage => stage?.state === STAGE_STATE.active)
     const index = active >= 0 ? active : Math.max(0, stages.length - 1)
-    const blocked = applyRoundChange(store, room.id, current => {
-      if (current.blocked?.reason === BLOCKED_REASON.completion) return null
-      current.blocked = blockedOf({
-        stage: index,
-        reason: BLOCKED_REASON.completion,
-        text: String(text ?? '').slice(0, 500),
-        at: Date.now(),
-      })
-      return { events: [blockedEventOf({ stage: index, reason: BLOCKED_REASON.completion })] }
+    const blocked = markBlocked({
+      store,
+      roomId: room.id,
+      emit,
+      stage: index,
+      reason: BLOCKED_REASON.completion,
+      text: String(text ?? '').slice(0, 500),
+      preserve: [BLOCKED_REASON.completion],
     })
-    if (blocked !== null) emit('room', blocked)
     // 返回落库后的房间：调用方再 emit 时不能把“还停在签收”的旧快照又送出去，
     // 否则自动签收会看着旧快照再确认一次。
     return blocked ?? room

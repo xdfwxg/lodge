@@ -1,1 +1,1 @@
-export const FINAL_TITLE = '验收与结论'
+export { FINAL_TITLE } from '../../../../../shared/stage-transitions.js'

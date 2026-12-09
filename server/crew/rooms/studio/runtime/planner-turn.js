@@ -1,5 +1,5 @@
-import { blockedEventOf, blockedOf } from '../block.js'
-import { applyRoundChange, applyRoundEvents } from '../../../rounds/command.js'
+import { markBlocked } from '../blocked-write.js'
+import { applyRoundEvents } from '../../../rounds/command.js'
 import { askQuestion } from '../plan/plan-wait.js'
 // 规划师（lead）这一侧的房间动作：停下/接回/退回、提交方案、换模型、提出问题、
 // 首次组队的催问、目标对齐自动通过、验收通过后的系统收口。
@@ -202,10 +202,10 @@ export const handlePlannerTurn = async (deps) => {
     state.recordTurn(true)
     // 补交上方案：上一次“没提交队伍 / 组队没开始”停下的标记到此为止。
     if (['plan', 'setup'].includes(store.readRoom(roomId)?.blocked?.reason)) {
-      const cleared = applyRoundChange(store, roomId, current => {
-        if (!['plan', 'setup'].includes(current.blocked?.reason)) return null
-        current.blocked = null
-        return { events: [] }
+      const cleared = applyRoundEvents({
+        store,
+        roomId,
+        events: [{ type: 'stage.unblocked', payload: { reasons: ['plan', 'setup'] } }],
       })
       if (cleared !== null) emit?.('room', cleared)
     }
@@ -216,18 +216,18 @@ export const handlePlannerTurn = async (deps) => {
       // 写轮次会被守卫拒绝。这是竞态，不是编程错误；收尾写失败不能让整个服务退出。
       let stuck = null
       try {
-        stuck = applyRoundChange(store, roomId, current => {
-          const index = Array.isArray(current.stages)
+        {
+          const current = store.readRoom(roomId)
+          const index = Array.isArray(current?.stages)
             ? current.stages.findIndex(stage => stage.state === STAGE_STATE.active)
             : -1
-          if (index < 0 || current.blocked?.reason === 'setup') return null
-          current.blocked = blockedOf({ stage: index, reason: 'setup', at: Date.now() })
-          return { events: [blockedEventOf({ stage: index, reason: 'setup' })] }
-        })
+          stuck = index < 0
+            ? null
+            : markBlocked({ store, roomId, emit, stage: index, reason: 'setup', preserve: ['setup'] })
+        }
       } catch {
         stuck = null
       }
-      if (stuck !== null) emit?.('room', stuck)
     })
     return
   }
@@ -287,16 +287,14 @@ export const handlePlannerTurn = async (deps) => {
         text: '规划师还没有提交队伍；这一轮先停在这里。回一句“继续”再试一次。',
       })
       // 说了停就要真的停：房间仍在“进行中”时，界面和评测都以为有人正在做。
-      const updated = applyRoundChange(store, roomId, current => {
-        const index = Array.isArray(current.stages)
-          ? current.stages.findIndex(stage => stage.state === STAGE_STATE.active)
-          : -1
-        if (index < 0 || current.blocked?.reason === 'plan') return null
-        current.blocked = blockedOf({ stage: index, reason: 'plan', at: Date.now() })
-        return { events: [blockedEventOf({ stage: index, reason: 'plan' })] }
-      })
-      if (updated !== null) emit?.('room', updated)
-      return
+      const current = store.readRoom(roomId)
+      const index = Array.isArray(current?.stages)
+        ? current.stages.findIndex(stage => stage.state === STAGE_STATE.active)
+        : -1
+      const updated = index < 0
+        ? null
+        : markBlocked({ store, roomId, emit, stage: index, reason: 'plan', preserve: ['plan'] })
+      if (updated === null) return
     }
     planNudges?.add(planKey)
     if (typeof sendToMember === 'function') {

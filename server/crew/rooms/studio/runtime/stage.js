@@ -35,7 +35,7 @@ export const plannerNarrationWanted = ({ rework = false, note = '', room = null,
 )
 import { nextDispatchObligation, openObligationOf } from '../../../work-obligations.js'
 import { WAIT_KIND, openWait } from '../../../waits.js'
-import { applyRoundChange } from '../../../rounds/command.js'
+import { applyRoundEvents } from '../../../rounds/command.js'
 
 // 重做的“这一拍”由最近一条重做消息标识；同一拍重放幂等，新一拍必须重新派发。
 const reworkBeatOf = (store, roomId, stageIndex) => {
@@ -90,19 +90,19 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       room.blocked?.stage === index ||
       room.mergeConflict?.stage === index
     ) {
-      applyRoundChange(store, roomId, current => {
-        if (typeof stageBase === 'string' && stageBase !== '' && storedBase === '') {
-          current.stageBases = { ...(current.stageBases ?? {}), [index]: stageBase }
-        }
-        if (Array.isArray(stageManifest) && storedManifest === null) {
-          current.stageBaseManifests = { ...(current.stageBaseManifests ?? {}), [index]: stageManifest }
-        }
-        if (current.blocked?.stage === index) current.blocked = null
-        // 重做会把冲突现场一起丢掉；旧冲突和旧的“人已解决”标记不能拦住新一轮的合并。
-        if (current.mergeConflict?.stage === index) current.mergeConflict = null
-        if (current.mergeResolved?.stage === index) current.mergeResolved = null
-        return { events: [] }
-      })
+      const events = []
+      if (typeof stageBase === 'string' && stageBase !== '' && storedBase === '') {
+        events.push({ type: 'stage.base', payload: { stage: index, base: stageBase } })
+      }
+      if (Array.isArray(stageManifest) && storedManifest === null) {
+        events.push({ type: 'stage.base', payload: { stage: index, manifest: stageManifest } })
+      }
+      if (room.blocked?.stage === index) events.push({ type: 'stage.unblocked', payload: { stage: index } })
+      // 重做会把冲突现场一起丢掉；旧冲突和旧的“人已解决”标记不能拦住新一轮的合并。
+      if (room.mergeConflict?.stage === index || room.mergeResolved?.stage === index) {
+        events.push({ type: 'merge.resolved', payload: { stage: index } })
+      }
+      if (events.length > 0) applyRoundEvents({ store, roomId, events })
     }
     const workspaceCaps = workspaceOf(room).capabilities()
     const readOnly = activeStageReadOnly(room) || stage.readOnly === true
@@ -388,9 +388,13 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       return
     }
 
-    applyRoundChange(store, roomId, current => {
-      current.mergeConflict = null
-      return { events: [{ type: 'stage.dispatch', payload: { stage: index, workers: assignees, orchestration: dispatch.strategy } }] }
+    applyRoundEvents({
+      store,
+      roomId,
+      events: [
+        { type: 'merge.resolved', payload: { stage: index, keepBlocked: true } },
+        { type: 'stage.dispatch', payload: { stage: index, workers: assignees, orchestration: dispatch.strategy } },
+      ],
     })
 
     // 重做回到这一步的起点：房间的集成分支也退回去，上一轮被退回的合并不能留在交付里。

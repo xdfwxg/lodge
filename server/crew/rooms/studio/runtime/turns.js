@@ -27,7 +27,7 @@ import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.
 import { BLOCKED_REASON } from '../../../../../shared/states.js'
 import { roundGateOf } from '../round-gate.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
-import { applyRoundChange, applyRoundEvents } from '../../../rounds/command.js'
+import { applyRoundEvents } from '../../../rounds/command.js'
 
 // 改契约的那一刻先验例子：在**这份交付**的干净副本上跑一遍——和复核量的是同一份东西。
 // 以前在验收员的复核副本上跑：那份可能还停在改动前，例子会被判成“对不上”，
@@ -108,15 +108,36 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
       text: `这一步改了这一步之外的文件，已经停下：${files.slice(0, 5).join('、')}。要改它们，先申请；申请不到就写进交回摘要，让规划师重新安排。`,
       meta: { kind: 'writer_stopped', stage: stageIndex, memberId, files: files.slice(0, 20) },
     })
-    applyRoundChange(store, roomId, current => {
-      current.frictions = appendFriction(current.frictions, frictionEntry({
-        stage: stageIndex,
-        memberId,
-        kind: FRICTION_KIND.writeBoundary,
-        detail: `回合中：${files.join('、')}`,
-      }))
-      current.blocked = blockedOf({ stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'turn', memberId, files: files.slice(0, 20), at: Date.now() })
-      return { events: [blockedEventOf({ stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'turn', memberId })] }
+    const at = Date.now()
+    const current = store.readRoom(roomId)
+    applyRoundEvents({
+      store,
+      roomId,
+      events: [
+        {
+          type: 'stage.updated',
+          payload: {
+            fields: {
+              frictions: appendFriction(current?.frictions, frictionEntry({
+                stage: stageIndex,
+                memberId,
+                kind: FRICTION_KIND.writeBoundary,
+                detail: `回合中：${files.join('、')}`,
+              })),
+            },
+          },
+        },
+        blockedEventOf({
+          ...blockedOf({
+            stage: stageIndex,
+            reason: BLOCKED_REASON.boundary,
+            source: 'turn',
+            memberId,
+            files: files.slice(0, 20),
+            at,
+          }),
+        }),
+      ],
     })
     // 状态说停了，进程也要真的停；这一步的交回不会再被收下（markResultReady 看 blocked）。
     interruptMember(memberId)
@@ -151,13 +172,13 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
       store.appendMessage(roomId, { kind: 'system', text: `申请被拒：${normalized} 归另一位执行官。把它写进交回摘要，让规划师另外安排。` })
       return
     }
-    const updated = applyRoundChange(store, roomId, current => {
-      const byStage = { ...(current.scopeGrants ?? {}) }
-      const byMember = { ...(byStage[stageIndex] ?? {}) }
-      byMember[memberId] = [...new Set([...(byMember[memberId] ?? []), normalized])]
-      byStage[stageIndex] = byMember
-      current.scopeGrants = byStage
-      return { events: [{ type: 'scope.granted', payload: { stage: stageIndex, memberId, path: normalized } }] }
+    const updated = applyRoundEvents({
+      store,
+      roomId,
+      events: [{
+        type: 'stage.scope_granted',
+        payload: { stage: stageIndex, memberId, path: normalized },
+      }],
     })
     if (updated === null) return
     store.appendMessage(roomId, {
@@ -380,10 +401,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     const settle = stopped => {
       stopping = false
       if (stopped?.ok === true) {
-        applyRoundChange(store, roomId, current => {
-          current.stopAdvice = null
-          return { events: [] }
-        })
+        applyRoundEvents({ store, roomId, events: [{ type: 'planner.stop_advice', payload: { advice: null } }] })
       }
       return stopped ?? { ok: false }
     }
@@ -407,9 +425,13 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
       kind: 'system',
       text: `规划师建议停下：${advice.reason}。系统会在没有进行中的执行和复核时停住。`,
     })
-    applyRoundChange(store, roomId, current => {
-      current.stopAdvice = { reason: advice.reason, stage: stageIndex, at: Date.now() }
-      return { events: [{ type: 'planner.stop_advice', payload: { stage: stageIndex, reason: advice.reason } }] }
+    applyRoundEvents({
+      store,
+      roomId,
+      events: [{
+        type: 'planner.stop_advice',
+        payload: { stage: stageIndex, reason: advice.reason, advice: { reason: advice.reason, stage: stageIndex, at: Date.now() } },
+      }],
     })
     return maybeStop()
   }

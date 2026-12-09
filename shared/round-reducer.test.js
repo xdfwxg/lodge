@@ -206,3 +206,68 @@ test('a stale contract amendment leaves the state untouched', () => {
     payload: { contractRevision: 2, plan: { contract: { revision: 4 } } },
   }), state)
 })
+
+test('stage transitions use the shared rules', () => {
+  const state = {
+    stages: [
+      { title: '实现', state: 'active' },
+      { title: '验收与结论', state: 'pending' },
+    ],
+  }
+  const passed = reduceRound(state, { type: 'stage.passed', payload: { stage: 0, at: 10 } })
+  assert.equal(passed.stages[0].state, 'passed')
+  assert.equal(passed.stages[0].passedAt, 10)
+  assert.equal(passed.stages[1].state, 'passed')
+  assert.equal(passed.stages[1].passedAt, 10)
+})
+
+test('rewind clears later bases, conflict and the session boundary', () => {
+  const state = {
+    stages: [{ state: 'passed' }, { state: 'active' }],
+    stageBases: { 0: 'a', 1: 'b' },
+    stageBaseManifests: { 1: [] },
+    mergeConflict: { stage: 1 },
+    blocked: { stage: 1, reason: 'boundary' },
+    lastPlannerDecision: { stage: 1 },
+    openQuestion: '等回答',
+    sessionEpoch: 2,
+  }
+  const next = reduceRound(state, { type: 'stage.rewind', payload: { stage: 0, at: 10 } })
+  assert.equal(next.stages[0].state, 'active')
+  assert.equal(next.stages[1].state, 'pending')
+  assert.deepEqual(next.stageBases, { 0: 'a' })
+  assert.deepEqual(next.stageBaseManifests, {})
+  assert.equal(next.mergeConflict, null)
+  assert.equal(next.blocked, null)
+  assert.equal(next.lastPlannerDecision, null)
+  assert.equal(next.openQuestion, null)
+  assert.equal(next.sessionEpoch, 3)
+})
+
+test('rework clears the old decision, conflict and repair count', () => {
+  const state = {
+    stages: [{ state: 'active' }],
+    stageRepairs: { 0: { attempts: 1 } },
+    mergeConflict: { stage: 0 },
+    lastPlannerDecision: { stage: 0 },
+  }
+  const next = reduceRound(state, { type: 'stage.rework', payload: { stage: 0 } })
+  assert.equal(next.lastPlannerDecision, null)
+  assert.equal(next.mergeConflict, null)
+  assert.deepEqual(next.stageRepairs, {})
+})
+
+test('stage scope, base, updated and merge events write one shape each', () => {
+  const scoped = reduceRound({}, { type: 'stage.scope_granted', payload: { stage: 0, memberId: 'w', path: 'src/a.js' } })
+  assert.deepEqual(scoped.scopeGrants, { 0: { w: ['src/a.js'] } })
+  const based = reduceRound({}, { type: 'stage.base', payload: { stage: 0, base: 'head', manifest: ['a'] } })
+  assert.deepEqual(based.stageBases, { 0: 'head' })
+  assert.deepEqual(based.stageBaseManifests, { 0: ['a'] })
+  const updated = reduceRound({}, { type: 'stage.updated', payload: { fields: { frictions: [{ kind: 'x' }] } } })
+  assert.deepEqual(updated.frictions, [{ kind: 'x' }])
+  const conflict = reduceRound({ blocked: { stage: 0 } }, { type: 'merge.conflict', payload: { conflict: { stage: 0, files: ['a'] } } })
+  assert.deepEqual(conflict.mergeConflict, { stage: 0, files: ['a'] })
+  assert.equal(conflict.blocked, null)
+  const resolved = reduceRound(conflict, { type: 'merge.resolved', payload: { stage: 0 } })
+  assert.equal(resolved.mergeConflict, null)
+})

@@ -1,4 +1,5 @@
-import { blockedEventOf, blockedOf } from '../block.js'
+import { BLOCKED_REASON } from '../../../../../shared/states.js'
+import { markBlocked } from '../blocked-write.js'
 import { evidenceView } from '../../../evidence.js'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
@@ -14,12 +15,11 @@ import { addedFilesOf, allowedFilesFor, filesOutsidePackage, grantsOf, reservedF
 import { missingSubmittedFilesOf } from '../delivery/missing-files.js'
 import { proofCommandsOf } from '../../../../../shared/proof.js'
 import { reworkFloor } from '../../../../../shared/attempt.js'
-import { BLOCKED_REASON } from '../../../../../shared/states.js'
 import { decideResultReview, decideSelfCheckRetry } from '../plan/result-decision.js'
 import { roundGateOf } from '../round-gate.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { WAIT_KIND, closeWait, closeWaitsOfKind } from '../../../waits.js'
-import { applyRoundChange } from '../../../rounds/command.js'
+import { applyRoundEvents } from '../../../rounds/command.js'
 
 // 执行官交回一步的结果：平台只负责把候选提交、diff 和文件清单固定下来，
 // 再把结果交给验收员。怎么验证、验什么，由验收员按房间目标自己决定。
@@ -56,11 +56,7 @@ export const enforceWriteBoundary = async ({ store, roomId, room, stage, stageIn
     if (dirty?.unread === true) {
       // 读不到改动就无法判断有没有越界：不猜、不放行，这一步先不算完成。
       systemNotice({ store, roomId, text: '读不到工作副本里的改动；这一步先不算完成，稍后再试。', show: true })
-      const blocked = applyRoundChange(store, roomId, current => {
-        current.blocked = blockedOf({ stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'unread', at: Date.now() })
-        return { events: [blockedEventOf({ stage: stageIndex, reason: 'boundary', source: 'unread' })] }
-      })
-      if (blocked !== null) emit?.('room', blocked)
+      markBlocked({ store, roomId, emit, stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'unread' })
       return { files: [], reverted: [], unread: true }
     }
     const outside = filesOutsidePackage({
@@ -167,15 +163,26 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
     if (outOfBounds?.unread === true) return
     if (Array.isArray(outOfBounds) && outOfBounds.length > 0) {
       // 写边界也被记进摩擦账本：谁、哪一步、改了哪些包外的文件。
-      applyRoundChange(store, roomId, current => {
-        current.frictions = appendFriction(current.frictions, frictionEntry({
-          stage: stageIndex,
-          memberId: memberId ?? '',
-          kind: FRICTION_KIND.writeBoundary,
-          detail: outOfBounds.join('、'),
-        }))
-        return { events: [] }
-      })
+      {
+        const current = store.readRoom(roomId)
+        applyRoundEvents({
+          store,
+          roomId,
+          events: [{
+            type: 'stage.updated',
+            payload: {
+              fields: {
+                frictions: appendFriction(current?.frictions, frictionEntry({
+                  stage: stageIndex,
+                  memberId: memberId ?? '',
+                  kind: FRICTION_KIND.writeBoundary,
+                  detail: outOfBounds.join('、'),
+                })),
+              },
+            },
+          }],
+        })
+      }
     }
     let candidate = null
     try {
@@ -187,13 +194,19 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
       systemNotice({ store, roomId, text: '这一步的结果没能固定下来；待处理。', error })
       // 结果没固定住就没有可复核的那一份：送审只会让验收员看到空副本，再白退一轮。
       // 停在可读的原因上，等重试或退回；这一步不记录结果、也不发起复核。
-      applyRoundChange(store, roomId, current => {
-        if (!Array.isArray(current.stages) || current.stages[stageIndex] === undefined) return null
+      {
+        const current = store.readRoom(roomId)
+        if (!Array.isArray(current?.stages) || current.stages[stageIndex] === undefined) return
         // 补交回合没交回是更具体的原因；不要被通用的“结果没固定”盖掉。
-        if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON['proof-supplement']) return null
-        current.blocked = blockedOf({ stage: stageIndex, reason: BLOCKED_REASON.unfixed, memberId, at: Date.now() })
-        return { events: [blockedEventOf({ stage: stageIndex, reason: BLOCKED_REASON.unfixed })] }
-      })
+        markBlocked({
+          store,
+          roomId,
+          stage: stageIndex,
+          reason: BLOCKED_REASON.unfixed,
+          memberId,
+          preserve: [BLOCKED_REASON['proof-supplement']],
+        })
+      }
       return
     }
     let head = null
@@ -212,13 +225,18 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
     if (collected.unread === true) {
       // 工作区读不出来：没有可信的交付事实，不能写“结果已经好了”送去复核。
       systemNotice({ store, roomId, text: '这一步的改动没能读出来；先确认工作副本，再继续。' })
-      applyRoundChange(store, roomId, current => {
-        if (!Array.isArray(current.stages) || current.stages[stageIndex] === undefined) return null
-        if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON['proof-supplement']) return null
-        if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON.unfixed) return null
-        current.blocked = blockedOf({ stage: stageIndex, reason: BLOCKED_REASON.unfixed, memberId, at: Date.now() })
-        return { events: [blockedEventOf({ stage: stageIndex, reason: BLOCKED_REASON.unfixed })] }
-      })
+      {
+        const current = store.readRoom(roomId)
+        if (!Array.isArray(current?.stages) || current.stages[stageIndex] === undefined) return
+        markBlocked({
+          store,
+          roomId,
+          stage: stageIndex,
+          reason: BLOCKED_REASON.unfixed,
+          memberId,
+          preserve: [BLOCKED_REASON['proof-supplement'], BLOCKED_REASON.unfixed],
+        })
+      }
       return
     }
     const { files, diff, status, added } = collected
@@ -260,12 +278,13 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
         '先把这些文件退回（保持工作包内的交付不变），再重新调用 lodge_gate_submit_work；不要把它们算进交付。',
       ].join('')
       if (typeof retryStage === 'function' && usedRetry < 1) {
-        applyRoundChange(store, roomId, current => {
-          current.boundaryRetries = {
-            ...(current.boundaryRetries ?? {}),
-            [retryKey]: usedRetry + 1,
-          }
-          return { events: [{ type: 'stage.boundary_retry', payload: { stage: stageIndex, files: unresolvedBoundary.slice(0, 10) } }] }
+        applyRoundEvents({
+          store,
+          roomId,
+          events: [{
+            type: 'stage.boundary_retry',
+            payload: { stage: stageIndex, key: retryKey, count: usedRetry + 1, files: unresolvedBoundary.slice(0, 10) },
+          }],
         })
         const notice = store.appendMessage(roomId, {
           kind: 'system',
@@ -288,15 +307,13 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
         kind: 'system',
         text: `提交里仍有工作包之外的改动：${unresolvedBoundary.slice(0, 5).join('、')}；房间停在这里，等重做或放行。`,
       })
-      applyRoundChange(store, roomId, current => {
-        current.blocked = blockedOf({
-          stage: stageIndex,
-          reason: BLOCKED_REASON.boundary,
-          source: 'out-of-bounds',
-          files: unresolvedBoundary.slice(0, 10),
-          at: Date.now(),
-        })
-        return { events: [blockedEventOf({ stage: stageIndex, reason: BLOCKED_REASON.boundary, source: 'out-of-bounds' })] }
+      markBlocked({
+        store,
+        roomId,
+        stage: stageIndex,
+        reason: BLOCKED_REASON.boundary,
+        source: 'out-of-bounds',
+        files: unresolvedBoundary.slice(0, 10),
       })
       return
     }
@@ -354,12 +371,19 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
       retryAvailable: typeof retryStage === 'function',
     })
     if (selfCheck.action === 'retry') {
-      applyRoundChange(store, roomId, current => {
-        current.selfCheckRetries = {
-          ...(current.selfCheckRetries ?? {}),
-          [selfCheck.key]: (current.selfCheckRetries?.[selfCheck.key] ?? 0) + 1,
-        }
-        return { events: [{ type: 'stage.self_check', payload: { stage: stageIndex, memberId, status: selfCheck.status } }] }
+      applyRoundEvents({
+        store,
+        roomId,
+        events: [{
+          type: 'stage.self_check',
+          payload: {
+            stage: stageIndex,
+            key: selfCheck.key,
+            count: (room.selfCheckRetries?.[selfCheck.key] ?? 0) + 1,
+            memberId,
+            status: selfCheck.status,
+          },
+        }],
       })
       const notice = store.appendMessage(roomId, {
         kind: 'system',
@@ -499,10 +523,12 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
         })
       } catch {}
       // 平台自己没把复核发出去：当场把这一步标成等人，别让房间继续显示“进行中”。
-      applyRoundChange(store, roomId, current => {
-        if (current.blocked?.stage === stageIndex && current.blocked?.reason === BLOCKED_REASON['review-start']) return null
-        current.blocked = blockedOf({ stage: stageIndex, reason: BLOCKED_REASON['review-start'], at: Date.now() })
-        return { events: [blockedEventOf({ stage: stageIndex, reason: BLOCKED_REASON['review-start'] })] }
+      markBlocked({
+        store,
+        roomId,
+        stage: stageIndex,
+        reason: BLOCKED_REASON['review-start'],
+        preserve: [BLOCKED_REASON['review-start']],
       })
       systemNotice({ store, roomId, text: '结果已经好了，但没能叫验收员来看；待处理。', error })
     }

@@ -10,7 +10,7 @@ import { queueGateOf } from '../round-gate.js'
 import { queueStudioEffect } from '../effects/queue.js'
 import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
 import { busyBaseDeferral } from '../../../base-busy.js'
-import { applyRoundChange } from '../../../rounds/command.js'
+import { applyRoundEvents } from '../../../rounds/command.js'
 import { refreshRenderCapability } from '../../render-capability.js'
 import { syncMemberVision } from '../../../vision.js'
 import { slowStageCandidateOf, slowStageOf, slowStageTextOf } from './slow-stage.js'
@@ -277,14 +277,22 @@ export const createStudioRuntime = ({
         text: `${memberDisplayName(room, actor.id)} 读了别人的工作副本：${detail}；已经停下它，这一轮用其余人的结果继续。`,
       })
       // 摩擦账本：被边界拦下的事留一条，放宽要有据可查。
-      applyRoundChange(store, entry.roomId, current => {
-        current.frictions = appendFriction(current.frictions, frictionEntry({
-          stage: deliverableStageIndex(room),
-          memberId: actor.id,
-          kind: FRICTION_KIND.readBoundary,
-          detail,
-        }))
-        return { events: [] }
+      applyRoundEvents({
+        store,
+        roomId: entry.roomId,
+        events: [{
+          type: 'stage.updated',
+          payload: {
+            fields: {
+              frictions: appendFriction(room.frictions, frictionEntry({
+                stage: deliverableStageIndex(room),
+                memberId: actor.id,
+                kind: FRICTION_KIND.readBoundary,
+                detail,
+              })),
+            },
+          },
+        }],
       })
       // 约束落在副作用上：停的是这位成员这一次回合，不是整步。整步是否真的停住，由后面没有可用结果时自己说话。
       if (typeof engine.interruptBot === 'function' && typeof actor.body?.ref === 'string' && actor.body.ref !== '') {

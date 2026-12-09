@@ -27,7 +27,7 @@ import { createChatRuntime } from '../chat/runtime.js'
 import { createStudioRuntime } from '../studio/runtime/runtime.js'
 import { retireRoomResources } from './retire.js'
 import { inputGroupsOf } from '../../inputs.js'
-import { applyRoundChange } from '../../rounds/command.js'
+import { applyRoundEvents } from '../../rounds/command.js'
 import { handleMemberDelivery } from '../../system-delivery.js'
 
 // 一句没赶上的人话最多等多久：超过就摆成没发出去，不再无限重投。
@@ -743,10 +743,12 @@ export const createLiveRooms = ({
     // 报告本身不算活动：touch=false 保留轮次的 updatedAt，idleReportedAt 才能和它相等，
     // 同一份状态只报一次；下一次业务写入刷新 updatedAt，再空转才会再报。
     // 组合视图上的 updatedAt 是房间级字段，轮次的在 workRound 上。
-    applyRoundChange(store, room.id, value => {
-      value.idleReportedAt = value.workRound?.updatedAt ?? value.idleReportedAt
-      return { events: [{ type: 'round.idle_surfaced', payload: idle }] }
-    }, { touch: false })
+    applyRoundEvents({
+      store,
+      roomId: room.id,
+      touch: false,
+      events: [{ type: 'round.idle_surfaced', payload: { ...idle, at: current.workRound?.updatedAt ?? null } }],
+    })
     return true
   }
 

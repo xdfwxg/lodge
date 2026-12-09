@@ -15,7 +15,7 @@ import { passStage, rewindTo } from '../plan/stage-transitions.js'
 import { decideAccept, decideRetry, decideRework, decideRewind } from '../plan/stage-commands.js'
 import { queueStudioEffect } from '../effects/queue.js'
 import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
-import { applyRoundChange } from '../../../rounds/command.js'
+import { applyRoundEvents } from '../../../rounds/command.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { roundGateOf } from '../round-gate.js'
 
@@ -64,17 +64,13 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       const manifestStored = !Array.isArray(manifest) || Array.isArray(room.stageBaseManifests?.[index])
       if ((typeof base !== 'string' || base === '') && !Array.isArray(manifest)) return room
       if (baseStored && manifestStored) return room
-      const saved = applyRoundChange(store, room.id, current => {
-        let changed = false
-        if (typeof base === 'string' && base !== '' && current.stageBases?.[index] !== base) {
-          current.stageBases = { ...(current.stageBases ?? {}), [index]: base }
-          changed = true
-        }
-        if (Array.isArray(manifest) && !Array.isArray(current.stageBaseManifests?.[index])) {
-          current.stageBaseManifests = { ...(current.stageBaseManifests ?? {}), [index]: manifest }
-          changed = true
-        }
-        return changed ? { events: [] } : null
+      const payload = { stage: index }
+      if (typeof base === 'string' && base !== '' && room.stageBases?.[index] !== base) payload.base = base
+      if (Array.isArray(manifest) && !Array.isArray(room.stageBaseManifests?.[index])) payload.manifest = manifest
+      const saved = applyRoundEvents({
+        store,
+        roomId: room.id,
+        events: [{ type: 'stage.base', payload }],
       })
       return saved ?? room
     } catch {
@@ -126,14 +122,13 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
           ? body.stage
           : (Array.isArray(room.stages) ? room.stages.findIndex(stage => stage.state === STAGE_STATE.active) : -1)
         if (stageIndex >= 0) {
-          const blocked = applyRoundChange(store, room.id, current => {
-            current.blocked = blockedOf({
-              stage: stageIndex,
-              reason: 'delivery',
-              text: String(decision.text ?? '').slice(0, 500),
-              at: Date.now(),
-            })
-            return { events: [blockedEventOf({ stage: stageIndex, reason: 'delivery' })] }
+          const at = Date.now()
+          const blocked = applyRoundEvents({
+            store,
+            roomId: room.id,
+            events: [blockedEventOf({
+              ...blockedOf({ stage: stageIndex, reason: 'delivery', text: String(decision.text ?? '').slice(0, 500), at }),
+            })],
           })
           if (blocked !== null) emit?.('room', blocked)
         }
@@ -150,21 +145,23 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     const { index, by, auto, gate } = decision
     let next = -1
     let mergedFinal = -1
-    let transitionError = null
-    const updated = applyRoundChange(store, room.id, current => {
-      // 阶段怎么往前走只有 stage-transitions.js 一处说了算。
-      const moved = passStage(current, index, { by })
-      if (moved === null) {
-        // 这一步已经不 active 了（双击签收、另一条路径先走完）：说清楚，不要报成“没有这个房间”。
-        transitionError = '这一步已经不在等你确认了；刷新后再看。'
-        return null
-      }
-      next = moved.next
-      mergedFinal = moved.mergedFinal
-      return { events: moved.events }
+    // 先在同一份阶段上预演一次，拿到下一棒和是否需要合并收尾；
+    // 真正落库仍由 reducer 用同一份规则算，状态在两次之间变了就是空写。
+    const at = Date.now()
+    const moved = passStage({ stages: structuredClone(room.stages ?? []) }, index, { by, at })
+    if (moved === null) {
+      // 这一步已经不 active 了（双击签收、另一条路径先走完）：说清楚，不要报成“没有这个房间”。
+      return fail('conflict', '这一步已经不在等你确认了；刷新后再看。')
+    }
+    next = moved.next
+    mergedFinal = moved.mergedFinal
+    const updated = applyRoundEvents({
+      store,
+      roomId: room.id,
+      // 一次签收可能连带签掉最后的收尾阶段；预览已经给出这两条，原样落事件。
+      events: moved.events.map(event => ({ ...event, payload: { ...event.payload, at } })),
     })
-    if (transitionError !== null) return fail('conflict', transitionError)
-    if (updated === null) return fail('not_found', '没有这个房间')
+    if (updated === null) return fail('conflict', '这一步已经不在等你确认了；刷新后再看。')
     if (gate?.released === true) {
       // 放行是人的决定，不是验收通过：留一条记录，验收员的退回原样保留。
       appendMessage(room.id, {
@@ -284,15 +281,11 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
     const { index, note } = decision
     const message = appendMessage(room.id, decision.message)
     appendHumanContext({ store, roomId: room.id, ...decision.context })
-    const updated = applyRoundChange(store, room.id, current => {
-      const target = current.stages?.[index]
-      if (target === undefined || target.state !== STAGE_STATE.active) return null
-      // 人的补充已经进入这次重跑；旧的“交给人”收口不能再拦住下一次输入。
-      current.lastPlannerDecision = null
-      // 重做会重新合并：上一次没解开的冲突和自动修复次数都从头算。
-      current.mergeConflict = null
-      if (current.stageRepairs !== undefined) delete current.stageRepairs[index]
-      return { events: [{ type: 'stage.rework', payload: { stage: index, note } }] }
+    const updated = applyRoundEvents({
+      store,
+      roomId: room.id,
+      // 人的补充已经进入这次重跑；旧的“交给人”收口和上一次合并残留都从头算。
+      events: [{ type: 'stage.rework', payload: { stage: index, note } }],
     })
     if (updated === null) return fail('conflict', '这一步的状态变了，再试一次')
     const reworked = activeDispatchAssignments(store, room.id, index)
@@ -352,29 +345,13 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
       if (reopened === null) return fail('conflict', '这一轮状态变了，再试一次')
       room = reopened.room ?? store.readRoom?.(room.id) ?? room
     }
-    const updated = applyRoundChange(store, room.id, current => {
-      // 退回也是阶段转移：状态怎么走只有 stage-transitions.js 一处。
-      const moved = rewindTo(current, index)
-      if (moved === null) return null
-      // 后面的阶段重新开始时从当时的 HEAD 取起点；目标步骤自己的起点要保留。
-      for (const key of Object.keys(current.stageBases ?? {})) {
-        if (Number(key) > index) delete current.stageBases[key]
-      }
-      for (const key of Object.keys(current.stageBaseManifests ?? {})) {
-        if (Number(key) > index) delete current.stageBaseManifests[key]
-      }
-      current.mergeConflict = null
-      current.blocked = null
-      current.lastPlannerDecision = null
-      current.openQuestion = null
-      // 退回是新的会话边界：后面几步要重来，成员不能沿用旧一轮的记忆。
-      current.sessionEpoch = Number(current.sessionEpoch ?? 0) + 1
-      return {
-        events: [
-          { type: 'stage.rewind', payload: { stage: index, note } },
-          ...(wasDelivered ? [{ type: 'room.reopened', payload: { stage: index } }] : []),
-        ],
-      }
+    const updated = applyRoundEvents({
+      store,
+      roomId: room.id,
+      events: [
+        { type: 'stage.rewind', payload: { stage: index, note, at: Date.now() } },
+        ...(wasDelivered ? [{ type: 'room.reopened', payload: { stage: index } }] : []),
+      ],
     })
     if (updated === null) return fail('conflict', '这一步的状态变了，再试一次')
     for (let at = index; at < updated.stages.length; at += 1) {

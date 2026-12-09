@@ -1,4 +1,4 @@
-import { blockedEventOf, blockedOf } from '../block.js'
+import { markBlocked } from '../blocked-write.js'
 import { createHash } from 'node:crypto'
 import { addTurnUsage } from '../../../../../shared/usage.js'
 import { memberDisplayName } from '../../../members/labels.js'
@@ -32,7 +32,7 @@ import { foreignReadsOf } from '../acceptance/read-boundary.js'
 import { enforceWriteBoundary } from './result.js'
 import { reduceTurnFate } from '../plan/turn-capture-reducer.js'
 import { applyTurnFateEffects } from './turn-capture-effects.js'
-import { applyRoundChange } from '../../../rounds/command.js'
+import { applyRoundEvents } from '../../../rounds/command.js'
 
 export const createTurnCapture = ({
   store,
@@ -92,12 +92,13 @@ export const createTurnCapture = ({
     // 已结束的轮次不能再记用量；否则晚到的回合会先撞上“终态轮不能写”，连忽略都做不到。
     // 停下轮次里的 resume 回合例外地会继续，但它的用量也不能写进已经停下的快照。
     if (!resumeTurn && turn?.usage !== undefined && turn?.usage !== null && claimOnce(`turn:usage:${turnId}`)) {
-      applyRoundChange(store, roomId, current => {
-        const usage = addTurnUsage(current.usage, turn.usage)
-        if (usage === null) return null
-        current.usage = usage
-        return { events: [] }
-      })
+      {
+        const current = store.readRoom(roomId)
+        const usage = addTurnUsage(current?.usage, turn.usage)
+        if (usage !== null) {
+          applyRoundEvents({ store, roomId, events: [{ type: 'usage.recorded', payload: { usage } }] })
+        }
+      }
     }
     // 回执与角色对账：基座说它实际拿到了什么，业务对照自己要求了什么；对不上记一条事实。
     if (room !== null && memberId !== null && turn?.receipt !== undefined
@@ -135,17 +136,15 @@ export const createTurnCapture = ({
           kind: 'system',
           text: '这一轮先停下：越界改动没能退回，等人处理。',
         })
-        const updated = applyRoundChange(store, roomId, current => {
-          current.blocked = blockedOf({
-            stage: stageIndex,
-            reason: 'boundary',
-            source: 'guard',
-            members: stuck.map(item => item.memberId),
-            at: Date.now(),
-          })
-          return { events: [blockedEventOf({ stage: stageIndex, reason: 'boundary', source: 'guard' })] }
+        const updated = markBlocked({
+          store,
+          roomId,
+          emit,
+          stage: stageIndex,
+          reason: 'boundary',
+          source: 'guard',
+          members: stuck.map(item => item.memberId),
         })
-        if (updated !== null) emit?.('room', updated)
       }
       // 读别人的工作副本也当场拦：不等验收判定，留下证据并停住这一轮。
       const foreign = foreignReadsOf({ calls, room, memberId, membersOnly: true })
@@ -156,18 +155,16 @@ export const createTurnCapture = ({
           kind: 'system',
           text: `${memberDisplayName(room, memberId)} 读了别人的工作副本：${foreign.slice(0, 3).map(item => `${item.path}（${item.root}）`).join('、')}；这一回合不算数，继续用其余人的结果。`,
         })
-        const updated = applyRoundChange(store, roomId, current => {
-          if (current.blocked?.reason === 'read-boundary') return null
-          current.blocked = blockedOf({
-            stage: stageIndex,
-            reason: 'read-boundary',
-            source: 'read-guard',
-            members: [memberId],
-            at: Date.now(),
-          })
-          return { events: [blockedEventOf({ stage: stageIndex, reason: 'read-boundary', source: 'read-guard' })] }
+        const updated = markBlocked({
+          store,
+          roomId,
+          emit,
+          stage: stageIndex,
+          reason: 'read-boundary',
+          source: 'read-guard',
+          members: [memberId],
+          preserve: ['read-boundary'],
         })
-        if (updated !== null) emit?.('room', updated)
       }
     }
     const leadTurn = role === 'lead' && memberId !== null && memberId === leadMemberOf(room)?.id
@@ -222,10 +219,15 @@ export const createTurnCapture = ({
       const at = Number.isFinite(turn?.at) ? turn.at : Date.now()
       // 记时间只是复盘用的事实；轮次已经收了（迟到的回合）就记不上，也不该因此弄坏这一拍。
       try {
-        applyRoundChange(store, roomId, current => {
-          const times = Array.isArray(current.stageTimes) ? current.stageTimes : []
-          current.stageTimes = [...times, { stage: stageIndex, memberId, roleKind, ms: turn.durationMs, at }].slice(-60)
-          return {}
+        const current = store.readRoom(roomId)
+        const times = Array.isArray(current?.stageTimes) ? current.stageTimes : []
+        applyRoundEvents({
+          store,
+          roomId,
+          events: [{
+            type: 'stage.updated',
+            payload: { fields: { stageTimes: [...times, { stage: stageIndex, memberId, roleKind, ms: turn.durationMs, at }].slice(-60) } },
+          }],
         })
       } catch {}
     }
@@ -392,22 +394,19 @@ export const createTurnCapture = ({
     if (supplementRequested) {
       consumeSupplement({ store, roomId, stageIndex })
       if (workSubmissionOf(calls) === null) {
-        const blocked = applyRoundChange(store, roomId, current => {
-          if (!Array.isArray(current.stages) || current.stages[stageIndex] === undefined) return null
-          current.blocked = blockedOf({
-            stage: stageIndex,
-            reason: BLOCKED_REASON['proof-supplement'],
-            memberId,
-            at: Date.now(),
-          })
-          return { events: [blockedEventOf({ stage: stageIndex, reason: BLOCKED_REASON['proof-supplement'] })] }
+        const blocked = markBlocked({
+          store,
+          roomId,
+          emit,
+          stage: stageIndex,
+          reason: BLOCKED_REASON['proof-supplement'],
+          memberId,
         })
         store.appendMessage(roomId, {
           kind: 'system',
           text: '补交回合没有交回；这一步的检查还不全。',
           meta: { kind: 'proof_supplement_missing', stage: stageIndex, memberId },
         })
-        if (blocked !== null) emit?.('room', blocked)
       }
     }
 

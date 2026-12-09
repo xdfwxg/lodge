@@ -12,7 +12,7 @@ import { workspaceOf } from './workspace.js'
 import { systemNotice } from '../../../notices.js'
 import { STAGE_STATE } from '../../../../../shared/states.js'
 import { decideResume } from '../plan/resume-decision.js'
-import { applyRoundChange } from '../../../rounds/command.js'
+import { applyRoundEvents } from '../../../rounds/command.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { roundGateOf } from '../round-gate.js'
 
@@ -139,10 +139,10 @@ export const createResume = ({
           // 只有真的送出去了才算“已经接过一次”：送失败要留给下一次重启重试，
           // 不能先把账记上，下一次重启直接把它判成“仍然没有产出”。
           updateAssignment(store, item.id, { resumedAt: Date.now() })
-          const cleared = applyRoundChange(store, roomId, current => {
-            if (current.blocked?.stage !== stageIndex) return null
-            current.blocked = null
-            return { events: [] }
+          const cleared = applyRoundEvents({
+            store,
+            roomId,
+            events: [{ type: 'stage.unblocked', payload: { stage: stageIndex } }],
           })
           if (cleared !== null) emit?.('room', cleared)
         } catch (error) {

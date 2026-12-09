@@ -1,4 +1,4 @@
-import { blockedEventOf, blockedOf } from '../block.js'
+import { markBlocked } from '../blocked-write.js'
 import { taskPackageOf } from '../../../task-package.js'
 import { recordTaskPackage } from '../../../task-package-manifest.js'
 import { readAcceptanceSuite } from './suite.js'
@@ -18,7 +18,6 @@ import { BLOCKED_REASON } from '../../../../../shared/states.js'
 import { roundGateOf } from '../round-gate.js'
 import { queueStudioEffect } from '../effects/queue.js'
 import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
-import { applyRoundChange } from '../../../rounds/command.js'
 
 // 工作室建房后的第一次派发：先对齐，或直接交给主成员/执行官。
 export const startInitialStage = async ({
@@ -67,10 +66,12 @@ export const startInitialStage = async ({
       }
     } catch (error) {
       // 方案已经在库里，只差这一次派发：标成“组队没能开始”，用户说一句就能把同一阶段接回来。
-      applyRoundChange(store, room.id, current => {
-        if (current.blocked?.stage === decision.stageIndex && current.blocked?.reason === BLOCKED_REASON.setup) return null
-        current.blocked = blockedOf({ stage: decision.stageIndex, reason: BLOCKED_REASON.setup, at: Date.now() })
-        return { events: [blockedEventOf({ stage: decision.stageIndex, reason: BLOCKED_REASON.setup })] }
+      markBlocked({
+        store,
+        roomId: room.id,
+        stage: decision.stageIndex,
+        reason: BLOCKED_REASON.setup,
+        preserve: [BLOCKED_REASON.setup],
       })
       throw error
     }

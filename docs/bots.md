@@ -870,7 +870,7 @@ Agent 平台的目标只有三条：
 | --- | --- | --- |
 | 派发 | `rooms/studio/command.js` → `effects/queue.js` → `runtime.handleWork`/`runDispatch` | 效果队列；不直接叫成员 |
 | 转移门 | `rooms/studio/round-gate.js` + `shared/studio-commands.js` | 动作 × 状态表 |
-| 阶段转移 | `rooms/studio/plan/stage-transitions.js` | 阶段状态 |
+| 阶段转移 | `shared/stage-transitions.js`（`rooms/studio/plan/stage-transitions.js` 只是 facade） | 阶段状态 |
 | 结果与证据 | `runtime/worker-result.js` + `runtime/result.js` | 证据、候选和写边界 |
 | 复核 | `runtime/review/session.js`（检查点）+ `request/verdict/settle` | 复核轮次 |
 | 规划决定 | `plan/planner-decision.js`（判定）+ `runtime/planner-routing.js`（落决定、交接） | `lastPlannerDecision` |
@@ -1369,6 +1369,8 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 **Batch 1：自包含写入口（2026-12-09）**：等待、决策、规划师决定、合同批准、输入组和单步停因改成语义事件：`question.asked/answered`、`decision.asked/answered`、`planner.decided`、`contract.approved`、`round.inputs`、`stage.blocked`。`plan-wait.js` 只发事件，不再传 mutator；规划师的两处 `lastPlannerDecision` 和决策卡也走同一入口。`applyRoundEvents` 遇到“纯状态事件但没有改变任何字段”会回滚，不留下重复的问题卡；只记录/投影的事件仍然落日志。边界加网站（egress）仍写房间字段并带无轮次回退，留到后续批次。
 
 **Batch 2：计划提交与契约改版（2026-12-09）**：`plan.committed` 一次带上计划、阶段、边界、合同批准、编排和等待卡清空；`plan.rejected` 记退回次数，`plan.high_risk` 记风险等级；`contract.amended` 一次带上改版后的合同、受影响阶段、检查水位和认领计数重置，并用读到的合同 revision 做乐观并发，版本已变就回滚。`apply-plan.js` 和 `turns.js` 的这三处不再传 mutator；合同改版的历史仍留在事件 payload 的 `changes` 里。
+
+**Batch 3：阶段（2026-12-09）**：阶段转移规则移到 `shared/stage-transitions.js`，运行时和 reducer 读同一份；`stage.passed/activated/rewind/rework`、`stage.scope_granted`、`stage.base`、`stage.repaired`、`stage.updated`、`stage.boundary_retry`、`stage.self_check`、`stage.verification_only`、`merge.conflict/resolved`、`stage.unblocked`、`round.idle_surfaced`、`usage.recorded` 都有 reducer。停因写入收进 `rooms/studio/blocked-write.js`，`markBlocked` 负责构造形状、保留更具体的原因并落事件。剩 22 处 `applyRoundChange` 在复核补交、交付合并、聊天用量和房间字段（`turnCount`/`noProgress`），留到 Batch 4/5。
 
 ## 已知的补丁与根修（2026-12-05）
 

@@ -1,4 +1,4 @@
-import { blockedEventOf, blockedOf } from '../../block.js'
+import { markBlocked } from '../../blocked-write.js'
 import { leavePause } from '../../../../pause.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
 import { appendHandoffProjection } from '../../runtime/projection.js'
@@ -27,7 +27,7 @@ import { workspaceOf } from '../workspace.js'
 import { allowedFilesFor } from '../../delivery/write-boundary.js'
 import { nextObligationAttempt } from '../../../../work-obligations.js'
 import { WAIT_KIND, closeWait } from '../../../../waits.js'
-import { applyRoundChange } from '../../../../rounds/command.js'
+import { applyRoundEvents } from '../../../../rounds/command.js'
 
 // 同一份检查、同样的输出再次跑红，说明再退一次也不会变：这一步该交给人。
 // 只认平台亲手跑出来的红（平台拒收），验收员的判定不参与这条。
@@ -170,11 +170,7 @@ export const settleReview = ({
       // 弱证明挡住签收、房间里又没有人接手时，把这一步标成“停下等人”：
       // 否则验收已过的房间会安静地停在原地（真房：停 180 秒没人知道）。
       const markWeakBlocked = () => {
-        applyRoundChange(store, roomId, current => {
-          if (current.blocked?.stage === pending.stage && current.blocked?.reason === 'proof-weak') return null
-          current.blocked = blockedOf({ stage: pending.stage, reason: 'proof-weak', at: Date.now() })
-          return { events: [blockedEventOf({ stage: pending.stage, reason: 'proof-weak' })] }
-        })
+        markBlocked({ store, roomId, emit, stage: pending.stage, reason: 'proof-weak', preserve: ['proof-weak'] })
       }
       void advance()
         .then(result => {
@@ -205,11 +201,10 @@ export const settleReview = ({
             store.appendMessage(roomId, { kind: 'system', text: `验收通过了，但${failText}：${result.error ?? '待处理'}。` })
             return result
           }
-          applyRoundChange(store, roomId, current => {
-            const target = current.stages?.[pending.stage]
-            if (target === undefined || target.behavior === 'preserve') return null
-            target.behavior = 'preserve'
-            return { events: [{ type: 'stage.verification_only', payload: { stage: pending.stage } }] }
+          applyRoundEvents({
+            store,
+            roomId,
+            events: [{ type: 'stage.verification_only', payload: { stage: pending.stage } }],
           })
           store.appendMessage(roomId, {
             kind: 'system',
@@ -467,10 +462,7 @@ export const settleReview = ({
             text: '同一条检查两次都没过；这一步交给你定：改验收要求、换一条检查，或者退回重做。',
             meta: { kind: 'check_stuck', stage: pending.stage },
           })
-          applyRoundChange(store, roomId, current => {
-            current.blocked = blockedOf({ stage: pending.stage, reason: 'check-stuck', at: Date.now() })
-            return { events: [blockedEventOf({ stage: pending.stage, reason: 'check-stuck' })] }
-          })
+          markBlocked({ store, roomId, emit, stage: pending.stage, reason: 'check-stuck' })
           return true
         }
       }

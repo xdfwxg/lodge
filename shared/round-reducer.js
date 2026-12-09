@@ -1,6 +1,7 @@
 // 轮次状态的唯一转移函数：只读事件，不碰 IO、时间和随机数。
 import { STAGE_STATE, STAGE_TRANSITIONS } from './states.js'
 import { EVENT_KIND, eventInfoOf, eventVersionsOf } from './round-events.js'
+import { activateStage, passStage, rewindTo } from './stage-transitions.js'
 // 域事件现在是 `<域>.applied`；payload 仍是字段补丁，语义 payload 随后逐域替换。
 const APPLIED = /^(plan|stage|delivery|review|turn|usage|pause|round)\.applied$/
 const applyPatch = (state, payload) => {
@@ -41,6 +42,10 @@ const IMPLEMENTED = new Set([
   'question.asked', 'question.answered', 'decision.asked', 'decision.answered',
   'planner.decided', 'contract.approved', 'round.inputs', 'stage.blocked',
   'plan.committed', 'plan.rejected', 'plan.high_risk', 'contract.amended',
+  'stage.passed', 'stage.activated', 'stage.rewind', 'stage.rework', 'stage.base',
+  'stage.scope_granted', 'stage.repaired', 'stage.updated', 'stage.boundary_retry', 'stage.self_check',
+  'planner.stop_advice', 'stage.unblocked', 'usage.recorded',
+  'stage.verification_only', 'merge.conflict', 'merge.resolved', 'round.idle_surfaced',
 ])
 
 export const reduceRound = (state, event, { strict = false } = {}) => {
@@ -131,6 +136,8 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
       return { ...state, planRejections: Number(payload.count ?? (Number(state?.planRejections) || 0) + 1) }
     case 'plan.high_risk':
       return { ...state, highRisk: payload.highRisk === true }
+    case 'planner.stop_advice':
+      return { ...state, stopAdvice: payload.advice ?? null }
     case 'contract.amended': {
       // 乐观并发：读到的合同版本已经不是这一版时，不改状态；命令层会把它当成空写回滚。
       if (payload.contractRevision !== undefined && state?.plan?.contract?.revision !== payload.contractRevision) return state
@@ -150,6 +157,129 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
       const value = payload.blocked ?? (payload.stage === undefined ? null : payload)
       return { ...state, blocked: value }
     }
+    case 'stage.unblocked': {
+      const blocked = state?.blocked ?? null
+      if (blocked === null) return state
+      if (payload.stage !== undefined && blocked.stage !== payload.stage) return state
+      if (payload.reason !== undefined && blocked.reason !== payload.reason) return state
+      if (Array.isArray(payload.reasons) && !payload.reasons.includes(blocked.reason)) return state
+      return { ...state, blocked: null }
+    }
+    case 'usage.recorded':
+      return { ...state, usage: payload.usage ?? null }
+    case 'round.idle_surfaced':
+      return { ...state, idleReportedAt: payload.at ?? state?.idleReportedAt ?? null }
+    case 'stage.passed': {
+      const next = { ...state, stages: structuredClone(state?.stages ?? []) }
+      return passStage(next, payload.stage, { at: payload.at ?? 0, by: payload.by ?? null }) === null ? state : next
+    }
+    case 'stage.activated': {
+      const next = { ...state, stages: structuredClone(state?.stages ?? []) }
+      return activateStage(next, payload.stage, { at: payload.at ?? 0 }) === null ? state : next
+    }
+    case 'stage.rewind': {
+      const next = { ...state, stages: structuredClone(state?.stages ?? []) }
+      if (rewindTo(next, payload.stage, { at: payload.at ?? 0 }) === null) return state
+      const stageBases = { ...(state?.stageBases ?? {}) }
+      const stageBaseManifests = { ...(state?.stageBaseManifests ?? {}) }
+      for (const key of Object.keys(stageBases)) if (Number(key) > payload.stage) delete stageBases[key]
+      for (const key of Object.keys(stageBaseManifests)) if (Number(key) > payload.stage) delete stageBaseManifests[key]
+      return {
+        ...next,
+        stageBases,
+        stageBaseManifests,
+        mergeConflict: null,
+        blocked: null,
+        lastPlannerDecision: null,
+        openQuestion: null,
+        sessionEpoch: Number(state?.sessionEpoch ?? 0) + 1,
+      }
+    }
+    case 'stage.rework': {
+      if (state?.stages?.[payload.stage]?.state !== STAGE_STATE.active) return state
+      const stageRepairs = state?.stageRepairs === undefined ? undefined : { ...state.stageRepairs }
+      if (stageRepairs !== undefined) delete stageRepairs[payload.stage]
+      return {
+        ...state,
+        lastPlannerDecision: null,
+        mergeConflict: null,
+        ...(stageRepairs === undefined ? {} : { stageRepairs }),
+      }
+    }
+    case 'stage.base': {
+      const next = { ...state }
+      if (payload.base !== undefined) next.stageBases = { ...(state?.stageBases ?? {}), [payload.stage]: payload.base }
+      if (payload.manifest !== undefined) next.stageBaseManifests = { ...(state?.stageBaseManifests ?? {}), [payload.stage]: payload.manifest }
+      return next
+    }
+    case 'stage.scope_granted': {
+      const byStage = { ...(state?.scopeGrants ?? {}) }
+      const byMember = { ...(byStage[payload.stage] ?? {}) }
+      byMember[payload.memberId] = [...new Set([...(byMember[payload.memberId] ?? []), payload.path])]
+      byStage[payload.stage] = byMember
+      return { ...state, scopeGrants: byStage }
+    }
+    case 'stage.repaired': {
+      const stageRepairs = { ...(state?.stageRepairs ?? {}) }
+      if (payload.remove === true) delete stageRepairs[payload.stage]
+      else if (payload.repair !== undefined) stageRepairs[payload.stage] = payload.repair
+      else stageRepairs[payload.stage] = Number.isInteger(payload.count)
+        ? payload.count
+        : (Number(stageRepairs[payload.stage]) || 0) + 1
+      return { ...state, stageRepairs }
+    }
+    case 'stage.verification_only': {
+      if (state?.stages?.[payload.stage] === undefined) return state
+      const stages = structuredClone(state.stages)
+      stages[payload.stage].behavior = 'preserve'
+      return { ...state, stages }
+    }
+    case 'merge.conflict': {
+      const conflict = payload.conflict ?? null
+      if (conflict === null) return state
+      return {
+        ...state,
+        mergeConflict: conflict,
+        blocked: state?.blocked?.stage === conflict.stage ? null : state?.blocked,
+      }
+    }
+    case 'merge.resolved': {
+      const stage = payload.stage
+      const clearConflict = stage === undefined || state?.mergeConflict?.stage === stage
+      const clearResolved = stage === undefined || state?.mergeResolved?.stage === stage
+      return {
+        ...state,
+        ...(clearConflict ? { mergeConflict: null } : {}),
+        ...(clearResolved ? { mergeResolved: null } : {}),
+        blocked: stage !== undefined && payload.keepBlocked !== true && state?.blocked?.stage === stage ? null : state?.blocked,
+      }
+    }
+    case 'stage.updated': {
+      const next = { ...state }
+      const allowed = new Set(['frictions', 'stageDiagnostics', 'highRisk', 'checkFloors', 'stageTimes'])
+      for (const [field, value] of Object.entries(payload.fields ?? {})) {
+        if (!allowed.has(field)) continue
+        if (value === undefined) delete next[field]
+        else next[field] = value
+      }
+      return next
+    }
+    case 'stage.boundary_retry':
+      return {
+        ...state,
+        boundaryRetries: {
+          ...(state?.boundaryRetries ?? {}),
+          [payload.key]: Number.isInteger(payload.count) ? payload.count : (Number(state?.boundaryRetries?.[payload.key]) || 0) + 1,
+        },
+      }
+    case 'stage.self_check':
+      return {
+        ...state,
+        selfCheckRetries: {
+          ...(state?.selfCheckRetries ?? {}),
+          [payload.key]: Number.isInteger(payload.count) ? payload.count : (Number(state?.selfCheckRetries?.[payload.key]) || 0) + 1,
+        },
+      }
     default:
       return state
   }

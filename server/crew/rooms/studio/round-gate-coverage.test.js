@@ -154,13 +154,13 @@ test('stage transitions and the review checkpoint each have one owner', () => {
   // 阶段状态只能从 stage-transitions 改；复核检查点只能从 review/session 写。
   const files = readdirSync(join(root, 'server/crew'), { recursive: true })
     .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
-  // 运行中的转移只在 stage-transitions；replay 是事件投影，room-types 是建房时的初始激活。
+  // 运行中的转移在 shared/stage-transitions.js；server 只留 facade。
+  // replay 是事件投影，room-types 是建房时的初始激活。
   const stageWriters = files
     .filter(file => /\.state = STAGE_STATE\./.test(readFileSync(join(root, 'server/crew', file), 'utf8')))
     .sort()
   assert.deepEqual(stageWriters, [
     'room-types/studio.js',
-    'rooms/studio/plan/stage-transitions.js',
     'rounds/replay.js',
   ])
   const reviewWriters = files
@@ -181,12 +181,12 @@ test('single-shape room state keeps one object writer', () => {
     // 这些字段已经由 shared/round-reducer.js 的事件 reducer 写；server 侧不应再有第二个写入口。
     lastPlannerDecision: [],
     reviewRetried: ['rooms/studio/runtime/review/request.js'],
-    mergeConflict: ['rooms/studio/delivery/integration.js'],
+    mergeConflict: [],
     openQuestion: [],
     planBlock: [],
     lastPlanBlock: [],
-    scopeGrants: ['rooms/studio/runtime/turns.js'],
-    stageRepairs: ['rooms/studio/delivery/integration.js'],
+    scopeGrants: [],
+    stageRepairs: [],
   }
   for (const [field, expected] of Object.entries(owners)) {
     const pattern = new RegExp(`current\\.${field} = (?!null)`)

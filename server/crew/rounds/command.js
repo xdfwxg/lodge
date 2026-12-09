@@ -36,7 +36,7 @@ const assertDeclared = (before, after, events, fields) => {
   }
 }
 
-export const applyRoundEvents = ({ store, roomId, events } = {}) => {
+export const applyRoundEvents = ({ store, roomId, events, touch = true } = {}) => {
   if (!Array.isArray(events) || events.length === 0) return null
   if (typeof store?.updateRound !== 'function') return null
   return store.updateRound(roomId, view => {
@@ -55,7 +55,7 @@ export const applyRoundEvents = ({ store, roomId, events } = {}) => {
     if (!changed && events.every(event => eventKindOf(event?.type) === 'reduced')) return null
     assertDeclared(before, state, events, ROUND_FIELDS)
     return { events }
-  })
+  }, { touch })
 }
 
 
