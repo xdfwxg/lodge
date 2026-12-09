@@ -1,4 +1,4 @@
-import { markBlocked } from '../blocked-write.js'
+import { markBlocked } from './blocked-write.js'
 import { taskPackageOf } from '../../../task-package.js'
 import { recordTaskPackage } from '../../../task-package-manifest.js'
 import { readAcceptanceSuite } from './suite.js'

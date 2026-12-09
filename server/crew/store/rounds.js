@@ -1,5 +1,5 @@
 import { ROOM_STATE, ROUND_STATUS, TERMINAL_ROUND_STATUSES, WORK_ITEM_STATUS } from '../../../shared/states.js'
-import { ROUND_FIELDS } from '../../../shared/work-round.js'
+import { ROUND_FIELDS, ROUND_STATE_FIELDS } from '../../../shared/work-round.js'
 
 // work_round 的持久读写：一轮的目标、阶段、决策、费用和终态。
 export const createRoundStore = ({ db, goals = null }) => {
@@ -43,33 +43,6 @@ export const createRoundStore = ({ db, goals = null }) => {
     'SELECT payload, version, applied_seq FROM work_round WHERE project_id = ? ORDER BY updated_at DESC',
   ).all(projectId).map(row => ({ ...JSON.parse(row.payload), version: row.version, appliedSeq: Number(row.applied_seq) || 0 }))
 
-  const updateWorkRound = (id, mutate) => {
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      const row = db.prepare('SELECT payload, version FROM work_round WHERE id = ?').get(id)
-      if (row === undefined) { db.exec('ROLLBACK'); return null }
-      const round = JSON.parse(row.payload)
-      // 终态轮只读：完成、拒绝、失败、停止、被替代之后不再接受改写。
-      if (TERMINAL_ROUND_STATUSES.has(round.status)) { db.exec('ROLLBACK'); return null }
-      const change = mutate(round)
-      if (change === null || change === undefined || change === false) { db.exec('ROLLBACK'); return null }
-      const version = Number(row.version) + 1
-      round.version = version
-      round.updatedAt = Date.now()
-      db.prepare(
-        'UPDATE work_round SET project_id = ?, goal_id = ?, ordinal = ?, status = ?, payload = ?, version = ?, updated_at = ? WHERE id = ? AND version = ?',
-      ).run(
-        round.projectId ?? null, round.goalId ?? null, round.ordinal ?? 1, round.status ?? 'planning',
-        JSON.stringify(round), version, round.updatedAt, id, row.version,
-      )
-      if (goals !== null) goals.writeGoalForRound(round)
-      db.exec('COMMIT')
-      return round
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
-  }
 
   const deleteWorkRoundsForRoom = roomId => Number(
     db.prepare('DELETE FROM work_round WHERE room_id = ?').run(roomId).changes,
@@ -81,7 +54,6 @@ export const createRoundStore = ({ db, goals = null }) => {
     readWorkRound,
     readWorkRounds,
     readWorkRoundsByProject,
-    updateWorkRound,
     deleteWorkRoundsForRoom,
   }
 }
@@ -252,11 +224,21 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
       room.version = Number(roomRow.version) + 1
       db.prepare('UPDATE room SET payload = ?, version = ? WHERE id = ? AND version = ?')
         .run(JSON.stringify(room), room.version, roomId, roomRow.version)
+      const eventPatch = Object.fromEntries(
+        Object.entries(patch ?? {}).filter(([field]) => ROUND_STATE_FIELDS.includes(field)),
+      )
       const event = eventType === ''
         ? null
         : insertEvent(roomId, {
           type: eventType,
-          payload: { ...eventPayload, roundId, status, at: round.updatedAt },
+          payload: {
+            ...eventPayload,
+            roundId,
+            status,
+            at: round.updatedAt,
+            // 重放新轮次时，完成提交和交付快照不能只活在快照里；把业务字段一起交给事件。
+            ...(Object.keys(eventPatch).length === 0 ? {} : { patch: eventPatch }),
+          },
           idempotencyKey,
         })
       // 终态快照和这条事件同一个事务：快照水位推进到它，重放不会回头再应用一遍。

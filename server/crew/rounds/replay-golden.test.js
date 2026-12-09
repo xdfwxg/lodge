@@ -135,3 +135,32 @@ test('a new round replays from round.started and lands on the same stage state',
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a completed round replays its commit and completion', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({
+      id: 'room-1', name: '工作室', state: 'active', activeRoundId: 'round-1',
+      members: [], roomType: 'studio',
+    })
+    store.startWorkRound({
+      roomId: 'room-1',
+      round: { id: 'round-1', roomId: 'room-1', goal: '收口', stages: [{ title: '实现', state: 'active' }] },
+    })
+    store.finishWorkRound({
+      roomId: 'room-1',
+      roundId: 'round-1',
+      status: 'completed',
+      patch: { completedAt: 9, completedCommit: 'abc', completion: { files: ['a'] } },
+      eventType: 'round.completed',
+      eventPayload: { stages: 1 },
+    })
+    const replayed = replayFromStart({ store, roomId: 'room-1', roundId: 'round-1' })
+    assert.equal(replayed.status, 'completed')
+    assert.equal(replayed.completedCommit, 'abc')
+    assert.deepEqual(replayed.completion, { files: ['a'] })
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

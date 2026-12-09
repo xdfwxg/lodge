@@ -2,7 +2,7 @@
 // 所有入口只发语义事件；旧日志里的字段补丁由 reducer 继续认。
 import { ROUND_FIELDS } from '../../../shared/work-round.js'
 import { reduceRound } from '../../../shared/round-reducer.js'
-import { eventKindOf, ownerEventsOf } from '../../../shared/round-events.js'
+import { eventInfoOf, eventKindOf, ownerEventsOf } from '../../../shared/round-events.js'
 
 const stateOf = view => {
   const state = {}
@@ -29,6 +29,9 @@ const assertDeclared = (before, after, events, fields) => {
 
 export const applyRoundEvents = ({ store, roomId, events, touch = true } = {}) => {
   if (!Array.isArray(events) || events.length === 0) return null
+  // 生命周期由 store 的事务写快照+事件；命令层拒绝，避免 status 这类字段被半应用。
+  const lifecycle = events.find(event => eventInfoOf(event?.type)?.storeOnly === true)
+  if (lifecycle !== undefined) throw new Error(`生命周期事件由 store 写，不能走 applyRoundEvents：${lifecycle.type}`)
   if (typeof store?.updateRound !== 'function') return null
   return store.updateRound(roomId, view => {
     const before = stateOf(view)

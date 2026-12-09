@@ -1,5 +1,6 @@
 // 轮次状态的唯一转移函数：只读事件，不碰 IO、时间和随机数。
 import { ROUND_STATUS, STAGE_STATE, STAGE_TRANSITIONS } from './states.js'
+import { ROUND_STATE_FIELDS } from './work-round.js'
 import { EVENT_KIND, eventInfoOf, eventVersionsOf } from './round-events.js'
 import { activateStage, passStage, rewindTo } from './stage-transitions.js'
 // 域事件现在是 `<域>.applied`；payload 仍是字段补丁，语义 payload 随后逐域替换。
@@ -37,7 +38,7 @@ const applyPatch = (state, payload) => {
 }
 
 // 已经有转移函数的事件；注册表里其余 reduced 事件在实现前只能被严格重放拒绝。
-const IMPLEMENTED = new Set([
+export const IMPLEMENTED_REDUCERS = new Set([
   'wait.opened', 'wait.closed', 'wait.overdue', 'review.synced',
   'question.asked', 'question.answered', 'question.cleared', 'decision.asked', 'decision.answered',
   'planner.decided', 'contract.approved', 'round.inputs', 'stage.blocked',
@@ -46,7 +47,7 @@ const IMPLEMENTED = new Set([
   'stage.scope_granted', 'stage.repaired', 'stage.updated', 'stage.boundary_retry', 'stage.self_check',
   'planner.stop_advice', 'stage.unblocked', 'usage.recorded',
   'stage.verification_only', 'merge.conflict', 'merge.resolved', 'round.idle_surfaced',
-  'supplement.requested', 'supplement.consumed', 'review.claims_missing', 'review.retried', 'preview.captured',
+  'supplement.requested', 'supplement.consumed', 'review.claims_missing', 'review.retried', 'preview.captured', 'boundary.amended',
   'round.started', 'round.stopped', 'round.rejected', 'round.failed', 'round.superseded',
   'round.reopened', 'round.resumed', 'round.completed', 'budget.raised',
 ])
@@ -72,7 +73,7 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
     return applyPatch(state, payload)
   }
   if (info.kind !== EVENT_KIND.reduced) return state
-  if (!IMPLEMENTED.has(type)) {
+  if (!IMPLEMENTED_REDUCERS.has(type)) {
     if (strict) throw new Error(`事件还没有 reducer：${type}`)
     return state
   }
@@ -179,19 +180,26 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
     case 'round.started': {
       const snapshot = payload.snapshot
       if (snapshot === undefined || snapshot === null || typeof snapshot !== 'object') return state
-      const { version, updatedAt, appliedSeq, applied_seq: appliedSeqSnake, ...rest } = snapshot
-      return { ...rest }
+      const next = {}
+      for (const field of ROUND_STATE_FIELDS) {
+        if (snapshot[field] !== undefined) next[field] = snapshot[field]
+      }
+      return next
     }
     case 'round.stopped':
     case 'round.rejected':
     case 'round.failed':
-    case 'round.superseded':
+    case 'round.superseded': {
+      const patch = payload.patch !== null && typeof payload.patch === 'object' ? payload.patch : {}
+      const applied = Object.fromEntries(Object.entries(patch).filter(([field]) => ROUND_STATE_FIELDS.includes(field)))
       return {
         ...state,
+        ...applied,
         status: payload.status ?? state?.status,
         openQuestion: null,
         waits: [],
       }
+    }
     case 'round.reopened':
       return {
         ...state,
@@ -209,12 +217,18 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
         sessionEpoch: Number(state?.sessionEpoch ?? 0) + 1,
         stopReason: null,
       }
-    case 'round.completed':
+    case 'round.completed': {
+      const patch = payload.patch !== null && typeof payload.patch === 'object' ? payload.patch : {}
+      const applied = Object.fromEntries(Object.entries(patch).filter(([field]) => ROUND_STATE_FIELDS.includes(field)))
       return {
         ...state,
+        ...applied,
         status: ROUND_STATUS.completed,
-        completedAt: payload.at ?? state?.completedAt ?? null,
+        completedAt: applied.completedAt ?? payload.at ?? state?.completedAt ?? null,
       }
+    }
+    case 'boundary.amended':
+      return { ...state, boundary: payload.boundary ?? state?.boundary ?? null }
     case 'budget.raised': {
       const next = { ...state }
       if (Number.isFinite(payload.budgetTokens)) next.budgetTokens = payload.budgetTokens

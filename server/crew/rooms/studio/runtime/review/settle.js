@@ -1,4 +1,4 @@
-import { markBlocked } from '../../blocked-write.js'
+import { markBlocked } from '../blocked-write.js'
 import { leavePause } from '../../../../pause.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
 import { appendHandoffProjection } from '../../runtime/projection.js'

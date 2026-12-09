@@ -1,4 +1,4 @@
-import { markBlocked } from '../blocked-write.js'
+import { markBlocked } from './blocked-write.js'
 import { closeAssignment } from '../../../assignments.js'
 import { decideComplete, decideFinish } from '../plan/complete-decision.js'
 import { traceOfDelivery } from '../delivery/delivery.js'

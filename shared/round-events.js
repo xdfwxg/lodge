@@ -12,19 +12,19 @@ export const EVENT_KIND = Object.freeze({
   legacy: 'legacy',
 })
 
-const reduced = (writes = [], versions = [1]) => ({ v: versions[versions.length - 1], versions, kind: EVENT_KIND.reduced, writes })
+const reduced = (writes = [], versions = [1], extra = {}) => ({ v: versions[versions.length - 1], versions, kind: EVENT_KIND.reduced, writes, ...extra })
 
 // 语义事件：只写“发生了什么”，载荷自带重放所需的数据。
 export const SEMANTIC_EVENTS = Object.freeze({
   // 轮次生命周期
-  'round.started': reduced(['goal', 'constraints', 'inputs', 'boundary', 'gate', 'orchestration', 'budgetMicroUsd', 'budgetTokens', 'startHead', 'origin', 'previousRoundId', 'plan', 'stages', 'contractRevision', 'planRevision', 'contractApproval'], [1, 2]),
-  'round.stopped': reduced(['status', 'stopReason', 'openQuestion', 'waits']),
-  'round.rejected': reduced(['status', 'stopReason', 'openQuestion', 'waits']),
-  'round.failed': reduced(['status', 'stopReason', 'openQuestion', 'waits']),
-  'round.superseded': reduced(['status', 'stopReason', 'supersededByRoundId', 'supersedeReason', 'openQuestion', 'waits']),
-  'round.reopened': reduced(['status', 'sessionEpoch', 'stopReason', 'completedAt', 'completedCommit', 'completion']),
-  'round.resumed': reduced(['status', 'sessionEpoch', 'stopReason']),
-  'round.completed': reduced(['status', 'completedAt', 'completedCommit', 'completion', 'workspaceHead']),
+  'round.started': reduced(['goal', 'constraints', 'inputs', 'boundary', 'gate', 'orchestration', 'budgetMicroUsd', 'budgetTokens', 'startHead', 'origin', 'previousRoundId', 'plan', 'stages', 'contractRevision', 'planRevision', 'contractApproval'], [1, 2], { storeOnly: true }),
+  'round.stopped': reduced(['status', 'stopReason', 'openQuestion', 'waits'], [1], { storeOnly: true }),
+  'round.rejected': reduced(['status', 'stopReason', 'openQuestion', 'waits'], [1], { storeOnly: true }),
+  'round.failed': reduced(['status', 'stopReason', 'openQuestion', 'waits'], [1], { storeOnly: true }),
+  'round.superseded': reduced(['status', 'stopReason', 'supersededByRoundId', 'supersedeReason', 'openQuestion', 'waits'], [1], { storeOnly: true }),
+  'round.reopened': reduced(['status', 'sessionEpoch', 'stopReason', 'completedAt', 'completedCommit', 'completion'], [1], { storeOnly: true }),
+  'round.resumed': reduced(['status', 'sessionEpoch', 'stopReason'], [1], { storeOnly: true }),
+  'round.completed': reduced(['status', 'completedAt', 'completedCommit', 'completion', 'workspaceHead'], [1], { storeOnly: true }),
   'round.idle_surfaced': reduced(['idleReportedAt']),
 
   // 计划 / 合同 / 决策 / 等待
@@ -32,8 +32,6 @@ export const SEMANTIC_EVENTS = Object.freeze({
   'plan.rejected': reduced(['planRejections']),
   'plan.retried': reduced(['planRejections']),
   'plan.high_risk': reduced(['highRisk']),
-  'plan.blocked': reduced(['planBlock', 'lastPlanBlock', 'openQuestion']),
-  'plan.recommitted': reduced(['plan', 'stages', 'contractRevision', 'planRevision']),
   'question.asked': reduced(['openQuestion', 'planBlock']),
   'question.answered': reduced(['openQuestion', 'planBlock', 'lastPlanBlock']),
   'question.cleared': reduced(['openQuestion']),
@@ -47,7 +45,6 @@ export const SEMANTIC_EVENTS = Object.freeze({
   'planner.stop_advice': reduced(['stopAdvice']),
 
   // 阶段
-  'stage.transitioned': reduced(['stages', 'stageBases', 'stageBaseManifests', 'mergeConflict', 'blocked', 'lastPlannerDecision', 'openQuestion', 'sessionEpoch']),
   'stage.passed': reduced(['stages']),
   'stage.activated': reduced(['stages']),
   'stage.rewind': reduced(['stages', 'stageBases', 'stageBaseManifests', 'mergeConflict', 'blocked', 'lastPlannerDecision', 'openQuestion', 'sessionEpoch']),
@@ -62,21 +59,15 @@ export const SEMANTIC_EVENTS = Object.freeze({
   'stage.self_check': reduced(['selfCheckRetries']),
   'stage.verification_only': reduced(['stages']),
   'stage.dispatch': { v: 1, kind: EVENT_KIND.ignored, writes: [] },
-  'dispatch.queued': reduced([]),
 
   // 复核 / 补交
-  'review.requested': reduced(['review', 'waits']),
   'review.synced': reduced(['review']),
-  'review.verdict': reduced([]),
-  'review.settled': reduced(['review', 'waits']),
   'review.retried': reduced(['reviewRetried', 'reviewRetriedAt', 'stages']),
   'review.claims_missing': reduced(['claimNudges']),
   'supplement.requested': reduced(['supplement']),
   'supplement.consumed': reduced(['supplement']),
 
   // 交付 / 合并 / 用量
-  'delivery.completed': reduced(['completedAt', 'completedCommit', 'completion', 'workspaceHead']),
-  'delivery.candidate': reduced(['workspaceHead']),
   'merge.conflict': reduced(['mergeConflict', 'blocked']),
   'merge.resolved': reduced(['mergeConflict', 'mergeResolved', 'blocked']),
   'preview.captured': reduced(['previews']),
@@ -157,6 +148,14 @@ const IGNORED_TYPES = new Set([
   'review.rework_routed',
   'review.short_circuit',
   'review.timeout',
+  'review.requested',
+  'review.settled',
+  'round.reconciled',
+  'round.budget_exceeded',
+  'state.repaired',
+  'stage.member_failed',
+  'stage.member_done',
+  'stage.human_release',
   'planner.resume',
   'planner.rewind',
   'planner.stop_deferred',
@@ -179,6 +178,19 @@ const IGNORED_TYPES = new Set([
 ])
 
 // 房间级事件：不参与轮次重放。
+const IGNORED_PREFIXES = Object.freeze([
+  'turn.',
+  'handoff.',
+  'verifier.',
+  'work.',
+  'base.',
+  'supervisor.',
+  'narration.',
+  'dispatch.',
+  'delivery.',
+  'approval.',
+])
+
 const ROOM_ONLY_PREFIXES = Object.freeze([
   'room.',
   'chat.',
@@ -214,6 +226,7 @@ export const eventInfoOf = (type = '') => {
   }
   if (FACT_EVENT_TYPES[name] !== undefined) return { v: FACT_EVENT_TYPES[name], kind: EVENT_KIND.projection, writes: [] }
   if (IGNORED_TYPES.has(name)) return { v: 1, kind: EVENT_KIND.ignored, writes: [] }
+  if (IGNORED_PREFIXES.some(prefix => name.startsWith(prefix))) return { v: 1, kind: EVENT_KIND.ignored, writes: [] }
   if (ROOM_ONLY_TYPES.has(name)) return { v: 1, kind: EVENT_KIND.roomOnly, writes: [] }
   if (ROOM_ONLY_PREFIXES.some(prefix => name.startsWith(prefix))) return { v: 1, kind: EVENT_KIND.roomOnly, writes: [] }
   return null
@@ -241,8 +254,8 @@ export const ROUND_FIELD_OWNERS = Object.freeze({
   name: ['round.started'],
   startedAt: ['round.started'],
   autoDeliver: ['round.started'],
-  status: ['round.started', 'round.stopped', 'round.rejected', 'round.failed', 'round.superseded', 'round.reopened', 'round.completed'],
-  stopReason: ['round.stopped', 'round.rejected', 'round.failed', 'round.superseded', 'round.reopened'],
+  status: ['round.started', 'round.stopped', 'round.rejected', 'round.failed', 'round.superseded', 'round.reopened', 'round.resumed', 'round.completed'],
+  stopReason: ['round.stopped', 'round.rejected', 'round.failed', 'round.superseded', 'round.reopened', 'round.resumed'],
   goal: ['round.started'],
   plan: ['plan.committed', 'contract.amended'],
   contractRevision: ['plan.committed', 'contract.amended'],
@@ -254,25 +267,25 @@ export const ROUND_FIELD_OWNERS = Object.freeze({
   idleReportedAt: ['round.idle_surfaced'],
   inputs: ['round.started', 'round.inputs'],
   boundary: ['round.started', 'plan.committed', 'boundary.amended'],
-  stages: ['round.started', 'plan.committed', 'contract.amended', 'stage.transitioned', 'stage.passed', 'stage.activated', 'stage.rewind', 'stage.verification_only', 'review.retried'],
+  stages: ['round.started', 'plan.committed', 'contract.amended', 'stage.passed', 'stage.activated', 'stage.rewind', 'stage.verification_only', 'review.retried'],
   gate: ['round.started', 'plan.committed'],
   orchestration: ['round.started', 'plan.committed'],
   constraints: ['round.started', 'plan.committed'],
   usage: ['usage.recorded'],
   budgetMicroUsd: ['round.started', 'budget.raised'],
   budgetTokens: ['round.started', 'budget.raised'],
-  openQuestion: ['plan.committed', 'plan.blocked', 'question.asked', 'question.answered', 'question.cleared', 'round.stopped', 'round.rejected', 'round.failed', 'round.superseded', 'stage.transitioned', 'stage.rewind'],
-  planBlock: ['plan.committed', 'plan.blocked', 'question.asked', 'question.answered'],
-  lastPlanBlock: ['plan.committed', 'plan.blocked', 'question.answered'],
-  lastPlannerDecision: ['planner.decided', 'stage.transitioned', 'stage.rewind', 'stage.rework'],
+  openQuestion: ['plan.committed', 'question.asked', 'question.answered', 'question.cleared', 'round.stopped', 'round.rejected', 'round.failed', 'round.superseded', 'stage.rewind'],
+  planBlock: ['plan.committed', 'question.asked', 'question.answered'],
+  lastPlanBlock: ['plan.committed', 'question.answered'],
+  lastPlannerDecision: ['planner.decided', 'stage.rewind', 'stage.rework'],
   pendingDecision: ['decision.asked', 'decision.answered'],
   planRejections: ['plan.rejected'],
   stopAdvice: ['planner.stop_advice'],
-  sessionEpoch: ['round.reopened', 'stage.transitioned', 'stage.rewind'],
-  waits: ['wait.opened', 'wait.closed', 'wait.overdue', 'review.requested', 'review.settled', 'round.stopped', 'round.rejected', 'round.failed', 'round.superseded'],
-  review: ['review.requested', 'review.synced', 'review.settled'],
-  blocked: ['stage.blocked', 'stage.unblocked', 'stage.transitioned', 'stage.rewind', 'merge.conflict', 'merge.resolved'],
-  mergeConflict: ['merge.conflict', 'merge.resolved', 'stage.transitioned', 'stage.rewind', 'stage.rework'],
+  sessionEpoch: ['round.reopened', 'round.resumed', 'stage.rewind'],
+  waits: ['wait.opened', 'wait.closed', 'wait.overdue', 'round.stopped', 'round.rejected', 'round.failed', 'round.superseded'],
+  review: ['review.synced'],
+  blocked: ['stage.blocked', 'stage.unblocked', 'stage.rewind', 'merge.conflict', 'merge.resolved'],
+  mergeConflict: ['merge.conflict', 'merge.resolved', 'stage.rewind', 'stage.rework'],
   mergeResolved: ['merge.resolved'],
   previews: ['preview.captured'],
   reviewRetriedAt: ['review.retried'],
@@ -289,13 +302,13 @@ export const ROUND_FIELD_OWNERS = Object.freeze({
   stageDiagnostics: ['stage.updated'],
   frictions: ['stage.updated'],
   stageTimes: ['stage.updated'],
-  stageBases: ['stage.transitioned', 'stage.base', 'stage.rewind'],
-  stageBaseManifests: ['stage.transitioned', 'stage.base', 'stage.rewind'],
+  stageBases: ['stage.base', 'stage.rewind'],
+  stageBaseManifests: ['stage.base', 'stage.rewind'],
   startHead: ['round.started'],
-  workspaceHead: ['round.started', 'delivery.candidate', 'delivery.completed'],
-  completedAt: ['round.completed', 'delivery.completed', 'round.reopened'],
-  completedCommit: ['round.completed', 'delivery.completed', 'round.reopened'],
-  completion: ['round.completed', 'delivery.completed', 'round.reopened'],
+  workspaceHead: ['round.started'],
+  completedAt: ['round.completed', 'round.reopened'],
+  completedCommit: ['round.completed', 'round.reopened'],
+  completion: ['round.completed', 'round.reopened'],
   decisions: ['decision.answered'],
   origin: ['round.started'],
   previousRoundId: ['round.started'],

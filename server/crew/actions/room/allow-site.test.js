@@ -69,3 +69,39 @@ test('a bad host, a missing reason and a chat room are refused', async () => {
   assert.equal(refused.ok, false)
   assert.equal(ctx.messages.length, 0, '被拒绝时不留下边界修改')
 })
+
+test('an active round boundary gets the allowed site', async () => {
+  const round = { id: 'round-1', boundary: { sites: ['github.com'], amendments: [] } }
+  let room = {
+    id: 'room-1',
+    roomType: 'studio',
+    state: 'active',
+    policy: { network: 'proxy' },
+    workRound: round,
+    boundary: round.boundary,
+  }
+  const store = {
+    readRoom: () => room,
+    updateRoom: (_id, mutate) => {
+      const next = structuredClone(room)
+      const change = mutate(next)
+      if (change === null || change === undefined || change === false) return null
+      room = next
+      return room
+    },
+    updateRound: (_id, mutate) => {
+      const next = structuredClone(round)
+      const change = mutate(next)
+      if (change === null || change === undefined || change === false) return null
+      Object.assign(round, next)
+      room = { ...room, workRound: round, boundary: round.boundary }
+      return room
+    },
+  }
+  const actions = createRoundActions({ store, readRoom: () => room, appendMessage: () => {}, emit: () => {} })
+  await actions['allow-site']({
+    room,
+    readBody: body({ host: 'docs.example.com', reason: '要查 API 文档' }),
+  })
+  assert.ok(round.boundary.sites.includes('docs.example.com'))
+})

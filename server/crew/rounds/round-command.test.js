@@ -95,3 +95,11 @@ test('the mutator entry is gone from production code', () => {
   walk(root)
   assert.deepEqual(offenders, [])
 })
+
+test('the command layer refuses store-only lifecycle events', () => {
+  const { store } = fakeStore({ status: 'active' })
+  assert.throws(
+    () => applyRoundEvents({ store, roomId: 'room-1', events: [{ type: 'round.completed', payload: { status: 'completed' } }] }),
+    /生命周期事件由 store 写/,
+  )
+})

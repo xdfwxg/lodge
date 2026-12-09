@@ -2,7 +2,7 @@
 // 由 appendFacts 在同一个事务里调用；任何需要 updateRoom/updateRound 的写路径都不能放进来。
 const readRoundRow = (db, roundId) => db.prepare('SELECT payload, version FROM work_round WHERE id = ?').get(roundId)
 
-const writeRound = (db, row, round) => {
+const writeRound = (db, row, round, seq = null) => {
   round.version = Number(row.version) + 1
   round.updatedAt = Date.now()
   db.prepare(
@@ -11,6 +11,9 @@ const writeRound = (db, row, round) => {
     round.projectId ?? null, round.ordinal ?? 1, round.status ?? 'planning',
     JSON.stringify(round), round.version, round.updatedAt, round.id, row.version,
   )
+  if (Number.isInteger(seq) && seq > 0) {
+    db.prepare('UPDATE work_round SET applied_seq = ? WHERE id = ? AND applied_seq < ?').run(seq, round.id, seq)
+  }
   return round
 }
 
@@ -46,7 +49,7 @@ const projectContract = (db, { roundId, fact }) => {
   }
   round.contractRevision = revision
   round.planRevision = Number.isInteger(fact.payload?.planRevision) ? fact.payload.planRevision : round.planRevision
-  writeRound(db, row, round)
+  writeRound(db, row, round, fact.seq)
 }
 
 const projectObligation = (db, { roundId, fact }) => {
@@ -80,7 +83,7 @@ const projectObligation = (db, { roundId, fact }) => {
       db.prepare('UPDATE work_obligation SET payload = ? WHERE id = ?').run(JSON.stringify(stored), id)
     }
   }
-  writeRound(db, row, round)
+  writeRound(db, row, round, fact.seq)
 }
 
 const projectNcr = (db, { roundId, fact }) => {
@@ -121,7 +124,7 @@ export const createRoundProjector = ({ db }) => ({ roomId, roundId, facts }) => 
       const round = JSON.parse(row.payload)
       round.baseline = fact.payload ?? null
       round.startHead = fact.payload?.head ?? round.startHead ?? null
-      writeRound(db, row, round)
+      writeRound(db, row, round, fact.seq)
       continue
     }
     if (fact.type === 'delivery.snapshot') {
@@ -129,7 +132,7 @@ export const createRoundProjector = ({ db }) => ({ roomId, roundId, facts }) => 
       if (row === undefined) continue
       const round = JSON.parse(row.payload)
       round.deliverySnapshot = fact.payload ?? null
-      writeRound(db, row, round)
+      writeRound(db, row, round, fact.seq)
     }
   }
 }

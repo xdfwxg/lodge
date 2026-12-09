@@ -1,4 +1,4 @@
-import { markBlocked } from '../blocked-write.js'
+import { markBlocked } from './blocked-write.js'
 import { createHash } from 'node:crypto'
 import { addTurnUsage } from '../../../../../shared/usage.js'
 import { memberDisplayName } from '../../../members/labels.js'

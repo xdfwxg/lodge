@@ -879,7 +879,7 @@ Agent 平台的目标只有三条：
 | 暂停/恢复 | `pause.js` | `state`、`pauseReason`、`idle`、`noProgress`；用户、额度、监督面、成员异常、审批、换身体、复核放行只在各自出口留事件 |
 | 等待 | `waits.js` | `workRound.waits` |
 | 证据窗口 | `rooms/studio/acceptance/evidence-window.js` | 最后一次重做之后交回的证据；认领对账和检查收集读同一份 |
-| 等人回答 | `rooms/studio/plan/plan-wait.js` | `openQuestion`、`planBlock`、`lastPlanBlock`；方案没过、缺事实、预算到线都写同一份等待，已有卡时不叠第二张 |
+| 等人回答 | `rooms/studio/runtime/plan-wait.js` | `openQuestion`、`planBlock`、`lastPlanBlock`；方案没过、缺事实、预算到线都写同一份等待，已有卡时不叠第二张 |
 | 续接 | `runtime/resume.js` + `plan/resume-decision.js` | 重启后的同一份交接 |
 | 交接与合并 | `delivery/handoff.js` + `delivery/integration.js` | assignment 与集成结果 |
 
@@ -1370,11 +1370,13 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 
 **Batch 2：计划提交与契约改版（2026-12-09）**：`plan.committed` 一次带上计划、阶段、边界、合同批准、编排和等待卡清空；`plan.rejected` 记退回次数，`plan.high_risk` 记风险等级；`contract.amended` 一次带上改版后的合同、受影响阶段、检查水位和认领计数重置，并用读到的合同 revision 做乐观并发，版本已变就回滚。`apply-plan.js` 和 `turns.js` 的这三处不再传 mutator；合同改版的历史仍留在事件 payload 的 `changes` 里。
 
-**Batch 3：阶段（2026-12-09）**：阶段转移规则移到 `shared/stage-transitions.js`，运行时和 reducer 读同一份；`stage.passed/activated/rewind/rework`、`stage.scope_granted`、`stage.base`、`stage.repaired`、`stage.updated`、`stage.boundary_retry`、`stage.self_check`、`stage.verification_only`、`merge.conflict/resolved`、`stage.unblocked`、`round.idle_surfaced`、`usage.recorded` 都有 reducer。停因写入收进 `rooms/studio/blocked-write.js`，`markBlocked` 负责构造形状、保留更具体的原因并落事件。剩 22 处 `applyRoundChange` 在复核补交、交付合并、聊天用量和房间字段（`turnCount`/`noProgress`），留到 Batch 4/5。
+**Batch 3：阶段（2026-12-09）**：阶段转移规则移到 `shared/stage-transitions.js`，运行时和 reducer 读同一份；`stage.passed/activated/rewind/rework`、`stage.scope_granted`、`stage.base`、`stage.repaired`、`stage.updated`、`stage.boundary_retry`、`stage.self_check`、`stage.verification_only`、`merge.conflict/resolved`、`stage.unblocked`、`round.idle_surfaced`、`usage.recorded` 都有 reducer。停因写入收进 `rooms/studio/runtime/blocked-write.js`，`markBlocked` 负责构造形状、保留更具体的原因并落事件。剩 22 处 `applyRoundChange` 在复核补交、交付合并、聊天用量和房间字段（`turnCount`/`noProgress`），留到 Batch 4/5。
 
 **Batch 4：复核 / 交付 / 用量（2026-12-09）**：补交一次性事实改走 `supplement.requested/consumed`；认领提醒和复核重试改走 `review.claims_missing`、`review.retried`（同时固定本轮验收员和证据 id）；人工解决合并走 `merge.resolved` 并记 `resolvedAt`；预览改走 `preview.captured`；聊天用量走 `usage.recorded`。`previews.js` 生产路径改成 `savePreviews` 端口，测试仍可用 `updateRound`。剩 `applyRoundChange` 只在房间字段（`turnCount`/`noProgress`）、动作层端口和下一批的生命周期写入里。
 
-**Batch 5：生命周期与重放基线（2026-12-09）**：`round.started` 升到 v2，载荷带完整初始快照；`startWorkRound` 和建房两条路（`rooms/create/create.js`、`service.js`）在同一个事务里写它，并把 `applied_seq` 推进到它的 seq。`round.stopped/rejected/failed/superseded/reopened/resumed/completed` 都有 reducer；终态事件带 `at`，重放能落下完成时间。启动时的 `applied_seq` 回填只对“刚补列”的老库做一次，不再把新轮次的 0 水位误标成已应用完。真实 SQLite 重放基线新增“新轮次从空状态 + `round.started` 长回同一阶段状态”。全量收口（2026-12-09）：`applyRoundChange` mutator 已删除，动作层不再注入 `updateRound`。房间进度（`turnCount`/`noProgress`）改走 `updateRoom`，暂停时用 `question.cleared` 清轮次字段；预算恢复拆成 `budget.raised` + 房间写；退回次数归零走 `plan.retried`，边界加网站走 `boundary.amended`（房间字段仍写房间）。`updateWorkRound` 仍被三条存储测试用来守“终态轮只读”，暂不删。
+**Batch 5：生命周期与重放基线（2026-12-09）**：`round.started` 升到 v2，载荷带完整初始快照；`startWorkRound` 和建房两条路（`rooms/create/create.js`、`service.js`）在同一个事务里写它，并把 `applied_seq` 推进到它的 seq。`round.stopped/rejected/failed/superseded/reopened/resumed/completed` 都有 reducer；终态事件带 `at`，重放能落下完成时间。启动时的 `applied_seq` 回填只对“刚补列”的老库做一次，不再把新轮次的 0 水位误标成已应用完。真实 SQLite 重放基线新增“新轮次从空状态 + `round.started` 长回同一阶段状态”。全量收口（2026-12-09）：`applyRoundChange` mutator 已删除，动作层不再注入 `updateRound`。房间进度（`turnCount`/`noProgress`）改走 `updateRoom`，暂停时用 `question.cleared` 清轮次字段；预算恢复拆成 `budget.raised` + 房间写；退回次数归零走 `plan.retried`，边界加网站走 `boundary.amended`（房间字段仍写房间）。`updateWorkRound` 和 `previews.js` 的 `updateRound` 回退已删除；终态只读由 `finishWorkRound` 的终态检查覆盖。
+
+**P0 收口（2026-12-09）**：`boundary.amended` 补上 reducer，活动轮次的边界卡会真的加上网站；生命周期事件标成 `storeOnly`，`applyRoundEvents` 直接拒绝，避免 `status` 被半应用；`finishWorkRound` 把 `stopReason/completedAt/completedCommit/completion` 等业务字段一起放进终态事件，重放能落下完成提交和交付快照。`shared/round-events.js` 移除没有生产者的幽灵事件，`turn.*`/`handoff.*`/`verifier.*`/`delivery.*`/`approval.*` 等历史事件登记为 ignored，严格重放不再被真实日志打断；新增门禁“每个 reduced 事件都有 reducer 或显式 storeOnly”。投影写 `work_round` 时也推进 `applied_seq`，水位不再落后于已投影的事实。`plan-wait` 和 `blocked-write` 已移进 `runtime/`，纯层不再写库。
 
 ## 已知的补丁与根修（2026-12-05）
 

@@ -87,7 +87,7 @@ const auditFactsOf = async (audit, file, roots = []) => {
   }
 }
 
-export const ensurePreviews = async ({ room, stageIndex, evidence, capture, render, audit = null, attachments, updateRound, savePreviews = null, inputs = [] }) => {
+export const ensurePreviews = async ({ room, stageIndex, evidence, capture, render, audit = null, attachments, savePreviews, inputs = [] }) => {
   const stage = Number(stageIndex)
   const existing = (room.previews ?? []).filter(item => item.stage === stage && item.evidenceId === evidence.id)
   if (existing.length > 0) return existing
@@ -253,11 +253,7 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
     ...references,
     ...previews,
   ]
-  const saved = typeof savePreviews === 'function'
-    ? await savePreviews(nextPreviews)
-    : updateRound(room.id, current => {
-      current.previews = nextPreviews
-      return { events: [] }
-    })
+  if (typeof savePreviews !== 'function') return []
+  const saved = await savePreviews(nextPreviews)
   return (saved?.previews ?? nextPreviews).filter(item => item.stage === stage)
 }

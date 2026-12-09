@@ -1,4 +1,4 @@
-import { markBlocked } from '../blocked-write.js'
+import { markBlocked } from '../runtime/blocked-write.js'
 import { applyRoundEvents } from '../../../rounds/command.js'
 import { evidenceView } from '../../../evidence.js'
 import { verifierIds } from '../../../room-members.js'

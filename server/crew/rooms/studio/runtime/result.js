@@ -1,5 +1,5 @@
 import { BLOCKED_REASON } from '../../../../../shared/states.js'
-import { markBlocked } from '../blocked-write.js'
+import { markBlocked } from './blocked-write.js'
 import { evidenceView } from '../../../evidence.js'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'

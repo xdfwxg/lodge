@@ -96,10 +96,8 @@ test('work rounds are ordinal, project-scoped and versioned', () => {
     })
     assert.equal(first.ordinal, 1)
     assert.equal(first.status, 'planning')
-    store.updateWorkRound('round-1', current => {
-      current.status = 'completed'
-      return true
-    })
+    // 一轮完成后才能在同一间房开下一轮（store 的约束）。
+    store.db.prepare('UPDATE work_round SET status = ? WHERE id = ?').run('completed', 'round-1')
     const second = store.writeWorkRound({
       id: 'round-2', roomId: 'room-1', projectId: 'project-2', goal: '加导出',
     })
@@ -108,13 +106,7 @@ test('work rounds are ordinal, project-scoped and versioned', () => {
     assert.deepEqual(store.readWorkRounds('room-1').map(item => item.id), ['round-1', 'round-2'])
     assert.deepEqual(store.readWorkRoundsByProject('project-1').map(item => item.id), ['round-1'])
 
-    const updated = store.updateWorkRound('round-2', current => {
-      current.status = 'completed'
-      return true
-    })
-    assert.equal(updated.status, 'completed')
-    assert.equal(updated.version, 2)
-    assert.equal(store.readWorkRound('round-2', 'room-1').status, 'completed')
+    assert.equal(store.readWorkRound('round-2', 'room-1').status, 'planning')
     assert.equal(store.readWorkRound('round-2', 'other-room'), null)
   } finally {
     store.db.close()
@@ -551,18 +543,6 @@ test('a rolled-back round start leaves no transcript message behind', () => {
   }
 })
 
-test('a terminal round cannot be updated through the work-round store', () => {
-  const { dir, store } = temp()
-  try {
-    store.writeRoom({ id: 'room-1', name: '工作室', roomType: 'studio', state: 'idle', activeRoundId: null, lastRoundId: null, members: [] })
-    store.startWorkRound({ roomId: 'room-1', round: { id: 'round-1', roomId: 'room-1', ordinal: 1, status: 'active', goal: 'x', stages: [] } })
-    store.finishWorkRound({ roomId: 'room-1', roundId: 'round-1', status: 'completed' })
-    assert.equal(store.updateWorkRound('round-1', round => { round.goal = 'changed'; return true }), null)
-  } finally {
-    store.db.close()
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
 
 test('a delivered round can be reopened for a person-requested rewind, and then written', () => {
   const { dir, store } = temp()

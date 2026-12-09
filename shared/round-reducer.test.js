@@ -93,13 +93,6 @@ test('strict replay rejects an unknown event type', () => {
   assert.deepEqual(reduceRound({}, { type: 'nonsense.event' }), {})
 })
 
-test('strict replay rejects a registered event whose reducer has not moved yet', () => {
-  assert.throws(
-    () => reduceRound({}, { type: 'stage.transitioned', payload: {} }, { strict: true }),
-    /还没有 reducer/,
-  )
-  assert.deepEqual(reduceRound({}, { type: 'stage.transitioned', payload: {} }), {})
-})
 
 test('strict replay rejects an unknown event version', () => {
   assert.throws(
@@ -306,4 +299,27 @@ test('a human merge resolution records who resolved it, previews replace the lis
   assert.deepEqual(resolved.mergeResolved, { stage: 1, at: 20 })
   const previewed = reduceRound({}, { type: 'preview.captured', payload: { previews: [{ stage: 0 }] } })
   assert.deepEqual(previewed.previews, [{ stage: 0 }])
+})
+
+test('a boundary amendment writes the round boundary', () => {
+  const next = reduceRound({ boundary: { sites: ['a'] } }, {
+    type: 'boundary.amended',
+    payload: { boundary: { sites: ['a', 'b'] } },
+  })
+  assert.deepEqual(next.boundary, { sites: ['a', 'b'] })
+})
+
+test('a completed event carries the completion patch into replay', () => {
+  const next = reduceRound({ status: 'active' }, {
+    type: 'round.completed',
+    payload: {
+      status: 'completed',
+      at: 10,
+      patch: { completedAt: 9, completedCommit: 'abc', completion: { files: ['a'] } },
+    },
+  })
+  assert.equal(next.status, 'completed')
+  assert.equal(next.completedAt, 9)
+  assert.equal(next.completedCommit, 'abc')
+  assert.deepEqual(next.completion, { files: ['a'] })
 })

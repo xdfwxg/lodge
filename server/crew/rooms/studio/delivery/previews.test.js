@@ -28,7 +28,7 @@ test('a changed file that is a symlink outside the copy is not previewed', async
       evidence: { id: 'ev-link', meta: { changedFiles: ['out/link.png', 'out/link.html'] } },
       capture: async ({ out }) => { writeFileSync(out, Buffer.from([1])); return { out } },
       attachments: { uploadImage: async bytes => { uploads.push(bytes.length); return { path: '/tmp/a.png' } } },
-      updateRound: (id, mutate) => mutate({ id: 'room-p', previews: [] }),
+      savePreviews: previews => ({ previews }),
     })
     assert.deepEqual(result, [])
     assert.deepEqual(uploads, [])
@@ -83,10 +83,7 @@ test('an html deliverable is captured once and remembered on the room', async ()
           return { path: '/tmp/attachments/00000000-0000-4000-8000-000000000000.png', mime: 'image/png', bytes: bytes.length }
         },
       },
-      updateRound: (id, mutate) => {
-        mutate(room)
-        return room
-      },
+      savePreviews: previews => { room.previews = previews; return room },
     })
     assert.equal(result.length, 1)
     assert.equal(result[0].label, 'out/members.html')
@@ -101,7 +98,7 @@ test('an html deliverable is captured once and remembered on the room', async ()
       evidence,
       capture: async () => null,
       attachments: { uploadImage: async () => null },
-      updateRound: () => room,
+      savePreviews: () => room,
     })
     assert.equal(again.length, 1)
   } finally {
@@ -124,7 +121,7 @@ test('the base audit facts become the preview audit with product-readable notes'
         return { width: 1200, height: 900, colors: 120, contrast: 5, blank: false }
       },
       attachments: { uploadImage: async () => ({ path: '/tmp/attachments/page.png' }) },
-      updateRound: (id, mutate) => { mutate({ id: 'room-p', previews: [] }); return null },
+      savePreviews: () => null,
     })
     assert.equal(result.length, 1)
     assert.deepEqual(result[0].audit, {
@@ -164,10 +161,7 @@ test('an svg deliverable is rendered by the base renderer before review', async 
           return { path: '/tmp/attachments/00000000-0000-4000-8000-000000000001.png', mime }
         },
       },
-      updateRound: (id, mutate) => {
-        mutate(room)
-        return room
-      },
+      savePreviews: previews => { room.previews = previews; return room },
     })
     assert.equal(result.length, 1)
     assert.equal(result[0].label, 'out/logo.svg')
@@ -195,10 +189,7 @@ test('a parallel evidence is rendered from its own worktree', async () => {
         return { out, ok: true }
       },
       attachments: { uploadImage: async () => ({ path: '/tmp/attachments/a.png' }) },
-      updateRound: (id, mutate) => {
-        mutate(room)
-        return room
-      },
+      savePreviews: previews => { room.previews = previews; return room },
     })
     assert.equal(result.length, 1)
   } finally {
@@ -218,10 +209,7 @@ test('previews from another evidence of the same stage are kept', async () => {
       room,
       stageIndex: 1,
       attachments: { uploadImage: async () => ({ path: '/tmp/attachments/x.png' }) },
-      updateRound: (id, mutate) => {
-        mutate(room)
-        return room
-      },
+      savePreviews: previews => { room.previews = previews; return room },
     }
     await ensurePreviews({ ...deps, evidence: { id: 'ev-1', meta: { changedFiles: ['out/a.png'] } } })
     await ensurePreviews({ ...deps, evidence: { id: 'ev-2', meta: { changedFiles: ['out/b.png'] } } })
@@ -248,10 +236,7 @@ test('a raster deliverable is uploaded as-is', async () => {
           return { path: '/tmp/attachments/00000000-0000-4000-8000-000000000002.jpg', mime }
         },
       },
-      updateRound: (id, mutate) => {
-        mutate(room)
-        return room
-      },
+      savePreviews: previews => { room.previews = previews; return room },
     })
     assert.equal(result.length, 1)
     assert.equal(result[0].label, 'out/photo.jpg')
@@ -274,7 +259,7 @@ test('a capture that fails is a skipped preview, not a blocked review', async ()
       evidence: { id: 'ev-2', meta: { changedFiles: ['out/members.html'] } },
       capture: async () => { throw new Error('base 403 /api/sandbox/capture: 要截的页面不在声明范围内') },
       attachments: { uploadImage: async () => null },
-      updateRound: () => room,
+      savePreviews: () => room,
     })
     assert.deepEqual(result, [])
   } finally {
@@ -305,10 +290,7 @@ test('a tall html deliverable also gets a bottom-screen preview', async () => {
           bytes: bytes.length,
         }),
       },
-      updateRound: (id, mutate) => {
-        mutate(room)
-        return room
-      },
+      savePreviews: previews => { room.previews = previews; return room },
     })
     assert.equal(seen.length, 2)
     // 首屏不动；页底由基座在同一份布局里把 body 上移，窗口高度不变。
@@ -346,10 +328,7 @@ test('an input image is attached as a reference next to the delivered preview', 
           return { path: `/tmp/attachments/00000000-0000-4000-8000-00000000000${uploads.length}.png`, mime: 'image/png' }
         },
       },
-      updateRound: (id, mutate) => {
-        mutate(room)
-        return room
-      },
+      savePreviews: previews => { room.previews = previews; return room },
       inputs: ['assets/ref.png'],
     })
     assert.equal(result.length, 2)
