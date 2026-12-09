@@ -27,7 +27,7 @@ import { appendFriction, frictionEntry, FRICTION_KIND } from '../../../friction.
 import { BLOCKED_REASON } from '../../../../../shared/states.js'
 import { roundGateOf } from '../round-gate.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
-import { applyRoundChange } from '../../../rounds/command.js'
+import { applyRoundChange, applyRoundEvents } from '../../../rounds/command.js'
 
 // 改契约的那一刻先验例子：在**这份交付**的干净副本上跑一遍——和复核量的是同一份东西。
 // 以前在验收员的复核副本上跑：那份可能还停在改动前，例子会被判成“对不上”，
@@ -231,40 +231,53 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
         }),
       }
     // 只有全都只是换例子时才沿用上一票；有一条改了检查方式，复核就要按新标准重新跑。
+    const at = Date.now()
     let reusePass = true
-    const updated = applyRoundChange(store, roomId, current => {
-      const outcomes = Array.isArray(current.plan?.contract?.outcomes) ? current.plan.contract.outcomes : []
-      const changes = []
-      for (const amendment of applied) {
-        const outcome = outcomes.find(item => item?.id === amendment.outcomeId)
-        if (outcome === undefined) continue
-        const previousAcceptance = outcome.acceptance
-        outcome.acceptance = amendment.acceptance
-        // 从“人判断”改成“要检查证明”：这条要求之前没有命令，等执行官给一条。
-        // 本来就是 evidence、只换了例子：旧命令照旧算数——例子由平台自己跑，
-        // 检查负责的是绑定这次改动，两件事不互相作废。
-        if (invalidatesChecks(previousAcceptance, amendment.acceptance)) {
-          current.checkFloors = { ...(current.checkFloors ?? {}), [amendment.outcomeId]: Date.now() }
-          reusePass = false
-        } else if (!(previousAcceptance?.kind === 'evidence' && amendment.acceptance.kind === 'evidence')) {
-          reusePass = false
-        }
-        changes.push({ outcomeId: amendment.outcomeId, kind: amendment.acceptance.kind })
+    const changes = []
+    const checkFloors = { ...(room.checkFloors ?? {}) }
+    for (const amendment of applied) {
+      const outcome = currentOutcomes.find(item => item?.id === amendment.outcomeId)
+      if (outcome === undefined) continue
+      const previousAcceptance = outcome.acceptance
+      // 从“人判断”改成“要检查证明”：这条要求之前没有命令，等执行官给一条。
+      // 本来就是 evidence、只换了例子：旧命令照旧算数——例子由平台自己跑，
+      // 检查负责的是绑定这次改动，两件事不互相作废。
+      if (invalidatesChecks(previousAcceptance, amendment.acceptance)) {
+        checkFloors[amendment.outcomeId] = at
+        reusePass = false
+      } else if (!(previousAcceptance?.kind === 'evidence' && amendment.acceptance.kind === 'evidence')) {
+        reusePass = false
       }
-      if (changes.length === 0) return null
-      // 交回的形状重开了，可以再提醒一次补认领/补检查。
-      current.claimNudges = { ...(current.claimNudges ?? {}), [stageIndex]: 0 }
-      // 受影响的步骤跟着合同版本走；没受影响的阶段保持原版本，旧结果不陪绑。
-      if (amendedRevision !== null) {
-        current.stages = withContractRevision({
-          stages: current.stages,
-          revision: amendedRevision.revision,
-          affectedStages: amendedRevision.impact?.stages,
-        })
-      }
-      // 改契约的时间进复核交接的身份：同一份证据按新标准再复核是另一次交接，不能被去重吞掉。
-      current.contractAmendedAt = Date.now()
-      return { events: changes.map(change => ({ type: 'contract.amended', payload: { ...change, stage: stageIndex } })) }
+      changes.push({ outcomeId: amendment.outcomeId, kind: amendment.acceptance.kind })
+    }
+    if (changes.length === 0) return { ok: false, error: '契约里没有这条要求，或契约刚变过' }
+    const nextPlan = amendedRevision === null ? room.plan : { ...room.plan, contract: amendedRevision.contract }
+    // 受影响的步骤跟着合同版本走；没受影响的阶段保持原版本，旧结果不陪绑。
+    const nextStages = amendedRevision === null
+      ? undefined
+      : withContractRevision({
+        stages: room.stages,
+        revision: amendedRevision.revision,
+        affectedStages: amendedRevision.impact?.stages,
+      })
+    const updated = applyRoundEvents({
+      store,
+      roomId,
+      events: [{
+        type: 'contract.amended',
+        payload: {
+          contractRevision: currentContract.revision,
+          plan: nextPlan,
+          ...(nextStages === undefined ? {} : { stages: nextStages }),
+          checkFloors,
+          // 交回的形状重开了，可以再提醒一次补认领/补检查。
+          claimNudges: { ...(room.claimNudges ?? {}), [stageIndex]: 0 },
+          // 改契约的时间进复核交接的身份：同一份证据按新标准再复核是另一次交接，不能被去重吞掉。
+          contractAmendedAt: at,
+          changes,
+          stage: stageIndex,
+        },
+      }],
     })
     if (updated === null) return { ok: false, error: '契约里没有这条要求，或契约刚变过' }
     if (amendedRevision !== null) {

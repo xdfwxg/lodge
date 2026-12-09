@@ -29,6 +29,7 @@ export const SEMANTIC_EVENTS = Object.freeze({
   // 计划 / 合同 / 决策 / 等待
   'plan.committed': reduced(['plan', 'stages', 'contractRevision', 'planRevision', 'contractApproval', 'boundary', 'orchestration', 'gate', 'planBlock', 'lastPlanBlock', 'openQuestion']),
   'plan.rejected': reduced(['planRejections']),
+  'plan.high_risk': reduced(['highRisk']),
   'plan.blocked': reduced(['planBlock', 'lastPlanBlock', 'openQuestion']),
   'plan.recommitted': reduced(['plan', 'stages', 'contractRevision', 'planRevision']),
   'question.asked': reduced(['openQuestion', 'planBlock']),
@@ -267,7 +268,7 @@ export const ROUND_FIELD_OWNERS = Object.freeze({
   previews: ['preview.captured'],
   reviewRetriedAt: ['review.retried'],
   reviewRetried: ['review.retried'],
-  highRisk: ['stage.updated'],
+  highRisk: ['plan.high_risk', 'stage.updated'],
   contractAmendedAt: ['contract.amended'],
   claimNudges: ['review.claims_missing', 'contract.amended'],
   checkFloors: ['contract.amended', 'stage.updated'],

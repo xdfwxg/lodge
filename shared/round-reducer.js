@@ -40,6 +40,7 @@ const IMPLEMENTED = new Set([
   'wait.opened', 'wait.closed', 'wait.overdue', 'review.synced',
   'question.asked', 'question.answered', 'decision.asked', 'decision.answered',
   'planner.decided', 'contract.approved', 'round.inputs', 'stage.blocked',
+  'plan.committed', 'plan.rejected', 'plan.high_risk', 'contract.amended',
 ])
 
 export const reduceRound = (state, event, { strict = false } = {}) => {
@@ -112,6 +113,37 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
       return { ...state, lastPlannerDecision: payload.decision ?? null }
     case 'contract.approved':
       return { ...state, contractApproval: 'approved' }
+    case 'plan.committed': {
+      const next = {
+        ...state,
+        plan: payload.plan,
+        stages: payload.stages,
+        contractApproval: payload.contractApproval,
+        boundary: payload.boundary,
+        planBlock: null,
+        lastPlanBlock: null,
+        openQuestion: null,
+      }
+      if (payload.orchestration !== undefined) next.orchestration = payload.orchestration
+      return next
+    }
+    case 'plan.rejected':
+      return { ...state, planRejections: Number(payload.count ?? (Number(state?.planRejections) || 0) + 1) }
+    case 'plan.high_risk':
+      return { ...state, highRisk: payload.highRisk === true }
+    case 'contract.amended': {
+      // 乐观并发：读到的合同版本已经不是这一版时，不改状态；命令层会把它当成空写回滚。
+      if (payload.contractRevision !== undefined && state?.plan?.contract?.revision !== payload.contractRevision) return state
+      const next = {
+        ...state,
+        plan: payload.plan,
+        checkFloors: payload.checkFloors,
+        claimNudges: payload.claimNudges,
+        contractAmendedAt: payload.contractAmendedAt,
+      }
+      if (payload.stages !== undefined) next.stages = payload.stages
+      return next
+    }
     case 'round.inputs':
       return { ...state, inputs: payload.inputs ?? null }
     case 'stage.blocked': {

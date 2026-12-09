@@ -20,7 +20,7 @@ import { nextContractRevision } from '../../../contract-revision.js'
 import { withStepIdentity } from '../../../rounds/step-identity.js'
 import { queueStudioEffect } from '../effects/queue.js'
 import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
-import { applyRoundChange } from '../../../rounds/command.js'
+import { applyRoundEvents } from '../../../rounds/command.js'
 
 // 退回是平台在教规划师改：给三次机会再停下来问人。三次都改不对，说明不是措辞问题。
 const rejectionLimit = 3
@@ -91,9 +91,10 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     const plain = typeof message === 'object' && message !== null && typeof message.plain === 'string' && message.plain.trim() !== ''
       ? message.plain.trim()
       : '方案没有通过检查'
-    applyRoundChange(store, roomId, now => {
-      now.planRejections = count
-      return { events: [{ type: 'plan.rejected', payload: { count, message: detail } }] }
+    applyRoundEvents({
+      store,
+      roomId,
+      events: [{ type: 'plan.rejected', payload: { count, message: detail } }],
     })
     const lead = leadMemberOf(current)
     const clean = detail.replace(/[。．.]+$/u, '')
@@ -341,9 +342,10 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   let workIndex = -1
   try {
     // 风险等级随队伍一起落库：开几位验收员由它决定。
-    applyRoundChange(store, roomId, round => {
-      round.highRisk = highRisk === true
-      return { events: [] }
+    applyRoundEvents({
+      store,
+      roomId,
+      events: [{ type: 'plan.high_risk', payload: { highRisk: highRisk === true } }],
     })
     // 合同的第一版身份：哈希 + revision + 变更记录；计划从它推导，不另写一份契约。
     contractRevision = nextContractRevision({
@@ -396,22 +398,27 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     workIndex = stages.findIndex((stage, index) => index > 0 && stage.spine !== true)
     // 计划落库是这一拍的提交点：它和成员是同一件事。落不进去就把刚开出来的成员撤掉，
     // 但对齐的等待保留——下一版方案可以从干净状态再来，不会留下“有人没计划”的半间房。
-    const committed = applyRoundChange(store, roomId, round => {
-      round.plan = planForStages
-      round.stages = stages
-      // 方案落地：上一次停在等人的原因不再成立，卡片收掉。
-      round.planBlock = null
-      round.lastPlanBlock = null
-      round.openQuestion = null
-      // 界面房间停在“等你看合同”；评测/脚本房间平台校验后直接开工。
-      round.contractApproval = current.approval === 'human' ? 'pending' : 'approved'
-      // 开工前的边界卡：计划能写什么、这台机器的保护检查过没有，随轮次保存，界面和回执读同一份。
-      // 引擎自己的控制面和开发网站分开写：它是引擎启动要连的，不是这轮干活要去的。
-      round.boundary = { ...boundary, engineSites }
-      // 有独立工作包时，这一轮按并行派发；单个包仍按流水线。编排和计划同一次提交。
-      round.orchestration = needed > 1 ? 'parallel' : round.orchestration
-      if (workIndex >= 0) activateStage(round, workIndex)
-      return { events: [{ type: 'plan.applied', payload: { members: crew.map(item => item.memberId), stages: stages.length } }] }
+    const committedStages = structuredClone(stages)
+    if (workIndex >= 0) activateStage({ stages: committedStages }, workIndex)
+    const committed = applyRoundEvents({
+      store,
+      roomId,
+      events: [{
+        type: 'plan.committed',
+        payload: {
+          plan: planForStages,
+          stages: committedStages,
+          // 界面房间停在“等你看合同”；评测/脚本房间平台校验后直接开工。
+          contractApproval: current.approval === 'human' ? 'pending' : 'approved',
+          // 开工前的边界卡：计划能写什么、这台机器的保护检查过没有，随轮次保存，界面和回执读同一份。
+          // 引擎自己的控制面和开发网站分开写：它是引擎启动要连的，不是这轮干活要去的。
+          boundary: { ...boundary, engineSites },
+          // 有独立工作包时，这一轮按并行派发；单个包仍按流水线。编排和计划同一次提交。
+          ...(needed > 1 ? { orchestration: 'parallel' } : {}),
+          members: crew.map(item => item.memberId),
+          stageCount: committedStages.length,
+        },
+      }],
     })
     if (committed === null) throw new Error('这一轮已经不在了')
   } catch (error) {

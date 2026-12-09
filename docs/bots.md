@@ -1368,6 +1368,8 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 
 **Batch 1：自包含写入口（2026-12-09）**：等待、决策、规划师决定、合同批准、输入组和单步停因改成语义事件：`question.asked/answered`、`decision.asked/answered`、`planner.decided`、`contract.approved`、`round.inputs`、`stage.blocked`。`plan-wait.js` 只发事件，不再传 mutator；规划师的两处 `lastPlannerDecision` 和决策卡也走同一入口。`applyRoundEvents` 遇到“纯状态事件但没有改变任何字段”会回滚，不留下重复的问题卡；只记录/投影的事件仍然落日志。边界加网站（egress）仍写房间字段并带无轮次回退，留到后续批次。
 
+**Batch 2：计划提交与契约改版（2026-12-09）**：`plan.committed` 一次带上计划、阶段、边界、合同批准、编排和等待卡清空；`plan.rejected` 记退回次数，`plan.high_risk` 记风险等级；`contract.amended` 一次带上改版后的合同、受影响阶段、检查水位和认领计数重置，并用读到的合同 revision 做乐观并发，版本已变就回滚。`apply-plan.js` 和 `turns.js` 的这三处不再传 mutator；合同改版的历史仍留在事件 payload 的 `changes` 里。
+
 ## 已知的补丁与根修（2026-12-05）
 
 这不是新计划，是把仍在用补丁顶着的几处写下来，免得下一位把它们当成已解决。按“随系统发展会爆”的概率排序；有方案的写方案，没到点的写触发条件。已经在别处写了细节的，只指过去，不重复。

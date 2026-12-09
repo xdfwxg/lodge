@@ -95,10 +95,10 @@ test('strict replay rejects an unknown event type', () => {
 
 test('strict replay rejects a registered event whose reducer has not moved yet', () => {
   assert.throws(
-    () => reduceRound({}, { type: 'plan.committed', payload: {} }, { strict: true }),
+    () => reduceRound({}, { type: 'stage.transitioned', payload: {} }, { strict: true }),
     /还没有 reducer/,
   )
-  assert.deepEqual(reduceRound({}, { type: 'plan.committed', payload: {} }), {})
+  assert.deepEqual(reduceRound({}, { type: 'stage.transitioned', payload: {} }), {})
 })
 
 test('strict replay rejects an unknown event version', () => {
@@ -147,4 +147,62 @@ test('decision, planner decision, contract approval and inputs are pure state ev
 test('a blocked event writes the one blocked shape', () => {
   const blocked = { stage: 0, reason: 'rework-budget', at: 1 }
   assert.deepEqual(reduceRound({}, { type: 'stage.blocked', payload: { blocked } }).blocked, blocked)
+})
+
+test('plan.committed starts the work stage, sets the boundary and clears the wait card', () => {
+  const next = reduceRound({ openQuestion: '等回答', planBlock: { plain: 'x' }, lastPlanBlock: { plain: 'y' } }, {
+    type: 'plan.committed',
+    payload: {
+      plan: { contract: { revision: 2 } },
+      stages: [{ state: 'passed' }, { state: 'active', activatedAt: 1 }],
+      contractApproval: 'pending',
+      boundary: { sites: ['example.com'] },
+      orchestration: 'parallel',
+    },
+  })
+  assert.equal(next.plan.contract.revision, 2)
+  assert.equal(next.stages[1].state, 'active')
+  assert.equal(next.contractApproval, 'pending')
+  assert.deepEqual(next.boundary, { sites: ['example.com'] })
+  assert.equal(next.orchestration, 'parallel')
+  assert.equal(next.openQuestion, null)
+  assert.equal(next.planBlock, null)
+  assert.equal(next.lastPlanBlock, null)
+})
+
+test('plan.rejected counts and plan.high_risk records the decision', () => {
+  assert.equal(reduceRound({ planRejections: 1 }, { type: 'plan.rejected', payload: { count: 2 } }).planRejections, 2)
+  assert.equal(reduceRound({}, { type: 'plan.high_risk', payload: { highRisk: true } }).highRisk, true)
+})
+
+test('contract.amended replaces the contract and the affected stage revision', () => {
+  const next = reduceRound({
+    plan: { contract: { revision: 2 } },
+    stages: [{ contractRevision: 2 }],
+    checkFloors: {},
+    claimNudges: { 0: 3 },
+  }, {
+    type: 'contract.amended',
+    payload: {
+      contractRevision: 2,
+      plan: { contract: { revision: 3 } },
+      stages: [{ contractRevision: 3 }],
+      checkFloors: { c1: 10 },
+      claimNudges: { 0: 0 },
+      contractAmendedAt: 10,
+    },
+  })
+  assert.equal(next.plan.contract.revision, 3)
+  assert.equal(next.stages[0].contractRevision, 3)
+  assert.deepEqual(next.checkFloors, { c1: 10 })
+  assert.deepEqual(next.claimNudges, { 0: 0 })
+  assert.equal(next.contractAmendedAt, 10)
+})
+
+test('a stale contract amendment leaves the state untouched', () => {
+  const state = { plan: { contract: { revision: 3 } } }
+  assert.equal(reduceRound(state, {
+    type: 'contract.amended',
+    payload: { contractRevision: 2, plan: { contract: { revision: 4 } } },
+  }), state)
 })
