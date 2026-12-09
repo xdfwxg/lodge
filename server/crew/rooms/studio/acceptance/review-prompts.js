@@ -30,7 +30,7 @@ export const verdictRetryPrompt = ({ clauses = [], refusals = [] } = {}) => {
       ? []
       : ['按原话缺什么就补什么，然后重新调用 mcp__lodge_gate__submit_verdict；不要改用文字判定，文字判定带不了覆盖表。']),
     '参数照这个形状写：',
-    '{"decision":"通过 或 不通过","reason":"一句结论","outsideDiff":"diff 之外最值得担心的风险；没有就写 无","coverage":[{"item":"下面的要求原样抄","evidence":"你实际跑过的命令或读过的文件"}],"judgments":[{"clauseId":"契约要求 id","decision":"pass 或 fail","evidence":"依据"}],"coverageGaps":[{"clauseId":"契约要求 id","why":"现有检查为什么盯不住这条要求"}],"falsify":[{"command":"在交付上通过、在改动前就失败的检查命令"}]}',
+    '{"decision":"通过 或 不通过","reason":"一句结论","outsideDiff":"diff 之外最值得担心的风险；没有就写 无","coverage":[{"item":"下面的要求原样抄","evidence":"你实际跑过的命令或读过的文件"}],"judgments":[{"clauseId":"契约要求 id","decision":"pass 或 fail","evidence":"依据"}],"coverageGaps":[{"clauseId":"契约要求 id","why":"现有检查为什么盯不住这条要求"}],"contractConflicts":[{"clauseIds":["契约要求 id","另一条要求 id"],"why":"两条为什么互斥"}],"falsify":[{"command":"在交付上通过、在改动前就失败的检查命令"}]}',
     ...(list.length === 0
       ? []
       : ['这一阶段要覆盖的要求（每条都要进 coverage）：', ...list.map(text => `- ${sanitizeUntrusted(text, 300)}`)]),
@@ -353,7 +353,7 @@ export const verifierPromptOf = ({
             : `- [${sanitizeUntrusted(item.id, 40)}] ${sanitizeUntrusted(item.statement, 300)}（看到什么算做到：${sanitizeUntrusted(item.observable, 300)}${Array.isArray(item.covers) && item.covers.length > 0 ? `；目标原话：${item.covers.map(quote => sanitizeUntrusted(quote, 300)).join(' / ')}` : ''}${item.acceptance?.examples === undefined ? '' : `；契约给的期望：${examplesText(item.acceptance)}`}）`
         )),
         '先核对契约自己：期望能不能从要求原话推出来；说不清是契约问题，写进 coverageGaps。',
-        '例子与要求原话冲突时，以要求原话为准；把冲突写进 coverageGaps，不能拿例子当通过理由。',
+        '两条要求或例子互相矛盾时，写进 contractConflicts（哪两条、为什么不能同时成立），判不通过；这交给规划师改契约，不会让执行官重做。例子与要求原话冲突时，以要求原话为准，不能拿例子当通过理由。',
       ]),
     ...(humanVisualIds.size > 0
       ? ['视觉结果里要人判断的部分由人看过再定；你只判文字、检查和客观像素事实，不要拿好不好看当通过理由。']

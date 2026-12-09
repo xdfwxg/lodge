@@ -44,6 +44,25 @@ test('the card builds pills and step from the item, not from the summary', () =>
   assert.equal((html.match(/@执行官/g) ?? []).length, 1)
 })
 
+test('a platform handoff names the platform instead of a dash', () => {
+  const html = renderToStaticMarkup(h(HandoffCard, {
+    room,
+    byId,
+    item: {
+      id: 'h-system',
+      kind: 'handoff',
+      from: 'system',
+      actorName: '平台',
+      to: ['worker'],
+      stepId: 'goal-1:step-0',
+      at: 1,
+      text: '@执行官 验收退回，按上面的意见重做第 1 步。',
+    },
+  }))
+  assert.match(html, /crew-speaker-name[^>]*>平台</)
+  assert.doesNotMatch(html, />—</)
+})
+
 test('the engine sits beside the member name as secondary info', () => {
   const html = renderToStaticMarkup(h(HandoffCard, {
     room,

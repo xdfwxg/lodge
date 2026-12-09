@@ -64,22 +64,18 @@ test('claim and check nudges happen once; after that the verifier judges the wor
   assert.equal(second.action, 'none')
 })
 
-test('acceptance outcomes are pure: platform stalled, red check, reuse or proceed', () => {
-  const stalled = decideAcceptanceOutcome({ acceptance: [{ id: 'c1', status: 'error' }], stageIndex: 0, evidence, messages: [] })
+test('acceptance outcomes are pure: platform stalled, red check or proceed', () => {
+  const stalled = decideAcceptanceOutcome({ acceptance: [{ id: 'c1', status: 'error' }] })
   assert.equal(stalled.action, 'platform-stalled')
-  const red = decideAcceptanceOutcome({ acceptance: [{ id: 'c1', status: 'failed' }], stageIndex: 0, evidence, messages: [] })
+  const red = decideAcceptanceOutcome({ acceptance: [{ id: 'c1', status: 'failed' }] })
   assert.equal(red.action, 'red-check')
+  // 不沿用旧票：验收标准改过就按新标准重新看。
   const prior = { id: 'v1', kind: 'verdict', meta: { stage: 0, pass: true, evidenceId: 'e1' } }
-  const reused = decideAcceptanceOutcome({
+  assert.equal(decideAcceptanceOutcome({
     acceptance: [{ id: 'c1', status: 'passed' }],
-    reusePass: true,
-    stageIndex: 0,
-    evidence,
     messages: [prior],
-  })
-  assert.equal(reused.action, 'reuse')
-  assert.equal(reused.prior, prior)
-  assert.equal(decideAcceptanceOutcome({ acceptance: [], stageIndex: 0, evidence, messages: [] }).action, 'proceed')
+  }).action, 'proceed')
+  assert.equal(decideAcceptanceOutcome({ acceptance: [] }).action, 'proceed')
 })
 
 test('the reviewers of one review round stay fixed on the same evidence', () => {

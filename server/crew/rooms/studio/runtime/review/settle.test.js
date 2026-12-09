@@ -20,21 +20,30 @@ const sessionOf = round => ({
   end: () => {},
 })
 
-const settle = ({ room: current, judgment, acceptance, store: existing = null, trigger = null }) => {
+const settle = ({
+  room: current,
+  judgment,
+  acceptance,
+  store: existing = null,
+  trigger = null,
+  pass = false,
+  pendingExtra = {},
+  round: roundExtra = {},
+}) => {
   const store = existing ?? fakeStore(current)
   const calls = []
-  const round = { passed: 0, rejects: 1, required: 1, total: 1, requests: new Map(), evidenceId: 'e1' }
+  const round = { passed: 0, rejects: 1, required: 1, total: 1, requests: new Map(), evidenceId: 'e1', ...roundExtra }
   settleReview({
     store,
     roomId: 'room-1',
     session: sessionOf(round),
     room: current,
-    pending: { stage: 0, verifier: 'verifier', evidenceId: 'e1', acceptance },
+    pending: { stage: 0, verifier: 'verifier', evidenceId: 'e1', acceptance, ...pendingExtra },
     judgment,
     gate: null,
     turn: { reply: '' },
     name: '验收员',
-    pass: false,
+    pass,
     verdictMessage: { id: 'v1' },
     reviewAssignment: undefined,
     advanceStage: null,
@@ -63,6 +72,132 @@ test('a coverage-gap handoff stays on record even when delivery fails', () => {
   assert.ok(handoff)
   assert.equal(handoff.payload.from, 'verifier')
   assert.deepEqual(handoff.payload.to, ['planner'])
+})
+
+test('a contradictory contract goes to the planner, not an executor rework', () => {
+  // 真房：契约两条例子的期望互斥，验收员按例子判红，平台曾把它当成 check-red，
+  // 执行官改了三轮也不可能同时满足两条互斥的期望。矛盾现在有单独的事实和主人。
+  const { store } = settle({
+    room: room(),
+    judgment: {
+      decision: 'reject',
+      reason: '契约两条例子的期望互斥',
+      contractConflicts: [{ clauseIds: ['c1', 'c2'], why: '一个要求删掉连字符，另一个要求保留' }],
+    },
+    acceptance: [{ id: 'a1', status: 'failed', command: 'node check.mjs', output: 'expected ab' }],
+  })
+  assert.equal(store.messages.filter(message => message.kind === 'rework').length, 0)
+  const routed = store.events.find(event => event.type === 'review.contract_gap_routed')
+  assert.ok(routed)
+  assert.deepEqual(routed.payload.conflicts, [['c1', 'c2']])
+  const handoff = store.events.find(event => (
+    event.type === 'handoff.recorded' && event.payload.reason === 'decision'
+  ))
+  assert.ok(handoff)
+  assert.deepEqual(handoff.payload.to, ['planner'])
+})
+
+test('a contract conflict is not stopped by the rework budget', () => {
+  // 重做预算管“交付还没改对”；契约互斥再退几次也改不出来，交给契约预算。
+  const current = room()
+  const store = fakeStore(current)
+  for (let index = 0; index < 3; index += 1) {
+    store.appendMessage('room-1', { kind: 'rework', authorId: 'system', text: '退回', meta: { stage: 0 }, seq: index + 1 })
+  }
+  // 最后一次重做已经交回了结果，返工不再“在跑”。
+  store.appendMessage('room-1', { kind: 'evidence', authorId: 'executor', text: '结果', meta: { stage: 0 }, seq: 4 })
+  const { store: later } = settle({
+    room: current,
+    store,
+    judgment: {
+      decision: 'reject',
+      reason: '两条要求的期望互斥',
+      contractConflicts: [{ clauseIds: ['c1', 'c2'], why: '一个要求删掉连字符，另一个要求保留' }],
+    },
+    acceptance: [],
+  })
+  assert.equal(later.messages.filter(message => message.meta?.kind === 'rework_budget').length, 0)
+  assert.equal(later.messages.filter(message => message.kind === 'rework').length, 3)
+  assert.ok(later.events.find(event => event.type === 'review.contract_gap_routed'))
+})
+
+test('changing an existing test is a grading-standard change, not a pass', () => {
+  // 既有测试是判分标准：验收员判通过也不放行，先让规划师决定接受新标准还是恢复原测试。
+  const { store } = settle({
+    room: room(),
+    judgment: { decision: 'pass', reason: '通过' },
+    acceptance: [],
+    pass: true,
+    round: { passed: 1, rejects: 0 },
+    pendingExtra: { existingTestChanges: ['test/slug.test.js'], testChangeFingerprint: 'h1' },
+  })
+  const routed = store.events.find(event => event.type === 'review.standard_edit_routed')
+  assert.ok(routed)
+  assert.deepEqual(routed.payload.files, ['test/slug.test.js'])
+  assert.equal(store.events.find(event => event.type === 'review.passed'), undefined)
+  assert.equal(store.messages.filter(message => message.kind === 'rework').length, 0)
+})
+
+test('a contract conflict outranks an existing-test change', () => {
+  // 验收员已经指出契约互斥；测试改动只是症状，不能拿“接受新测试还是恢复”盖过改契约。
+  const { store } = settle({
+    room: room(),
+    judgment: {
+      decision: 'reject',
+      reason: '两条要求的例子互斥',
+      contractConflicts: [{ clauseIds: ['c3', 'c4'], why: '一条要求删除标点，另一条要求换成 -' }],
+    },
+    acceptance: [],
+    pendingExtra: { existingTestChanges: ['test/slug.test.js'], testChangeFingerprint: 'h1' },
+  })
+  assert.ok(store.events.find(event => event.type === 'review.contract_gap_routed'))
+  assert.equal(store.events.some(event => event.type === 'review.standard_edit_routed'), false)
+  assert.equal(store.messages.filter(message => message.kind === 'rework').length, 0)
+})
+
+test('the same test change is not routed again after the planner amends the contract', () => {
+  const current = room({ plan: { contract: { outcomes: [], revision: 2 } } })
+  const store = fakeStore(current)
+  store.appendEvent('room-1', 'review.standard_edit_routed', {
+    stage: 0,
+    files: ['test/slug.test.js'],
+    fingerprint: 'h1',
+    contractRevision: 1,
+  })
+  const { store: later } = settle({
+    room: current,
+    store,
+    judgment: { decision: 'pass', reason: '通过' },
+    acceptance: [],
+    pass: true,
+    round: { passed: 1, rejects: 0 },
+    pendingExtra: { existingTestChanges: ['test/slug.test.js'], testChangeFingerprint: 'h1' },
+  })
+  assert.equal(later.events.filter(event => event.type === 'review.standard_edit_routed').length, 1)
+  assert.ok(later.events.find(event => event.type === 'review.passed'))
+})
+
+test('a test change already routed the contract limit goes to the person', () => {
+  const current = room()
+  const store = fakeStore(current)
+  for (let index = 0; index < 3; index += 1) {
+    store.appendEvent('room-1', 'review.standard_edit_routed', {
+      stage: 0,
+      files: ['test/slug.test.js'],
+      fingerprint: `old${index}`,
+      contractRevision: 1,
+    })
+  }
+  const { store: later } = settle({
+    room: current,
+    store,
+    judgment: { decision: 'pass', reason: '通过' },
+    acceptance: [],
+    pass: true,
+    round: { passed: 1, rejects: 0 },
+    pendingExtra: { existingTestChanges: ['test/slug.test.js'], testChangeFingerprint: 'h1' },
+  })
+  assert.equal(later.messages.filter(message => message.meta?.kind === 'contract_budget').length, 1)
 })
 
 test('a rework handoff stays on record even when delivery fails', () => {

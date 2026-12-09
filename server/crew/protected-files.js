@@ -1,6 +1,7 @@
 // 受保护文件：依赖清单、锁文件、CI/构建配置和环境文件。
 // 它们能改变整条流水线，单靠验收员“看一眼”不够；要 PASS 必须逐条确认。
 // “哪些文件算测试”在 shared/test-paths.js 定义一次；计划期也读同一份。
+import { createHash } from 'node:crypto'
 import { isTestPath, normalizePath } from '../../shared/test-paths.js'
 
 export { isTestPath }
@@ -65,6 +66,34 @@ const headerPaths = line => {
   return [before, after]
 }
 
+// 这一版改动到底把判分标准改成了什么：路径和对应的 diff 段一起进指纹。
+// 规划师确认过一次之后，只有同样的改法才放行；执行官再改一版，指纹变了，要重新确认。
+export const testChangeFingerprintOf = ({ files = [], diff = '' } = {}) => {
+  const edited = [...new Set((Array.isArray(files) ? files : []).map(normalizePath).filter(isTestPath))]
+  if (edited.length === 0) return ''
+  const text = typeof diff === 'string' ? diff : ''
+  const sections = []
+  const wanted = new Set(edited)
+  let current = null
+  let lines = []
+  const flush = () => {
+    if (current !== null && wanted.has(current)) sections.push(`${current}\n${lines.join('\n')}`)
+  }
+  for (const line of text.split('\n')) {
+    if (line.startsWith(HEADER)) {
+      flush()
+      const paths = headerPaths(line)
+      current = paths === null ? null : normalizePath(paths[1])
+      lines = [line]
+      continue
+    }
+    if (current !== null) lines.push(line)
+  }
+  flush()
+  const body = sections.length > 0 ? sections.sort().join('\n') : edited.sort().join('\n')
+  return createHash('sha256').update(body).digest('hex').slice(0, 16)
+}
+
 export const existingTestChangesOf = ({ files = [], diff = '' } = {}) => {
   const text = typeof diff === 'string' ? diff : ''
   if (text === '') {
@@ -73,8 +102,10 @@ export const existingTestChangesOf = ({ files = [], diff = '' } = {}) => {
   const changed = new Set()
   let current = null
   let added = false
+  let removed = false
+  // 只有删/改了既有断言才算动判分标准；只在文件末尾追加用例是正常补测试。
   const flush = () => {
-    if (current !== null && !added && isTestPath(current)) changed.add(current)
+    if (current !== null && !added && removed && isTestPath(current)) changed.add(current)
   }
   for (const line of text.split('\n')) {
     if (line.startsWith(HEADER)) {
@@ -82,9 +113,14 @@ export const existingTestChangesOf = ({ files = [], diff = '' } = {}) => {
       const paths = headerPaths(line)
       current = paths === null ? null : normalizePath(paths[1])
       added = false
+      removed = false
       continue
     }
-    if (current !== null && line.startsWith('new file mode ')) added = true
+    if (current === null) continue
+    if (line.startsWith('new file mode ')) added = true
+    // `--- a/file` 是文件头，不是删除行。
+    if (line.startsWith('deleted file mode ')) removed = true
+    if (line.startsWith('-') && !line.startsWith('--- ')) removed = true
   }
   flush()
   return [...changed]

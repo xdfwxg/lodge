@@ -16,7 +16,7 @@ import { reworkPendingOf } from '../../plan/rework-pending.js'
 import { decideSettlement } from '../../plan/settlement-decision.js'
 import { rememberAcceptanceChecks } from '../suite.js'
 import { systemNotice } from '../../../../notices.js'
-import { amendAcceptancePrompt } from '../../acceptance/amend-prompt.js'
+import { amendAcceptancePrompt, gradingStandardPrompt } from '../../acceptance/amend-prompt.js'
 import { createHash } from 'node:crypto'
 import { CHECK_RED } from '../../acceptance/proofs.js'
 import { OWNER, ownerOfFacts, rejectionFactsOf } from './owners.js'
@@ -39,6 +39,17 @@ export const checkFingerprintOf = acceptance => {
     .map(item => `${item.command ?? ''}|${item.exit ?? ''}|${digest(item.output)}`)
     .sort()
   return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16)
+}
+
+// 规划师已经就同一版测试改动往前走了一版契约：这次不再拦。
+// 指纹不同（执行官又改了一版测试）就必须重新确认，不能一次放行整步。
+export const standardEditAccepted = ({ events = [], stage, fingerprint, contractRevision = 0 }) => {
+  const last = [...(Array.isArray(events) ? events : [])]
+    .reverse()
+    .find(event => event?.type === 'review.standard_edit_routed' && (event?.payload?.stage ?? 0) === stage)
+  if (last === undefined || fingerprint === '') return false
+  if (last.payload?.fingerprint !== fingerprint) return false
+  return Number(contractRevision) > Number(last.payload?.contractRevision ?? 0)
 }
 
 // 一票落下之后，这一轮复核去哪：人还没凑齐就等；凑齐了通过就进下一步/交付，退回就派返工或交给人。
@@ -116,6 +127,77 @@ export const settleReview = ({
       }
     } catch (error) {
       systemNotice({ store, roomId, text: '复核义务没能收口；判定照常生效。', error, show: false })
+    }
+  }
+
+  // 契约自己的问题先算出来：验收员已经指出契约矛盾/缺口时，测试改动只是症状，
+  // 不能把“接受新测试还是恢复原测试”的问题盖过“契约本身要改”。
+  const gaps = (Array.isArray(judgment?.coverageGaps) ? judgment.coverageGaps : [])
+    .filter(gap => gap !== null && typeof gap === 'object')
+  const conflicts = (Array.isArray(judgment?.contractConflicts) ? judgment.contractConflicts : [])
+    .filter(item => item !== null && typeof item === 'object')
+  const contractProblem = conflicts.length > 0 || gaps.length > 0
+  // 既有测试是判分标准：这一步改了它，平台不按普通交付收口。
+  // 不管验收员判通过还是退回，先交给规划师：接受新标准（改契约）或让人恢复原测试。
+  // 契约本身有矛盾/缺口时例外：那一拍按契约问题路由，别拿测试改动当主问题。
+  const editedTests = Array.isArray(pending.existingTestChanges) ? pending.existingTestChanges : []
+  const testFingerprint = String(pending.testChangeFingerprint ?? '')
+  if (!contractProblem && editedTests.length > 0 && (reachedQuorum || (round.rejects ?? 0) > 0)) {
+    const events = typeof store.readEvents === 'function' ? store.readEvents(roomId, 5000) : []
+    const accepted = standardEditAccepted({
+      events,
+      stage: pending.stage,
+      fingerprint: testFingerprint,
+      contractRevision: room.plan?.contract?.revision ?? 0,
+    })
+    const lead = leadMemberOf(room)?.id
+    if (!accepted && typeof lead === 'string' && lead !== '') {
+      if (contractRelaysUsedOf({ events, stage: pending.stage }) >= MAX_STAGE_CONTRACT_RELAYS) {
+        return stopForContractBudget({ store, roomId, stage: pending.stage, emit })
+      }
+      store.appendEvent(roomId, 'review.standard_edit_routed', {
+        stage: pending.stage,
+        verifier: pending.verifier,
+        files: editedTests,
+        fingerprint: testFingerprint,
+        contractRevision: Number.isInteger(room.plan?.contract?.revision) ? room.plan.contract.revision : null,
+      })
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: '这一步改了原有的测试；测试是判分标准，交给规划师确认是接受新标准还是恢复原测试。',
+      })
+      appendHandoffProjection({
+        store,
+        roomId,
+        room,
+        from: pending.verifier,
+        targets: [lead],
+        message: to => handoffText.gradingStandard({ names: to.map(id => memberDisplayName(room, id)).join('、@') }),
+        meta: {
+          stage: pending.stage,
+          reason: 'decision',
+          dedupeKey: `standard:${pending.stage}:${testFingerprint}:${lead}`,
+        },
+      })
+      void handoffTrigger({
+        room,
+        stage: room.stages?.[pending.stage],
+        index: pending.stage,
+        from: pending.verifier,
+        to: lead,
+        reason: 'decision',
+        prompt: gradingStandardPrompt({
+          stageIndex: pending.stage,
+          stageTitle: room.stages?.[pending.stage]?.title ?? '',
+          files: editedTests,
+          room,
+        }),
+        parentAssignmentId: reviewAssignment?.id ?? null,
+        beat: pending.evidenceId ? { evidence: String(pending.evidenceId) } : { fresh: true },
+      }).catch(error => {
+        systemNotice({ store, roomId, text: '没能叫规划师确认测试改动；稍后会自动再试。', error })
+      })
+      return true
     }
   }
 
@@ -298,12 +380,9 @@ export const settleReview = ({
         ? judgment.reason
         : gate === null ? (turn.reply ?? '') : judgment.reason,
     ).trim().slice(0, platformReason ? 1500 : 300)
-    // 只是覆盖缺口：契约里的检查没盯住这条要求，不是实现不对。
-    // 改派规划师改契约（平台按新标准重跑检查、重新复核），别让执行官重做一份本来对的交付。
-    const gaps = (Array.isArray(judgment?.coverageGaps) ? judgment.coverageGaps : [])
-      .filter(gap => gap !== null && typeof gap === 'object')
+    // 契约自己的问题（覆盖缺口/矛盾）上面已经取出；这里只按主人分路。
     // 交付本身错了（契约检查跑红、judgment 要求判不通过，或一条带可复跑 check 的
-    // blocker/major finding）才回执行官重做；只有覆盖缺口是契约问题，交规划师。
+    // blocker/major finding）才回执行官重做；覆盖缺口和契约矛盾是契约问题，交规划师。
     // 验收员不带 check 的主观判断不是判据；带 check 的 blocker/major 是能撞交付的事实。
     const findingFailed = (Array.isArray(judgment?.findings) ? judgment.findings : [])
       .some(item => (
@@ -328,7 +407,8 @@ export const settleReview = ({
       targets: workers,
     })
     // 重做预算用完：这一步当场停下问人，不再多绕一圈规划师。
-    if (relay.kind === 'human' && relay.reason === 'rework-budget') {
+    // 契约矛盾例外：预算管的是“交付还没改对”，矛盾不是再改一次就能解的，交给契约预算。
+    if (relay.kind === 'human' && relay.reason === 'rework-budget' && conflicts.length === 0) {
       return stopForReworkBudget({ store, roomId, stage: pending.stage, emit })
     }
     // 一次复核失败的“事实 → 主人”只在 owners.js 写在表里；这里只按主人分路。
@@ -337,25 +417,27 @@ export const settleReview = ({
       redAcceptance: checkRed,
       judgmentFailed,
       gapCount: gaps.length,
+      conflictCount: conflicts.length,
       relay: relay.kind,
     })
     const owner = facts.length === 0
       ? (relay.kind === 'rework' ? OWNER.executor : OWNER.planner)
       : ownerOfFacts(facts)
-    // 缺口是契约问题：只要这一拍没有交付本身的事实，就由规划师改契约。
-    const gapOnly = owner === OWNER.planner && facts.includes('coverage-gap')
-    const contractRelay = owner === OWNER.planner && facts.includes('coverage-gap')
+    // 缺口和矛盾都是契约问题：落到规划师就不再派执行官重做。
+    const contractRelay = owner === OWNER.planner &&
+      (facts.includes('coverage-gap') || facts.includes('contract-conflict'))
     // 重做已经在跑时，别同时叫规划师改验收方式：两边会抢同一个回合，
-    // 规划师看起来在替执行官干活。缺口留给重做回来后的下一次复核。
+    // 规划师看起来在替执行官干活。契约的问题留给重做回来后的下一次复核。
     if (contractRelay &&
       reworkPendingOf({ messages: store.readMessages(roomId), stageIndex: pending.stage })) {
       store.appendMessage(roomId, {
         kind: 'system',
-        text: '重做还在跑；检查的缺口等它回来再补。',
+        text: '重做还在跑；验收的问题等它回来再补。',
       })
       store.appendEvent(roomId, 'review.gap_deferred', {
         stage: pending.stage,
         gaps: gaps.map(gap => gap.clauseId ?? ''),
+        conflicts: conflicts.map(item => Array.isArray(item.clauseIds) ? item.clauseIds : []),
       })
       return true
     }
@@ -367,17 +449,20 @@ export const settleReview = ({
         return stopForContractBudget({ store, roomId, stage: pending.stage, emit })
       }
     }
-    if (gapOnly) {
+    if (contractRelay) {
       const lead = leadMemberOf(room)?.id
       if (typeof lead === 'string' && lead !== '') {
         store.appendEvent(roomId, 'review.contract_gap_routed', {
           stage: pending.stage,
           verifier: pending.verifier,
           gaps: gaps.map(gap => gap.clauseId ?? ''),
+          conflicts: conflicts.map(item => Array.isArray(item.clauseIds) ? item.clauseIds : []),
         })
         store.appendMessage(roomId, {
           kind: 'system',
-          text: '验收员指出有几条要求没有检查盯着；交给规划师补上，不重做交付。',
+          text: conflicts.length > 0
+            ? '验收员发现两条要求互相矛盾；交给规划师改要求，不重做交付。'
+            : '验收员指出有几条要求没有检查盯着；交给规划师补上，不重做交付。',
         })
         // 换人先落卡：投递失败也要让人知道这一棒交给了规划师。
         appendHandoffProjection({
@@ -386,7 +471,9 @@ export const settleReview = ({
           room,
           from: pending.verifier,
           targets: [lead],
-          message: to => handoffText.missingCheck({ names: to.map(id => memberDisplayName(room, id)).join('、@') }),
+          message: to => (conflicts.length > 0
+            ? handoffText.contractConflict({ names: to.map(id => memberDisplayName(room, id)).join('、@') })
+            : handoffText.missingCheck({ names: to.map(id => memberDisplayName(room, id)).join('、@') })),
           meta: {
             stage: pending.stage,
             reason: 'decision',
@@ -404,6 +491,7 @@ export const settleReview = ({
             stageIndex: pending.stage,
             stageTitle,
             gaps,
+            conflicts,
             room,
           }),
           parentAssignmentId: reviewAssignment?.id ?? null,

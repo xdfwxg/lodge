@@ -23,6 +23,20 @@ const proposal = over => ({
   ...over,
 })
 
+test('a plan whose example cannot tell “remove” from “replace with -” is refused', () => {
+  const result = normalizeCrewProposal(proposal({
+    contract: {
+      ...contract,
+      outcomes: [{
+        ...contract.outcomes[0],
+        acceptance: { kind: 'evidence', visual: false, examples: [{ input: 'Hello,  World!!', expect: 'hello-world' }] },
+      }],
+    },
+  }))
+  assert.match(result.error, /区分不了“删掉”和“换成 -”/)
+  assert.match(result.error, /标点不紧挨空格/)
+})
+
 test('a plan with an over-long example is refused with the fix', () => {
   const long = `node -e "${'x'.repeat(600)}"`
   const result = normalizeCrewProposal(proposal({

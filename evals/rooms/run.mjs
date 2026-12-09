@@ -254,7 +254,15 @@ const roomStop = room => {
   if (room.blocked !== null && room.blocked !== undefined) return { kind: 'blocked', stage: room.blocked.stage ?? null }
   if (room.mergeConflict !== null && room.mergeConflict !== undefined) return { kind: 'merge', stage: room.mergeConflict.stage ?? null }
   if (typeof room.openQuestion === 'string' && room.openQuestion.trim() !== '') return { kind: 'question', stage: null }
-  if (room.pendingDecision?.status === 'open') return { kind: 'decision', stage: room.pendingDecision.stage ?? null }
+  if (room.pendingDecision?.status === 'open') {
+    const card = room.pendingDecision
+    // 可逆的卡会在到期后按推荐项自己走：等人不是停住。
+    const defaultLive = card.reversible === true &&
+      Number.isFinite(card.defaultAt) &&
+      card.defaultAt > Date.now()
+    if (defaultLive) return null
+    return { kind: 'decision', stage: card.stage ?? null }
+  }
   return null
 }
 
@@ -305,7 +313,12 @@ const waitForRoom = async roomId => {
       room.wait.overdue !== true &&
       Number.isFinite(Number(room.wait.deadline)) &&
       Number(room.wait.deadline) > Date.now()
-    if (!busy && stopSignal === null && !waitLive && Date.now() - quietSince > quietLimitMs) {
+    // 可逆的决策卡等到期后自己继续：这段时间不是空转。
+    const decisionLive = room?.pendingDecision?.status === 'open' &&
+      room.pendingDecision.reversible === true &&
+      Number.isFinite(room.pendingDecision.defaultAt) &&
+      room.pendingDecision.defaultAt > Date.now()
+    if (!busy && stopSignal === null && !waitLive && !decisionLive && Date.now() - quietSince > quietLimitMs) {
       return { room, timedOut: false, stalled: true, quietMs: Date.now() - quietSince, rescues }
     }
     // 评测房只替 /tmp 下的清理拍板；其他动作仍停着等真人，不在无人值守时绕过门禁。

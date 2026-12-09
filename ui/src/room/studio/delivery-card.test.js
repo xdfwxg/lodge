@@ -518,7 +518,7 @@ test('the delivery sheet shows the contract trace when present', async () => {
       trace: {
         contractRevision: 2,
         changes: [{ op: 'change', clauseId: 'c1', fields: ['acceptance'] }],
-        impact: { stages: [1], invalidatedChecks: ['c1'] },
+        impact: { clauses: ['c1'], stages: [1], invalidatedChecks: ['c1'] },
         clauses: [
           { id: 'c1', statement: '保存后刷新仍生效', passed: true },
           { id: 'c2', statement: '.env 不进改动', passed: false },
@@ -533,8 +533,9 @@ test('the delivery sheet shows the contract trace when present', async () => {
   assert.match(body, /保存后刷新仍生效/)
   assert.match(body, /已验/)
   assert.match(body, /未验/)
-  // 改版带影响面：改了几处、影响哪一步、几条旧检查作废。
+  // 改版带影响面：改了几处、改了哪条、影响哪一步、几条旧检查作废。
   assert.match(body, /本版改了 1 处/)
+  assert.match(body, /改了 c1/)
   assert.match(body, /影响第 2 步/)
   assert.match(body, /1 条旧检查作废/)
 })

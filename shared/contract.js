@@ -94,6 +94,72 @@ export const exampleTooLongOf = value => {
   return null
 }
 
+// Lodge.md 的规则不是提示词：目标说删除时，一个例子如果“删掉标点”和“换成 -”得到同一个期望，
+// 它就区分不了两种语义，不能当验收标准。
+// 只判纯分隔符变换（字母/数字/汉字序列一致）；逐段看两个字母串之间的分隔：
+// 一段里既有空格又有别的标点、而期望这里是一个 -，就是删除与替换同结果的例子。
+const isWordChar = ch => /[\p{L}\p{N}]/u.test(ch)
+
+const letterGapsOf = value => {
+  const letters = []
+  const gaps = []
+  let gap = ''
+  let inRun = false
+  for (const ch of String(value ?? '').normalize('NFKC')) {
+    if (isWordChar(ch)) {
+      if (!inRun) {
+        letters.push(ch)
+        if (letters.length > 1) gaps.push(gap)
+      } else {
+        letters[letters.length - 1] += ch
+      }
+      inRun = true
+      gap = ''
+      continue
+    }
+    inRun = false
+    gap += ch
+  }
+  return { letters: letters.map(item => item.toLowerCase()), gaps }
+}
+
+export const ambiguousExampleOf = ({ input, expect } = {}) => {
+  const from = typeof input === 'string' ? input : ''
+  const to = typeof expect === 'string' ? expect : ''
+  if (from === '' || to === '') return null
+  const a = letterGapsOf(from)
+  const b = letterGapsOf(to)
+  // 不是逐字符的分隔符变换（大小写之外还改了字、或删到字母粘在一起）：不在这里猜。
+  if (a.letters.length === 0 || a.letters.join('\u0000') !== b.letters.join('\u0000')) return null
+  if (a.gaps.length !== b.gaps.length) return null
+  for (let at = 0; at < a.gaps.length; at += 1) {
+    const run = a.gaps[at]
+    const out = b.gaps[at]
+    // 期望这里没有 -：标点只能是被删掉的，没有歧义。
+    if (!out.includes('-')) continue
+    const space = /\s/.test(run)
+    // 既不是空格也不是 - 的标点。
+    const punct = /[^\s-]/.test(run)
+    if (space && punct) return { input: from.trim(), expect: to.trim() }
+  }
+  return null
+}
+
+// 契约里第一条“区分不了删除和替换”的例子；没有就返回 null。
+export const contractAmbiguousExampleOf = contract => {
+  for (const outcome of Array.isArray(contract?.outcomes) ? contract.outcomes : []) {
+    for (const example of outcome?.acceptance?.examples ?? []) {
+      const hit = ambiguousExampleOf(example)
+      if (hit !== null) return { id: String(outcome?.id ?? ''), ...hit }
+    }
+  }
+  return null
+}
+
+export const ambiguousExampleText = hit => (
+  `例子「${hit.input}」→「${hit.expect}」区分不了“删掉”和“换成 -”：标点和空格挨在一起，两种做法会得到同一个结果。换一个标点不紧挨空格的输入，让两种做法产生不同结果。`
+)
+
 // 这一阶段哪些 clause 是视觉结果；kind 用来只取“机器判客观”或“人判主观”的那一组。
 // 契约是唯一真相：平台、验收提示、覆盖表和交付卡都读这一份。
 export const visualClauseIdsOf = ({ plan = null, stage = null, kind = null } = {}) => {

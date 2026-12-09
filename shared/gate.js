@@ -1,7 +1,7 @@
 import { judgmentFromGate } from './judgment.js'
 import { normalizeAskDecision } from './decision.js'
 import { normalizeCrewProposal } from './crew-proposal.js'
-import { MAX_EXAMPLE_FIELD, clauseIdOf, evidenceExamplesOf, exampleTooLongOf } from './contract.js'
+import { MAX_EXAMPLE_FIELD, ambiguousExampleOf, ambiguousExampleText, clauseIdOf, evidenceExamplesOf, exampleTooLongOf } from './contract.js'
 import { normalizeProof } from './proof.js'
 
 // 房间内置工具只用这一个 MCP 服务；规划和验收拿它提交判定，不拿外部工具。
@@ -204,6 +204,8 @@ const amendmentOf = input => {
         : (input.input === undefined && input.expect === undefined ? undefined : [{ input: input.input, expect: input.expect }]),
     })
     if (examples === null) return { error: '改成要检查证明时，要给一组例子：examples 里每项写 input（一条能原样重跑的命令）和 expect（它应得的输出）' }
+    const ambiguous = examples.map(ambiguousExampleOf).find(hit => hit !== null)
+    if (ambiguous !== undefined && ambiguous !== null) return { error: ambiguousExampleText(ambiguous) }
     return { outcomeId, acceptance: { kind: 'evidence', examples } }
   }
   if (input.kind === 'judgment') {

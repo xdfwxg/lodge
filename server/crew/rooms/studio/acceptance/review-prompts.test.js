@@ -233,6 +233,8 @@ test('the contract boundaries, non-goals and assumptions reach the verifier too'
   assert.match(prompt, /契约假设：[\s\S]*浏览器支持下载/)
   assert.match(prompt, /例子与要求原话冲突时，以要求原话为准/)
   assert.match(prompt, /不能拿例子当通过理由/)
+  // 契约自己矛盾走单独的路：交给规划师，不派执行官重做。
+  assert.match(prompt, /contractConflicts（哪两条、为什么不能同时成立）/)
 })
 
 test('the platform-run contract checks and their failure output reach the verifier', () => {

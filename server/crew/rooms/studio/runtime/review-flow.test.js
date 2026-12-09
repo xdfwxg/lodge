@@ -2129,7 +2129,7 @@ test('a normal PASS verdict references the check receipt instead of copying its 
   assert.equal('output' in verdict.meta.acceptanceChecks[0], false)
 })
 
-test('a contract that changed only its examples reuses the pass instead of a second review', async () => {
+test('a contract that changed only its examples is reviewed again, not reused', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'lodge-reuse-pass-'))
   writeFileSync(join(dir, 'slug.mjs'), 'console.log("a-b")\n')
   registerWorkspaceProvider('test-reuse-pass', {
@@ -2141,7 +2141,7 @@ test('a contract that changed only its examples reuses the pass instead of a sec
   const room = makeRoom({
     verifiers: ['verifier'],
     leadMemberId: 'planner',
-    stages: [{ title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it', clauseIds: ['c1'], assignees: ['executor'] }],
+    stages: [{ title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it', clauseIds: ['c1'], assignees: ['executor'], contractRevision: 2 }],
     plan: {
       contract: {
         outcomes: [{
@@ -2179,7 +2179,8 @@ test('a contract that changed only its examples reuses the pass instead of a sec
     kind: 'verdict',
     authorId: 'verifier',
     seq: 999,
-    meta: { pass: true, stage: 0, evidenceId: evidence.id, verifier: 'verifier', judgment: { decision: 'pass', reason: '看过' } },
+    // 这票看的是上一版契约：改版之后不能再拿来充当新标准的通过。
+    meta: { pass: true, stage: 0, evidenceId: evidence.id, verifier: 'verifier', contractRevision: 1, judgment: { decision: 'pass', reason: '看过' } },
   })
   const sent = []
   const advanced = []
@@ -2203,13 +2204,14 @@ test('a contract that changed only its examples reuses the pass instead of a sec
     },
     updateTasks: () => {},
   })
-  const result = await review.request(0, { reusePass: true })
+  const result = await review.request(0, { recheck: true })
   await new Promise(resolve => setImmediate(resolve))
   rmSync(dir, { recursive: true, force: true })
-  assert.equal(result.reason, 'reused-verdict')
-  assert.equal(sent.some(item => item.memberId === 'verifier'), false)
-  assert.ok(store.events.some(event => event.type === 'review.reused'))
-  assert.deepEqual(advanced, [0])
+  assert.equal(result.requested, true)
+  // 改版后的旧票不算数：验收员要按新标准再看一次。
+  assert.equal(sent.some(item => item.memberId === 'verifier'), true)
+  assert.equal(store.events.some(event => event.type === 'review.reused'), false)
+  assert.deepEqual(advanced, [])
 })
 
 test('a rejection goes through the durable queue instead of a direct send', async () => {

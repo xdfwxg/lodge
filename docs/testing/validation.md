@@ -17,3 +17,15 @@
 - 现场问题（已修，2026-12-09）：`/tmp` 仓库的 worktree 候选提交报 `Operation not permitted`；原因是 git 元数据在源仓库 `.git/worktrees`，候选提交只声明了工作副本根。修法：`submit`、复核补丁、阶段 reset 同时声明源仓库根。git 测试覆盖了这次声明。
 - 现场问题（已修，2026-12-09）：执行官回合里 `render_image` 三次返回 `fetch failed`，验收员改用本地 `resvg`。原因是 gate MCP 进程随引擎在回合沙箱里，沙箱只放行 URL 型 MCP 和审批端口；stdio 的 `lodge_gate` 没有基座端口，回环 fetch 被拒。修法：基座给平台自己的 MCP 进程加 `LODGE_IN_TURN_SANDBOX=1`；gate 回连失败时用同一沙箱里的 `.lodge/bin/lodge-render` 副本执行 `render_image` / `compare_images`，没有这个标记绝不本地执行。基座端口没有放进沙箱。单测通过（gate 渲染 + 基座标记），下一次真实房间运行复核。
 - 清理：规划探针房间已 stop / archive / delete；bird 评测房间由脚本收口；没有动用户房间。
+
+## 2026-12-09 · 清空数据后的全量 dogfood
+
+- 环境：Lodge `http://127.0.0.1:8787`，基座 `http://127.0.0.1:8799`；沙箱 on；引擎 pi / codex / claude。本机 `claude` CLI 走 DeepSeek anthropic 端点（`api.deepseek.com/anthropic`，`deepseek-v4-pro`）；界面标签不等于真实厂商。
+- 清场：先停 Lodge/基座，`npm run data:reset -- --workspaces`；DB 备份到 `.data/backups/crew-1796814009730-pre-reset.db`，工作区归档到 `.data/backups/workspaces-1796814009730`，`CrewWorkspaces` / `CrewWorktrees` 清空后重启。
+- 自动：`npm test` 3073 通过；`npm run test:ui` 49 通过、1 跳过；`check:docs`、`check:acceptance`（49 条）、`check:regressions` 通过。
+- 房间评测：`npm run eval:rooms -- --validate` 九题独立尺子全 ok；正式跑 `npm run eval:rooms -- --keep` **7/9 通过**，p50 185,480ms、p95 1,202,067ms，返工 4 次、涉及 2/9 次运行，人工救 0、空转 0、停在卡上 1 次，成本未报告（9 次运行都没有用量）。
+  - 失败 `bird-polish`：规划师开了「要不要上色」的决策卡，房间停在等人，没有交付 `assets/bird-fixed.svg`。不是链路 stall，是自主决策问题。
+  - 失败 `self-check-recovery`：外部 6 条规则全过，但验收员按契约例子判退回并用了 3 次返工；契约里 `collapse-dash` 的 `a!!!b → a-b` 与 `strip-other` 的“除字母数字`-`和中文外删除”互斥。房间停在返工预算上，不是执行失败。
+- 规划评测：`npm run eval:planning-probe` **3/3** 契约提交、隐藏要求全接住；p50 13,228ms / p95 15,851ms，成本未报告。`eval:planning` 脚本不存在，实际脚本是 `eval:planning-probe`。
+- 聊天评测：`npm run eval:chat` PASS（模型回答，工具调用 0 次）；旧记录里的 `room.seatBots` 失败没有复现。
+- 清理：12 间评测/探针房全部 stop → archive → delete；残留的 3 个空 worktree 目录已删；Lodge 房间未动。

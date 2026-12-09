@@ -18,7 +18,7 @@ import { CHECK_RED, CHECK_UNRUN } from '../../acceptance/proofs.js'
 import { deliveryFactsOf, requiresProofOf } from '../../acceptance/acceptance.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
 import { stepNumberAt } from '../../../../../../shared/step-label.js'
-import { existingTestChangesOf, protectedFilesOf } from '../../../../protected-files.js'
+import { existingTestChangesOf, protectedFilesOf, testChangeFingerprintOf } from '../../../../protected-files.js'
 import { roomStatusOf } from '../../../../../../shared/room-status.js'
 import { workspaceOf } from '../../runtime/workspace.js'
 import { ensureCopyAt } from '../../../../workspace/copies.js'
@@ -51,7 +51,7 @@ export const reviewBeatOf = ({ evidenceId, verifier, retried = false, amendedAt 
   { evidence: `review:${evidenceId}:${verifier}:${retried ? 'retry' : 'first'}${amendedAt > 0 ? `:a${amendedAt}` : ''}` }
 )
 
-export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, memberEnv = null, refreshCapabilities = null, recheck = false, retried = false, reusePass = false, attempts = [], advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null }) => {
+export const startReview = async ({ store, roomId, session, stageIndex, handoffTrigger, previews = null, attachments = null, memberEnv = null, refreshCapabilities = null, recheck = false, retried = false, attempts = [], advanceStage = null, sendToMember = null, runCommand = runCheck, emit = null }) => {
   const storedRoom = store.readRoom(roomId)
   // 复核也是这一轮的一拍：先对一次基座能力，再建任务包和 gate-context。
   const room = typeof refreshCapabilities === 'function'
@@ -65,7 +65,6 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     messages,
     evidenceLedger: store.readEvidence?.(roomId),
     recheck,
-    reusePass,
   })
   if (decision.ok !== true) reject(decision.code, decision.text)
   const { stage, outcome, ids, evidence, blind } = decision
@@ -212,13 +211,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   }
   // 平台已经能把话说死时，不再起一回合模型复核——验收员的价值在于判断没有机械事实的部分：
   // 红检查是执行官的问题；检查全绿、只有契约例子没对上，两份证明在打架，交契约的主人。
-  const acceptanceOutcome = decideAcceptanceOutcome({
-    acceptance,
-    reusePass,
-    stageIndex,
-    evidence,
-    messages,
-  })
+  const acceptanceOutcome = decideAcceptanceOutcome({ acceptance })
   const redChecks = acceptanceOutcome.red ?? []
   // 平台自己没跑成：检查没红也没绿，这一轮没有事实可判。
   // 不叫验收员（它判不出平台没跑的东西），也不让谁返工（改什么都不会让执行端口好起来）。
@@ -328,52 +321,6 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       requested: false,
       stage: stageIndex,
       reason: 'red-check',
-    }
-  }
-  // 契约只换了例子、交付没变：验收员对这份交付已经给过通过，平台按新例子复跑也过了，
-  // 沿用那一票——验收没有少，只是没对同一份东西验两遍。
-  if (acceptanceOutcome.action === 'reuse') {
-    const prior = acceptanceOutcome.prior
-    if (prior !== undefined) {
-      store.appendEvent(roomId, 'review.reused', {
-        stage: stageIndex,
-        evidenceId: evidence.id,
-        verdictId: prior.id,
-      })
-      store.appendMessage(roomId, {
-        kind: 'system',
-        text: '只改了验收用的例子；平台按新例子复跑通过，沿用上一次的验收结论。',
-      })
-      const priorVerifier = typeof prior.meta?.verifier === 'string' && prior.meta.verifier !== ''
-        ? prior.meta.verifier
-        : (typeof prior.authorId === 'string' ? prior.authorId : 'system')
-      session.begin({
-        stage: stageIndex,
-        evidenceId: evidence.id,
-        total: 1,
-        required: 1,
-        passed: 1,
-        rejects: 0,
-        requests: new Map(),
-      })
-      settleReview({
-        store,
-        roomId,
-        session,
-        room,
-        pending: { stage: stageIndex, verifier: priorVerifier, evidenceId: evidence.id, acceptance },
-        judgment: prior.meta?.judgment ?? { decision: 'pass', reason: '' },
-        gate: null,
-        turn: { reply: '' },
-        name: '平台',
-        pass: true,
-        verdictMessage: prior,
-        reviewAssignment: null,
-        advanceStage,
-        handoffTrigger,
-        emit,
-      })
-      return { requested: false, stage: stageIndex, reason: 'reused-verdict' }
     }
   }
   // 平台先把交付渲染成图；能看图的验收员可以核对客观内容，视觉效果由人看。
@@ -546,9 +493,11 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     }
     const verifierPort = room.ports?.[verifier]
     // 既有测试的改动也在这里：改断言/删检查，等于改判分标准。
+    const existingTestChanges = existingTestChangesOf({ files: meta.changedFiles, diff: meta.diff })
+    const testChangeFingerprint = testChangeFingerprintOf({ files: existingTestChanges, diff: meta.diff })
     const protectedAll = [...new Set([
       ...protectedFilesOf(meta.changedFiles),
-      ...existingTestChangesOf({ files: meta.changedFiles, diff: meta.diff }),
+      ...existingTestChanges,
     ])]
     if (protectedAll.length > LIMITS.protectedFiles) {
       failures.push(`${verifierName}: 受保护文件超过 ${LIMITS.protectedFiles} 个，无法逐条确认`)
@@ -639,6 +588,10 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       artifactCount: Array.isArray(meta?.outputs) ? meta.outputs.length : 0,
       ...(proofReceipts.length === 0 ? {} : { proofReceiptIds: proofReceipts.map(receipt => receipt.id) }),
       protectedFiles,
+      // 改既有测试 = 改判分标准：收口前由平台认定，交给契约的主人，不按普通交付放行。
+      ...(existingTestChanges.length === 0
+        ? {}
+        : { existingTestChanges, testChangeFingerprint }),
       // 契约检查的平台结果：PASS 时由 review/checks/acceptance.js 机械核对。
       acceptance,
       privateRoom: blind,

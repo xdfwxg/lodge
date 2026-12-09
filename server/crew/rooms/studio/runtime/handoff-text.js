@@ -21,5 +21,9 @@ export const handoffText = Object.freeze({
   plannerDecides: ({ names, stage }) => `验收退回了第 ${stage} 步；@${names} 接手决定重做还是交给人。`,
   // 缺的是“有没有检查盯着这条要求”，不是实现不对；下一步是补检查，不是重做。
   missingCheck: ({ names }) => `@${names} 有几条要求没有检查盯着，去补上检查。`,
+  // 契约自己矛盾：不是缺检查，是两条要求不能同时成立，由规划师改说法。
+  contractConflict: ({ names }) => `@${names} 有两条要求互相矛盾，去把要求改成能同时成立的。`,
+  // 既有测试被改：判分标准被动过，先让规划师决定接受新标准还是恢复原测试。
+  gradingStandard: ({ names }) => `@${names} 这一步改了原有的测试，去确认是接受新标准还是恢复原测试。`,
   // 两份说法打架：平台不替人判谁错，交给定的人决定改哪边。
 })

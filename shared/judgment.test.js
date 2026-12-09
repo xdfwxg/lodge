@@ -145,6 +145,33 @@ test('a gate REJECT can land on a judgment or a coverage gap, not only a checked
   assert.equal(gate(base), null)
 })
 
+test('a gate REJECT can land on a contract conflict, which is not a delivery fact', () => {
+  const gate = input => judgmentFromGate({ type: 'verdict', input, stage: 1, actorId: 'v1' })
+  const base = { decision: 'REJECT', reason: '契约两条例子的期望互斥', coverage: [], outsideDiff: '无' }
+  const onConflict = gate({
+    ...base,
+    contractConflicts: [{ clauseIds: ['C1', 'c2'], why: '一条要求删掉连字符，另一条要求保留' }],
+  })
+  assert.equal(onConflict.decision, 'reject')
+  assert.deepEqual(onConflict.contractConflicts, [
+    { clauseIds: ['c1', 'c2'], why: '一条要求删掉连字符，另一条要求保留' },
+  ])
+  // 只有一条契约 id 或没写 why：不是一次能落库的矛盾，退回无效。
+  assert.equal(gate({ ...base, contractConflicts: [{ clauseIds: ['c1'], why: '说不清' }] }), null)
+  assert.equal(gate({ ...base, contractConflicts: [{ clauseIds: ['c1', 'c2'] }] }), null)
+  // 矛盾必须判不通过：判通过时这条信息没有落点。
+  assert.equal(gate({
+    ...base,
+    decision: 'PASS',
+    contractConflicts: [{ clauseIds: ['c1', 'c2'], why: '互斥' }],
+  }), null)
+})
+
+test('a text verdict keeps contract conflicts from its JSON block', () => {
+  const out = verdict('不通过：契约两条例子的期望互斥。\n```json\n{"reason":"契约互斥","contractConflicts":[{"clauseIds":["C1","c2"],"why":"互相排斥"}]}\n```')
+  assert.deepEqual(out.contractConflicts, [{ clauseIds: ['c1', 'c2'], why: '互相排斥' }])
+})
+
 test('a PASS cannot carry a coverage gap', () => {
   const out = judgmentFromGate({
     type: 'verdict',

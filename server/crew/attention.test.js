@@ -279,9 +279,24 @@ test('an open decision card asks the user with the planner question', () => {
     id: 'd1', status: 'open', stage: 0, question: '走哪条路？',
     options: [{ id: 'a', title: 'A', effect: 'A' }, { id: 'b', title: 'B', effect: 'B' }],
     recommended: 'a',
+    reversible: false,
   }
   assert.deepEqual(roomNeedsYou(r, []), {
     kind: 'decision', stage: 0, label: '走哪条路？', detail: '选一条路继续。', decisionId: 'd1',
+  })
+  // 可逆的卡在到期前不是硬停：时间到了平台按推荐项继续。
+  r.pendingDecision = {
+    ...r.pendingDecision,
+    reversible: true,
+    defaultAt: Date.now() + 60_000,
+  }
+  assert.deepEqual(roomNeedsYou(r, []), {
+    kind: 'decision',
+    stage: 0,
+    label: '走哪条路？',
+    detail: '不选的话，时间到了就按推荐项继续。',
+    decisionId: 'd1',
+    actionable: false,
   })
 })
 

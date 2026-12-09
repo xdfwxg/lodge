@@ -50,6 +50,17 @@ test('a changed clause produces a new hash and a revision record', () => {
   assert.deepEqual(second.changes, [{ op: 'change', clauseId: 'c1', fields: ['statement'] }])
 })
 
+test('an amendment given the old contract object still records the change', () => {
+  // 改验收方式时传入的是旧合同本身（带 revision），不是版本记录：也要能算出 changes，
+  // 否则影响面为空，阶段版本不前进，旧判定会被继续沿用。
+  const before = { ...contract(), revision: 1 }
+  const after = contract()
+  after.outcomes[0].acceptance = { kind: 'evidence', examples: [{ input: 'a b', expect: 'a-b' }] }
+  const next = nextContractRevision({ contract: after, previous: before, actor: 'planner' })
+  assert.equal(next.revision, 2)
+  assert.deepEqual(next.changes, [{ op: 'change', clauseId: 'c1', fields: ['acceptance'] }])
+})
+
 test('diff reports added, removed, changed clauses and contract limits', () => {
   const before = contract()
   const after = contract()

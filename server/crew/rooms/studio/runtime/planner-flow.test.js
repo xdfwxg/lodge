@@ -413,6 +413,7 @@ test('asking a decision pauses every member except the planner', async () => {
           { id: 'b', title: 'B', effect: '走 B 会得到什么' },
         ],
         recommended: 'a',
+        reversible: true,
       }),
     },
   })

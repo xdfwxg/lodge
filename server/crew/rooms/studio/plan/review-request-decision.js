@@ -139,25 +139,11 @@ export const decideReviewRound = ({
   }
 }
 
-export const decideAcceptanceOutcome = ({
-  acceptance = [],
-  reusePass = false,
-  stageIndex,
-  evidence,
-  messages = [],
-} = {}) => {
+export const decideAcceptanceOutcome = ({ acceptance = [] } = {}) => {
   const red = acceptance.filter(CHECK_RED)
   const unrun = acceptance.filter(CHECK_UNRUN)
   if (unrun.length > 0 && red.length === 0) return { action: 'platform-stalled', unrun, red }
   if (red.length > 0) return { action: 'red-check', unrun, red }
-  if (reusePass && acceptance.length > 0 && red.length === 0) {
-    const prior = [...messages].reverse().find(message => (
-      message.kind === 'verdict' &&
-      (message.meta?.stage ?? 0) === stageIndex &&
-      message.meta?.pass === true &&
-      message.meta?.evidenceId === evidence.id
-    ))
-    if (prior !== undefined) return { action: 'reuse', prior }
-  }
+  // 不沿用旧票：验收标准改过就按新标准重新看。判定属于它当时看的那版契约。
   return { action: 'proceed', unrun, red }
 }

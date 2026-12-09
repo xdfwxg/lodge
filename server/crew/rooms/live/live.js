@@ -25,6 +25,7 @@ import { sweepOverdueWaits } from '../../waits.js'
 import { supportsRuntime } from '../../runtime-port.js'
 import { createChatRuntime } from '../chat/runtime.js'
 import { createStudioRuntime } from '../studio/runtime/runtime.js'
+import { applyDecisionDefault } from '../studio/runtime/decision-default.js'
 import { retireRoomResources } from './retire.js'
 import { inputGroupsOf } from '../../inputs.js'
 import { applyRoundEvents } from '../../rounds/command.js'
@@ -730,6 +731,15 @@ export const createLiveRooms = ({
   // 只报不改：业务结论仍归房间，下一步由人或重派决定。
   const checkIdle = async room => {
     const current = store.readRoom(room.id) ?? room
+    // 可逆的决策卡到期没人回：按推荐项继续（不可逆的卡不动）。
+    const defaulted = await applyDecisionDefault({
+      store,
+      roomId: room.id,
+      room: current,
+      sendToMember,
+      emit,
+    })
+    if (defaulted) return true
     // 等待到期只说一次：写一条事实和一句人话，不自动停、不自动重试。
     sweepOverdueWaits({ store, roomId: room.id, room: current })
     // 慢一步是房间自己的事实（工作室），调度器只负责每拍问一次。

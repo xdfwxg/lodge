@@ -1,5 +1,6 @@
 import { createElement as h } from 'react'
 import { Speaker } from '../../message-cards.js'
+import { resolveMember } from '../message-view.js'
 import { FilePathText } from '../../primitives.js'
 import { stepHeadingAt } from '../../../../shared/step-label.js'
 import { handoffSentenceOf } from '../../../../shared/handoff-card.js'
@@ -22,6 +23,13 @@ export function HandoffCard({
 }) {
   const to = targetsOf(item.to)
   const names = to.map(id => byId?.[id]?.name ?? id)
+  // 平台/系统发起的交接不在成员表里：用投影带的 actorName，别把说话人显示成 —。
+  const speaker = byId?.[item.from]
+    ?? (typeof item.actorName === 'string' && item.actorName.trim() !== ''
+      ? { id: item.from, name: item.actorName.trim() }
+      : null)
+    ?? (item.from === 'you' ? { id: 'you', name: String(room?.humanName ?? '').trim() || '你' } : null)
+    ?? resolveMember(room, byId ?? {}, { authorId: item.from })
   const stageIndex = typeof item.stepId === 'string'
     ? room?.stages?.findIndex(stage => stage?.stepId === item.stepId) ?? -1
     : (Number.isInteger(item.stageIndex) ? item.stageIndex : -1)
@@ -29,7 +37,7 @@ export function HandoffCard({
   const sentence = handoffSentenceOf(item.text ?? item.summary ?? '', names)
   return h('div', { className: `crew-msg crew-msg-chat crew-handoff-card${grouped ? ' crew-msg-grouped' : ''}` },
     h('div', { className: 'crew-msg-body' },
-      grouped ? null : h(Speaker, { member: byId?.[item.from] ?? null, ts: item.at, time: false, station: false }),
+      grouped ? null : h(Speaker, { member: speaker, ts: item.at, time: false, station: false }),
       h('div', { className: 'crew-handoff-surface' },
         h('div', { className: 'crew-handoff-head' },
           to.length === 0

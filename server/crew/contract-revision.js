@@ -135,7 +135,9 @@ export const nextContractRevision = ({
     hash,
     parentHash: previous?.hash ?? (parent === null ? '' : contractHashOf(parent)),
     contract: normalized,
-    changes: Array.isArray(changes) ? changes : diffContracts(previous?.contract ?? null, normalized),
+    // previous 既可能是版本记录（带 contract/hash），也可能直接是旧合同对象；
+    // 两种都要和同一份旧合同比，否则改版记录的 changes 会永远是空的。
+    changes: Array.isArray(changes) ? changes : diffContracts(parent, normalized),
     ...(impact === null || typeof impact !== 'object' ? {} : { impact }),
     by: actor,
     reason: typeof reason === 'string' ? reason.slice(0, 300) : '',

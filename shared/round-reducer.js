@@ -40,7 +40,7 @@ const applyPatch = (state, payload) => {
 // 已经有转移函数的事件；注册表里其余 reduced 事件在实现前只能被严格重放拒绝。
 export const IMPLEMENTED_REDUCERS = new Set([
   'wait.opened', 'wait.closed', 'wait.overdue', 'review.synced',
-  'question.asked', 'question.answered', 'question.cleared', 'decision.asked', 'decision.answered',
+  'question.asked', 'question.answered', 'question.cleared', 'decision.asked', 'decision.answered', 'decision.defaulted',
   'planner.decided', 'contract.approved', 'round.inputs', 'stage.blocked',
   'plan.committed', 'plan.rejected', 'plan.retried', 'plan.high_risk', 'contract.amended',
   'stage.passed', 'stage.activated', 'stage.rewind', 'stage.rework', 'stage.base',
@@ -119,6 +119,7 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
       return { ...state, openQuestion: null }
     case 'decision.asked':
     case 'decision.answered':
+    case 'decision.defaulted':
       return { ...state, pendingDecision: payload.decision ?? null }
     case 'planner.decided':
       return { ...state, lastPlannerDecision: payload.decision ?? null }

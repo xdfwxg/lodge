@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CONTRACT_EXAMPLE_RULE, contractCoversProblemOf, contractVisualProblemOf, evidenceExamplesOf, invalidatesChecks, normalizeContract, visualClauseIdsOf } from './contract.js'
+import { CONTRACT_EXAMPLE_RULE, ambiguousExampleOf, contractAmbiguousExampleOf, contractCoversProblemOf, contractVisualProblemOf, evidenceExamplesOf, invalidatesChecks, normalizeContract, visualClauseIdsOf } from './contract.js'
+
+test('an example that cannot tell “remove” from “replace with -” is refused', () => {
+  // 标点和空格挨在一起：删掉标点、空格变 -，和整段都变 -，结果一样。
+  assert.deepEqual(
+    ambiguousExampleOf({ input: 'Hello,  World!!', expect: 'hello-world' }),
+    { input: 'Hello,  World!!', expect: 'hello-world' },
+  )
+  // 标点不紧挨空格：删除和替换会得到不同结果，是合格例子。
+  assert.equal(ambiguousExampleOf({ input: 'A_B!', expect: 'ab' }), null)
+  assert.equal(ambiguousExampleOf({ input: 'A_B!', expect: 'a-b' }), null)
+  assert.equal(ambiguousExampleOf({ input: '你好，世界', expect: '你好世界' }), null)
+  // 不是分隔符变换的例子不在这里猜。
+  assert.equal(ambiguousExampleOf({ input: '打开页面', expect: '看到按钮' }), null)
+  assert.equal(ambiguousExampleOf({ input: '', expect: '' }), null)
+  assert.equal(contractAmbiguousExampleOf({
+    outcomes: [{ id: 'c6', acceptance: { kind: 'evidence', examples: [{ input: 'Hello,  World!!', expect: 'hello-world' }] } }],
+  })?.id, 'c6')
+})
 
 test('visual clauses split by contract kind', () => {
   const plan = {

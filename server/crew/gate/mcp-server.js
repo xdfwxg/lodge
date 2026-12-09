@@ -9,7 +9,7 @@ import { remoteResourceRefsOf } from '../html-resources.js'
 import { createInterface } from 'node:readline'
 import { normalizeAskDecision } from '../../../shared/decision.js'
 import { verdictDecisionOf, verdictInputError } from '../../../shared/judgment.js'
-import { CONTRACT_COVERS_RULE, CONTRACT_EXAMPLE_RULE, MAX_EXAMPLE_FIELD, clauseIdOf, coverageTextMatches } from '../../../shared/contract.js'
+import { CONTRACT_COVERS_RULE, CONTRACT_EXAMPLE_RULE, MAX_EXAMPLE_FIELD, ambiguousExampleOf, ambiguousExampleText, clauseIdOf, coverageTextMatches } from '../../../shared/contract.js'
 import { normalizeCrewProposal } from '../../../shared/crew-proposal.js'
 import { normalizeProof, proofSupported } from '../../../shared/proof.js'
 import { proofManifestProblem } from '../../../shared/proof-manifest.js'
@@ -246,6 +246,23 @@ const COVERAGE_GAP_SCHEMA = {
   additionalProperties: false,
 }
 
+// 契约矛盾：两条要求/例子互斥，交付不可能同时满足；交给规划师改契约，不派执行官重做。
+const CONTRACT_CONFLICT_SCHEMA = {
+  type: 'object',
+  properties: {
+    clauseIds: {
+      type: 'array',
+      minItems: 2,
+      maxItems: 3,
+      items: { type: 'string', maxLength: 40 },
+      description: '互相矛盾的两条（或三条）契约要求 id。',
+    },
+    why: { type: 'string', maxLength: 500, description: '这两条为什么不能同时成立；写清各自要求什么。' },
+  },
+  required: ['clauseIds', 'why'],
+  additionalProperties: false,
+}
+
 // 验收员的反例尝试：每条是一个能在复核副本里跑的检查；跑红就是找到反例。
 const FALSIFY_SCHEMA = {
   type: 'object',
@@ -261,7 +278,7 @@ const FALSIFY_SCHEMA = {
 export const GATE_TOOLS = Object.freeze([
   {
     name: 'submit_verdict',
-    description: '提交这一步的验收判定：通过 或 不通过。你的职责只有两件事：检查有没有覆盖目标；契约里只能人判断的要求成不成立。平台的验收检查会先跑一遍；任何一条没跑绿，判通过会被改判退回。通过必须覆盖 gate-context 里 needsYou 的要求（逐条写要求和你核对的证据；没有这类要求时 coverage 写空数组），并在 judgments 里逐条判断契约里只能人判断的要求和有例子的要求（pass/fail + 证据；例子写你亲手跑出来的结果）；通过还必须写 outsideDiff（diff 之外的风险；没有就写「无」）；检查覆盖不到的要求写进 coverageGaps，有覆盖缺口不能判通过。不通过必须落在契约检查/例子在交付上没通过、judgments 的 fail，或 coverageGaps（契约漏了行为）上；只凭“我看代码不对”的退回无效。调用后不用再把 JSON 写进回复。',
+    description: '提交这一步的验收判定：通过 或 不通过。你的职责只有两件事：检查有没有覆盖目标；契约里只能人判断的要求成不成立。平台的验收检查会先跑一遍；任何一条没跑绿，判通过会被改判退回。通过必须覆盖 gate-context 里 needsYou 的要求（逐条写要求和你核对的证据；没有这类要求时 coverage 写空数组），并在 judgments 里逐条判断契约里只能人判断的要求和有例子的要求（pass/fail + 证据；例子写你亲手跑出来的结果）；通过还必须写 outsideDiff（diff 之外的风险；没有就写「无」）；检查覆盖不到的要求写进 coverageGaps，有覆盖缺口不能判通过。不通过必须落在契约检查/例子在交付上没通过、judgments 的 fail、coverageGaps（契约漏了行为），或 contractConflicts（契约要求/例子互相矛盾，交付不可能同时满足）上；只凭“我看代码不对”的退回无效。发现契约自己矛盾时写 contractConflicts，它会交给规划师改契约，不会让执行官重做。falsify 的 command 最多 500 字：更长的检查写进仓库脚本，命令只调用它。调用后不用再把 JSON 写进回复。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -286,6 +303,12 @@ export const GATE_TOOLS = Object.freeze([
           maxItems: 6,
           items: COVERAGE_GAP_SCHEMA,
           description: '检查覆盖不到的要求：写清哪条要求、为什么现有检查盯不住它。有缺口不能判通过。',
+        },
+        contractConflicts: {
+          type: 'array',
+          maxItems: 4,
+          items: CONTRACT_CONFLICT_SCHEMA,
+          description: '契约自己矛盾：两条要求或例子互斥，交付不可能同时满足（各自写清哪两条、为什么）。平台交给规划师改契约，不派执行官重做；有矛盾不能判通过。',
         },
         falsify: {
           type: 'array',
@@ -591,7 +614,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'ask_decision',
-    description: '遇到会改变结果、且你无法从目标推断用户偏好的关键分叉时，用它给用户一张决策卡：2–3 条具体路径，每条写清选完会发生什么，再推荐一条。问题、标题和后果都用普通人的话说清要决定什么；不写内部词（契约、阶段、gate、验收员、模型）。这是建议：由人做选择，暂停、恢复和能不能现在出卡由系统决定。不要用聊天提问代替这张卡；不影响结果的细节自己写死继续。字符范围、命名、格式、排序这类有常见默认的细节，自己定并写进假设，不要为它停房间。',
+    description: '遇到会改变结果、且你无法从目标推断用户偏好的关键分叉时，用它给用户一张决策卡：2–3 条具体路径，每条写清选完会发生什么，再推荐一条，并标明能不能事后改（reversible）。能事后改的卡，用户不在时平台会按推荐项继续；不能事后改的卡会一直等人。问题、标题和后果都用普通人的话说清要决定什么；不写内部词（契约、阶段、gate、验收员、模型）。这是建议：由人做选择，暂停、恢复和能不能现在出卡由系统决定。不要用聊天提问代替这张卡；不影响结果的细节自己写死继续。字符范围、命名、格式、排序这类有常见默认的细节，自己定并写进假设，不要为它停房间。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -612,9 +635,13 @@ export const GATE_TOOLS = Object.freeze([
           },
         },
         recommended: { type: 'string', maxLength: 40 },
+        reversible: {
+          type: 'boolean',
+          description: '这条选择能不能事后改：配色、范围、顺序这类能改的写 true，没人回时平台按推荐项继续；花钱、对外发布、删除这类不能改的写 false，会一直等你。',
+        },
         reason: { type: 'string', maxLength: 2000 },
       },
-      required: ['question', 'options', 'recommended', 'reason'],
+      required: ['question', 'options', 'recommended', 'reversible', 'reason'],
       additionalProperties: false,
     },
   },
@@ -780,6 +807,8 @@ const callTool = (id, params) => {
         .filter(item => item.input !== '' && item.expect !== '')
         .slice(0, 4)
       if (examples.length === 0) return toolFailure(id, 'kind=evidence 要给例子：examples 里每项写 input 和 expect。')
+      const ambiguous = examples.map(ambiguousExampleOf).find(hit => hit !== null)
+      if (ambiguous !== undefined && ambiguous !== null) return toolFailure(id, ambiguousExampleText(ambiguous))
       return toolOk(id, `已收到契约修改：[${outcomeId}] 改为要检查证明（${examples.length} 个例子）`, { ok: true, kind: 'contract', outcomeId })
     }
     if (args.kind === 'judgment') {

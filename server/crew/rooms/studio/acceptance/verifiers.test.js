@@ -53,3 +53,23 @@ test('a review round keeps the verifiers it started with when a member is added'
   assert.equal(unpinned.state, 'pending')
   assert.deepEqual(unpinned.missing, ['v2'])
 })
+
+test('a verdict belongs to the contract revision it judged', () => {
+  const members = [{ id: 'v1', role: 'verifier', roleKind: 'verifier' }]
+  const messages = [
+    { kind: 'evidence', id: 'e1', seq: 1, meta: { stage: 0, kind: 'result' } },
+    { kind: 'verdict', authorId: 'v1', seq: 2, meta: { stage: 0, pass: true, evidenceId: 'e1', contractRevision: 1 } },
+  ]
+  const current = reviewState({
+    room: {
+      members,
+      plan: { contract: { revision: 2 } },
+      stages: [{ state: 'active', kind: 'deliverable', contractRevision: 2 }],
+    },
+    messages,
+    stageIndex: 0,
+  })
+  // 契约改到第 2 版：第 1 版的通过票不再算数。
+  assert.equal(current.state, 'pending')
+  assert.deepEqual(current.missing, ['v1'])
+})

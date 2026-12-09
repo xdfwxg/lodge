@@ -89,6 +89,13 @@ export const resultEvidenceFor = (room, evidence, messages, stageIndex) => {
   ))
 }
 
+// 判定属于它当时看的那版契约：契约一改，旧票作废，必须按新标准重看。
+const contractRevisionOf = (room, stageIndex) => {
+  const stageRevision = room?.stages?.[stageIndex]?.contractRevision
+  if (Number.isInteger(stageRevision)) return stageRevision
+  return Number.isInteger(room?.plan?.contract?.revision) ? room.plan.contract.revision : null
+}
+
 export const reviewState = ({ room, evidence, messages, stageIndex }) => {
   const ids = reviewersOf(room, stageIndex)
   const found = resultEvidenceFor(room, evidence, messages, stageIndex)
@@ -96,11 +103,14 @@ export const reviewState = ({ room, evidence, messages, stageIndex }) => {
     return { state: 'none', evidence: null, total: ids.length, received: 0, missing: ids, verdicts: [], rejects: [] }
   }
   const floor = reworkFloor(messages, stageIndex)
+  const revision = contractRevisionOf(room, stageIndex)
   const latest = new Map()
   for (const message of messages) {
     if (message.kind !== 'verdict' || (message.meta?.stage ?? 0) !== stageIndex) continue
     if ((message.seq ?? 0) <= floor) continue
     if (message.meta?.evidenceId !== found.id) continue
+    // 老日志没有 contractRevision：只在两边都有版本时才判过期。
+    if (revision !== null && Number.isInteger(message.meta?.contractRevision) && message.meta.contractRevision !== revision) continue
     latest.set(message.authorId, message)
   }
   const verdicts = ids.map(id => latest.get(id)).filter(message => message !== undefined)

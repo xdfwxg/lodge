@@ -10,6 +10,7 @@ export const amendAcceptancePrompt = ({
   stageIndex,
   stageTitle,
   gaps = [],
+  conflicts = [],
   room = null,
   recovery = '改完平台会重新复核；改成要检查证明的，平台会先退回执行官补命令',
 }) => [
@@ -28,10 +29,40 @@ export const amendAcceptancePrompt = ({
       ...gaps.map(gap => `- [${sanitizeUntrusted(gap.clauseId ?? '', 40)}] ${sanitizeUntrusted(gap.why ?? '', 300)}`),
     ]
     : []),
+  ...(Array.isArray(conflicts) && conflicts.length > 0
+    ? [
+      '契约自相矛盾（这几条要求/例子互斥，交付不可能同时满足；改成能同时成立的说法）：',
+      ...conflicts.map(item => `- ${(Array.isArray(item.clauseIds) ? item.clauseIds : []).map(id => `[${sanitizeUntrusted(id, 40)}]`).join(' 和 ')}：${sanitizeUntrusted(item.why ?? '', 300)}`),
+    ]
+    : []),
   '你是规划师：改这一条要求的验收方式，不要让人重做已经做对的东西。',
   '调用 lodge_gate_amend_acceptance（基座可能显示为 mcp__lodge_gate__amend_acceptance），outcomeId 填方括号里的 id：',
   `- 能亲眼看到的：kind="evidence"，同时给一组 examples（每项 input 和 expect；一条正常路径、几条边界，input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判）；${CONTRACT_EXAMPLE_RULE}`,
   '- 只能人判断的：kind="judgment"，why 一句话说清为什么机器判不了。',
   `${recovery}；不要改文件，不要 @ 任何人。`,
+  INTERNAL_PROMPT_MARKER,
+].join('\n')
+
+// 执行官改了既有测试：判分标准被动过，先由契约的主人决定接受新标准还是恢复原测试。
+// 两条出口都落在既有工具上：amend_acceptance 记新标准，submit_decision(rework) 让人改回去。
+export const gradingStandardPrompt = ({
+  stageIndex,
+  stageTitle,
+  files = [],
+  room = null,
+}) => [
+  `${stepHeadingAt(room?.stages, stageIndex, { title: sanitizeUntrusted(stageTitle, 120), maxTitle: 120 }) || `第 ${stageIndex + 1} 步`}改了原有的测试。测试是判分标准：改断言、删检查，等于改了怎么算做到。`,
+  '改了这些文件：',
+  ...(Array.isArray(files) ? files : []).map(file => `- ${sanitizeUntrusted(file, 200)}`),
+  '你是规划师，在两条路里选一条，不要让人重做已经做对的东西：',
+  '- 新期望才是对的（目标本来就要改测试）：调用 lodge_gate_amend_acceptance（基座可能显示为 mcp__lodge_gate__amend_acceptance），outcomeId 填方括号里的 id，把新判据写进契约；平台按新契约重新复核。',
+  '- 改测试只是为了绕过没做到的检查：调用 lodge_gate_submit_decision，decision="rework"，reason 写清要恢复哪些测试、在实现里改什么。',
+  ...(room === null
+    ? []
+    : [
+      '当前契约：',
+      ...(room.plan?.contract?.outcomes ?? []).map(outcome => `- [${sanitizeUntrusted(outcome.id, 40)}] ${sanitizeUntrusted(outcome.statement, 300)}`),
+    ]),
+  '不要改文件，不要 @ 任何人。',
   INTERNAL_PROMPT_MARKER,
 ].join('\n')

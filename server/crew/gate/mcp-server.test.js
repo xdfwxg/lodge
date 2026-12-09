@@ -426,10 +426,24 @@ test('ask_decision returns a structured card and rejects a bad recommendation', 
         { id: 'take-remote', title: '用远端', effect: '当前页回到远端版本' },
       ],
       recommended: 'keep-local',
+      reversible: true,
     } },
   })
   assert.equal(valid.result.structuredContent.decision.options.length, 2)
   assert.equal(valid.result.structuredContent.decision.recommended, 'keep-local')
+  assert.equal(valid.result.structuredContent.decision.reversible, true)
+  const unclassified = handleMessage({
+    jsonrpc: '2.0', id: 20, method: 'tools/call',
+    params: { name: 'ask_decision', arguments: {
+      question: '走哪条路？', reason: '会影响结果',
+      options: [
+        { id: 'keep-local', title: '保留本地', effect: '不覆盖刚改的内容' },
+        { id: 'take-remote', title: '用远端', effect: '当前页回到远端版本' },
+      ],
+      recommended: 'keep-local',
+    } },
+  })
+  assert.equal(unclassified.result.isError, true)
   const bad = handleMessage({
     jsonrpc: '2.0', id: 21, method: 'tools/call',
     params: { name: 'ask_decision', arguments: {

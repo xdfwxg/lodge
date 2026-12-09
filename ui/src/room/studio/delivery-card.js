@@ -19,6 +19,10 @@ const traceImpactLine = trace => {
   if (changes === 0 && impact === null) return ''
   const parts = []
   if (changes > 0) parts.push(`本版改了 ${changes} 处`)
+  // 交付卡上看得见改的是哪条要求；标准变过，绿色就不是按旧标准算的。
+  if (Array.isArray(impact?.clauses) && impact.clauses.length > 0) {
+    parts.push(`改了 ${impact.clauses.join('、')}`)
+  }
   if (Array.isArray(impact?.stages) && impact.stages.length > 0) {
     parts.push(`影响第 ${impact.stages.map(index => index + 1).join('、')} 步`)
   }

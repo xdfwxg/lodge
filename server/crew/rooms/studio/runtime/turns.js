@@ -251,9 +251,8 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
           obligations: room.workRound?.obligations ?? [],
         }),
       }
-    // 只有全都只是换例子时才沿用上一票；有一条改了检查方式，复核就要按新标准重新跑。
+    // 契约一改，旧判定就作废：这一步必须按新标准重新复核，不沿用上一票。
     const at = Date.now()
-    let reusePass = true
     const changes = []
     const checkFloors = { ...(room.checkFloors ?? {}) }
     for (const amendment of applied) {
@@ -261,13 +260,8 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
       if (outcome === undefined) continue
       const previousAcceptance = outcome.acceptance
       // 从“人判断”改成“要检查证明”：这条要求之前没有命令，等执行官给一条。
-      // 本来就是 evidence、只换了例子：旧命令照旧算数——例子由平台自己跑，
-      // 检查负责的是绑定这次改动，两件事不互相作废。
       if (invalidatesChecks(previousAcceptance, amendment.acceptance)) {
         checkFloors[amendment.outcomeId] = at
-        reusePass = false
-      } else if (!(previousAcceptance?.kind === 'evidence' && amendment.acceptance.kind === 'evidence')) {
-        reusePass = false
       }
       changes.push({ outcomeId: amendment.outcomeId, kind: amendment.acceptance.kind })
     }
@@ -320,9 +314,24 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
         }
       }
     }
+    // 标准变了要看得见：改的是哪条、旧例子是什么、新例子是什么。人只事后否决，
+    // 但必须先知道自己否决的是哪一版标准。
+    const exampleText = acceptance => (Array.isArray(acceptance?.examples) ? acceptance.examples : [])
+      .slice(0, 2)
+      .map(example => `「${example.input}」→「${example.expect}」`)
+      .join('；')
+    const acceptanceText = acceptance => {
+      if (acceptance?.kind === 'judgment') return `改由人判断：${acceptance.why}`
+      const text = exampleText(acceptance)
+      return text === '' ? '改由检查证明' : `新例子：${text}`
+    }
     store.appendMessage(roomId, {
       kind: 'system',
-      text: `验收方式已更新：${applied.map(item => `[${item.outcomeId}] ${item.acceptance.kind === 'judgment' ? `改由人判断：${item.acceptance.why}` : '改由检查证明'}`).join('；')}`,
+      text: `验收方式已更新：${applied.map(item => {
+        const before = currentOutcomes.find(outcome => outcome?.id === item.outcomeId)?.acceptance
+        const previous = before?.kind === 'evidence' ? exampleText(before) : ''
+        return `[${item.outcomeId}] ${acceptanceText(item.acceptance)}${previous === '' ? '' : `（旧例子：${previous}）`}`
+      }).join('；')}`,
     })
     if (missing.length > 0) {
       store.appendMessage(roomId, {
@@ -332,7 +341,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     }
     emit?.('room', updated)
     try {
-      await review.request(stageIndex, { recheck: true, reusePass })
+      await review.request(stageIndex, { recheck: true })
     } catch (error) {
       systemNotice({ store, roomId, text: '验收要求已更新，但没能重新发起复核；待处理。', error })
       return { ok: false, error: String(error?.message ?? error) }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { existingTestChangesOf, isProtectedPath, isTestPath, protectedFilesOf } from './protected-files.js'
+import { existingTestChangesOf, isProtectedPath, isTestPath, protectedFilesOf, testChangeFingerprintOf } from './protected-files.js'
 
 test('dependency, CI and environment files are protected', () => {
   for (const file of [
@@ -76,9 +76,38 @@ test('only existing tests count; added tests stay free', () => {
     existingTestChangesOf({ files: ['test/a.test.js', 'test/new.test.js', 'test/gone.test.js', 'src/b.js'], diff }),
     ['test/a.test.js', 'test/gone.test.js'],
   )
+  // 只在既有测试文件里追加用例，没有删改任何断言：不算改判分标准。
+  const additive = [
+    'diff --git a/test/a.test.js b/test/a.test.js',
+    '--- a/test/a.test.js',
+    '+++ b/test/a.test.js',
+    '@@ -1,2 +1,3 @@',
+    ' import test from "node:test"',
+    ' test("keeps working", () => {})',
+    '+test("adds a case", () => {})',
+  ].join('\n')
+  assert.deepEqual(existingTestChangesOf({ files: ['test/a.test.js'], diff: additive }), [])
   // 没有 diff 的人工阶段：保守地把测试文件都算上。
   assert.deepEqual(existingTestChangesOf({ files: ['test/a.test.js', 'test/new.test.js', 'src/b.js'] }), ['test/a.test.js', 'test/new.test.js'])
   assert.deepEqual(existingTestChangesOf({ files: ['src/b.js'] }), [])
+})
+
+test('the test-change fingerprint covers the assertion change, not just the path', () => {
+  const first = [
+    'diff --git a/test/a.test.js b/test/a.test.js',
+    '--- a/test/a.test.js',
+    '+++ b/test/a.test.js',
+    '@@ -1 +1 @@',
+    '-expect(slugify("a--b")).toBe("a-b")',
+    '+expect(slugify("a--b")).toBe("ab")',
+  ].join('\n')
+  const second = first.replace('toBe("ab")', 'toBe("a_b")')
+  const firstHash = testChangeFingerprintOf({ files: ['test/a.test.js'], diff: first })
+  assert.match(firstHash, /^[0-9a-f]{16}$/)
+  // 同样的路径、改了另一版断言：指纹必须不同，规划师要重新确认。
+  assert.notEqual(testChangeFingerprintOf({ files: ['test/a.test.js'], diff: second }), firstHash)
+  // 没有测试改动时没有指纹。
+  assert.equal(testChangeFingerprintOf({ files: ['src/a.js'], diff: first }), '')
 })
 
 test('git-quoted test paths are decoded instead of skipped', () => {
@@ -89,6 +118,9 @@ test('git-quoted test paths are decoded instead of skipped', () => {
     'index 111..222 100644',
     `--- "a/${quoted}"`,
     `+++ "b/${quoted}"`,
+    '@@ -1 +1 @@',
+    '-export const a = 1',
+    '+export const a = 2',
   ].join('\n')
   assert.deepEqual(existingTestChangesOf({ files: [], diff }), ['测试.test.js'])
   const added = [

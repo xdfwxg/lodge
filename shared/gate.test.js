@@ -62,6 +62,17 @@ test('an example longer than the limit is refused instead of cut', () => {
   assert.deepEqual(result.amendments, [])
 })
 
+test('an amended example that cannot tell “remove” from “replace with -” is refused', () => {
+  const call = input => ({ name: 'mcp__lodge_gate__amend_acceptance', input: JSON.stringify(input) })
+  const result = amendAcceptancesOf([call({
+    outcomeId: 'c6',
+    kind: 'evidence',
+    examples: [{ input: 'Hello,  World!!', expect: 'hello-world' }],
+  })])
+  assert.match(result.errors[0], /区分不了“删掉”和“换成 -”/)
+  assert.deepEqual(result.amendments, [])
+})
+
 test('an amended example is taken as written; the platform answers with a run, not a reading', () => {
   const call = input => ({ name: 'mcp__lodge_gate__amend_acceptance', input: JSON.stringify(input) })
   const amended = amendAcceptancesOf([call({
@@ -284,12 +295,14 @@ test('a planner ask_decision becomes a structured card', () => {
         { id: 'take-remote', title: '用远端', effect: '当前页回到远端版本' },
       ],
       recommended: 'keep-local',
+      reversible: true,
     },
   }], { id: 'decision-1', roomId: 'room-1', roundId: 'round-1', stage: 0 })
   assert.equal(ask.id, 'decision-1')
   assert.equal(ask.question, '走哪条路？')
   assert.equal(ask.options.length, 2)
   assert.equal(ask.recommended, 'keep-local')
+  assert.equal(ask.reversible, true)
 })
 
 test('a planner ask_question becomes one paused question', () => {

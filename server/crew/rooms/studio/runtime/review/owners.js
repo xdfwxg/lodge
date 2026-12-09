@@ -23,6 +23,8 @@ export const REJECT_FACTS = Object.freeze({
   'visual-blank': OWNER.executor,
   // 契约漏了行为：只有契约的主人能改。
   'coverage-gap': OWNER.planner,
+  // 契约自己矛盾：两条要求/例子互斥，交付不可能同时满足。再让执行官改也是白改。
+  'contract-conflict': OWNER.planner,
   // 重做预算用完、合并冲突：规划师决定再重做一次还是交给人。
   'rework-budget': OWNER.planner,
 })
@@ -33,6 +35,7 @@ export const rejectionFactsOf = ({
   redAcceptance = false,
   judgmentFailed = false,
   gapCount = 0,
+  conflictCount = 0,
   relay = 'rework',
   platformFault = false,
 }) => [
@@ -42,15 +45,19 @@ export const rejectionFactsOf = ({
   ...(redAcceptance ? ['check-red'] : []),
   ...(judgmentFailed ? ['judgment-fail'] : []),
   ...(gapCount > 0 ? ['coverage-gap'] : []),
+  ...(conflictCount > 0 ? ['contract-conflict'] : []),
   ...(relay !== 'rework' ? ['rework-budget'] : []),
 ]
 
-// 有交付本身的问题先修交付（执行官）；只剩契约问题时才落到规划师。
-// 两条同时成立时（检查红 + 缺口），执行官先动：契约要不要改，等交付真的对了再说。
+// 交付本身有问题先修交付（执行官）；只剩契约问题时才落到规划师。
+// 唯一的例外是契约自己矛盾：红检查是矛盾的表现，执行官改不出同时满足两条要求的结果，
+// 先由规划师改契约。覆盖缺口不算矛盾（检查红 + 缺口仍先修交付）。
 export const ownerOfFacts = facts => {
-  const owners = (Array.isArray(facts) ? facts : []).map(kind => REJECT_FACTS[kind]).filter(Boolean)
+  const list = Array.isArray(facts) ? facts : []
+  const owners = list.map(kind => REJECT_FACTS[kind]).filter(Boolean)
   // 平台没跑成时先按平台处理：谁去返工都改不好执行端口。
   if (owners.includes(OWNER.platform)) return OWNER.platform
+  if (list.includes('contract-conflict')) return OWNER.planner
   if (owners.includes(OWNER.executor)) return OWNER.executor
   if (owners.includes(OWNER.planner)) return OWNER.planner
   return OWNER.planner

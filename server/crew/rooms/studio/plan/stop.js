@@ -39,12 +39,18 @@ export const studioStop = (room, messages = []) => {
   )
 
   if (room.pendingDecision?.status === DECISION_STATUS.open) {
+    const pending = room.pendingDecision
+    // 可逆的卡在等到期前不是硬停：时间到了平台按推荐项继续，人仍可以随时改。
+    const defaulting = pending.reversible === true &&
+      Number.isFinite(pending.defaultAt) &&
+      pending.defaultAt > Date.now()
     return {
       kind: 'decision',
-      stage: Number.isInteger(room.pendingDecision.stage) ? room.pendingDecision.stage : index,
-      label: room.pendingDecision.question,
-      detail: '选一条路继续。',
-      decisionId: room.pendingDecision.id,
+      stage: Number.isInteger(pending.stage) ? pending.stage : index,
+      label: pending.question,
+      detail: defaulting ? '不选的话，时间到了就按推荐项继续。' : '选一条路继续。',
+      decisionId: pending.id,
+      ...(defaulting ? { actionable: false } : {}),
     }
   }
   if (typeof room.openQuestion === 'string' && room.openQuestion.trim() !== '') {
