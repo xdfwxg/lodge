@@ -38,7 +38,7 @@ export const createRoundActions = deps => {
   const {
     store, live, emit, roomFiles, startRound, stopRound, resumeRound, failRound, rejectRound,
     supersedeRound, humanHandoffStageOf, stages, chat, messageHandlers = {},
-    recordMemory, resolveMerge, createRoom, executeRoom, readRoom, readMessages, appendMessage, updateRound,
+    recordMemory, resolveMerge, createRoom, executeRoom, readRoom, readMessages, appendMessage,
     attachments: attachmentsPort = null,
   } = deps
 
@@ -319,12 +319,10 @@ export const createRoundActions = deps => {
         if (studioLead !== null) {
           // 人直接对规划师说话，等于重新给一次组队机会；否则两次失败后房间会永远停在对齐。
           if (room.workRound?.plan === null || room.workRound?.plan === undefined) {
-            const reset = updateRound(roomId, current => {
-              if (!Number(current.planRejections ?? 0)) return null
-              current.planRejections = 0
-              return { events: [] }
-            })
-            if (reset !== null) emit('room', reset)
+            if (Number(room.planRejections ?? 0) > 0) {
+              const reset = applyRoundEvents({ store, roomId, events: [{ type: 'plan.retried', payload: {} }] })
+              if (reset !== null) emit('room', reset)
+            }
           }
           await live.sendToMember(room.id, studioLead, promptText, { intent: 'message', from: 'you', ...(inputs === null ? {} : { inputs }) })
           return accepted({ accepted: true })
@@ -543,13 +541,15 @@ export const createRoundActions = deps => {
       if (reason === '') return fail('invalid', '写一句为什么要加它')
       if (room.roomType !== 'studio') return fail('conflict', '只有工作室有这一步的边界')
       const at = Date.now()
-      const amend = current => {
+      // 允许的网站是房间级事实；边界卡是轮次字段。没有活动轮次时只改房间，新轮次会重新推边界。
+      const updated = store.updateRoom(room.id, current => {
         current.egressSites = [...new Set([...(Array.isArray(current.egressSites) ? current.egressSites : []), host])]
         current.egressAmendments = [
           ...(Array.isArray(current.egressAmendments) ? current.egressAmendments : []),
           { host, reason, at },
         ]
-        if (current.boundary !== null && typeof current.boundary === 'object') {
+        // 没有活动轮次时边界卡只能在房间上（新轮次会重新推边界）；有轮次时走 boundary.amended。
+        if ((room.workRound === null || room.workRound === undefined) && current.boundary !== null && typeof current.boundary === 'object') {
           current.boundary.sites = [...new Set([...(Array.isArray(current.boundary.sites) ? current.boundary.sites : []), host])]
           current.boundary.amendments = [
             ...(Array.isArray(current.boundary.amendments) ? current.boundary.amendments : []),
@@ -557,10 +557,18 @@ export const createRoundActions = deps => {
           ]
         }
         return { events: [{ type: 'room.egress_amended', payload: { host, reason } }] }
+      })
+      if (room.workRound !== null && room.workRound !== undefined && room.boundary !== null && typeof room.boundary === 'object') {
+        const boundary = {
+          ...room.boundary,
+          sites: [...new Set([...(Array.isArray(room.boundary.sites) ? room.boundary.sites : []), host])],
+          amendments: [
+            ...(Array.isArray(room.boundary.amendments) ? room.boundary.amendments : []),
+            { host, reason, at },
+          ],
+        }
+        applyRoundEvents({ store, roomId: room.id, events: [{ type: 'boundary.amended', payload: { boundary } }] })
       }
-      // 有活动轮次时一次写回房间和这一轮的边界卡；没有轮次就只改房间（新轮次会重新推边界）。
-      const updated = (typeof updateRound === 'function' ? updateRound(room.id, amend) : null)
-        ?? store.updateRoom(room.id, amend)
       if (updated === null) return fail('not_found', '没有这个房间')
       appendMessage(room.id, {
         kind: 'system',

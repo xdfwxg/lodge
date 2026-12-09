@@ -170,26 +170,37 @@ test('a late tool event replaces the receipt copy instead of adding a second one
 })
 
 test('pausing clears the open question through the round, not the room', () => {
-  const { ROOM_STATE } = { ROOM_STATE: { active: 'active' } }
   const room = {
     id: 'room-1',
-    state: ROOM_STATE.active,
+    state: 'active',
     roomType: 'studio',
+    noProgress: 5,
+    turnCount: 0,
+  }
+  const round = {
+    id: 'round-1',
+    status: 'active',
     stages: [{ state: 'active' }],
     openQuestion: '谁来定？',
-    noProgress: 5,
+    turnCount: 0,
   }
+  const composed = () => ({ ...room, ...round, workRound: round })
   const store = {
-    // 真实 store 里 updateRoom 会拒绝轮次字段；这里照同样的契约拒绝，测试才能抓住写错层。
-    updateRoom: () => { throw new Error('轮次字段 openQuestion 要用 updateRound 写') },
-    updateRound: (_id, mutate) => {
+    readRoom: () => composed(),
+    // 真实 store 里 updateRoom 会拒绝轮次字段；这里只写房间字段。
+    updateRoom: (_id, mutate) => {
       const change = mutate(room)
-      return change === null ? null : room
+      return change === null ? null : composed()
+    },
+    updateRound: (_id, mutate) => {
+      const change = mutate(round)
+      return change === null ? null : composed()
     },
     appendMessage: () => {},
   }
   const turns = createTurnState({ store, roomId: 'room-1', emit: () => {} })
   turns.recordTurn(false)
   assert.equal(room.state, 'paused')
-  assert.equal(room.openQuestion, null)
+  assert.equal(round.openQuestion, null, '轮次字段由事件清')
+  assert.equal('openQuestion' in room, false, '房间 payload 不写轮次字段')
 })

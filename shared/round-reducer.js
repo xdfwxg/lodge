@@ -39,16 +39,16 @@ const applyPatch = (state, payload) => {
 // 已经有转移函数的事件；注册表里其余 reduced 事件在实现前只能被严格重放拒绝。
 const IMPLEMENTED = new Set([
   'wait.opened', 'wait.closed', 'wait.overdue', 'review.synced',
-  'question.asked', 'question.answered', 'decision.asked', 'decision.answered',
+  'question.asked', 'question.answered', 'question.cleared', 'decision.asked', 'decision.answered',
   'planner.decided', 'contract.approved', 'round.inputs', 'stage.blocked',
-  'plan.committed', 'plan.rejected', 'plan.high_risk', 'contract.amended',
+  'plan.committed', 'plan.rejected', 'plan.retried', 'plan.high_risk', 'contract.amended',
   'stage.passed', 'stage.activated', 'stage.rewind', 'stage.rework', 'stage.base',
   'stage.scope_granted', 'stage.repaired', 'stage.updated', 'stage.boundary_retry', 'stage.self_check',
   'planner.stop_advice', 'stage.unblocked', 'usage.recorded',
   'stage.verification_only', 'merge.conflict', 'merge.resolved', 'round.idle_surfaced',
   'supplement.requested', 'supplement.consumed', 'review.claims_missing', 'review.retried', 'preview.captured',
   'round.started', 'round.stopped', 'round.rejected', 'round.failed', 'round.superseded',
-  'round.reopened', 'round.resumed', 'round.completed',
+  'round.reopened', 'round.resumed', 'round.completed', 'budget.raised',
 ])
 
 export const reduceRound = (state, event, { strict = false } = {}) => {
@@ -114,6 +114,8 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
     }
     case 'question.answered':
       return { ...state, openQuestion: null, lastPlanBlock: state?.planBlock ?? null, planBlock: null }
+    case 'question.cleared':
+      return { ...state, openQuestion: null }
     case 'decision.asked':
     case 'decision.answered':
       return { ...state, pendingDecision: payload.decision ?? null }
@@ -137,6 +139,8 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
     }
     case 'plan.rejected':
       return { ...state, planRejections: Number(payload.count ?? (Number(state?.planRejections) || 0) + 1) }
+    case 'plan.retried':
+      return { ...state, planRejections: 0 }
     case 'plan.high_risk':
       return { ...state, highRisk: payload.highRisk === true }
     case 'planner.stop_advice':
@@ -211,6 +215,12 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
         status: ROUND_STATUS.completed,
         completedAt: payload.at ?? state?.completedAt ?? null,
       }
+    case 'budget.raised': {
+      const next = { ...state }
+      if (Number.isFinite(payload.budgetTokens)) next.budgetTokens = payload.budgetTokens
+      if (Number.isFinite(payload.budgetMicroUsd)) next.budgetMicroUsd = payload.budgetMicroUsd
+      return next
+    }
     case 'supplement.requested':
       return { ...state, supplement: payload.supplement ?? null }
     case 'supplement.consumed':

@@ -1,5 +1,5 @@
 import { advanceProgress, NO_PROGRESS_LIMIT } from '../plan/progress.js'
-import { applyRoundChange } from '../../../rounds/command.js'
+import { applyRoundEvents } from '../../../rounds/command.js'
 
 // 基座活动里的 input 是给界面看的预览，长方案会被截成「[additional data omitted]」。
 // 完整的提交在回合回执里：基座记下判定工具交出的 submissionId 和这次的全量入参。
@@ -48,20 +48,29 @@ export const createTurnState = ({ store, roomId, emit }) => {
   }
 
   const recordTurn = progressed => {
-    let paused = false
-    // 暂停时要清 openQuestion（轮次字段）；用 updateRoom 写会抛错，让房间连不上。
-    const updated = applyRoundChange(store, roomId, current => {
-      const result = advanceProgress(current, { progressed })
-      paused = result.paused
+    const current = store.readRoom(roomId)
+    if (current === null) return
+    // 进度字段属于房间；openQuestion 属于轮次，暂停时用事件清，不能塞进房间 payload。
+    const draft = { ...current }
+    const result = advanceProgress(draft, { progressed })
+    const updated = store.updateRoom(roomId, room => {
+      room.turnCount = draft.turnCount
+      room.noProgress = draft.noProgress
+      if (draft.lastProgressAt !== undefined) room.lastProgressAt = draft.lastProgressAt
+      if (draft.state !== current.state) {
+        room.state = draft.state
+        room.idle = draft.idle
+      }
       return {
         events: [
-          { type: 'room.turn', payload: { turnCount: current.turnCount, noProgress: current.noProgress, progressed } },
-          ...(paused ? [{ type: 'room.idle', payload: { reason: 'no-progress' } }] : []),
+          { type: 'room.turn', payload: { turnCount: draft.turnCount, noProgress: draft.noProgress, progressed } },
+          ...(result.paused ? [{ type: 'room.idle', payload: { reason: 'no-progress' } }] : []),
         ],
       }
     })
     if (updated === null) return
-    if (paused) {
+    if (result.paused) {
+      applyRoundEvents({ store, roomId, events: [{ type: 'question.cleared', payload: {} }] })
       store.appendMessage(roomId, { kind: 'system', text: `连续 ${NO_PROGRESS_LIMIT} 轮没有产出，房间已暂停，可以接着聊。` })
     }
     emit?.('room', updated)

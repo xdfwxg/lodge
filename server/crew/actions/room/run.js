@@ -5,11 +5,12 @@ import { PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 import { COMMAND_BY } from '../../../../shared/studio-commands.js'
 import { roundGateOf } from '../../rooms/studio/runtime/facade.js'
 import { nextBudgetTokens } from '../../rounds/budget.js'
+import { applyRoundEvents } from '../../rounds/command.js'
 import { enterPause, leavePause } from '../../pause.js'
 
 // 运行中的动作：确认、恢复、停下当前回合、复核、排队和叫停成员。
 export const createRunActions = deps => {
-  const { store, live, emit, stages, readRoom } = deps
+  const { store, live, emit, stages, readRoom, updateRoom } = deps
 
   // 房间级暂停：先把房间置为暂停，再取消在跑的回合。
   // 顺序不能反——回合结束时 capture 看到 paused，才会把交接留到“继续”再续上。
@@ -59,15 +60,18 @@ export const createRunActions = deps => {
           return fail('conflict', '房间现在没有连上，稍后再试')
         }
       }
-      // 额度上限是轮次字段：走 updateRound，房间字段和轮次字段各回各的表。
-      const resumed = deps.updateRound(room.id, current => {
+      // 额度上限是轮次字段；暂停/连接是房间字段。两件事各走各的表。
+      const currentRoom = readRoom(room.id) ?? room
+      if (currentRoom.state === ROOM_STATE.paused && currentRoom.pauseReason === PAUSE_REASON.budget) {
+        // 额度是保险丝，不是闸门：人点“继续”就是决定再花一轮，上限加一份同样多。
+        const raised = nextBudgetTokens(currentRoom.budgetTokens)
+        if (raised !== null) {
+          applyRoundEvents({ store, roomId: room.id, events: [{ type: 'budget.raised', payload: { budgetTokens: raised } }] })
+        }
+      }
+      const resumed = updateRoom(room.id, current => {
         const events = []
         if (current.state === ROOM_STATE.paused) {
-          // 额度是保险丝，不是闸门：人点“继续”就是决定再花一轮，上限加一份同样多。
-          if (current.pauseReason === PAUSE_REASON.budget) {
-            const raised = nextBudgetTokens(current.budgetTokens)
-            if (raised !== null) current.budgetTokens = raised
-          }
           leavePause(current)
           events.push({ type: 'room.resumed' })
         }

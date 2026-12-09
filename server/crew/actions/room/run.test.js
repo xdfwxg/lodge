@@ -13,7 +13,12 @@ const setup = (overrides = {}) => {
   }
   const calls = { cancel: 0 }
   const actions = createRunActions({
-    store: {},
+    store: {
+      updateRound: (_id, mutate) => {
+        const change = mutate(room)
+        return change === null ? null : room
+      },
+    },
     live: {
       isAttached: () => true,
       cancel: async () => { calls.cancel += 1; return { cancelled: true } },
