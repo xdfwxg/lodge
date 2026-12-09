@@ -46,6 +46,7 @@ const IMPLEMENTED = new Set([
   'stage.scope_granted', 'stage.repaired', 'stage.updated', 'stage.boundary_retry', 'stage.self_check',
   'planner.stop_advice', 'stage.unblocked', 'usage.recorded',
   'stage.verification_only', 'merge.conflict', 'merge.resolved', 'round.idle_surfaced',
+  'supplement.requested', 'supplement.consumed', 'review.claims_missing', 'review.retried', 'preview.captured',
 ])
 
 export const reduceRound = (state, event, { strict = false } = {}) => {
@@ -169,6 +170,36 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
       return { ...state, usage: payload.usage ?? null }
     case 'round.idle_surfaced':
       return { ...state, idleReportedAt: payload.at ?? state?.idleReportedAt ?? null }
+    case 'supplement.requested':
+      return { ...state, supplement: payload.supplement ?? null }
+    case 'supplement.consumed':
+      if (payload.stage !== undefined && state?.supplement?.stage !== payload.stage) return state
+      return { ...state, supplement: null }
+    case 'review.claims_missing':
+      return {
+        ...state,
+        claimNudges: { ...(state?.claimNudges ?? {}), [payload.stage]: payload.count ?? 1 },
+      }
+    case 'review.retried': {
+      const next = {
+        ...state,
+        reviewRetriedAt: payload.at ?? 0,
+        reviewRetried: payload.reviewRetried ?? {
+          evidenceId: payload.evidenceId ?? null,
+          retried: payload.retried === true,
+          at: payload.at ?? 0,
+        },
+      }
+      if (Array.isArray(state?.stages) && state.stages[payload.stage] !== undefined) {
+        const stages = structuredClone(state.stages)
+        stages[payload.stage].reviewers = Array.isArray(payload.reviewers) ? [...payload.reviewers] : []
+        stages[payload.stage].reviewEvidenceId = payload.evidenceId ?? null
+        next.stages = stages
+      }
+      return next
+    }
+    case 'preview.captured':
+      return { ...state, previews: Array.isArray(payload.previews) ? payload.previews : [] }
     case 'stage.passed': {
       const next = { ...state, stages: structuredClone(state?.stages ?? []) }
       return passStage(next, payload.stage, { at: payload.at ?? 0, by: payload.by ?? null }) === null ? state : next
@@ -250,7 +281,9 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
       return {
         ...state,
         ...(clearConflict ? { mergeConflict: null } : {}),
-        ...(clearResolved ? { mergeResolved: null } : {}),
+        ...(payload.resolvedAt !== undefined
+          ? { mergeResolved: { stage, at: payload.resolvedAt } }
+          : (clearResolved ? { mergeResolved: null } : {})),
         blocked: stage !== undefined && payload.keepBlocked !== true && state?.blocked?.stage === stage ? null : state?.blocked,
       }
     }

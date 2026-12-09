@@ -128,7 +128,8 @@ test('proof supplements have one owner and one write path', () => {
   const writers = files
     .filter(file => /current\.supplement\s*=/.test(readFileSync(join(root, 'server/crew', file), 'utf8')))
     .sort()
-  assert.deepEqual(writers, ['rooms/studio/runtime/review/supplement.js'])
+  // 形状由 shared/round-reducer.js 的 supplement.* 写；server 侧不应再有第二个写入口。
+  assert.deepEqual(writers, [])
   const nudgeFiles = files
     .filter(file => /已让.*执行官补交/.test(readFileSync(join(root, 'server/crew', file), 'utf8')))
     .sort()
@@ -180,7 +181,7 @@ test('single-shape room state keeps one object writer', () => {
   const owners = {
     // 这些字段已经由 shared/round-reducer.js 的事件 reducer 写；server 侧不应再有第二个写入口。
     lastPlannerDecision: [],
-    reviewRetried: ['rooms/studio/runtime/review/request.js'],
+    reviewRetried: [],
     mergeConflict: [],
     openQuestion: [],
     planBlock: [],

@@ -1372,6 +1372,8 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 
 **Batch 3：阶段（2026-12-09）**：阶段转移规则移到 `shared/stage-transitions.js`，运行时和 reducer 读同一份；`stage.passed/activated/rewind/rework`、`stage.scope_granted`、`stage.base`、`stage.repaired`、`stage.updated`、`stage.boundary_retry`、`stage.self_check`、`stage.verification_only`、`merge.conflict/resolved`、`stage.unblocked`、`round.idle_surfaced`、`usage.recorded` 都有 reducer。停因写入收进 `rooms/studio/blocked-write.js`，`markBlocked` 负责构造形状、保留更具体的原因并落事件。剩 22 处 `applyRoundChange` 在复核补交、交付合并、聊天用量和房间字段（`turnCount`/`noProgress`），留到 Batch 4/5。
 
+**Batch 4：复核 / 交付 / 用量（2026-12-09）**：补交一次性事实改走 `supplement.requested/consumed`；认领提醒和复核重试改走 `review.claims_missing`、`review.retried`（同时固定本轮验收员和证据 id）；人工解决合并走 `merge.resolved` 并记 `resolvedAt`；预览改走 `preview.captured`；聊天用量走 `usage.recorded`。`previews.js` 生产路径改成 `savePreviews` 端口，测试仍可用 `updateRound`。剩 `applyRoundChange` 只在房间字段（`turnCount`/`noProgress`）、动作层端口和下一批的生命周期写入里。
+
 ## 已知的补丁与根修（2026-12-05）
 
 这不是新计划，是把仍在用补丁顶着的几处写下来，免得下一位把它们当成已解决。按“随系统发展会爆”的概率排序；有方案的写方案，没到点的写触发条件。已经在别处写了细节的，只指过去，不重复。

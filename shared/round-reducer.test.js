@@ -271,3 +271,39 @@ test('stage scope, base, updated and merge events write one shape each', () => {
   const resolved = reduceRound(conflict, { type: 'merge.resolved', payload: { stage: 0 } })
   assert.equal(resolved.mergeConflict, null)
 })
+
+test('supplement facts are one-shot and stage-scoped', () => {
+  const requested = reduceRound({}, {
+    type: 'supplement.requested',
+    payload: { supplement: { stage: 1, targets: ['w'], at: 10 } },
+  })
+  assert.deepEqual(requested.supplement, { stage: 1, targets: ['w'], at: 10 })
+  const otherStage = reduceRound(requested, { type: 'supplement.consumed', payload: { stage: 0 } })
+  assert.deepEqual(otherStage.supplement, requested.supplement)
+  const consumed = reduceRound(requested, { type: 'supplement.consumed', payload: { stage: 1 } })
+  assert.equal(consumed.supplement, null)
+})
+
+test('review nudges and retries write their fields', () => {
+  const nudged = reduceRound({}, { type: 'review.claims_missing', payload: { stage: 0, count: 2 } })
+  assert.deepEqual(nudged.claimNudges, { 0: 2 })
+  const retried = reduceRound({ stages: [{ title: '实现' }] }, {
+    type: 'review.retried',
+    payload: { stage: 0, at: 10, evidenceId: 'ev-1', retried: true, reviewers: ['v'] },
+  })
+  assert.equal(retried.reviewRetriedAt, 10)
+  assert.deepEqual(retried.reviewRetried, { evidenceId: 'ev-1', retried: true, at: 10 })
+  assert.deepEqual(retried.stages[0].reviewers, ['v'])
+  assert.equal(retried.stages[0].reviewEvidenceId, 'ev-1')
+})
+
+test('a human merge resolution records who resolved it, previews replace the list', () => {
+  const resolved = reduceRound({ mergeConflict: { stage: 1 } }, {
+    type: 'merge.resolved',
+    payload: { stage: 1, resolvedAt: 20 },
+  })
+  assert.equal(resolved.mergeConflict, null)
+  assert.deepEqual(resolved.mergeResolved, { stage: 1, at: 20 })
+  const previewed = reduceRound({}, { type: 'preview.captured', payload: { previews: [{ stage: 0 }] } })
+  assert.deepEqual(previewed.previews, [{ stage: 0 }])
+})

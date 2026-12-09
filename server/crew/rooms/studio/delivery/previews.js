@@ -87,7 +87,7 @@ const auditFactsOf = async (audit, file, roots = []) => {
   }
 }
 
-export const ensurePreviews = async ({ room, stageIndex, evidence, capture, render, audit = null, attachments, updateRound, inputs = [] }) => {
+export const ensurePreviews = async ({ room, stageIndex, evidence, capture, render, audit = null, attachments, updateRound, savePreviews = null, inputs = [] }) => {
   const stage = Number(stageIndex)
   const existing = (room.previews ?? []).filter(item => item.stage === stage && item.evidenceId === evidence.id)
   if (existing.length > 0) return existing
@@ -247,14 +247,17 @@ export const ensurePreviews = async ({ room, stageIndex, evidence, capture, rend
     }
   }
   if (previews.length === 0) return []
-  const saved = updateRound(room.id, current => {
-    // 同一阶段可能有多份证据（并行）：只替换这份证据自己的预览，别把别人的删掉。
-    current.previews = [
-      ...(current.previews ?? []).filter(item => !(item.stage === stage && item.evidenceId === evidence.id)),
-      ...references,
-      ...previews,
-    ]
-    return { events: [] }
-  })
-  return (saved?.previews ?? [...references, ...previews]).filter(item => item.stage === stage)
+  // 同一阶段可能有多份证据（并行）：只替换这份证据自己的预览，别把别人的删掉。
+  const nextPreviews = [
+    ...(room.previews ?? []).filter(item => !(item.stage === stage && item.evidenceId === evidence.id)),
+    ...references,
+    ...previews,
+  ]
+  const saved = typeof savePreviews === 'function'
+    ? await savePreviews(nextPreviews)
+    : updateRound(room.id, current => {
+      current.previews = nextPreviews
+      return { events: [] }
+    })
+  return (saved?.previews ?? nextPreviews).filter(item => item.stage === stage)
 }

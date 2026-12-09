@@ -1,4 +1,4 @@
-import { applyRoundChange } from './rounds/command.js'
+import { applyRoundEvents } from './rounds/command.js'
 import * as log from './log.js'
 import { resolve } from 'node:path'
 import { CHAT_PHASE, ROOM_STATE, STAGE_STATE } from '../../shared/states.js'
@@ -246,10 +246,10 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
     if (/^(UU|AA|DD|AU|UA|DU|UD) /m.test(status)) return fail('conflict', '还有没解决的冲突文件')
     if (status !== '') return fail('conflict', '解决结果还没有提交；先提交再继续')
     if (diff.includes('<<<<<<<')) return fail('conflict', '文件里还留着冲突标记')
-    const updated = applyRoundChange(store, room.id, current => {
-      current.mergeConflict = null
-      current.mergeResolved = { stage: conflict.stage, at: Date.now() }
-      return { events: [{ type: 'room.merge_resolved', payload: { stage: conflict.stage } }] }
+    const updated = applyRoundEvents({
+      store,
+      roomId: room.id,
+      events: [{ type: 'merge.resolved', payload: { stage: conflict.stage, resolvedAt: Date.now() } }],
     })
     if (updated === null) return fail('not_found', '没有这个房间')
     appendMessage(room.id, { kind: 'system', text: '合并冲突已经处理，继续验收。' })

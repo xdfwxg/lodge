@@ -39,7 +39,7 @@ import { claimsOf } from '../../acceptance/claims.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
 import { decideAcceptanceOutcome, decideClaimNudge, decideReviewRequest, decideReviewerSet, decideReviewRound } from '../../plan/review-request-decision.js'
 import { WAIT_KIND, WAIT_TTL_MS, openWait } from '../../../../waits.js'
-import { applyRoundChange } from '../../../../rounds/command.js'
+import { applyRoundEvents } from '../../../../rounds/command.js'
 import { requestProofSupplement } from './supplement.js'
 
 // 发起一轮复核：算清谁该看、把结果渲染成图、给每位验收员刷新复核副本并送出请求。
@@ -91,9 +91,13 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       ...(uncheckedIds.length === 0 ? [] : [`这几条要求还没有检查：${uncheckedIds.join('、')}；`]),
     ].join('')
     // 先把账记上，再真的送出去；送没送到决定这条系统消息怎么说。
-    applyRoundChange(store, roomId, current => {
-      current.claimNudges = { ...(current.claimNudges ?? {}), [stageIndex]: nudge.count }
-      return { events: [{ type: 'review.claims_missing', payload: { stage: stageIndex, unclaimed: missed, unchecked: uncheckedIds } }] }
+    applyRoundEvents({
+      store,
+      roomId,
+      events: [{
+        type: 'review.claims_missing',
+        payload: { stage: stageIndex, count: nudge.count, unclaimed: missed, unchecked: uncheckedIds },
+      }],
     })
     const text = [
       ...(missed.length === 0 ? [] : [`这一步交回的结果没有认领全部契约要求：${missed.join('、')}。做到的那几条，在 lodge_gate_submit_work 的 outcomes 里写上契约 id。`]),
@@ -384,7 +388,11 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     audit: previews?.audit,
     attachments,
     inputs: previewTask.inputs,
-    updateRound: (roomId, mutate, options) => applyRoundChange(store, roomId, mutate, options),
+    savePreviews: previews => applyRoundEvents({
+      store,
+      roomId,
+      events: [{ type: 'preview.captured', payload: { previews } }],
+    }),
   })
   const reviewGuidance = reviewGuidanceFor(room)
   // 自动重发的上限跟着这一份证据走，并且要能扛过重启：以前它只在内存里，
@@ -403,15 +411,13 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   })
   const { alreadyRetried, nextRound } = roundDecision
   session.begin(nextRound)
-  applyRoundChange(store, roomId, current => {
-    current.reviewRetriedAt = Date.now()
-    current.reviewRetried = { evidenceId: evidence.id, retried: alreadyRetried, at: Date.now() }
-    // 本轮复核的验收员在发起时固定；之后加成员只影响下一轮，不回头改这一轮的结论。
-    if (Array.isArray(current.stages) && current.stages[stageIndex] !== undefined) {
-      current.stages[stageIndex].reviewers = [...fixed]
-      current.stages[stageIndex].reviewEvidenceId = evidence.id
-    }
-    return { events: [] }
+  applyRoundEvents({
+    store,
+    roomId,
+    events: [{
+      type: 'review.retried',
+      payload: { stage: stageIndex, at: Date.now(), evidenceId: evidence.id, retried: alreadyRetried, reviewers: [...fixed] },
+    }],
   })
   store.appendEvent(roomId, 'review.requested', {
     stage: stageIndex,
