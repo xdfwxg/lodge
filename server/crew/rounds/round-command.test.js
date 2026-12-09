@@ -97,3 +97,4 @@ test('every round write goes through the command layer', () => {
   walk(root)
   assert.deepEqual(offenders, [], '轮次写入只能走 rounds/command.js；直接写快照会绕过事件和 applied_seq')
 })
+

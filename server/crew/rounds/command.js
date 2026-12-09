@@ -1,7 +1,8 @@
 // 轮次命令层：调用方只交“发生了什么”，状态由纯 reducer 算，快照和事件同事务落库。
 // 现在接的是等待事实；其余域迁移时只加 reducer 分支，不再各写一处 updateRound。
-import { ROUND_FIELDS } from '../../../shared/work-round.js'
+import { ROUND_FIELDS, ROUND_STATE_FIELDS } from '../../../shared/work-round.js'
 import { reduceRound } from '../../../shared/round-reducer.js'
+import { eventKindOf, ownerEventsOf } from '../../../shared/round-events.js'
 
 const stateOf = view => {
   const state = {}
@@ -9,15 +10,43 @@ const stateOf = view => {
   return state
 }
 
+// 只比较不在 ROUND_FIELDS 里的生命周期/身份字段；ROUND_FIELDS 的变化由补丁或事件自己声明。
+const ROUND_ONLY_STATE_FIELDS = Object.freeze(ROUND_STATE_FIELDS.filter(field => !ROUND_FIELDS.includes(field)))
+
+const snapshotOf = (view, fields) => {
+  const state = {}
+  for (const field of fields) state[field] = structuredClone(view?.[field])
+  return state
+}
+
+const same = (left, right) => JSON.stringify(left) === JSON.stringify(right)
+
+// 语义事件路径：变化的轮次字段必须由本次事件的所有者声明，不能靠“视图里恰好改了”。
+const assertDeclared = (before, after, events, fields) => {
+  const list = Array.isArray(events) ? events : []
+  const emitted = new Set(list.map(event => event?.type))
+  // 过渡期的字段补丁已经声明了 ROUND_FIELDS；它不覆盖生命周期字段。
+  const legacy = list.some(event => eventKindOf(event?.type) === 'legacy')
+  for (const field of fields) {
+    if (same(before[field], after[field])) continue
+    const owners = ownerEventsOf(field)
+    if (owners.length > 0 && owners.some(type => emitted.has(type))) continue
+    if (legacy && ROUND_FIELDS.includes(field)) continue
+    throw new Error(`轮次字段 ${field} 变了，但没有对应事件：${[...emitted].join('、')}`)
+  }
+}
+
 export const applyRoundEvents = ({ store, roomId, events } = {}) => {
   if (!Array.isArray(events) || events.length === 0) return null
   if (typeof store?.updateRound !== 'function') return null
   return store.updateRound(roomId, view => {
-    let state = stateOf(view)
+    const before = stateOf(view)
+    let state = before
     for (const event of events) state = reduceRound(state, event)
     for (const field of ROUND_FIELDS) {
       if (JSON.stringify(state[field]) !== JSON.stringify(view[field])) view[field] = state[field]
     }
+    assertDeclared(before, state, events, ROUND_FIELDS)
     return { events }
   })
 }
@@ -101,6 +130,7 @@ export const applyRoundChange = (store, roomId, mutate, options = {}) => {
   if (typeof store?.updateRound !== 'function' || typeof mutate !== 'function') return null
   const { domain: requestedDomain = '', ...storeOptions } = options ?? {}
   return store.updateRound(roomId, view => {
+    const stateBefore = snapshotOf(view, ROUND_ONLY_STATE_FIELDS)
     const before = {}
     for (const field of ROUND_FIELDS) before[field] = structuredClone(view?.[field])
     const result = mutate(view)
@@ -137,6 +167,8 @@ export const applyRoundChange = (store, roomId, mutate, options = {}) => {
       if (next[field] === undefined) delete view[field]
       else view[field] = next[field]
     }
+    // 非 ROUND_FIELDS 的轮次字段不能靠 mutator 偷写；它们必须由语义事件声明。
+    assertDeclared(stateBefore, view, events, ROUND_ONLY_STATE_FIELDS)
     return { ...result, events }
   }, storeOptions)
 }

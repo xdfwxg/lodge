@@ -1,5 +1,6 @@
 // 轮次状态的唯一转移函数：只读事件，不碰 IO、时间和随机数。
 import { STAGE_STATE, STAGE_TRANSITIONS } from './states.js'
+import { EVENT_KIND, eventInfoOf, eventVersionsOf } from './round-events.js'
 // 域事件现在是 `<域>.applied`；payload 仍是字段补丁，语义 payload 随后逐域替换。
 const APPLIED = /^(plan|stage|delivery|review|turn|usage|pause|round)\.applied$/
 const applyPatch = (state, payload) => {
@@ -34,10 +35,36 @@ const applyPatch = (state, payload) => {
   return next
 }
 
-export const reduceRound = (state, event) => {
+// 已经有转移函数的事件；注册表里其余 reduced 事件在实现前只能被严格重放拒绝。
+const IMPLEMENTED = new Set([
+  'wait.opened', 'wait.closed', 'wait.overdue', 'review.synced',
+])
+
+export const reduceRound = (state, event, { strict = false } = {}) => {
   const type = typeof event?.type === 'string' ? event.type : ''
   const payload = event?.payload ?? {}
-  if (APPLIED.test(type)) return applyPatch(state, payload)
+  const version = Number.isInteger(event?.v) ? event.v : 1
+  const info = eventInfoOf(type)
+  if (info === null) {
+    if (strict) throw new Error(`未登记的事件类型：${type}`)
+    return state
+  }
+  if (!eventVersionsOf(type).includes(version)) {
+    if (strict) throw new Error(`事件版本不认识：${type} v${version}`)
+    return state
+  }
+  if (APPLIED.test(type) || type === 'round.patched') {
+    if (info.kind !== EVENT_KIND.legacy) {
+      if (strict) throw new Error(`补丁事件被登记成了 ${info.kind}：${type}`)
+      return state
+    }
+    return applyPatch(state, payload)
+  }
+  if (info.kind !== EVENT_KIND.reduced) return state
+  if (!IMPLEMENTED.has(type)) {
+    if (strict) throw new Error(`事件还没有 reducer：${type}`)
+    return state
+  }
   switch (type) {
     case 'wait.opened': {
       if (typeof payload.key !== 'string' || payload.key === '') return state
@@ -59,11 +86,6 @@ export const reduceRound = (state, event) => {
       ))
       return { ...state, waits }
     }
-    // 命令层的通用补丁：每个域迁成语义事件之前，状态变化先以字段补丁进事件日志。
-    // 补丁已经在命令层算好；这里只做纯应用，不读视图、不猜业务。
-    // 旧日志里的通用名字仍然认，避免刚写下的补丁在重放里变成未知事件。
-    case 'round.patched':
-      return applyPatch(state, payload)
     // 复核会话的持久检查点：把当前这一拍的完整状态落成事实，重启后从这里恢复。
     // 复核域的语义事件（请求/判定/催问）随后再拆；先让状态不再只活在内存里。
     case 'review.synced':

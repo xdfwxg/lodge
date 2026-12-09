@@ -59,3 +59,23 @@ test('a finished round leaves a small summary the next delivery can compare agai
   assert.equal(previous.passed, true)
   assert.equal(previousDeliveryOf(null), null)
 })
+
+test('a new round does not inherit the previous round facts', () => {
+  const previous = {
+    ...room,
+    sessionEpoch: 3,
+    scopeGrants: { 0: { worker: ['src/a.js'] } },
+    boundaryRetries: { '0:1': 2 },
+    selfCheckRetries: { 'check-1': 1 },
+    reviewRetried: { evidenceId: 'ev-old', retried: true, at: 1 },
+    supplement: { stage: 0, targets: ['worker'], at: 1 },
+  }
+  for (const next of [buildRoundFromRoom({ room: previous }), buildRound({ room: previous, goal: room.goal })]) {
+    assert.equal(next.sessionEpoch, 0)
+    assert.deepEqual(next.scopeGrants, {})
+    assert.deepEqual(next.boundaryRetries, {})
+    assert.deepEqual(next.selfCheckRetries, {})
+    assert.equal(next.reviewRetried, null)
+    assert.equal(next.supplement, null)
+  }
+})

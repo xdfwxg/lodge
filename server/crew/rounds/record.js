@@ -111,6 +111,13 @@ export const buildRoundFromRoom = ({
   mergeResolved: null,
   previews: [],
   reviewRetriedAt: null,
+  reviewRetried: null,
+  // 这些是“某一轮”的事实，新一轮从不继承上一轮。
+  sessionEpoch: 0,
+  scopeGrants: {},
+  boundaryRetries: {},
+  selfCheckRetries: {},
+  supplement: null,
   stageDiagnostics: {},
   pendingDecision: null,
   origin: {
@@ -175,6 +182,13 @@ export const buildRound = ({
     planBlock: null,
     // 上一次停在等人的原因：同一句再来时不装第一次，卡片会提示可能需要改目标。
     lastPlanBlock: null,
+    // 某一轮的会话边界、授权和重试计数：新的一轮从头开始。
+    sessionEpoch: 0,
+    scopeGrants: {},
+    boundaryRetries: {},
+    selfCheckRetries: {},
+    reviewRetried: null,
+    supplement: null,
     lastPlannerDecision: null,
     pendingDecision: null,
     blocked: null,

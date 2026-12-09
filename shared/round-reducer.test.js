@@ -87,3 +87,23 @@ test('a stage target outside the transition table is rejected', () => {
     { type: 'stage.applied', payload: { stages: [{ stage: 0, from: 'active', to: 'blocked' }] } },
   ), /阶段转移不合法/)
 })
+
+test('strict replay rejects an unknown event type', () => {
+  assert.throws(() => reduceRound({}, { type: 'nonsense.event' }, { strict: true }), /未登记的事件类型/)
+  assert.deepEqual(reduceRound({}, { type: 'nonsense.event' }), {})
+})
+
+test('strict replay rejects a registered event whose reducer has not moved yet', () => {
+  assert.throws(
+    () => reduceRound({}, { type: 'plan.committed', payload: {} }, { strict: true }),
+    /还没有 reducer/,
+  )
+  assert.deepEqual(reduceRound({}, { type: 'plan.committed', payload: {} }), {})
+})
+
+test('strict replay rejects an unknown event version', () => {
+  assert.throws(
+    () => reduceRound({}, { type: 'wait.opened', v: 9, payload: { key: 'k' } }, { strict: true }),
+    /事件版本不认识/,
+  )
+})

@@ -32,6 +32,8 @@ export const ROUND_FIELDS = Object.freeze([
   'pendingDecision',
   'planRejections',
   'stopAdvice',
+  // 退回、重开是一次新的会话边界：基座的会话串按它换，必须随轮次落库。
+  'sessionEpoch',
   // 房间在等什么、等谁、等到什么时候：复核与派发的等待事实；人卡本身已经是等待事实。
   'waits',
   // 复核会话的持久检查点：重启后从这里恢复谁在看、看的是哪份证据。
@@ -41,6 +43,8 @@ export const ROUND_FIELDS = Object.freeze([
   'mergeResolved',
   'previews',
   'reviewRetriedAt',
+  // 复核重试过的证据：跟着这一轮走，新的一轮不能沿用上一轮的“已经重试过”。
+  'reviewRetried',
   // 这一步是不是高风险：它只决定开几位验收员。
   'highRisk',
   // 最近一次改契约的时间：复核交接的身份要带上它，改过契约的再复核不是重复。
@@ -48,6 +52,13 @@ export const ROUND_FIELDS = Object.freeze([
   // 交回形状的对账状态（催过没有、哪条要求的旧命令从哪一刻起作废）：跟着轮次走，也要能被房间读到。
   'claimNudges',
   'checkFloors',
+  // 执行官当场申请扩包的放行：按阶段/成员记，只属于这一轮。
+  'scopeGrants',
+  // 边界和自检的重试计数：只属于这一轮，新的一轮从头算。
+  'boundaryRetries',
+  'selfCheckRetries',
+  // 一次性补交事实：跟着轮次走，重启后仍能认出这次补交。
+  'supplement',
   // 合并冲突的自动修复次数：写在轮次上，界面和投影要读得到。
   'stageRepairs',
   // 派活回合没跑完时平台自己补派的次数：一步只补一次，之后才交给人。
@@ -76,3 +87,19 @@ export const workRoundIdOf = value => (
       ? value.meta.workRoundId
       : null
 )
+
+// 重放完整性用的全量清单：比 ROUND_FIELDS 多出生命周期与身份字段。
+// 注意：不要用它做 updateRoom 的拒绝清单——status 等字段不属于房间 payload。
+export const ROUND_STATE_FIELDS = Object.freeze([
+  ...ROUND_FIELDS,
+  'id',
+  'goalId',
+  'roomId',
+  'projectId',
+  'ordinal',
+  'status',
+  'name',
+  'startedAt',
+  'stopReason',
+  'autoDeliver',
+])

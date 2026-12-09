@@ -278,6 +278,41 @@ test('a round snapshot records the event watermark it already applied', () => {
   }
 })
 
+test('per-round facts land in work_round, not the room payload', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({
+      id: 'room-1', name: '工作室', state: 'active', activeRoundId: 'round-1',
+      members: [], roomType: 'studio',
+    })
+    store.writeWorkRound({ id: 'round-1', roomId: 'room-1', goal: '继续', stages: [] })
+    const updated = store.updateRound('room-1', current => {
+      current.sessionEpoch = 2
+      current.scopeGrants = { 0: { worker: ['src/a.js'] } }
+      current.boundaryRetries = { '0:1': 1 }
+      current.selfCheckRetries = { 'check-1': 2 }
+      current.reviewRetried = { evidenceId: 'ev-1', retried: false, at: 1 }
+      current.supplement = { stage: 0, targets: ['worker'], at: 1 }
+      return { events: [] }
+    })
+    assert.ok(updated !== null)
+    const round = store.readWorkRound('round-1')
+    assert.equal(round.sessionEpoch, 2)
+    assert.deepEqual(round.scopeGrants, { 0: { worker: ['src/a.js'] } })
+    assert.deepEqual(round.boundaryRetries, { '0:1': 1 })
+    assert.deepEqual(round.selfCheckRetries, { 'check-1': 2 })
+    assert.deepEqual(round.reviewRetried, { evidenceId: 'ev-1', retried: false, at: 1 })
+    assert.deepEqual(round.supplement, { stage: 0, targets: ['worker'], at: 1 })
+    const payload = JSON.parse(store.db.prepare('SELECT payload FROM room WHERE id = ?').get('room-1').payload)
+    for (const field of ['sessionEpoch', 'scopeGrants', 'boundaryRetries', 'selfCheckRetries', 'reviewRetried', 'supplement']) {
+      assert.equal(payload[field], undefined, `${field} 不应该落在房间 payload`)
+    }
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('updateRound reads the active round as a view and writes its fields back to the round', () => {
   const { dir, store } = temp()
   try {

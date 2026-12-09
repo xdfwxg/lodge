@@ -1351,7 +1351,7 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
      - 快照（`work_round`）要带 `applied_seq` 和事件 schema 版本：读取 = 快照 + 后续事件，全量重算只留给恢复和测试。今天 `room_event` 有 `seq`/`v`，`work_round` 只有行 `version`，没有已应用的 seq；上 reducer 前先补这一列，并用 `version` 做乐观锁。
   3. 命令层唯一入口：`applyCommand → { events, effects }`，所有入口只发命令；副作用（发送、截图、沙箱）在事务后幂等执行。
   4. 按域五批删掉这些 `updateRound` 写入：计划/阶段 → 复核 → 交付完成 → 排队派发 → 终止/暂停；最后 `updateRound` 只留在投影内部。
-- 迁移：旧事件不含控制事件，旧房无法完整重放；按「旧数据直接清掉」处理，不写兼容 shim。golden replay 录 5–10 间真实房；删掉 `work_round` 必须能从事件长回同一视图。
+- 迁移：旧事件不含控制事件，旧房不承诺从空状态完整重放；按「旧房从快照起步，新轮次必须能从 `round.started` 长回」处理，不删 `.data/`，也不写旧 API 兼容 shim。golden replay 录 5–10 间真实房；新轮次删掉 `work_round` 后必须能从事件长回同一视图。
 - 风险：事件设计错要版本化；reducer 里禁止时间/随机/IO；投影性能靠快照 + 增量。
 - 验收：这些直接写路径清零；四个旧 bug 的重放测试通过且对应场景在转移表里是非法命令。
 
@@ -1361,6 +1361,10 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 - 其余所有轮次写入（计划/阶段、交付、队列、暂停、用量、预览等）统一走 `applyRoundChange(store, roomId, mutate, options)`：命令层把 mutator 的变化算成结构化变化集，事件按写入的域命名（`plan.applied` / `stage.applied` / `delivery.applied` / `review.applied` / `turn.applied` / `usage.applied` / `pause.applied` / `round.applied`），payload 是 `{ changes: [{ field, from, to } | { field, from, removed: true }], stages?: [{ stage, from, to }] }`；阶段只改状态时写逐阶段迁移，不重写整份数组。域从这次写入的域事件前缀或变化的字段推断，也可以用 `{ domain }` 显式指定；调用方只看见同一个入口，不再直接碰 `updateRound`。旧日志里的 `round.patched` 和 `{ fields, removed }` 形状仍由 reducer 认。
 - 直接写快照由 `server/crew/rounds/round-command.test.js` 扫描源码拒绝：除命令层和 store 定义外，`store.updateRound(` 一处都不许出现。动作层的 `updateRound` 是端口，组合根把它接到命令层。
 - 阶段状态再加一道规则：`shared/states.js` 的 `STAGE_TRANSITIONS` 由 reducer 校验，`stage.applied` 里的 from 必须等于当前状态、to 必须合法；同一写入没有 `stage.*` 意图事件时命令层直接拒绝。计划/交付/暂停仍用结构化变化集，后续按域把规则搬进 reducer。
+
+**Batch 0：事件目录与字段所有权（2026-12-09）**：`shared/round-events.js` 是轮次事件的唯一目录，登记类型、版本、四类归属（改状态 / 只记录 / 投影 / 房间级）和“字段 → 事件”所有权矩阵；`FACT_TYPES` 并入这一份，`PROJECTED_FACT_TYPES` 从它派生。`ROUND_FIELDS` 仍是 room/round 的持久化边界，另设 `ROUND_STATE_FIELDS` 给重放完整性用，不把 `status` 塞进 `ROUND_FIELDS`。`reduceRound` 改由注册表驱动，严格模式下未知类型/版本、以及已登记但还没有 reducer 的事件都会报错；生产路径仍按非严格模式读取旧日志。`applyRoundChange` 会检查变化的轮次字段有没有被本次事件声明；`applyRoundEvents` 直接要求字段所有者事件在场。`*.applied` / `round.patched` 只留给旧日志，语义事件不复用这个名字。
+
+同时修掉一处轮次事实漏水：`sessionEpoch`、`scopeGrants`、`boundaryRetries`、`selfCheckRetries`、`reviewRetried`、`supplement` 以前落在房间 payload，退回阶段不会换会话，新一轮还会继承旧授权和旧计数。现在六者都是 `ROUND_FIELDS`，新轮次由 `buildRound`/`buildRoundFromRoom` 清零；`applyRoundEvents` 的重放规则是“快照 + `applied_seq` 之后、同一 `round_id`、截到第一条终态事件”。真实 SQLite 的重放基线在 `server/crew/rounds/replay-golden.test.js`：水位后的事件先被重放看见、应用后快照追上、终态后迟到的事件不进窗口。
 
 ## 已知的补丁与根修（2026-12-05）
 
