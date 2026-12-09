@@ -836,3 +836,25 @@ test('starting a round writes a full round.started snapshot and moves the waterm
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('round and room writers each reject the other layer', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({
+      id: 'room-1', name: '工作室', state: 'active', activeRoundId: 'round-1',
+      members: [], roomType: 'studio',
+    })
+    store.writeWorkRound({ id: 'round-1', roomId: 'room-1', goal: '边界', stages: [] })
+    assert.throws(
+      () => store.updateRound('room-1', current => { current.turnCount = 1; return { events: [] } }),
+      /只能写轮次字段/,
+    )
+    assert.throws(
+      () => store.updateRoom('room-1', current => { current.planBlock = {}; return { events: [] } }),
+      /轮次字段/,
+    )
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

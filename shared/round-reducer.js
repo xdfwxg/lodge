@@ -267,7 +267,7 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
       return { ...state, previews: Array.isArray(payload.previews) ? payload.previews : [] }
     case 'stage.passed': {
       const next = { ...state, stages: structuredClone(state?.stages ?? []) }
-      return passStage(next, payload.stage, { at: payload.at ?? 0, by: payload.by ?? null }) === null ? state : next
+      return passStage(next, payload.stage, { at: payload.at ?? 0, by: payload.by ?? null, mergeTrailing: payload.mergeTrailing === true, finalTitle: payload.finalTitle ?? null }) === null ? state : next
     }
     case 'stage.activated': {
       const next = { ...state, stages: structuredClone(state?.stages ?? []) }

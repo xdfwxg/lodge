@@ -2,24 +2,25 @@
 // 纯函数、零 IO；时间由调用方传入，reducer 和运行时读同一套规则。
 import { STAGE_STATE } from './states.js'
 
-export const FINAL_TITLE = '验收与结论'
-
 // 签掉一步：这一步 passed；第一个 pending 的下一步变成 active。
 // 最后一道「验收与结论」是系统收尾阶段：签掉最后一个工作阶段时一起确认，不让人为同一个判断点两次。
-export const passStage = (round, stageIndex, { at = 0, by = null } = {}) => {
+export const passStage = (round, stageIndex, { at = 0, by = null, mergeTrailing = false, finalTitle = null } = {}) => {
   const stages = Array.isArray(round?.stages) ? round.stages : []
   const stage = stages[stageIndex]
   if (stage === undefined || stage.state !== STAGE_STATE.active) return null
   stage.state = STAGE_STATE.passed
   stage.passedAt = at
-  const events = [{ type: 'stage.passed', payload: { stage: stageIndex, kind: stage.kind, by } }]
+  const flags = mergeTrailing === true && typeof finalTitle === 'string' && finalTitle !== ''
+    ? { mergeTrailing: true, finalTitle }
+    : {}
+  const events = [{ type: 'stage.passed', payload: { stage: stageIndex, kind: stage.kind, by, ...flags } }]
   let next = stages.findIndex(item => item.state === STAGE_STATE.pending)
   let mergedFinal = -1
-  if (next >= 0 && next === stages.length - 1 && stages[next].title === FINAL_TITLE) {
+  if (mergeTrailing === true && next >= 0 && next === stages.length - 1 && stages[next].title === finalTitle) {
     mergedFinal = next
     stages[next].state = STAGE_STATE.passed
     stages[next].passedAt = at
-    events.push({ type: 'stage.passed', payload: { stage: next, kind: stages[next].kind, by } })
+    events.push({ type: 'stage.passed', payload: { stage: next, kind: stages[next].kind, by, ...flags } })
     next = -1
   }
   if (next >= 0) {

@@ -1,6 +1,7 @@
 // 只读重放：从 room_event 重建一轮的阶段和交接状态，用来和当前状态对账。
 // 事件不是写路径的真相；这里不改任何状态，发现差异只报告。
 import { ROUND_EVENT, ROUND_STATUS, STAGE_STATE, roundTargetOf } from '../../../shared/states.js'
+import { activateStage, passStage, rewindTo } from '../../../shared/stage-transitions.js'
 
 // 事件名是记录层的词，终态来自唯一的转移表；这里只翻译名字，不另存一份状态。
 const TERMINAL_ROUND_EVENTS = Object.freeze(Object.fromEntries(
@@ -81,23 +82,30 @@ export const replayRound = (events = [], roundId = '') => {
       roundStatus = terminal
       continue
     }
+    if (event?.type === 'stage.activated') {
+      if (Number.isInteger(payload.stage)) activateStage({ stages }, payload.stage, { at: payload.at ?? 0 })
+      continue
+    }
     if (event?.type === 'stage.dispatch' || event?.type === 'stage.rework') {
-      const stage = stageOf(stages, payload.stage)
-      if (stage !== null) stage.state = STAGE_STATE.active
+      if (Number.isInteger(payload.stage) && activateStage({ stages }, payload.stage, { at: 0 }) === null) {
+        const stage = stageOf(stages, payload.stage)
+        if (stage !== null) stage.state = STAGE_STATE.active
+      }
       continue
     }
     if (event?.type === 'stage.passed') {
-      const stage = stageOf(stages, payload.stage)
-      if (stage !== null) stage.state = STAGE_STATE.passed
+      if (Number.isInteger(payload.stage)) {
+        passStage({ stages }, payload.stage, {
+          at: payload.at ?? 0,
+          by: payload.by ?? null,
+          mergeTrailing: payload.mergeTrailing === true,
+          finalTitle: payload.finalTitle ?? null,
+        })
+      }
       continue
     }
     if (event?.type === 'stage.rewind') {
-      const index = payload.stage
-      if (Number.isInteger(index)) {
-        for (let i = index; i < stages.length; i += 1) {
-          stages[i].state = i === index ? STAGE_STATE.active : STAGE_STATE.pending
-        }
-      }
+      if (Number.isInteger(payload.stage)) rewindTo({ stages }, payload.stage, { at: payload.at ?? 0 })
       continue
     }
     if (event?.type === 'assignment.created') {

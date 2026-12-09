@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { ROUND_FIELDS } from '../../shared/work-round.js'
 import test from 'node:test'
 import { createCrewPorts } from './crew-ports.js'
 import { createCrewService } from './service.js'
@@ -16,6 +17,16 @@ const roomRecord = (overrides = {}) => ({
   ...overrides,
 })
 
+
+const changedExtra = (before, after, allowed) => Object.keys(after).filter(key => {
+  if (allowed.includes(key) || ['workRound', 'workRoundId', 'goalProjection', 'previousRound', 'version'].includes(key)) return false
+  return JSON.stringify(before[key]) !== JSON.stringify(after[key])
+})
+
+const changedRound = (before, after) => Object.keys(after).filter(key => (
+  ROUND_FIELDS.includes(key) && JSON.stringify(before[key]) !== JSON.stringify(after[key])
+))
+
 const setup = (room, liveOverrides = {}, portOverrides = {}, storeOverrides = {}) => {
   let current = room
   const emitted = []
@@ -30,16 +41,22 @@ const setup = (room, liveOverrides = {}, portOverrides = {}, storeOverrides = {}
     readMessagesSince: () => [],
     writeRoom: () => {},
     updateRoom: (id, mutate) => {
-      const next = { ...current }
+      const before = structuredClone(current)
+      const next = structuredClone(current)
       const change = mutate(next)
       if (change === null || change === undefined || change === false) return null
+      const extra = changedRound(before, next)
+      if (extra.length > 0) throw new Error(`updateRoom 只能写房间字段：${extra.join('、')}`)
       current = next
       return next
     },
     updateRound: (id, mutate) => {
-      const next = { ...current }
+      const before = structuredClone(current)
+      const next = structuredClone(current)
       const change = mutate(next)
       if (change === null || change === undefined || change === false) return null
+      const extra = changedExtra(before, next, ROUND_FIELDS)
+      if (extra.length > 0) throw new Error(`updateRound 只能写轮次字段：${extra.join('、')}`)
       current = next
       return next
     },

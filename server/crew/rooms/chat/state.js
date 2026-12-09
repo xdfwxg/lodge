@@ -1,4 +1,4 @@
-import { createStateMachine } from '../../room-state.js'
+import { createStateMachine } from '../../state-machine.js'
 import { CHAT_EVENT, CHAT_PHASE, CHAT_TRANSITIONS } from '../../../../shared/states.js'
 
 export const CHAT_STATES = Object.freeze(Object.values(CHAT_PHASE))

@@ -207,7 +207,7 @@ test('stage transitions use the shared rules', () => {
       { title: '验收与结论', state: 'pending' },
     ],
   }
-  const passed = reduceRound(state, { type: 'stage.passed', payload: { stage: 0, at: 10 } })
+  const passed = reduceRound(state, { type: 'stage.passed', payload: { stage: 0, at: 10, mergeTrailing: true, finalTitle: '验收与结论' } })
   assert.equal(passed.stages[0].state, 'passed')
   assert.equal(passed.stages[0].passedAt, 10)
   assert.equal(passed.stages[1].state, 'passed')

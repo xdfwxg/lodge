@@ -122,7 +122,7 @@ test('a new round replays from round.started and lands on the same stage state',
     store.writeWorkRound(round)
     store.recordRoundStarted({ roomId: 'room-2', round })
     assert.ok(store.readWorkRound('round-2').appliedSeq > 0)
-    applyRoundEvents({ store, roomId: 'room-2', events: [{ type: 'stage.passed', payload: { stage: 0, at: 10 } }] })
+    applyRoundEvents({ store, roomId: 'room-2', events: [{ type: 'stage.passed', payload: { stage: 0, at: 10, mergeTrailing: true, finalTitle: '验收与结论' } }] })
     const snapshot = store.readWorkRound('round-2')
     assert.equal(snapshot.stages[0].state, 'passed')
     assert.equal(snapshot.stages[1].state, 'passed')

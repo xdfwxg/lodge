@@ -1,9 +1,18 @@
 // 测试用 Assignment 内存表；产品代码用 SQLite assignment 表。
 export const withAssignments = store => {
   const rows = []
-  // 测试用的内存 store 只有一个读改写入口；补上 updateRound，和真实 store 的两条写路径对齐。
+  // 测试用的内存 store 如果只实现了 updateRoom，补一个按真实契约工作的 updateRound：
+  // 有 workRound 时只改轮次对象，没有时才落到房间对象；房间字段由 updateRoom 负责。
   if (typeof store.updateRound !== 'function' && typeof store.updateRoom === 'function') {
-    store.updateRound = store.updateRoom
+    store.updateRound = typeof store.readRoom === 'function'
+      ? (roomId, mutate) => {
+        const room = store.readRoom(roomId)
+        if (room === null || room === undefined) return null
+        const target = room.workRound !== null && typeof room.workRound === 'object' ? room.workRound : room
+        const change = mutate(target)
+        return change === null || change === undefined || change === false ? null : room
+      }
+      : store.updateRoom
   }
   return Object.assign(store, {
     writeAssignment(assignment) {

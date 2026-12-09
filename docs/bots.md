@@ -1342,15 +1342,15 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 - **接受等人**：契约本身有歧义、需要人拍板时，房间停在决策卡上等人——这是产品选择，不是缺陷；评测按 `needsYou` 记 `humanStops`，和静默停住分开统计。
 - 测试：把四个已修 bug 各写成一条用例，再加一条“回放真实房事件，每一步都过同一个门”。验收标准：每个入口在门拒绝时不写库、不派活；影子差异清零后才逐命令收口。
 
-**全量 reducer（升级条件满足后再做，1–2 周）**
+**全量 reducer（2026-12-09 已按域落地）**
 
-- 现状：轮次控制状态约 35 个字段，散在 `work_round.payload`；轮次写入已统一走 `applyRoundChange`（2026-12-06 统计 54 处，跨 25 个文件）；合同/义务/NCR/基线已走事件 + 投影，`rounds/replay.js`、`rebuild.js` 已有对账和重建雏形。
+- 2026-12-06 时的现状：轮次控制状态约 35 个字段，散在 `work_round.payload`；轮次写入统一走 mutator（当时统计 54 处，跨 25 个文件）；合同/义务/NCR/基线已走事件 + 投影，`rounds/replay.js`、`rebuild.js` 已有对账和重建雏形。
 - 四刀：
   1. 事件模型定稿：补全轮次生命周期事件（round/plan/stage/dispatch/review/question/decision/merge/budget/idle），只写“发生了什么”。
   2. 纯 reducer + 选择器：`reduceRound(state, event)` 零 IO；复核会话的 stale、计时器全部变成派生状态；UI 字段不变。
      - 快照（`work_round`）要带 `applied_seq` 和事件 schema 版本：读取 = 快照 + 后续事件，全量重算只留给恢复和测试。今天 `room_event` 有 `seq`/`v`，`work_round` 只有行 `version`，没有已应用的 seq；上 reducer 前先补这一列，并用 `version` 做乐观锁。
   3. 命令层唯一入口：`applyCommand → { events, effects }`，所有入口只发命令；副作用（发送、截图、沙箱）在事务后幂等执行。
-  4. 按域五批删掉这些 `updateRound` 写入：计划/阶段 → 复核 → 交付完成 → 排队派发 → 终止/暂停；最后 `updateRound` 只留在投影内部。
+  4. 按域五批删掉这些 `updateRound` 写入：计划/阶段 → 复核 → 交付完成 → 排队派发 → 终止/暂停。2026-12-09 已完成命令层迁移；`updateRound` 只作为命令层写快照的底层入口，生命周期仍由 store 事务写，投影和重建是登记过的 privileged writer。
 - 迁移：旧事件不含控制事件，旧房不承诺从空状态完整重放；按「旧房从快照起步，新轮次必须能从 `round.started` 长回」处理，不删 `.data/`，也不写旧 API 兼容 shim。golden replay 录 5–10 间真实房；新轮次删掉 `work_round` 后必须能从事件长回同一视图。
 - 风险：事件设计错要版本化；reducer 里禁止时间/随机/IO；投影性能靠快照 + 增量。
 - 验收：这些直接写路径清零；四个旧 bug 的重放测试通过且对应场景在转移表里是非法命令。
@@ -1359,8 +1359,8 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 
 - 等待事实完全由语义事件驱动（open / close / overdue）；复核会话由 `review.synced` 检查点驱动，重启后从投影恢复。
 - 其余所有轮次写入（计划/阶段、交付、队列、暂停、用量、预览等）曾统一走 `applyRoundChange`；2026-12-09 起已按域迁移为语义事件，mutator 入口删除。当时的形状：命令层把 mutator 的变化算成结构化变化集，事件按写入的域命名（`plan.applied` / `stage.applied` / `delivery.applied` / `review.applied` / `turn.applied` / `usage.applied` / `pause.applied` / `round.applied`），payload 是 `{ changes: [{ field, from, to } | { field, from, removed: true }], stages?: [{ stage, from, to }] }`；阶段只改状态时写逐阶段迁移，不重写整份数组。域从这次写入的域事件前缀或变化的字段推断，也可以用 `{ domain }` 显式指定；调用方只看见同一个入口，不再直接碰 `updateRound`。旧日志里的 `round.patched` 和 `{ fields, removed }` 形状仍由 reducer 认。
-- 直接写快照由 `server/crew/rounds/round-command.test.js` 扫描源码拒绝：除命令层和 store 定义外，`store.updateRound(` 一处都不许出现。动作层的 `updateRound` 是端口，组合根把它接到命令层。
-- 阶段状态再加一道规则：`shared/states.js` 的 `STAGE_TRANSITIONS` 由 reducer 校验，`stage.applied` 里的 from 必须等于当前状态、to 必须合法；同一写入没有 `stage.*` 意图事件时命令层直接拒绝。计划/交付/暂停仍用结构化变化集，后续按域把规则搬进 reducer。
+- 直接写快照由 `server/crew/rounds/round-command.test.js` 扫描源码拒绝：除命令层和 store 定义外，`store.updateRound(`、`writeWorkRound`、`applyRoundPatch` 和 raw `UPDATE work_round` 都只能出现在登记过的写入器里。动作层不再注入 `updateRound`。
+- 阶段状态再加一道规则：`shared/states.js` 的 `STAGE_TRANSITIONS` 由 reducer 校验；旧的 `stage.applied` 补丁仍校验 from/to。语义事件按域迁移后，阶段转移统一走 `shared/stage-transitions.js`。
 
 **Batch 0：事件目录与字段所有权（2026-12-09）**：`shared/round-events.js` 是轮次事件的唯一目录，登记类型、版本、四类归属（改状态 / 只记录 / 投影 / 房间级）和“字段 → 事件”所有权矩阵；`FACT_TYPES` 并入这一份，`PROJECTED_FACT_TYPES` 从它派生。`ROUND_FIELDS` 仍是 room/round 的持久化边界，另设 `ROUND_STATE_FIELDS` 给重放完整性用，不把 `status` 塞进 `ROUND_FIELDS`。`reduceRound` 改由注册表驱动，严格模式下未知类型/版本、以及已登记但还没有 reducer 的事件都会报错；生产路径仍按非严格模式读取旧日志。过渡期的 `applyRoundChange` 曾检查变化的轮次字段有没有被本次事件声明（该入口已删）；现在 `applyRoundEvents` 直接要求字段所有者事件在场。`*.applied` / `round.patched` 只留给旧日志，语义事件不复用这个名字。
 
@@ -1377,6 +1377,8 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 **Batch 5：生命周期与重放基线（2026-12-09）**：`round.started` 升到 v2，载荷带完整初始快照；`startWorkRound` 和建房两条路（`rooms/create/create.js`、`service.js`）在同一个事务里写它，并把 `applied_seq` 推进到它的 seq。`round.stopped/rejected/failed/superseded/reopened/resumed/completed` 都有 reducer；终态事件带 `at`，重放能落下完成时间。启动时的 `applied_seq` 回填只对“刚补列”的老库做一次，不再把新轮次的 0 水位误标成已应用完。真实 SQLite 重放基线新增“新轮次从空状态 + `round.started` 长回同一阶段状态”。全量收口（2026-12-09）：`applyRoundChange` mutator 已删除，动作层不再注入 `updateRound`。房间进度（`turnCount`/`noProgress`）改走 `updateRoom`，暂停时用 `question.cleared` 清轮次字段；预算恢复拆成 `budget.raised` + 房间写；退回次数归零走 `plan.retried`，边界加网站走 `boundary.amended`（房间字段仍写房间）。`updateWorkRound` 和 `previews.js` 的 `updateRound` 回退已删除；终态只读由 `finishWorkRound` 的终态检查覆盖。
 
 **P0 收口（2026-12-09）**：`boundary.amended` 补上 reducer，活动轮次的边界卡会真的加上网站；生命周期事件标成 `storeOnly`，`applyRoundEvents` 直接拒绝，避免 `status` 被半应用；`finishWorkRound` 把 `stopReason/completedAt/completedCommit/completion` 等业务字段一起放进终态事件，重放能落下完成提交和交付快照。`shared/round-events.js` 移除没有生产者的幽灵事件，`turn.*`/`handoff.*`/`verifier.*`/`delivery.*`/`approval.*` 等历史事件登记为 ignored，严格重放不再被真实日志打断；新增门禁“每个 reduced 事件都有 reducer 或显式 storeOnly”。投影写 `work_round` 时也推进 `applied_seq`，水位不再落后于已投影的事实。`plan-wait` 和 `blocked-write` 已移进 `runtime/`，纯层不再写库。
+
+**P1 收尾（2026-12-09）**：`shared/stage-transitions.js` 不再认识 studio 的 `FINAL_TITLE`；收尾阶段的合并由 server 的 facade 传入 `mergeTrailing/finalTitle`，事件带着这两个标记，reducer 按标记走同一份规则。`rounds/replay.js` 的阶段转移改为调用 shared 的 `activateStage/passStage/rewindTo`，不再自己改 `stage.state`。写路径门禁扩到 `writeWorkRound`、`applyRoundPatch` 和 raw `UPDATE work_round`，每类只允许登记过的 store/projection 写入器；`updateRound` 现在会拒绝任何非 `ROUND_FIELDS` 的房间字段变化，`updateRoom` 继续拒绝轮次字段。证据窗口仍是两个口径：复核结果用 `max(reworkFloor, turnFloor)`，认领和检查用 `reworkFloor`——这是两种语义，不是重复，后续若要合并先改语义。
 
 ## 已知的补丁与根修（2026-12-05）
 

@@ -97,9 +97,9 @@ test('static discipline lives in member souls, not per-turn prompts', () => {
 })
 
 test('the shared state-machine mechanism knows no room mode', () => {
-  const text = read('room-state.js')
-  assert.doesNotMatch(text, /\b(chat|studio)\b/i, 'room-state.js hardcodes a mode')
-  assert.doesNotMatch(text, /closure|stages/, 'room-state.js hardcodes mode state')
+  const text = read('state-machine.js')
+  assert.doesNotMatch(text, /\b(chat|studio)\b/i, 'state-machine.js hardcodes a mode')
+  assert.doesNotMatch(text, /closure|stages/, 'state-machine.js hardcodes mode state')
 })
 
 test('kernel modules read context state only through facades or kinds', () => {

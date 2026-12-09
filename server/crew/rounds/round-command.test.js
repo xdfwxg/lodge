@@ -103,3 +103,30 @@ test('the command layer refuses store-only lifecycle events', () => {
     /生命周期事件由 store 写/,
   )
 })
+
+test('privileged round writers stay on a closed list', () => {
+  const root = join(process.cwd(), 'server/crew')
+  const files = []
+  const walk = directory => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name)
+      if (entry.isDirectory()) walk(path)
+      else if (entry.isFile() && entry.name.endsWith('.js') && !entry.name.endsWith('.test.js')) {
+        files.push(relative(root, path))
+      }
+    }
+  }
+  walk(root)
+  const rules = [
+    { label: 'writeWorkRound', pattern: /\bwriteWorkRound\s*\(/, allowed: ['store.js', 'store/rounds.js', 'rooms/create/create.js', 'service.js'] },
+    { label: 'applyRoundPatch', pattern: /\bapplyRoundPatch\s*\(/, allowed: ['store.js'] },
+    { label: 'raw UPDATE work_round', pattern: /UPDATE work_round/, allowed: ['store.js', 'store/rounds.js', 'rounds/project.js', 'rounds/rebuild.js'] },
+  ]
+  for (const rule of rules) {
+    const offenders = files
+      .filter(file => rule.pattern.test(readFileSync(join(root, file), 'utf8')))
+      .filter(file => !rule.allowed.includes(file))
+      .sort()
+    assert.deepEqual(offenders, [], `${rule.label} 只能出现在登记过的写入器里`)
+  }
+})

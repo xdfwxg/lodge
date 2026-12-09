@@ -509,6 +509,16 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
         return null
       }
       const guardEvents = guardState(id, view, before)
+      // updateRound 只写轮次字段；房间字段必须走 updateRoom。视图自带的组合字段不算变化。
+      const viewOnly = new Set(['workRound', 'workRoundId', 'goalProjection', 'previousRound', 'version'])
+      const extra = []
+      for (const key of new Set([...Object.keys(before), ...Object.keys(view)])) {
+        if (ROUND_FIELDS.includes(key) || viewOnly.has(key)) continue
+        if (JSON.stringify(before[key]) !== JSON.stringify(view[key])) extra.push(key)
+      }
+      if (extra.length > 0) {
+        throw new Error(`updateRound 只能写轮次字段；这些是房间字段：${extra.join('、')}`)
+      }
 
       if (view.workRound !== undefined) {
         const roundPatch = {}

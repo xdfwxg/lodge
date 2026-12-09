@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { ROUND_FIELDS } from '../../shared/work-round.js'
 import test from 'node:test'
 import { createCrewService } from './service.js'
 
@@ -24,6 +25,16 @@ const room = (over = {}) => ({
   ...over,
 })
 
+
+const changedExtra = (before, after, allowed) => Object.keys(after).filter(key => {
+  if (allowed.includes(key) || ['workRound', 'workRoundId', 'goalProjection', 'previousRound', 'version'].includes(key)) return false
+  return JSON.stringify(before[key]) !== JSON.stringify(after[key])
+})
+
+const changedRound = (before, after) => Object.keys(after).filter(key => (
+  ROUND_FIELDS.includes(key) && JSON.stringify(before[key]) !== JSON.stringify(after[key])
+))
+
 const setup = (initial, changes) => {
   let current = structuredClone(initial)
   const messages = []
@@ -36,14 +47,20 @@ const setup = (initial, changes) => {
     readAssignments: () => [],
     writeRoom: () => current,
     updateRoom: (id, mutate) => {
+      const before = structuredClone(current)
       const next = structuredClone(current)
       if (mutate(next) === null) return null
+      const extra = changedRound(before, next)
+      if (extra.length > 0) throw new Error(`updateRoom 只能写房间字段：${extra.join('、')}`)
       current = next
       return current
     },
     updateRound: (id, mutate) => {
+      const before = structuredClone(current)
       const next = structuredClone(current)
       if (mutate(next) === null) return null
+      const extra = changedExtra(before, next, ROUND_FIELDS)
+      if (extra.length > 0) throw new Error(`updateRound 只能写轮次字段：${extra.join('、')}`)
       current = next
       return current
     },
