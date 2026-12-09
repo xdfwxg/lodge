@@ -43,9 +43,16 @@ export const applyRoundEvents = ({ store, roomId, events } = {}) => {
     const before = stateOf(view)
     let state = before
     for (const event of events) state = reduceRound(state, event)
+    let changed = false
     for (const field of ROUND_FIELDS) {
-      if (JSON.stringify(state[field]) !== JSON.stringify(view[field])) view[field] = state[field]
+      if (JSON.stringify(state[field]) !== JSON.stringify(view[field])) {
+        view[field] = state[field]
+        changed = true
+      }
     }
+    // 纯状态事件没有改变任何字段就是一次空写：回滚，不留下重复的问题卡/等待。
+    // 只记录/投影的事件即使不改状态也照常落日志。
+    if (!changed && events.every(event => eventKindOf(event?.type) === 'reduced')) return null
     assertDeclared(before, state, events, ROUND_FIELDS)
     return { events }
   })

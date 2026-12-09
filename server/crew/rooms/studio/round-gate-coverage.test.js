@@ -178,12 +178,13 @@ test('single-shape room state keeps one object writer', () => {
   const files = readdirSync(join(root, 'server/crew'), { recursive: true })
     .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
   const owners = {
-    lastPlannerDecision: ['rooms/studio/runtime/planner-routing.js'],
+    // 这些字段已经由 shared/round-reducer.js 的事件 reducer 写；server 侧不应再有第二个写入口。
+    lastPlannerDecision: [],
     reviewRetried: ['rooms/studio/runtime/review/request.js'],
     mergeConflict: ['rooms/studio/delivery/integration.js'],
-    openQuestion: ['rooms/studio/plan/plan-wait.js'],
-    planBlock: ['rooms/studio/plan/plan-wait.js'],
-    lastPlanBlock: ['rooms/studio/plan/plan-wait.js'],
+    openQuestion: [],
+    planBlock: [],
+    lastPlanBlock: [],
     scopeGrants: ['rooms/studio/runtime/turns.js'],
     stageRepairs: ['rooms/studio/delivery/integration.js'],
   }

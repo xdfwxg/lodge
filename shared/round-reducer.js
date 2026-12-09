@@ -38,6 +38,8 @@ const applyPatch = (state, payload) => {
 // 已经有转移函数的事件；注册表里其余 reduced 事件在实现前只能被严格重放拒绝。
 const IMPLEMENTED = new Set([
   'wait.opened', 'wait.closed', 'wait.overdue', 'review.synced',
+  'question.asked', 'question.answered', 'decision.asked', 'decision.answered',
+  'planner.decided', 'contract.approved', 'round.inputs', 'stage.blocked',
 ])
 
 export const reduceRound = (state, event, { strict = false } = {}) => {
@@ -90,6 +92,32 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
     // 复核域的语义事件（请求/判定/催问）随后再拆；先让状态不再只活在内存里。
     case 'review.synced':
       return { ...state, review: payload.review ?? null }
+    case 'question.asked': {
+      // 已经有一张问题卡时不叠第二张；这是同一份等待事实。
+      if (typeof state?.openQuestion === 'string' && state.openQuestion.trim() !== '') return state
+      const next = { ...state, openQuestion: typeof payload.text === 'string' ? payload.text : '' }
+      if (payload.planBlock !== undefined && payload.planBlock !== null) {
+        const repeated = typeof state?.lastPlanBlock?.plain === 'string' &&
+          state.lastPlanBlock.plain === payload.planBlock.plain
+        next.planBlock = { ...payload.planBlock, ...(repeated ? { repeated: true } : {}) }
+      }
+      return next
+    }
+    case 'question.answered':
+      return { ...state, openQuestion: null, lastPlanBlock: state?.planBlock ?? null, planBlock: null }
+    case 'decision.asked':
+    case 'decision.answered':
+      return { ...state, pendingDecision: payload.decision ?? null }
+    case 'planner.decided':
+      return { ...state, lastPlannerDecision: payload.decision ?? null }
+    case 'contract.approved':
+      return { ...state, contractApproval: 'approved' }
+    case 'round.inputs':
+      return { ...state, inputs: payload.inputs ?? null }
+    case 'stage.blocked': {
+      const value = payload.blocked ?? (payload.stage === undefined ? null : payload)
+      return { ...state, blocked: value }
+    }
     default:
       return state
   }

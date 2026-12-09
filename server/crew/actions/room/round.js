@@ -16,7 +16,7 @@ import { openRoomFromIntent } from './lodge.js'
 import { siteOf } from '../../../../shared/egress-scope.js'
 import { COMMAND_SOURCE, clearPlanWait, dispatchCommandOf, queueStudioEffect, roundGateOf } from '../../rooms/studio/runtime/facade.js'
 import { COMMAND_BY } from '../../../../shared/studio-commands.js'
-import { applyRoundChange } from '../../rounds/command.js'
+import { applyRoundEvents } from '../../rounds/command.js'
 
 export const CONTINUE_TEXT = /^(继续|接着做|continue)[。.!！]?$/i
 
@@ -135,9 +135,10 @@ export const createRoundActions = deps => {
       } catch {
         return fail('upstream', '合同批准没能落账；再试一次')
       }
-      const updated = updateRound(roomId, value => {
-        value.contractApproval = 'approved'
-        return { events: [{ type: 'contract.approved', payload: { revision } }] }
+      const updated = applyRoundEvents({
+        store,
+        roomId,
+        events: [{ type: 'contract.approved', payload: { revision } }],
       })
       if (updated === null) return fail('conflict', '合同刚变过，刷新后再试')
       emit('room', updated)
@@ -216,9 +217,10 @@ export const createRoundActions = deps => {
         promptAttachments = prepared.attachments
         inputs = prepared.inputs
         // 输入组属于这一轮：房间的 inputs 由轮次视图组合，不能写进 room payload。
-        const updated = updateRound(room.id, current => {
-          current.inputs = mergeInputs(current.inputs, inputs)
-          return { events: [] }
+        const updated = applyRoundEvents({
+          store,
+          roomId: room.id,
+          events: [{ type: 'round.inputs', payload: { inputs: mergeInputs(room.inputs, inputs) } }],
         })
         if (updated !== null) room = updated
       }
@@ -389,14 +391,18 @@ export const createRoundActions = deps => {
       )
       if (result.error !== undefined) return fail('invalid', result.error)
       const answered = result.decision
-      const updated = updateRound(room.id, current => {
-        current.pendingDecision = answered
-        return {
-          events: [{
-            type: 'decision.answered',
-            payload: { id: answered.id, optionId: answered.answer?.optionId ?? null, status: answered.status },
-          }],
-        }
+      const updated = applyRoundEvents({
+        store,
+        roomId: room.id,
+        events: [{
+          type: 'decision.answered',
+          payload: {
+            id: answered.id,
+            optionId: answered.answer?.optionId ?? null,
+            status: answered.status,
+            decision: answered,
+          },
+        }],
       })
       if (updated === null) return fail('conflict', '这张决策卡已经不在了')
       // 基座群聊仍只留规划师；等规划师排完、第一次派活时再把成员放回来。

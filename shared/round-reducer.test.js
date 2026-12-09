@@ -107,3 +107,44 @@ test('strict replay rejects an unknown event version', () => {
     /事件版本不认识/,
   )
 })
+
+test('a question event carries the plan card and never stacks a second question', () => {
+  const first = reduceRound({}, {
+    type: 'question.asked',
+    payload: { text: '方案没过', planBlock: { plain: '交付物没写清楚', fix: 'planner', at: 1 } },
+  })
+  assert.equal(first.openQuestion, '方案没过')
+  assert.equal(first.planBlock.plain, '交付物没写清楚')
+  const second = reduceRound(first, { type: 'question.asked', payload: { text: '再问一个' } })
+  assert.equal(second.openQuestion, '方案没过')
+  assert.deepEqual(second.planBlock, first.planBlock)
+})
+
+test('the same plan reason is marked repeated after the previous wait was cleared', () => {
+  const first = reduceRound({}, {
+    type: 'question.asked',
+    payload: { text: '方案没过', planBlock: { plain: '交付物没写清楚', fix: 'planner', at: 1 } },
+  })
+  const cleared = reduceRound(first, { type: 'question.answered', payload: {} })
+  const second = reduceRound(cleared, {
+    type: 'question.asked',
+    payload: { text: '方案没过', planBlock: { plain: '交付物没写清楚', fix: 'planner', at: 2 } },
+  })
+  assert.equal(second.planBlock.repeated, true)
+})
+
+test('decision, planner decision, contract approval and inputs are pure state events', () => {
+  const asked = reduceRound({}, { type: 'decision.asked', payload: { decision: { id: 'd1' } } })
+  assert.deepEqual(asked.pendingDecision, { id: 'd1' })
+  const decided = reduceRound({}, { type: 'planner.decided', payload: { decision: { kind: 'rework' } } })
+  assert.deepEqual(decided.lastPlannerDecision, { kind: 'rework' })
+  const approved = reduceRound({}, { type: 'contract.approved', payload: { revision: 2 } })
+  assert.equal(approved.contractApproval, 'approved')
+  const inputs = reduceRound({}, { type: 'round.inputs', payload: { inputs: { groups: ['g1'], files: [] } } })
+  assert.deepEqual(inputs.inputs, { groups: ['g1'], files: [] })
+})
+
+test('a blocked event writes the one blocked shape', () => {
+  const blocked = { stage: 0, reason: 'rework-budget', at: 1 }
+  assert.deepEqual(reduceRound({}, { type: 'stage.blocked', payload: { blocked } }).blocked, blocked)
+})

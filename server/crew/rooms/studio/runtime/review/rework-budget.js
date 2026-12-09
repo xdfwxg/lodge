@@ -10,12 +10,9 @@ const REWORK_LIMIT = MAX_STAGE_REWORKS
 const CONTRACT_LIMIT = MAX_STAGE_CONTRACT_RELAYS
 
 const stopWithQuestion = ({ store, roomId, stage, emit, reason, metaKind, text }) => {
-  const stopped = askQuestion({
-    store,
-    roomId,
-    text,
-    mutate: (current, at) => { current.blocked = blockedOf({ stage, reason, at }) },
-  })
+  const at = Date.now()
+  const blocked = blockedOf({ stage, reason, at })
+  const stopped = askQuestion({ store, roomId, text, at, blocked })
   if (stopped !== null) {
     store.appendMessage(roomId, { kind: 'system', text, meta: { kind: metaKind, stage } })
     emit?.('room', stopped)

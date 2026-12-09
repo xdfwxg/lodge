@@ -42,6 +42,13 @@ const setup = () => {
     },
     appendMessage: () => {},
     failWork: () => {},
+    updateRound: (_roomId, mutate) => {
+      const value = current.workRound
+      const change = mutate(value)
+      if (change === null) return null
+      current = { ...current, workRound: value }
+      return current
+    },
   }
   const actions = createRoundActions({
     store,

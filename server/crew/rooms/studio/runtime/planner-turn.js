@@ -1,5 +1,5 @@
 import { blockedEventOf, blockedOf } from '../block.js'
-import { applyRoundChange } from '../../../rounds/command.js'
+import { applyRoundChange, applyRoundEvents } from '../../../rounds/command.js'
 import { askQuestion } from '../plan/plan-wait.js'
 // 规划师（lead）这一侧的房间动作：停下/接回/退回、提交方案、换模型、提出问题、
 // 首次组队的催问、目标对齐自动通过、验收通过后的系统收口。
@@ -249,9 +249,13 @@ export const handlePlannerTurn = async (deps) => {
       const first = room.stages?.[0]
       const alreadyAlone = first?.title === '目标对齐' && first.state !== STAGE_STATE.passed
       if (!alreadyAlone && typeof setMembers === 'function') void setMembers(roomId, [memberId])
-      const updated = applyRoundChange(store, roomId, current => {
-        current.pendingDecision = ask
-        return { events: [{ type: 'decision.asked', payload: { id: ask.id, stage: ask.stage, question: ask.question } }] }
+      const updated = applyRoundEvents({
+        store,
+        roomId,
+        events: [{
+          type: 'decision.asked',
+          payload: { id: ask.id, stage: ask.stage, question: ask.question, decision: ask },
+        }],
       })
       if (updated !== null) emit?.('room', updated)
     }

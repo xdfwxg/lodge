@@ -23,7 +23,14 @@ test('a live image message reaches the room with the materialized path and input
   const sent = []
   const materialized = []
   const actions = createRoundActions({
-    store: { readRoom: () => current },
+    store: {
+      readRoom: () => current,
+      updateRound: (_roomId, mutate) => {
+        current.workRound ??= { id: current.id.replace('room-', 'round-') }
+        mutate(current.workRound)
+        return current
+      },
+    },
     live: {
       isAttached: () => true,
       busyReview: () => false,
@@ -80,7 +87,14 @@ test('an attachment sent while the room is not live is materialized for the late
   }
   const appended = []
   const actions = createRoundActions({
-    store: { readRoom: () => current },
+    store: {
+      readRoom: () => current,
+      updateRound: (_roomId, mutate) => {
+        current.workRound ??= { id: current.id.replace('room-', 'round-') }
+        mutate(current.workRound)
+        return current
+      },
+    },
     live: {},
     emit: () => {},
     readRoom: () => current,

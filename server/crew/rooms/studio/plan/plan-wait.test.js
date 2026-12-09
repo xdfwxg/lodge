@@ -27,7 +27,7 @@ test('a plan fix writes the question, the card and the same question event', () 
   assert.equal(view.planBlock.plain, '交付物没写清楚')
   assert.equal(view.planBlock.fix, 'planner')
   assert.equal(view.planBlock.repeated, undefined)
-  assert.deepEqual(result.change.events.map(event => event.type), ['question.asked', 'plan.applied'])
+  assert.deepEqual(result.change.events.map(event => event.type), ['question.asked'])
 })
 
 test('the same reason coming back is marked, once the previous wait was cleared', () => {
@@ -50,7 +50,7 @@ test('a planner question and a budget stop carry their domain fields in the same
     store,
     roomId: 'room-1',
     text: '这一步已经退回三次了',
-    mutate: (current, at) => { current.blocked = { stage: 0, reason: 'rework-budget', at } },
+    blocked: { stage: 0, reason: 'rework-budget', at: 1 },
   })
   assert.equal(view.openQuestion, '这一步已经退回三次了')
   assert.equal(view.blocked.reason, 'rework-budget')
@@ -65,10 +65,7 @@ test('clearing keeps the previous card for the repeated check and drops the curr
   assert.equal(view.openQuestion, null)
   assert.equal(view.planBlock, null)
   assert.deepEqual(view.lastPlanBlock, { plain: '交付物没写清楚', fix: 'planner' })
-  assert.equal(result.change.events.some(event => event.type === 'question.asked'), false)
-  // 上一次的卡要随轮次落库：它不在轮次字段里时，重启后“同一句再来”就再也认不出来。
-  const patch = result.change.events.find(event => event.type === 'plan.applied')
-  assert.ok(patch.payload.changes.some(change => change.field === 'lastPlanBlock'))
+  assert.deepEqual(result.change.events.map(event => event.type), ['question.answered'])
 })
 
 test('a question with no card still clears, and an empty wait is a no-op', () => {

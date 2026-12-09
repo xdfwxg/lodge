@@ -19,7 +19,7 @@ import { PLANNER_DECISION_KIND } from '../../../../../shared/states.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { roundGateOf } from '../round-gate.js'
 import { decidePlannerTurn, missingPlannerDecision } from '../plan/planner-decision.js'
-import { applyRoundChange } from '../../../rounds/command.js'
+import { applyRoundEvents } from '../../../rounds/command.js'
 
 export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, plannerNudges, expireCards = null, queueWork = null, reworkStage = null }) => {
   // 退回后规划师的第一行是决定；转交由系统投递，模型写不写 @ 都不影响下一棒。
@@ -34,15 +34,21 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
       const current = store.readRoom(roomId)
       if (current === null || current.lastPlannerDecision?.verdictId === verdictId) return
       const missing = missingPlannerDecision({ stageIndex, lead, verdictId })
-      applyRoundChange(store, roomId, roomState => {
-        roomState.lastPlannerDecision = {
-          stage: stageIndex,
-          verdictId,
-          kind: PLANNER_DECISION_KIND.human,
-          judgment: missing,
-          at: Date.now(),
-        }
-        return { events: [] }
+      applyRoundEvents({
+        store,
+        roomId,
+        events: [{
+          type: 'planner.decided',
+          payload: {
+            decision: {
+              stage: stageIndex,
+              verdictId,
+              kind: PLANNER_DECISION_KIND.human,
+              judgment: missing,
+              at: Date.now(),
+            },
+          },
+        }],
       })
       for (const item of activeDispatch(store, roomId, stageIndex)) {
         closeAssignment(store, item.id, 'rejected')
@@ -101,9 +107,13 @@ export const createPlannerRouting = ({ store, roomId, sendToMember, handoff, pla
       systemNotice({ store, roomId, text: `规划师的决定没有生效：${gate.text}` })
       return true
     }
-    applyRoundChange(store, roomId, current => {
-      current.lastPlannerDecision = { stage: stageIndex, verdictId, kind: judgment.decision, judgment, at: Date.now() }
-      return { events: [] }
+    applyRoundEvents({
+      store,
+      roomId,
+      events: [{
+        type: 'planner.decided',
+        payload: { decision: { stage: stageIndex, verdictId, kind: judgment.decision, judgment, at: Date.now() } },
+      }],
     })
     // 这次答复用掉了派给规划师的那份交接：不结掉，界面会一直以为平台手上还有活。
     closeDecisionHandoff({

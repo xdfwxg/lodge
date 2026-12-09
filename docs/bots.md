@@ -1366,6 +1366,8 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 
 同时修掉一处轮次事实漏水：`sessionEpoch`、`scopeGrants`、`boundaryRetries`、`selfCheckRetries`、`reviewRetried`、`supplement` 以前落在房间 payload，退回阶段不会换会话，新一轮还会继承旧授权和旧计数。现在六者都是 `ROUND_FIELDS`，新轮次由 `buildRound`/`buildRoundFromRoom` 清零；`applyRoundEvents` 的重放规则是“快照 + `applied_seq` 之后、同一 `round_id`、截到第一条终态事件”。真实 SQLite 的重放基线在 `server/crew/rounds/replay-golden.test.js`：水位后的事件先被重放看见、应用后快照追上、终态后迟到的事件不进窗口。
 
+**Batch 1：自包含写入口（2026-12-09）**：等待、决策、规划师决定、合同批准、输入组和单步停因改成语义事件：`question.asked/answered`、`decision.asked/answered`、`planner.decided`、`contract.approved`、`round.inputs`、`stage.blocked`。`plan-wait.js` 只发事件，不再传 mutator；规划师的两处 `lastPlannerDecision` 和决策卡也走同一入口。`applyRoundEvents` 遇到“纯状态事件但没有改变任何字段”会回滚，不留下重复的问题卡；只记录/投影的事件仍然落日志。边界加网站（egress）仍写房间字段并带无轮次回退，留到后续批次。
+
 ## 已知的补丁与根修（2026-12-05）
 
 这不是新计划，是把仍在用补丁顶着的几处写下来，免得下一位把它们当成已解决。按“随系统发展会爆”的概率排序；有方案的写方案，没到点的写触发条件。已经在别处写了细节的，只指过去，不重复。
