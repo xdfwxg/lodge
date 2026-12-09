@@ -92,3 +92,46 @@ test('replay stops at the first terminal event', () => {
     assert.deepEqual(replayed.waits ?? [], [])
   })
 })
+
+const replayFromStart = ({ store, roomId, roundId }) => {
+  const events = eventsOf(store, roomId, roundId, 0)
+  if (events.length === 0 || events[0].type !== 'round.started') return null
+  let state = reduceRound({}, events[0])
+  const rest = events.slice(1)
+  const stop = rest.findIndex(event => terminal.has(event.type))
+  const window = stop < 0 ? rest : rest.slice(0, stop + 1)
+  return window.reduce((current, event) => reduceRound(current, event), state)
+}
+
+test('a new round replays from round.started and lands on the same stage state', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({
+      id: 'room-2', name: '工作室', state: 'active', activeRoundId: 'round-2',
+      members: [], roomType: 'studio',
+    })
+    const round = {
+      id: 'round-2',
+      roomId: 'room-2',
+      goal: '重放',
+      stages: [
+        { title: '实现', state: 'active' },
+        { title: '验收与结论', state: 'pending' },
+      ],
+    }
+    store.writeWorkRound(round)
+    store.recordRoundStarted({ roomId: 'room-2', round })
+    assert.ok(store.readWorkRound('round-2').appliedSeq > 0)
+    applyRoundEvents({ store, roomId: 'room-2', events: [{ type: 'stage.passed', payload: { stage: 0, at: 10 } }] })
+    const snapshot = store.readWorkRound('round-2')
+    assert.equal(snapshot.stages[0].state, 'passed')
+    assert.equal(snapshot.stages[1].state, 'passed')
+    const replayed = replayFromStart({ store, roomId: 'room-2', roundId: 'round-2' })
+    assert.equal(replayed.stages[0].state, snapshot.stages[0].state)
+    assert.equal(replayed.stages[0].passedAt, 10)
+    assert.equal(replayed.stages[1].state, snapshot.stages[1].state)
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -1,5 +1,5 @@
 // 轮次状态的唯一转移函数：只读事件，不碰 IO、时间和随机数。
-import { STAGE_STATE, STAGE_TRANSITIONS } from './states.js'
+import { ROUND_STATUS, STAGE_STATE, STAGE_TRANSITIONS } from './states.js'
 import { EVENT_KIND, eventInfoOf, eventVersionsOf } from './round-events.js'
 import { activateStage, passStage, rewindTo } from './stage-transitions.js'
 // 域事件现在是 `<域>.applied`；payload 仍是字段补丁，语义 payload 随后逐域替换。
@@ -47,6 +47,8 @@ const IMPLEMENTED = new Set([
   'planner.stop_advice', 'stage.unblocked', 'usage.recorded',
   'stage.verification_only', 'merge.conflict', 'merge.resolved', 'round.idle_surfaced',
   'supplement.requested', 'supplement.consumed', 'review.claims_missing', 'review.retried', 'preview.captured',
+  'round.started', 'round.stopped', 'round.rejected', 'round.failed', 'round.superseded',
+  'round.reopened', 'round.resumed', 'round.completed',
 ])
 
 export const reduceRound = (state, event, { strict = false } = {}) => {
@@ -170,6 +172,45 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
       return { ...state, usage: payload.usage ?? null }
     case 'round.idle_surfaced':
       return { ...state, idleReportedAt: payload.at ?? state?.idleReportedAt ?? null }
+    case 'round.started': {
+      const snapshot = payload.snapshot
+      if (snapshot === undefined || snapshot === null || typeof snapshot !== 'object') return state
+      const { version, updatedAt, appliedSeq, applied_seq: appliedSeqSnake, ...rest } = snapshot
+      return { ...rest }
+    }
+    case 'round.stopped':
+    case 'round.rejected':
+    case 'round.failed':
+    case 'round.superseded':
+      return {
+        ...state,
+        status: payload.status ?? state?.status,
+        openQuestion: null,
+        waits: [],
+      }
+    case 'round.reopened':
+      return {
+        ...state,
+        status: ROUND_STATUS.active,
+        sessionEpoch: Number(state?.sessionEpoch ?? 0) + 1,
+        stopReason: null,
+        completedAt: null,
+        completedCommit: null,
+        completion: null,
+      }
+    case 'round.resumed':
+      return {
+        ...state,
+        status: ROUND_STATUS.active,
+        sessionEpoch: Number(state?.sessionEpoch ?? 0) + 1,
+        stopReason: null,
+      }
+    case 'round.completed':
+      return {
+        ...state,
+        status: ROUND_STATUS.completed,
+        completedAt: payload.at ?? state?.completedAt ?? null,
+      }
     case 'supplement.requested':
       return { ...state, supplement: payload.supplement ?? null }
     case 'supplement.consumed':

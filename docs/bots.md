@@ -1374,6 +1374,8 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 
 **Batch 4：复核 / 交付 / 用量（2026-12-09）**：补交一次性事实改走 `supplement.requested/consumed`；认领提醒和复核重试改走 `review.claims_missing`、`review.retried`（同时固定本轮验收员和证据 id）；人工解决合并走 `merge.resolved` 并记 `resolvedAt`；预览改走 `preview.captured`；聊天用量走 `usage.recorded`。`previews.js` 生产路径改成 `savePreviews` 端口，测试仍可用 `updateRound`。剩 `applyRoundChange` 只在房间字段（`turnCount`/`noProgress`）、动作层端口和下一批的生命周期写入里。
 
+**Batch 5：生命周期与重放基线（2026-12-09）**：`round.started` 升到 v2，载荷带完整初始快照；`startWorkRound` 和建房两条路（`rooms/create/create.js`、`service.js`）在同一个事务里写它，并把 `applied_seq` 推进到它的 seq。`round.stopped/rejected/failed/superseded/reopened/resumed/completed` 都有 reducer；终态事件带 `at`，重放能落下完成时间。启动时的 `applied_seq` 回填只对“刚补列”的老库做一次，不再把新轮次的 0 水位误标成已应用完。真实 SQLite 重放基线新增“新轮次从空状态 + `round.started` 长回同一阶段状态”。剩下 `applyRoundChange` 只在房间进度字段（`turnCount`/`noProgress`）和动作层端口；`updateWorkRound` 仍被存储测试使用，清理单独做。
+
 ## 已知的补丁与根修（2026-12-05）
 
 这不是新计划，是把仍在用补丁顶着的几处写下来，免得下一位把它们当成已解决。按“随系统发展会爆”的概率排序；有方案的写方案，没到点的写触发条件。已经在别处写了细节的，只指过去，不重复。

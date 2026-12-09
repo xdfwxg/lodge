@@ -342,6 +342,7 @@ export const createCrewService = ({ store, engine, live, emit, roles, ports, att
       idle: false,
     })
     store.writeWorkRound(round)
+    store.recordRoundStarted?.({ roomId: round.roomId, round })
     seedSampleMessages({ store, room: created, now })
     const finalized = updateRoom(id, current => {
       current.state = ROOM_STATE.idle

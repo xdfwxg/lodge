@@ -12,17 +12,18 @@ export const EVENT_KIND = Object.freeze({
   legacy: 'legacy',
 })
 
-const reduced = (writes = []) => ({ v: 1, kind: EVENT_KIND.reduced, writes })
+const reduced = (writes = [], versions = [1]) => ({ v: versions[versions.length - 1], versions, kind: EVENT_KIND.reduced, writes })
 
 // 语义事件：只写“发生了什么”，载荷自带重放所需的数据。
 export const SEMANTIC_EVENTS = Object.freeze({
   // 轮次生命周期
-  'round.started': reduced(['goal', 'constraints', 'inputs', 'boundary', 'gate', 'orchestration', 'budgetMicroUsd', 'budgetTokens', 'startHead', 'origin', 'previousRoundId', 'plan', 'stages', 'contractRevision', 'planRevision', 'contractApproval']),
+  'round.started': reduced(['goal', 'constraints', 'inputs', 'boundary', 'gate', 'orchestration', 'budgetMicroUsd', 'budgetTokens', 'startHead', 'origin', 'previousRoundId', 'plan', 'stages', 'contractRevision', 'planRevision', 'contractApproval'], [1, 2]),
   'round.stopped': reduced(['status', 'stopReason', 'openQuestion', 'waits']),
   'round.rejected': reduced(['status', 'stopReason', 'openQuestion', 'waits']),
   'round.failed': reduced(['status', 'stopReason', 'openQuestion', 'waits']),
   'round.superseded': reduced(['status', 'stopReason', 'supersededByRoundId', 'supersedeReason', 'openQuestion', 'waits']),
   'round.reopened': reduced(['status', 'sessionEpoch', 'stopReason', 'completedAt', 'completedCommit', 'completion']),
+  'round.resumed': reduced(['status', 'sessionEpoch', 'stopReason']),
   'round.completed': reduced(['status', 'completedAt', 'completedCommit', 'completion', 'workspaceHead']),
   'round.idle_surfaced': reduced(['idleReportedAt']),
 
@@ -221,7 +222,7 @@ export const eventVersionsOf = (type = '') => {
   if (info === null) return []
   if (info.kind === EVENT_KIND.legacy) return [1]
   if (info.kind === EVENT_KIND.projection) return [FACT_EVENT_TYPES[String(type)] ?? 1]
-  return [info.v]
+  return info.versions ?? [info.v]
 }
 
 export const eventKindOf = (type = '') => eventInfoOf(type)?.kind ?? null

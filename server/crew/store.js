@@ -210,7 +210,8 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
   // 快照水位：老库补一列，不重建数据。快照本身就是当前真相，把已有事件的水位记上，
   // 之后的增量从 `applied_seq` 之后接；新轮次从 0 开始。
   const roundColumns = db.prepare('PRAGMA table_info(work_round)').all().map(column => column.name)
-  if (!roundColumns.includes('applied_seq')) {
+  const hadAppliedSeq = roundColumns.includes('applied_seq')
+  if (!hadAppliedSeq) {
     db.exec('ALTER TABLE work_round ADD COLUMN applied_seq INTEGER NOT NULL DEFAULT 0')
   }
   if (!roundColumns.includes('goal_id')) {
@@ -218,9 +219,12 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
   }
   // 索引必须在补列之后建：老库的 work_round 没有 goal_id，先建索引会直接启动失败。
   db.exec('CREATE INDEX IF NOT EXISTS work_round_goal ON work_round(goal_id, ordinal)')
-  db.exec(`UPDATE work_round
-    SET applied_seq = COALESCE((SELECT MAX(seq) FROM room_event WHERE room_id = work_round.room_id), 0)
-    WHERE applied_seq = 0`)
+  // 只给“刚补列”的老库回填一次。每次启动都回填会把新轮次的 0 水位误标成已应用完。
+  if (!hadAppliedSeq) {
+    db.exec(`UPDATE work_round
+      SET applied_seq = COALESCE((SELECT MAX(seq) FROM room_event WHERE room_id = work_round.room_id), 0)
+      WHERE applied_seq = 0`)
+  }
   db.exec(`UPDATE work_round
     SET goal_id = json_extract(payload, '$.goalId')
     WHERE goal_id IS NULL AND json_extract(payload, '$.goalId') IS NOT NULL`)
@@ -590,9 +594,33 @@ export const createStore = ({ dataDir, emit = () => {}, roundGuard = null }) => 
     }
   }
 
+  // 建房直接写 work_round 时补一条带完整初始快照的 round.started，并把水位推进到它。
+  const recordRoundStarted = ({ roomId, round } = {}) => {
+    if (typeof roomId !== 'string' || roomId === '' || typeof round?.id !== 'string' || round.id === '') return null
+    const event = insertEvent(roomId, {
+      type: 'round.started',
+      v: 2,
+      roundId: round.id,
+      payload: {
+        roundId: round.id,
+        ordinal: round.ordinal,
+        stages: (Array.isArray(round.stages) ? round.stages : []).map(stage => ({
+          title: stage.title,
+          kind: stage.kind,
+          deliverable: stage.deliverable ?? '',
+          assignees: Array.isArray(stage.assignees) ? stage.assignees : [],
+        })),
+        snapshot: round,
+      },
+    })
+    db.prepare('UPDATE work_round SET applied_seq = ? WHERE id = ?').run(event.seq, round.id)
+    return event
+  }
+
   return {
     db,
     fresh,
+    recordRoundStarted,
     readRoom,
     readProfile,
     writeProfile,

@@ -407,6 +407,7 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       if (projectRecord !== null) store.writeProject(projectRecord)
       store.writeRoom(studio)
       store.writeWorkRound(firstRound)
+      store.recordRoundStarted?.({ roomId: firstRound.roomId, round: firstRound })
     }
     if (typeof store.transaction === 'function') store.transaction(commitRoom)
     else commitRoom()

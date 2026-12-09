@@ -115,6 +115,7 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
         : persistMessage({ ...message, roomId, workRoundId: stored.id }, { transcript: false })
       const event = insertEvent(roomId, {
         type: 'round.started',
+        v: 2,
         payload: {
           roundId: stored.id,
           ordinal: stored.ordinal,
@@ -124,8 +125,11 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
             deliverable: stage.deliverable ?? '',
             assignees: Array.isArray(stage.assignees) ? stage.assignees : [],
           })),
+          snapshot: stored,
         },
       })
+      // 快照和 round.started 同一个事务：水位从这里开始，后续增量接在它后面。
+      db.prepare('UPDATE work_round SET applied_seq = ? WHERE id = ?').run(event.seq, stored.id)
       db.exec('COMMIT')
       mirrorEvent(roomId, event)
       if (storedMessage !== null) {
@@ -252,7 +256,7 @@ export const createRoundLifecycleStore = ({ db, readRoom, writeWorkRound, readWo
         ? null
         : insertEvent(roomId, {
           type: eventType,
-          payload: { ...eventPayload, roundId, status },
+          payload: { ...eventPayload, roundId, status, at: round.updatedAt },
           idempotencyKey,
         })
       // 终态快照和这条事件同一个事务：快照水位推进到它，重放不会回头再应用一遍。

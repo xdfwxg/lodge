@@ -807,3 +807,52 @@ test('finishing with facts refuses to run without a projection port', () => {
     db.close()
   }
 })
+
+test('a fresh round keeps its zero watermark when the store reopens', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({
+      id: 'room-1', name: '工作室', state: 'active', activeRoundId: 'round-1',
+      members: [], roomType: 'studio',
+    })
+    store.writeWorkRound({ id: 'round-1', roomId: 'room-1', goal: '水位', stages: [] })
+    store.appendEvent('room-1', 'state.violation', { violations: [] })
+  } finally {
+    store.db.close()
+  }
+  try {
+    const reopened = createStore({ dataDir: dir })
+    try {
+      // 启动时只给“刚补列”的老库回填，不能把新轮次的 0 水位标成已应用完。
+      assert.equal(reopened.readWorkRound('round-1').appliedSeq, 0)
+    } finally {
+      reopened.db.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('starting a round writes a full round.started snapshot and moves the watermark', () => {
+  const { dir, store } = temp()
+  try {
+    store.writeRoom({
+      id: 'room-1', name: '工作室', state: 'active', members: [], roomType: 'studio',
+    })
+    const started = store.startWorkRound({
+      roomId: 'room-1',
+      round: { id: 'round-1', roomId: 'room-1', goal: '开工', stages: [{ title: '实现', state: 'active' }] },
+    })
+    assert.ok(started !== null)
+    const round = store.readWorkRound('round-1')
+    assert.ok(round.appliedSeq > 0)
+    const event = store.db.prepare('SELECT v, payload FROM room_event WHERE room_id = ? AND type = ?').get('room-1', 'round.started')
+    assert.equal(event.v, 2)
+    const payload = JSON.parse(event.payload)
+    assert.equal(payload.snapshot.id, 'round-1')
+    assert.equal(payload.snapshot.stages[0].title, '实现')
+  } finally {
+    store.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
