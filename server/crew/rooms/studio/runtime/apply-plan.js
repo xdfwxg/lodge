@@ -8,6 +8,7 @@ import { deliverSystem } from '../../../system-delivery.js'
 import { leadMemberOf } from '../../../room-members.js'
 import { memberDisplayName } from '../../../members/labels.js'
 import { activateStage } from '../plan/stage-transitions.js'
+import { askPlanFix } from '../plan/plan-wait.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { roundGateOf } from '../round-gate.js'
 import { instancesAtNeed } from '../../../instances.js'
@@ -129,13 +130,13 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     // 话说“等你看”，就要有一个看得见、回得了的入口：问题卡会拦住规划师再提交，
     // 用户回复时解除它并把话送到规划师手里，等于重新给一次组队机会。
     // openQuestion 和 planBlock 是轮次字段，只能走 updateRound（用 updateRoom 写会被守卫拒绝）。
-    const waiting = applyRoundChange(store, roomId, current => {
-      if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
-      current.openQuestion = '方案还没通过：告诉规划师怎么改。'
-      // 同一句原因又回来了：说明再交一版未必有用，卡片上要说出来。
-      const repeated = typeof current.lastPlanBlock?.plain === 'string' && current.lastPlanBlock.plain === plain
-      current.planBlock = { plain, fix, technical: clean, at: Date.now(), ...(repeated ? { repeated: true } : {}) }
-      return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
+    const waiting = askPlanFix({
+      store,
+      roomId,
+      text: '方案还没通过：告诉规划师怎么改。',
+      plain,
+      fix,
+      technical: clean,
     })
     if (waiting !== null) emit?.('room', waiting)
   }
@@ -159,16 +160,13 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       roomId,
       text: `这台机器缺少 ${gaps.length} 项硬保证：${labels}。工作室不能在没有这些保证的情况下开跑；这一轮先停在这里，修好沙箱后再继续。`,
     })
-    const waiting = applyRoundChange(store, roomId, current => {
-      if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
-      current.openQuestion = '这台机器的沙箱保护不完整：修好后再继续。'
-      current.planBlock = {
-        plain: `这台机器缺少 ${gaps.length} 项硬保证：${labels}。修好后再继续。`,
-        fix: 'machine',
-        technical: gaps.map(gap => gap.label ?? gap.id).join('、'),
-        at: Date.now(),
-      }
-      return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
+    const waiting = askPlanFix({
+      store,
+      roomId,
+      text: '这台机器的沙箱保护不完整：修好后再继续。',
+      plain: `这台机器缺少 ${gaps.length} 项硬保证：${labels}。修好后再继续。`,
+      fix: 'machine',
+      technical: gaps.map(gap => gap.label ?? gap.id).join('、'),
     })
     if (waiting !== null) emit?.('room', waiting)
   }
@@ -179,16 +177,13 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       roomId,
       text: '这台机器的保护还没检查过：工作室不在没有检查的机器上开跑；这一轮先停在这里，检查完成后再继续。',
     })
-    const waiting = applyRoundChange(store, roomId, current => {
-      if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
-      current.openQuestion = '这台机器的保护还没检查过：检查完成后在这里回复继续。'
-      current.planBlock = {
-        plain: '这台机器的保护还没检查过，工作室不会在没检查的机器上开跑。',
-        fix: 'machine',
-        technical: 'sandbox readiness unchecked',
-        at: Date.now(),
-      }
-      return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
+    const waiting = askPlanFix({
+      store,
+      roomId,
+      text: '这台机器的保护还没检查过：检查完成后在这里回复继续。',
+      plain: '这台机器的保护还没检查过，工作室不会在没检查的机器上开跑。',
+      fix: 'machine',
+      technical: 'sandbox readiness unchecked',
     })
     if (waiting !== null) emit?.('room', waiting)
   }
@@ -199,18 +194,15 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       ? '这一步的输入里有图，但这台机器上还没确认执行官能不能看图。先检查这台机器上谁能看图，或去掉视觉输入。'
       : '这一步的输入里有图，但这台机器上没有能看图的执行官。换一位能看图的执行官，或去掉视觉输入。'
     systemNotice({ store, roomId, text })
-    const waiting = applyRoundChange(store, roomId, current => {
-      if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
-      current.openQuestion = text
-      current.planBlock = {
-        plain: unknown
-          ? '这一步的输入里有图，但还没确认执行官能不能看图。'
-          : '这一步的输入里有图，但这台机器上没有能看图的执行官。',
-        fix: 'machine',
-        technical: unknown ? '还没确认执行官能不能看图' : '没有能看图的执行官',
-        at: Date.now(),
-      }
-      return { events: [{ type: 'question.asked', payload: { text: current.openQuestion } }] }
+    const waiting = askPlanFix({
+      store,
+      roomId,
+      text,
+      plain: unknown
+        ? '这一步的输入里有图，但还没确认执行官能不能看图。'
+        : '这一步的输入里有图，但这台机器上没有能看图的执行官。',
+      fix: 'machine',
+      technical: unknown ? '还没确认执行官能不能看图' : '没有能看图的执行官',
     })
     if (waiting !== null) emit?.('room', waiting)
   }

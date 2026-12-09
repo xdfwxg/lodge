@@ -3,18 +3,18 @@ import { blockedEventOf, blockedOf } from '../../block.js'
 // 不再让同一件事在平台和成员之间打转。停的写法只有一处：这个出口和“重做”
 // 一样必须写进时间线，人能看见为什么停。
 import { MAX_STAGE_CONTRACT_RELAYS, MAX_STAGE_REWORKS } from '../../delivery/relay.js'
-import { applyRoundChange } from '../../../../rounds/command.js'
+import { askQuestion } from '../../plan/plan-wait.js'
 
 // 上限只有一处：预算在 relay.js 定义，这里只读它。
 const REWORK_LIMIT = MAX_STAGE_REWORKS
 const CONTRACT_LIMIT = MAX_STAGE_CONTRACT_RELAYS
 
 const stopWithQuestion = ({ store, roomId, stage, emit, reason, metaKind, text }) => {
-  const stopped = applyRoundChange(store, roomId, current => {
-    if (typeof current.openQuestion === 'string' && current.openQuestion.trim() !== '') return null
-    current.openQuestion = text
-    current.blocked = blockedOf({ stage, reason, at: Date.now() })
-    return { events: [{ type: 'question.asked', payload: { text } }] }
+  const stopped = askQuestion({
+    store,
+    roomId,
+    text,
+    mutate: (current, at) => { current.blocked = blockedOf({ stage, reason, at }) },
   })
   if (stopped !== null) {
     store.appendMessage(roomId, { kind: 'system', text, meta: { kind: metaKind, stage } })

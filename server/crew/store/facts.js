@@ -2,6 +2,7 @@
 // 投影必须是不开事务的纯 SQL 写法；需要走 updateRoom/updateRound 的路径不在这里。
 import { randomUUID } from 'node:crypto'
 import { factVersionOf } from '../rounds/facts-schema.js'
+import { factOfRow } from '../rounds/fact-row.js'
 
 export const createFactsStore = ({ db, enqueueWork }) => {
   const readFacts = (roomId, { roundId = null, type = '', limit = 5000 } = {}) => {
@@ -18,18 +19,7 @@ export const createFactsStore = ({ db, enqueueWork }) => {
     args.push(Math.max(1, Number(limit) || 5000))
     return db.prepare(
       `SELECT seq, id, room_id, round_id, actor, type, payload, idempotency_key, v, at FROM room_event WHERE ${where.join(' AND ')} ORDER BY seq LIMIT ?`,
-    ).all(...args).map(row => ({
-      seq: Number(row.seq),
-      id: row.id,
-      roomId: row.room_id,
-      roundId: row.round_id,
-      actor: row.actor,
-      type: row.type,
-      payload: JSON.parse(row.payload),
-      idempotencyKey: row.idempotency_key,
-      v: Number(row.v),
-      at: Number(row.at),
-    }))
+    ).all(...args).map(factOfRow)
   }
 
   // 在调用方已开启的事务里写事实并投影：appendFacts 和轮次收口共用这一份插入逻辑。

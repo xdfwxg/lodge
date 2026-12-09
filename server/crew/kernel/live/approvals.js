@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { enterPause, leavePause } from '../../pause.js'
 import { tmpdir } from 'node:os'
 import { externalAction, pendingApprovals } from '../../external-actions.js'
 import { reviewExternalAction } from './action-gate.js'
@@ -59,9 +60,7 @@ export const createLiveApprovals = ({
   const resumeRoom = (roomId, text) => {
     const updated = store.updateRoom(roomId, current => {
       if (current.state !== ROOM_STATE.paused || current.pauseReason !== PAUSE_REASON.approval) return null
-      current.state = ROOM_STATE.active
-      current.pauseReason = null
-      current.idle = false
+      leavePause(current)
       return { events: [{ type: 'room.state', payload: { state: ROOM_STATE.active, action: PAUSE_REASON.approval } }] }
     })
     if (updated === null) return null
@@ -86,10 +85,7 @@ export const createLiveApprovals = ({
         return
       }
       const paused = store.updateRoom(entry.roomId, room => {
-        if (room.state !== ROOM_STATE.active) return null
-        room.state = ROOM_STATE.paused
-        room.pauseReason = PAUSE_REASON.approval
-        room.idle = false
+        if (!enterPause(room, PAUSE_REASON.approval)) return null
         return {
           events: [{
             type: 'approval.timeout',

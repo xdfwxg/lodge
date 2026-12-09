@@ -1,4 +1,5 @@
 import { judgmentAnchorOf } from '../../../../../../shared/judgment.js'
+import { acceptanceChecksOf } from '../../acceptance/acceptance-checks.js'
 import { coverageNeedsOf } from '../../acceptance/coverage.js'
 import { gateRefusalsOf, gateSubmissionOf } from '../../../../../../shared/gate.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
@@ -175,16 +176,7 @@ export const consumeVerdict = async ({
       // 不再要求交付自带的 proof 单独完成这件事。
       ...(Array.isArray(pending.acceptance) && pending.acceptance.length > 0
         ? {
-          acceptanceChecks: pending.acceptance.map(item => ({
-            id: item.id,
-            receiptId: item.receiptId ?? null,
-            statement: item.statement,
-            command: item.command,
-            status: item.status,
-            exit: item.exit,
-            vacuous: item.vacuous === true,
-            mutation: item.mutation ?? 'unknown',
-          })),
+          acceptanceChecks: acceptanceChecksOf(pending.acceptance),
         }
         : {}),
       ...(coverageMissing ? { coverageMissing: true } : {}),

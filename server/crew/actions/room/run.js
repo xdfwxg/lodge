@@ -5,6 +5,7 @@ import { PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 import { COMMAND_BY } from '../../../../shared/studio-commands.js'
 import { roundGateOf } from '../../rooms/studio/runtime/facade.js'
 import { nextBudgetTokens } from '../../rounds/budget.js'
+import { enterPause, leavePause } from '../../pause.js'
 
 // 运行中的动作：确认、恢复、停下当前回合、复核、排队和叫停成员。
 export const createRunActions = deps => {
@@ -18,10 +19,7 @@ export const createRunActions = deps => {
       return fail('conflict', '房间现在没有连上，稍后再试')
     }
     const updated = deps.updateRoom(room.id, current => {
-      if (current.state !== ROOM_STATE.active) return null
-      current.state = ROOM_STATE.paused
-      current.pauseReason = PAUSE_REASON.user
-      current.idle = false
+      if (!enterPause(current, PAUSE_REASON.user)) return null
       return { events: [{ type: 'room.paused', payload: { reason: 'user' } }] }
     })
     if (updated === null) return fail('conflict', '房间状态刚变过，再试一次')
@@ -70,10 +68,7 @@ export const createRunActions = deps => {
             const raised = nextBudgetTokens(current.budgetTokens)
             if (raised !== null) current.budgetTokens = raised
           }
-          current.state = ROOM_STATE.active
-          current.idle = false
-          current.pauseReason = null
-          current.noProgress = 0
+          leavePause(current)
           events.push({ type: 'room.resumed' })
         }
         if (typeof current.connectionError === 'string' && current.connectionError !== '') {

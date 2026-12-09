@@ -8,7 +8,7 @@ import { ensureDirInside } from '../../../workspace/paths.js'
 import { needsVerifierOf } from '../acceptance/proofs.js'
 import { contractLimitsOf, taskPackageOf } from '../../../task-package.js'
 import { sanitizeUntrusted } from '../../../../../shared/untrusted-text.js'
-import { visualClauseIdsOf } from '../../../../../shared/contract.js'
+import { humanVisualIdsOf } from '../acceptance/human-visual.js'
 
 const examplesOf = outcome => (
   outcome?.acceptance?.kind === 'evidence' && Array.isArray(outcome.acceptance.examples)
@@ -36,11 +36,7 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
   const pkg = task ?? taskPackageOf({ room, stageIndex })
   const contract = contractForGate(pkg.contract)
   // 画面内容或美感由人看，不进验收员的覆盖表；门禁也不能把它算成 needsYou。
-  const humanVisualIds = visualClauseIdsOf({
-    plan: room?.plan ?? null,
-    stage: room?.stages?.[stageIndex] ?? null,
-    kind: 'judgment',
-  })
+  const humanVisualIds = humanVisualIdsOf({ room, stageIndex })
   return {
     stage: stageIndex,
     ...(review === true ? { review: true } : {}),

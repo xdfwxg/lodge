@@ -57,7 +57,7 @@ export const studioKind = {
 
   memberPrompt: member => member.prompt ?? '',
   demoMessage: null,
-  validateRoster: type.validateRoster,
+  validateRoster: type.validateStudioRoster,
   supportsMemberAdd: true,
   allowsHostOnly: () => false,
   busyNow: () => false,

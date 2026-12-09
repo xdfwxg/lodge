@@ -2,6 +2,7 @@ import * as log from '../../log.js'
 import { memberForRef, memberNameOf } from './projection.js'
 import { roomLifecycleOfRoom } from '../../rooms/kinds.js'
 import { failureCopy, isMemberFailureText, memberFailureKind } from '../../members/failure.js'
+import { enterPause } from '../../pause.js'
 import { PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 
 const memberFailureOf = message => {
@@ -20,10 +21,7 @@ export const pauseForMemberFailure = (store, entry, message, fallbackMemberId = 
     ?? (typeof fallbackMemberId === 'string' && fallbackMemberId !== '' ? fallbackMemberId : null)
   const kind = memberFailureKind(text)
   const updated = store.updateRoom(entry.roomId, current => {
-    if (current.state !== ROOM_STATE.active) return null
-    current.state = ROOM_STATE.paused
-    current.pauseReason = PAUSE_REASON.member_error
-    current.idle = false
+    if (!enterPause(current, PAUSE_REASON.member_error)) return null
     current.memberError = { memberId, kind, at: Date.now(), detail: text.slice(0, 500) }
     return { events: [{ type: 'room.member_error', payload: { memberId, kind, detail: text.slice(0, 500) } }] }
   })

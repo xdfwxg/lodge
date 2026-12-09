@@ -1,5 +1,5 @@
 import { isExecutor } from '../room-members.js'
-import { instancesAtNeed } from '../instances.js'
+import { ensureInstanceReady, instancesAtNeed } from '../instances.js'
 import { availableEngines, engineBlockCopy, engineBlockReason, engineReady, resolveEngine } from '../../../shared/engine-readiness.js'
 import { engineFitReason } from '../../../shared/engine-fit.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../shared/desktop-mcp.js'
@@ -63,15 +63,10 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
       ? resolveEngine(instances, requested)
       : instances.find(item => engineReady(item, { requireActing: true }))
     // 第一次真的要用一台还没接的引擎：先登记，再按登记后的事实判断。
-    if (instance !== undefined && (instance.state === 'unsupported' || instance.state === 'unknown')
-      && typeof engine?.ensureEngine === 'function') {
-      const ensured = await engine.ensureEngine(instance.id)
-      if (ensured.error !== undefined) {
-        return fail('invalid', `${ensured.error}；这台机器上能用的是 ${availableEngines(instances)}`)
-      }
-      instances = await engine.instances()
-      instance = resolveEngine(instances, ensured.instance.id)
-    }
+    const ready = await ensureInstanceReady({ engine, instances, instance })
+    if (ready.error !== null) return fail('invalid', ready.error)
+    instances = ready.instances
+    instance = ready.instance
     // 角色边界和房间等级先于工具面：验收员只连模型，只连模型的房间不放控制面。
     const policy = roomPolicyOf(room)
     const fitIssue = engineFitReason(instance, policy, { role: role === 'verifier' ? 'verifier' : '' })

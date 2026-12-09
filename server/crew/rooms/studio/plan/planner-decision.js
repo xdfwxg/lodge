@@ -4,7 +4,7 @@ import { leadMemberOf } from '../../../room-members.js'
 import { MAX_STAGE_REWORKS } from '../delivery/relay.js'
 
 // 退回后规划师这一回合该做什么：还没决定就催一次，催过就交给人；有决定就按返工预算落 judgment。
-// 发消息、写轮次、关交接由 runtime/planner-decision 执行。
+// 发消息、写轮次、关交接由 runtime/planner-routing 执行。
 export const decidePlannerTurn = ({
   room,
   stageIndex,

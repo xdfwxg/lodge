@@ -26,6 +26,8 @@ export const ROUND_FIELDS = Object.freeze([
   'openQuestion',
   // 方案被退回三次后停在等人的事实：给人看的原因、谁能改、给规划师的技术版。
   'planBlock',
+  // 上一次停下的原因：同一句再来时卡片要说出“再交一版未必有用”。它必须随轮次落库。
+  'lastPlanBlock',
   'lastPlannerDecision',
   'pendingDecision',
   'planRejections',

@@ -12,7 +12,7 @@ import { createLiveTurns } from './turns.js'
 import { registerWorkspaceProvider } from '../../../workspace/index.js'
 import { DEFAULT_HUMAN_NAME } from '../../../../../shared/human-profile.js'
 import { closeDecisionHandoff } from './planner-turn.js'
-import { createPlannerRouting } from './planner-decision.js'
+import { createPlannerRouting } from './planner-routing.js'
 
 test('a rejected stage routes the planner decision to the executor or the human', async () => {
   const room = makeRoom({

@@ -1,13 +1,6 @@
 import { sanitizeUntrusted } from '../../../../../../../shared/untrusted-text.js'
 import { CHECK_RED, CHECK_UNRUN } from '../../../acceptance/proofs.js'
-
-const LABELS = {
-  failed: '没跑绿',
-  timeout: '超时',
-  error: '没能执行',
-  missing: '没有执行',
-  unsupported: '这台机器上跑不了',
-}
+import { checkStatusLabel } from '../../../acceptance/check-labels.js'
 
 const outputLine = value => {
   const text = typeof value === 'string' ? value.trim() : ''
@@ -31,13 +24,13 @@ export const acceptanceCheck = ({ pending, judgment }) => {
     return {
       platformFault: [
         '平台没能跑这次交付的检查，判定没有形成：',
-        ...unrun.slice(0, 3).map(item => `- ${sanitizeUntrusted(item.command ?? '', 300)}：${LABELS[item.status] ?? '没能执行'}${outputLine(item.output)}`),
+        ...unrun.slice(0, 3).map(item => `- ${sanitizeUntrusted(item.command ?? '', 300)}：${checkStatusLabel(item.status)}${outputLine(item.output)}`),
         '这不是交付的问题，这一轮先停下；执行端口恢复后重新复核。',
       ].join('\n'),
     }
   }
   const lines = red.slice(0, 4).map(item => {
-    const label = LABELS[item.status] ?? String(item.status ?? 'unknown')
+    const label = checkStatusLabel(item.status)
     const exit = Number.isInteger(item.exit) ? `（退出码 ${item.exit}）` : ''
     return `- ${sanitizeUntrusted(item.command ?? '', 300)}：${label}${exit}${outputLine(item.output)}`
   })

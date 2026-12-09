@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { redactSecrets } from '../../../../../shared/secrets.js'
-import { reworkFloor } from '../../../../../shared/attempt.js'
+import { evidenceWindowOf } from '../acceptance/evidence-window.js'
 import { isTestPath } from '../../../protected-files.js'
 import { CHECK_ORIGINS, runCheck } from '../checks/runner.js'
 import { workspaceOf } from './workspace.js'
@@ -25,15 +25,11 @@ export const evidenceChecksOf = ({ messages, room, stageIndex = 0 }) => {
   const outcomes = outcomeIndex(room)
   const stage = room?.stages?.[stageIndex]
   const ids = new Set(Array.isArray(stage?.clauseIds) ? stage.clauseIds : [])
-  const floor = reworkFloor(messages, stageIndex)
   // 契约被规划师改成“要检查证明”之后，这条要求之前交过的命令不再算数，等新的那条。
   const checkFloors = room?.checkFloors ?? {}
   const seen = new Set()
   const checks = []
-  for (const message of Array.isArray(messages) ? messages : []) {
-    if (message?.kind !== 'evidence') continue
-    if ((message.meta?.stage ?? 0) !== stageIndex) continue
-    if ((message.seq ?? 0) <= floor) continue
+  for (const message of evidenceWindowOf({ messages, stageIndex })) {
     for (const item of Array.isArray(message.meta?.checks) ? message.meta.checks : []) {
       const id = typeof item?.outcomeId === 'string' ? item.outcomeId.trim() : ''
       const command = typeof item?.command === 'string' ? item.command.trim() : ''

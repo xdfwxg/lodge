@@ -77,7 +77,7 @@ export const buildStages = ({ title, plan, align, bootstrap = false }) => {
 }
 
 // 工作室只有三类本质角色；其他岗位名称必须映射到这三类之一，不能再造 observer 之类第四类。
-export const validateRoster = (roster, { bootstrap = false } = {}) => {
+export const validateStudioRoster = (roster, { bootstrap = false } = {}) => {
   const kindOf = member => member.roleKind ?? roleKindOf(member.role)
   const invalid = roster.filter(member => !['planner', 'executor', 'verifier'].includes(kindOf(member)))
   if (invalid.length > 0) {

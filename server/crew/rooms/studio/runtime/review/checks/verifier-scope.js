@@ -1,6 +1,6 @@
 import { INTERNAL_PROMPT_MARKER } from '../../../../../internal-prompts.js'
 import { coverageClausesOf } from '../../../acceptance/coverage.js'
-import { visualClauseIdsOf } from '../../../../../../../shared/contract.js'
+import { humanVisualIdsOf } from '../../../acceptance/human-visual.js'
 
 const said = clause => `[${clause.id}] ${clause.statement}`
 const why = clause => (clause.acceptance?.kind === 'judgment'
@@ -23,11 +23,7 @@ export const verifierScopeCheck = ({ pending, judgment, room }) => {
   if (!clauses.some(clause => clause.acceptance !== undefined)) return null
   // 视觉结果里只能人判断的那部分由人看过再定，验收员不替人签这个字；
   // 这里必须和复核提示、覆盖表用同一份排除，否则提示让它别判、门却要求它判。
-  const humanVisualIds = visualClauseIdsOf({
-    plan: room?.plan ?? null,
-    stage: room?.stages?.[pending.stage] ?? null,
-    kind: 'judgment',
-  })
+  const humanVisualIds = humanVisualIdsOf({ room, stageIndex: pending.stage })
   const judgments = Array.isArray(judgment.judgments) ? judgment.judgments : []
   const gaps = Array.isArray(judgment.coverageGaps) ? judgment.coverageGaps : []
   const judged = new Map(judgments.map(item => [item.clauseId, item]))

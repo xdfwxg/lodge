@@ -1,5 +1,6 @@
 import { blockedEventOf, blockedOf } from '../block.js'
 import { applyRoundChange } from '../../../rounds/command.js'
+import { askQuestion } from '../plan/plan-wait.js'
 // 规划师（lead）这一侧的房间动作：停下/接回/退回、提交方案、换模型、提出问题、
 // 首次组队的催问、目标对齐自动通过、验收通过后的系统收口。
 // 只回答一件事：这个回合被它处理掉了吗？其余情况交回编排继续。
@@ -261,10 +262,7 @@ export const handlePlannerTurn = async (deps) => {
     state.capturedTurns.add(turnId)
     const canAsk = roundGateOf({ room, action: 'question.ask', by: COMMAND_BY.LEAD }).ok === true
     if (canAsk) {
-      const updated = applyRoundChange(store, roomId, current => {
-        current.openQuestion = intent.question.text
-        return { events: [{ type: 'question.asked', payload: { text: intent.question.text } }] }
-      })
+      const updated = askQuestion({ store, roomId, text: intent.question.text })
       if (updated !== null) emit?.('room', updated)
     }
     return

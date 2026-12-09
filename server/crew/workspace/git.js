@@ -1,14 +1,14 @@
 import * as log from '../log.js'
 import { isExecutor } from '../room-members.js'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { roomDir, roomRootOf, worktreeRoot } from '../paths.js'
 import { syncLocalEnvironment } from './fs.js'
-import { chooseFreePort } from './ports.js'
 import { workerIds } from '../room-members.js'
 import { isWithin } from './paths.js'
+import { ensureDiskSpace, nextMemberPort, portAllocator, portBase, portOffset, pruneMemberCopies, roomShort, workspaceItemsOf } from './scratch.js'
 
 // 房间本地的运行文件不是交付内容：不进候选 commit、不进验收 diff。
 export const LOCAL_ONLY = ['.crew', '.lodge', '.env', '.env.local', '.env.*', 'node_modules']
@@ -243,39 +243,6 @@ const ensureRepo = path => {
   return path
 }
 
-const diskMinMb = () => Number(process.env.CREW_DISK_MIN_FREE_MB ?? 512)
-
-const ensureDiskSpace = path => {
-  const min = diskMinMb()
-  if (!Number.isFinite(min) || min <= 0) return
-  try {
-    mkdirSync(path, { recursive: true })
-  } catch {
-    return
-  }
-  let free
-  try {
-    const stat = statfsSync(path)
-    free = stat.bavail * stat.bsize
-  } catch {
-    return
-  }
-  if (free < min * 1024 * 1024) {
-    throw new Error(`磁盘可用空间不足：至少需要 ${min}MB，当前 ${Math.round(free / 1024 / 1024)}MB`)
-  }
-}
-
-const portBase = () => {
-  const value = Number(process.env.CREW_WORKTREE_PORT_BASE ?? 4100)
-  return Number.isFinite(value) ? value : 4100
-}
-
-const portOffset = short => {
-  let hash = 0
-  for (const char of short) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
-  return (hash % 40) * 10
-}
-
 // 每个成员一个工作区：worker 一个分支 worktree，verifier 一个 detached worktree，其余只读克隆。
 export const prepareRoom = ({ source, short, members }) => {
   const base = join(scratchRoot(), short)
@@ -288,12 +255,7 @@ export const prepareRoom = ({ source, short, members }) => {
     const branches = {}
     const ports = {}
     const environment = {}
-    let nextPort = portBase() + portOffset(short)
-    const takePort = () => {
-      const chosen = chooseFreePort(nextPort)
-      nextPort = chosen.next
-      return chosen.port
-    }
+    const takePort = portAllocator(portBase() + portOffset(short))
     for (const member of members) {
       const path = join(base, member.id)
       if (isExecutor(member)) {
@@ -348,13 +310,6 @@ export const prepareRoom = ({ source, short, members }) => {
     try { git(source, ['worktree', 'prune']) } catch {}
     throw error
   }
-}
-
-const roomShort = room => String(room?.id ?? '').replace(/^room-/, '') || 'room'
-const nextMemberPort = room => {
-  const used = Object.values(room?.ports ?? {}).filter(value => Number.isFinite(value))
-  const start = used.length === 0 ? portBase() + portOffset(roomShort(room)) : Math.max(...used) + 10
-  return chooseFreePort(start).port
 }
 
 // 建后加成员：沿用 prepareRoom 的隔离规则，只创建新增成员的工作区。
@@ -621,46 +576,30 @@ export const submit = ({ path, source = '', turnId, name }) => {
 }
 
 // 完成/停止后清掉非交付成员工作区；保留房间交付仓库与候选分支，人仍可重建 worktree 查看。
-export const pruneMembers = room => {
-  const keep = typeof room.repoPath === 'string' && room.repoPath !== '' ? resolve(room.repoPath) : null
-  const pruned = new Set(room.prunedMembers ?? [])
-  for (const [member, path] of Object.entries(room.worktrees ?? {})) {
-    if (typeof path !== 'string' || path === '') continue
-    const target = resolve(path)
-    if (!isWithin(scratchRoot(), target)) continue
-    if (keep !== null && target === keep) continue
-    if (pruned.has(member)) continue
-    if (!existsSync(target)) {
-      pruned.add(member)
-      continue
-    }
-    let removed = false
+export const pruneMembers = room => pruneMemberCopies({
+  room,
+  root: scratchRoot(),
+  remove: target => {
     if (typeof room.sourceRepo === 'string' && room.sourceRepo !== '') {
       try {
         git(room.sourceRepo, ['worktree', 'remove', '--force', target])
-        removed = true
+        return true
       } catch {}
     }
-    if (!removed) {
-      try {
-        rmSync(target, { recursive: true, force: true })
-        removed = true
-      } catch (error) {
-        // 清理失败不吞：留下来的副本是磁盘上的孤儿，下次只能靠人找。
-        log.warn(`workspace cleanup failed: ${target} ${error?.message ?? error}`)
-      }
+    try {
+      rmSync(target, { recursive: true, force: true })
+      return true
+    } catch (error) {
+      // 清理失败不吞：留下来的副本是磁盘上的孤儿，下次只能靠人找。
+      log.warn(`workspace cleanup failed: ${target} ${error?.message ?? error}`)
+      return false
     }
-    if (removed) pruned.add(member)
-  }
-  return [...pruned]
-}
+  },
+})
 
 export const cleanupRoom = ({ source, workspaces }) => {
   if (!workspaces) return
-  const items = [
-    ...Object.values(workspaces.members ?? {}),
-    ...(workspaces.integration === undefined || workspaces.integration === null ? [] : [workspaces.integration]),
-  ]
+  const items = workspaceItemsOf(workspaces)
   for (const item of items) {
     if (item.kind === 'worktree' || item.kind === 'verify') {
       try {

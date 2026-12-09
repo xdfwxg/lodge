@@ -1,5 +1,6 @@
 // PASS 的覆盖表必须对得上这一阶段真正要交的东西：有契约时按 clause id，老房间退回交付物/目标文本。
-import { clauseIdOf, coverageKeyOf, coverageTextMatches as textMatches, visualClauseIdsOf } from '../../../../../shared/contract.js'
+import { clauseIdOf, coverageKeyOf, coverageTextMatches as textMatches } from '../../../../../shared/contract.js'
+import { humanVisualIdsOf } from './human-visual.js'
 import { needsVerifierOf } from './proofs.js'
 import { hasLaterWorkStage } from './review-policy.js'
 
@@ -41,11 +42,7 @@ export const coverageNeedsOf = ({ room, stageIndex, acceptance = [] }) => {
   const byId = new Map((Array.isArray(acceptance) ? acceptance : []).map(item => [item?.id, item]))
   const needs = items.filter(item => typeof item === 'string' || needsVerifierOf(byId.get(item.id)))
   // 视觉结果里要人判断的那部分由人看过再定，验收员不替人签这个字。
-  const humanVisualIds = visualClauseIdsOf({
-    plan: room?.plan ?? null,
-    stage: room?.stages?.[stageIndex] ?? null,
-    kind: 'judgment',
-  })
+  const humanVisualIds = humanVisualIdsOf({ room, stageIndex })
   return needs.filter(item => typeof item === 'string' || !humanVisualIds.has(item.id))
 }
 

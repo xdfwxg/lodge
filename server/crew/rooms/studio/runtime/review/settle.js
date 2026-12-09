@@ -1,4 +1,5 @@
 import { blockedEventOf, blockedOf } from '../../block.js'
+import { leavePause } from '../../../../pause.js'
 import { INTERNAL_PROMPT_MARKER } from '../../../../internal-prompts.js'
 import { appendHandoffProjection } from '../../runtime/projection.js'
 import { handoffText } from '../../runtime/handoff-text.js'
@@ -774,9 +775,7 @@ export const resumePausedForReviewPass = (store, roomId) => {
   if (room?.state !== ROOM_STATE.paused) return false
   const updated = store.updateRoom(roomId, current => {
     if (current.state !== ROOM_STATE.paused) return null
-    current.state = ROOM_STATE.active
-    current.idle = false
-    current.noProgress = 0
+    leavePause(current)
     return { events: [{ type: 'room.resumed', payload: { reason: 'review-passed' } }] }
   })
   return updated !== null

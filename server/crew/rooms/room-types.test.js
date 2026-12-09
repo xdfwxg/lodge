@@ -17,25 +17,25 @@ test('only studio and chat resolve; other values fail closed', () => {
 
 test('studio seats derive from exactly three role classes', () => {
   const studio = resolveRoomType('studio')
-  assert.doesNotThrow(() => studio.validateRoster([
+  assert.doesNotThrow(() => studio.validateStudioRoster([
     { role: 'lead', name: '规划师' },
     { role: 'worker', name: '执行者' },
     { role: 'verifier', name: '验收员' },
   ], { verify: 'test' }))
-  assert.throws(() => studio.validateRoster([
+  assert.throws(() => studio.validateStudioRoster([
     { role: 'lead', name: '规划师' },
     { role: 'worker', name: '执行者' },
     { role: 'observer', name: '观察员' },
   ], { verify: 'manual' }), /规划师\/执行官\/验收员/)
-  assert.throws(() => studio.validateRoster([
+  assert.throws(() => studio.validateStudioRoster([
     { role: 'worker', name: '执行者' },
     { role: 'verifier', name: '验收员' },
   ], { verify: 'manual' }), /规划师/)
-  assert.throws(() => studio.validateRoster([
+  assert.throws(() => studio.validateStudioRoster([
     { role: 'lead', name: '规划师' },
     { role: 'worker', name: '执行者' },
   ], { verify: 'test' }), /验收员/)
-  assert.throws(() => studio.validateRoster([
+  assert.throws(() => studio.validateStudioRoster([
     { role: 'lead', name: '规划师' },
     { role: 'worker', name: '执行者' },
   ], { verify: 'manual' }), /验收员/)

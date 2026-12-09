@@ -19,7 +19,7 @@ export const ALLOWED = Object.freeze({
   'server/crew/rooms/studio/runtime/review.js': '复核协调器的接线',
   'server/crew/rooms/studio/runtime/resume.js': '恢复时重发同一条交接，不新开一拍',
   'server/crew/rooms/studio/runtime/planner-turn.js': '规划师旁白/催问的投递',
-  'server/crew/rooms/studio/runtime/planner-decision.js': '规划师退回决定的投递',
+  'server/crew/rooms/studio/runtime/planner-routing.js': '规划师退回决定的投递',
   'server/crew/rooms/studio/runtime/apply-plan.js': 'queueStudioEffect 的测试替身 fallback',
   'server/crew/rooms/studio/runtime/start.js': '启动对齐的回执投递',
   'server/crew/rooms/studio/runtime/turn-capture-effects.js': '回合停止/补交提醒的投递；一次性的系统提醒，不新开一拍',

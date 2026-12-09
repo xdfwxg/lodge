@@ -4,6 +4,7 @@ import { accepted, created, fail, ok } from '../../result.js'
 import { withAttachments } from '../../../../shared/attachments.js'
 import { normalizeAttachments } from '../../attachments.js'
 import { materializeAttachments, mergeInputs } from '../../inputs.js'
+import { leavePause } from '../../pause.js'
 import { PAUSE_REASON, ROOM_STATE, ROUND_STATUS, STAGE_STATE } from '../../../../shared/states.js'
 import { usageBudgetExceeded } from '../../../../shared/usage.js'
 import { BUDGET_SPENT, pauseForBudget } from '../../rounds/budget.js'
@@ -13,7 +14,7 @@ import { systemNotice } from '../../notices.js'
 import { INTERNAL_PROMPT_MARKER } from '../../internal-prompts.js'
 import { openRoomFromIntent } from './lodge.js'
 import { siteOf } from '../../../../shared/egress-scope.js'
-import { COMMAND_SOURCE, dispatchCommandOf, queueStudioEffect, roundGateOf } from '../../rooms/studio/runtime/facade.js'
+import { COMMAND_SOURCE, clearPlanWait, dispatchCommandOf, queueStudioEffect, roundGateOf } from '../../rooms/studio/runtime/facade.js'
 import { COMMAND_BY } from '../../../../shared/studio-commands.js'
 import { applyRoundChange } from '../../rounds/command.js'
 
@@ -181,9 +182,7 @@ export const createRoundActions = deps => {
       if (room.state === ROOM_STATE.paused && room.pauseReason === PAUSE_REASON.user && room.live === true) {
         const resumed = store.updateRoom(room.id, current => {
           if (current.state !== ROOM_STATE.paused || current.pauseReason !== PAUSE_REASON.user) return null
-          current.state = ROOM_STATE.active
-          current.pauseReason = null
-          current.noProgress = 0
+          leavePause(current)
           return { events: [{ type: 'room.resumed', payload: { reason: 'user-message' } }] }
         })
         if (resumed === null) return fail('conflict', '房间状态刚变过，再试一次')
@@ -308,12 +307,7 @@ export const createRoundActions = deps => {
         if (wasQuestion) {
           const gate = roundGateOf({ room, action: 'question.answer', by: COMMAND_BY.YOU })
           if (gate.ok !== true) return fail(gate.code, gate.text)
-          const updated = updateRound(roomId, current => {
-            current.openQuestion = null
-            current.lastPlanBlock = current.planBlock ?? null
-            current.planBlock = null
-            return { events: [] }
-          })
+          const updated = clearPlanWait({ store, roomId })
           if (updated !== null) emit('room', updated)
         }
         const lead = wasQuestion ? leadMemberOf(room)?.id ?? null : null
@@ -343,12 +337,7 @@ export const createRoundActions = deps => {
       }
       const active = room.stages.find(stage => stage.state === STAGE_STATE.active)
       if (room.openQuestion !== null && active?.kind === 'decision') {
-        const updated = updateRound(roomId, current => {
-          current.openQuestion = null
-          current.lastPlanBlock = current.planBlock ?? null
-          current.planBlock = null
-          return { events: [] }
-        })
+        const updated = clearPlanWait({ store, roomId })
         if (updated !== null) emit('room', updated)
       }
       return created({ message })

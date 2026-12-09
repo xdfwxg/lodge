@@ -13,6 +13,7 @@ import { artifactSetHashOf, recordCheckReceipt } from '../../checks/receipt.js'
 import { recordProofReceipts } from '../../checks/proof-receipts.js'
 import { acceptanceCheck } from './checks/acceptance.js'
 import { settleReview } from './settle.js'
+import { acceptanceChecksOf } from '../../acceptance/acceptance-checks.js'
 import { CHECK_RED, CHECK_UNRUN } from '../../acceptance/proofs.js'
 import { deliveryFactsOf, requiresProofOf } from '../../acceptance/acceptance.js'
 import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
@@ -283,16 +284,7 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         platform: true,
         mode: 'bot',
         simulated: false,
-        acceptanceChecks: acceptance.map(item => ({
-          id: item.id,
-          receiptId: item.receiptId,
-          statement: item.statement,
-          command: item.command,
-          status: item.status,
-          exit: item.exit,
-          vacuous: item.vacuous === true,
-          mutation: item.mutation ?? 'unknown',
-        })),
+        acceptanceChecks: acceptanceChecksOf(acceptance),
       },
     })
     store.appendEvent(roomId, 'review.short_circuit', {

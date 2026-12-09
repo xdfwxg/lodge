@@ -2,19 +2,7 @@
 // 这是事件溯源的硬门槛——删掉投影，日志必须还能长回同一个读模型。
 import { createRoundProjector } from './project.js'
 import { PROJECTED_FACT_TYPES } from './facts-schema.js'
-
-const parseFact = row => ({
-  seq: Number(row.seq),
-  id: row.id,
-  roomId: row.room_id,
-  roundId: row.round_id,
-  actor: row.actor,
-  type: row.type,
-  payload: JSON.parse(row.payload),
-  idempotencyKey: row.idempotency_key,
-  v: Number(row.v),
-  at: Number(row.at),
-})
+import { factOfRow } from './fact-row.js'
 
 export const rebuildRoundProjections = ({ db, roomId, roundId }) => {
   if (typeof roomId !== 'string' || roomId === '' || typeof roundId !== 'string' || roundId === '') return null
@@ -48,7 +36,7 @@ export const rebuildRoundProjections = ({ db, roomId, roundId }) => {
 
     const facts = db.prepare(
       'SELECT seq, id, room_id, round_id, actor, type, payload, idempotency_key, v, at FROM room_event WHERE room_id = ? AND round_id = ? ORDER BY seq',
-    ).all(roomId, roundId).map(parseFact).filter(fact => PROJECTED_FACT_TYPES.has(fact.type))
+    ).all(roomId, roundId).map(factOfRow).filter(fact => PROJECTED_FACT_TYPES.has(fact.type))
     createRoundProjector({ db })({ roomId, roundId, facts })
     db.exec('COMMIT')
     return {

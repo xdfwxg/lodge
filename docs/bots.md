@@ -873,13 +873,17 @@ Agent 平台的目标只有三条：
 | 阶段转移 | `rooms/studio/plan/stage-transitions.js` | 阶段状态 |
 | 结果与证据 | `runtime/worker-result.js` + `runtime/result.js` | 证据、候选和写边界 |
 | 复核 | `runtime/review/session.js`（检查点）+ `request/verdict/settle` | 复核轮次 |
+| 规划决定 | `plan/planner-decision.js`（判定）+ `runtime/planner-routing.js`（落决定、交接） | `lastPlannerDecision` |
 | 补交 | `runtime/review/supplement.js` | 一次性补交事实 |
 | 停因 | `rooms/studio/block.js` + `blocked.js`（文案） | `room.blocked` |
+| 暂停/恢复 | `pause.js` | `state`、`pauseReason`、`idle`、`noProgress`；用户、额度、监督面、成员异常、审批、换身体、复核放行只在各自出口留事件 |
 | 等待 | `waits.js` | `workRound.waits` |
+| 证据窗口 | `rooms/studio/acceptance/evidence-window.js` | 最后一次重做之后交回的证据；认领对账和检查收集读同一份 |
+| 等人回答 | `rooms/studio/plan/plan-wait.js` | `openQuestion`、`planBlock`、`lastPlanBlock`；方案没过、缺事实、预算到线都写同一份等待，已有卡时不叠第二张 |
 | 续接 | `runtime/resume.js` + `plan/resume-decision.js` | 重启后的同一份交接 |
 | 交接与合并 | `delivery/handoff.js` + `delivery/integration.js` | assignment 与集成结果 |
 
-`round-gate-coverage.test.js` 锁住入口清单和这些写路径：新链路自己写 `blocked`/`supplement`、绕过队列或另开阶段状态表都会红。
+`round-gate-coverage.test.js` 锁住入口清单和这些写路径：新链路自己写 `blocked`/`supplement`/`openQuestion`/`planBlock`、绕过队列或另开阶段状态表都会红；`pause.test.js` 锁住暂停/恢复只有一个写形状。
 - 终态轮拒绝写入；`shared/work-round.js` 是轮次字段的唯一清单，`shared/states.js` 是状态与转移的唯一清单。
 - 轮次写入只走命令层：`applyRoundChange(store, roomId, mutate)` 把变化算成结构化变化集，reducer 应用后写回快照，快照和事件同事务；事件带 `applied_seq`，阶段状态由 `STAGE_TRANSITIONS` 校验。
 - 工作室的四类入口（HTTP 动作、gate 工具、持久队列、回合捕获/规划师回合）共用 `shared/studio-commands.js` 的“动作 × 状态”表和 `rooms/studio/round-gate.js` 的适配：允许、拒绝（带原因）、或者现在不行等人（`wait`）。

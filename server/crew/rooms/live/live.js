@@ -9,6 +9,7 @@ import { createMemberSync } from '../../kernel/live/sync.js'
 import { createRoomChat, echoHumanMessage } from '../../kernel/live/bus.js'
 import { createSupervisorRunner } from '../../supervisor-runner.js'
 import { applySupervisorFact, clearSupervisorFact } from '../../supervisor-consumer.js'
+import { enterPause } from '../../pause.js'
 import { PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 import { memberDisplayName } from '../../members/labels.js'
 import { systemNotice } from '../../notices.js'
@@ -110,10 +111,7 @@ export const createLiveRooms = ({
     const room = store.readRoom(roomId)
     if (room === null || room.state !== ROOM_STATE.active) return
     const paused = store.updateRoom(roomId, current => {
-      if (current.state !== ROOM_STATE.active) return null
-      current.state = ROOM_STATE.paused
-      current.pauseReason = PAUSE_REASON.supervisor
-      current.idle = false
+      if (!enterPause(current, PAUSE_REASON.supervisor)) return null
       return { events: [{ type: 'room.paused', payload: { reason: 'supervisor' } }] }
     })
     if (paused !== null) emit('room', paused)

@@ -11,7 +11,7 @@ const ENTRY_POINTS = [
   ['server/crew/rooms/studio/runtime/runtime.js', 'queueGateOf'],
   ['server/crew/rooms/studio/runtime/result.js', 'roundGateOf'],
   ['server/crew/rooms/studio/runtime/review/verdict.js', 'roundGateOf'],
-  ['server/crew/rooms/studio/runtime/planner-decision.js', 'roundGateOf'],
+  ['server/crew/rooms/studio/runtime/planner-routing.js', 'roundGateOf'],
   ['server/crew/rooms/studio/runtime/planner-turn.js', 'roundGateOf'],
   ['server/crew/rooms/studio/runtime/turns.js', 'roundGateOf'],
   ['server/crew/rooms/studio/runtime/resume.js', 'roundGateOf'],
@@ -171,4 +171,27 @@ test('stage transitions and the review checkpoint each have one owner', () => {
     .filter(file => /type: 'wait\.(?:opened|closed|overdue)'/.test(readFileSync(join(root, 'server/crew', file), 'utf8')))
     .sort()
   assert.deepEqual(waitWriters, ['waits.js'])
+})
+
+test('single-shape room state keeps one object writer', () => {
+  // 这些字段只有一个所有者；别处只允许清空（= null），不能再拼第二份形状。
+  const files = readdirSync(join(root, 'server/crew'), { recursive: true })
+    .filter(file => file.endsWith('.js') && !file.endsWith('.test.js'))
+  const owners = {
+    lastPlannerDecision: ['rooms/studio/runtime/planner-routing.js'],
+    reviewRetried: ['rooms/studio/runtime/review/request.js'],
+    mergeConflict: ['rooms/studio/delivery/integration.js'],
+    openQuestion: ['rooms/studio/plan/plan-wait.js'],
+    planBlock: ['rooms/studio/plan/plan-wait.js'],
+    lastPlanBlock: ['rooms/studio/plan/plan-wait.js'],
+    scopeGrants: ['rooms/studio/runtime/turns.js'],
+    stageRepairs: ['rooms/studio/delivery/integration.js'],
+  }
+  for (const [field, expected] of Object.entries(owners)) {
+    const pattern = new RegExp(`current\\.${field} = (?!null)`)
+    const actual = files
+      .filter(file => pattern.test(readFileSync(join(root, 'server/crew', file), 'utf8')))
+      .sort()
+    assert.deepEqual(actual, expected, `${field} must keep one object writer`)
+  }
 })

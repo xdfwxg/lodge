@@ -1,3 +1,4 @@
+import { enterPause } from '../pause.js'
 import { PAUSE_REASON, ROOM_STATE } from '../../../shared/states.js'
 
 // 额度用完只有一种收场：房间停成“额度”暂停，留一条系统消息，让灵动岛、侧栏和输入框说同一句话。
@@ -13,11 +14,7 @@ export const nextBudgetTokens = budgetTokens => {
 // 返回是否这次真的停下了；已经停过就只认第一次，不重复写消息。
 export const pauseForBudget = ({ store, emit, roomId, event = 'round.budget_exceeded', detail = {} }) => {
   const paused = store.updateRoom(roomId, current => {
-    if (current.state === ROOM_STATE.paused && current.pauseReason === PAUSE_REASON.budget) return null
-    if (current.state !== ROOM_STATE.active) return null
-    current.state = ROOM_STATE.paused
-    current.pauseReason = PAUSE_REASON.budget
-    current.idle = false
+    if (!enterPause(current, PAUSE_REASON.budget)) return null
     return { events: [{ type: 'room.paused', payload: { reason: 'budget' } }] }
   })
   if (paused === null) return false

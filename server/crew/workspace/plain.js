@@ -1,10 +1,10 @@
 import { isExecutor } from '../room-members.js'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statfsSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { copyEntry, copyWorkspace, manifestDigest, manifestOf, syncLocalEnvironment } from './fs.js'
-import { chooseFreePort } from './ports.js'
 import { isWithin } from './paths.js'
+import { ensureDiskSpace, nextMemberPort, portAllocator, portBase, portOffset, pruneMemberCopies, roomShort, workspaceItemsOf } from './scratch.js'
 
 // 普通目录 provider：复制隔离、文件清单证据、复制合并；不产生分支或 commit。
 export const id = 'plain'
@@ -36,39 +36,6 @@ export const probeSource = ({ source }) => {
   return { ok: true }
 }
 
-const diskMinMb = () => Number(process.env.CREW_DISK_MIN_FREE_MB ?? 512)
-
-const ensureDiskSpace = path => {
-  const min = diskMinMb()
-  if (!Number.isFinite(min) || min <= 0) return
-  try {
-    mkdirSync(path, { recursive: true })
-  } catch {
-    return
-  }
-  let free
-  try {
-    const stat = statfsSync(path)
-    free = stat.bavail * stat.bsize
-  } catch {
-    return
-  }
-  if (free < min * 1024 * 1024) {
-    throw new Error(`磁盘可用空间不足：至少需要 ${min}MB，当前 ${Math.round(free / 1024 / 1024)}MB`)
-  }
-}
-
-const portBase = () => {
-  const value = Number(process.env.CREW_WORKTREE_PORT_BASE ?? 4100)
-  return Number.isFinite(value) ? value : 4100
-}
-
-const portOffset = short => {
-  let hash = 0
-  for (const char of short) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
-  return (hash % 40) * 10
-}
-
 export const prepareRoom = ({ source, short, members }) => {
   const base = join(scratchRoot(), short)
   try {
@@ -79,12 +46,7 @@ export const prepareRoom = ({ source, short, members }) => {
     const byMember = {}
     const ports = {}
     const environment = {}
-    let nextPort = portBase() + portOffset(short)
-    const takePort = () => {
-      const chosen = chooseFreePort(nextPort)
-      nextPort = chosen.next
-      return chosen.port
-    }
+    const takePort = portAllocator(portBase() + portOffset(short))
     for (const member of members) {
       const path = join(base, member.id)
       copyWorkspace(source, path)
@@ -118,13 +80,6 @@ export const prepareRoom = ({ source, short, members }) => {
     try { rmSync(base, { recursive: true, force: true }) } catch {}
     throw error
   }
-}
-
-const roomShort = room => String(room?.id ?? '').replace(/^room-/, '') || 'room'
-const nextMemberPort = room => {
-  const used = Object.values(room?.ports ?? {}).filter(value => Number.isFinite(value))
-  const start = used.length === 0 ? portBase() + portOffset(roomShort(room)) : Math.max(...used) + 10
-  return chooseFreePort(start).port
 }
 
 export const addMember = ({ room, member }) => {
@@ -261,27 +216,22 @@ export const removeIsolatedCopy = ({ copy }) => {
 
 export const submit = () => null
 
-export const pruneMembers = room => {
-  const keep = typeof room.repoPath === 'string' && room.repoPath !== '' ? resolve(room.repoPath) : null
-  const pruned = new Set(room.prunedMembers ?? [])
-  for (const [member, path] of Object.entries(room.worktrees ?? {})) {
-    if (typeof path !== 'string' || path === '') continue
-    const target = resolve(path)
-    if (!isWithin(scratchRoot(), target)) continue
-    if (keep !== null && target === keep) continue
-    if (pruned.has(member)) continue
-    rmSync(target, { recursive: true, force: true })
-    pruned.add(member)
-  }
-  return [...pruned]
-}
+export const pruneMembers = room => pruneMemberCopies({
+  room,
+  root: scratchRoot(),
+  remove: target => {
+    try {
+      rmSync(target, { recursive: true, force: true })
+      return true
+    } catch {
+      return false
+    }
+  },
+})
 
 export const cleanupRoom = ({ workspaces }) => {
   if (!workspaces) return
-  const items = [
-    ...Object.values(workspaces.members ?? {}),
-    ...(workspaces.integration === undefined || workspaces.integration === null ? [] : [workspaces.integration]),
-  ]
+  const items = workspaceItemsOf(workspaces)
   for (const item of items) rmSync(item.path, { recursive: true, force: true })
   rmSync(workspaces.root, { recursive: true, force: true })
 }

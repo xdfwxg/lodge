@@ -1,5 +1,6 @@
 import { isExecutor } from '../../room-members.js'
 import { fail, ok } from '../../result.js'
+import { leavePause } from '../../pause.js'
 import { APPROVAL_STATE, PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 import { roomModeOfRoom } from '../../rooms/kinds.js'
 import { resolveRoomType } from '../../rooms/kinds.js'
@@ -13,7 +14,7 @@ import { isBrowserGrant } from '../../../../shared/room-access.js'
 import { plainRuntimeError } from '../../base-error.js'
 import { independenceOf } from '../../independence.js'
 import { roomToolsFor } from '../../gate/tool.js'
-import { instancesAtNeed } from '../../instances.js'
+import { ensureInstanceReady, instancesAtNeed } from '../../instances.js'
 import { turnLeaseFor } from '../../turn-lease.js'
 import { roomPolicyOf } from '../../../../shared/room-policy.js'
 import { DESKTOP_MCP_SERVER_NAME } from '../../../../shared/desktop-mcp.js'
@@ -73,15 +74,10 @@ export const createBodySwap = ({ store, engine, emit }) => {
     }
     let instance = resolveEngine(instances, engineId)
     // 第一次真的要用一台还没接的引擎：先登记，再按登记后的事实判断。
-    if (instance !== undefined && (instance.state === 'unsupported' || instance.state === 'unknown')
-      && typeof engine?.ensureEngine === 'function') {
-      const ensured = await engine.ensureEngine(instance.id)
-      if (ensured.error !== undefined) {
-        return fail('invalid', `${ensured.error}；这台机器上能用的是 ${availableEngines(instances)}`)
-      }
-      instances = await engine.instances()
-      instance = resolveEngine(instances, ensured.instance.id)
-    }
+    const ready = await ensureInstanceReady({ engine, instances, instance })
+    if (ready.error !== null) return fail('invalid', ready.error)
+    instances = ready.instances
+    instance = ready.instance
     const policy = room.policy === undefined ? null : roomPolicyOf(room)
     const fitIssue = engineFitReason(instance, policy, { role: member.role === 'verifier' ? 'verifier' : '' })
     if (fitIssue !== '') return fail('invalid', fitIssue)
@@ -150,9 +146,7 @@ export const createBodySwap = ({ store, engine, emit }) => {
         }
         current.independence = independenceOf({ members: current.members, instances })
         if (current.pauseReason === PAUSE_REASON.member_error && current.memberError?.memberId === memberId) {
-          current.state = ROOM_STATE.active
-          current.pauseReason = null
-          current.idle = false
+          leavePause(current)
           delete current.memberError
         }
         return {
