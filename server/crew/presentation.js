@@ -10,6 +10,7 @@ import { currentWaitOf } from './waits.js'
 import { roomItemsOf } from './items.js'
 import { contractViewOf } from './contract-view.js'
 import { receiptSummariesOf } from './check-receipts.js'
+import { factsGapsOf } from './facts-missing.js'
 import { GOAL_STATUS, ROUND_STATUS } from '../../shared/states.js'
 
 // 轮次状态是执行事实，goal 状态是它的读模型；界面只读这一份。
@@ -108,6 +109,8 @@ export const presentRoom = (room, messages = [], assignments = [], events = []) 
     goalState,
     // 合同视图只读 task.package / check.receipt；放在共享投影里，状态快照和实时事件天然一致。
     contract: contractViewOf({ room: view, events }),
+    // 缺事实的指标只从事件算：什么时候缺、缺过几次、最后一次缺什么，不另存状态。
+    factGaps: factsGapsOf(events),
     items: roomItemsOf({ room: { ...view, goalState }, messages, events, delivery }),
     independenceLabel: independenceLabel(room),
     delivery,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { missingTurnFactsOf } from './turn-facts.js'
+import { factsAskTextOf, missingFactsLabelOf, missingTurnFactsOf, ownerOfMissingFacts } from './turn-facts.js'
 
 const contract = { revision: 2, outcomes: [{ id: 'c1', statement: 'a', acceptance: { kind: 'evidence', examples: [] } }] }
 const packageOf = overrides => ({
@@ -73,6 +73,19 @@ test('a legacy room without a contract is not asked for contract facts', () => {
 
 test('an unknown turn kind is refused instead of silently passing', () => {
   assert.deepEqual(missingTurnFactsOf('nope', {}).missing, ['kind'])
+})
+
+test('missing facts name their owner and a human-readable label', () => {
+  // 目标只有用户能补；契约归规划师；交付是平台没读到。
+  assert.equal(ownerOfMissingFacts(['goal']), 'user')
+  assert.equal(ownerOfMissingFacts(['contractRevision', 'delivery']), 'planner')
+  assert.equal(ownerOfMissingFacts(['delivery', 'environment']), 'platform')
+  // 混在一起时按“最先能动手的人”算：用户 > 规划师 > 平台。
+  assert.equal(ownerOfMissingFacts(['delivery', 'contract', 'goal']), 'user')
+  assert.equal(missingFactsLabelOf(['goal', 'contractRevision', 'delivery']), '目标原话、要求版本、交付结果')
+  assert.match(factsAskTextOf('user'), /需要你/)
+  assert.match(factsAskTextOf('planner'), /规划师/)
+  assert.match(factsAskTextOf('platform'), /平台/)
 })
 
 test('the planner plan turn needs the goal', () => {

@@ -156,6 +156,8 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
         checkFloors: payload.checkFloors,
         claimNudges: payload.claimNudges,
         contractAmendedAt: payload.contractAmendedAt,
+        // 新标准换一个会话边界：基座不会再续旧会话，旧例子和旧结论不跟着下一拍。
+        sessionEpoch: Number(state?.sessionEpoch ?? 0) + 1,
       }
       if (payload.stages !== undefined) next.stages = payload.stages
       return next

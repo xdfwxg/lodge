@@ -16,7 +16,7 @@ import { applyRoundEvents } from '../../../rounds/command.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { roundGateOf } from '../round-gate.js'
 import { taskPackageOf } from '../../../task-package.js'
-import { missingTurnFactsOf } from '../plan/turn-facts.js'
+import { factsAskTextOf, missingFactsLabelOf, missingTurnFactsOf, ownerOfMissingFacts } from '../plan/turn-facts.js'
 
 // 续接不是“再喊一声继续”：引擎不一定会话续跑，交回的必须是完整任务包。
 // 已做过动作的成员也带上原任务包，避免换会话后只剩一句“继续”而没有目标、契约和证据。
@@ -111,11 +111,12 @@ export const createResume = ({
           memberId: item.memberId,
           assignmentId: item.id,
           missing,
+          owner: ownerOfMissingFacts(missing),
         })
         systemNotice({
           store,
           roomId,
-          text: `续接缺事实，这一拍先不发：${missing.join('、')}。补齐后会再试。`,
+          text: `续接缺事实，这一拍先不发：${missingFactsLabelOf(missing)}。${factsAskTextOf(ownerOfMissingFacts(missing))}`,
           meta: { factsMissing: { stage: stageIndex, memberId: item.memberId } },
         })
       }

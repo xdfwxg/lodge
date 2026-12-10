@@ -84,6 +84,54 @@ const FACT = {
   trigger: ctx => ctx.trigger ?? ctx.judgment ?? null,
 }
 
+// 缺的事实归谁补：目标只有用户能说清；契约/验收/判定原因归规划师；其余是平台没读到。
+const FACT_OWNER = Object.freeze({
+  goal: 'user',
+  contract: 'planner',
+  contractRevision: 'planner',
+  acceptance: 'planner',
+  trigger: 'planner',
+  stage: 'platform',
+  workPackage: 'platform',
+  environment: 'platform',
+  delivery: 'platform',
+  kind: 'platform',
+})
+
+// 给用户看的名字：缺事实的通知里不出现 goal/contractRevision 这类内部键。
+const FACT_LABEL = Object.freeze({
+  goal: '目标原话',
+  stage: '这一步',
+  contract: '要求',
+  contractRevision: '要求版本',
+  acceptance: '验收要求',
+  workPackage: '工作范围',
+  environment: '工作环境',
+  delivery: '交付结果',
+  trigger: '这次判定的原因',
+  kind: '回合类型',
+})
+
+export const ownerOfMissingFacts = (missing = []) => {
+  const owners = new Set((Array.isArray(missing) ? missing : []).map(key => FACT_OWNER[key] ?? 'platform'))
+  if (owners.has('user')) return 'user'
+  if (owners.has('planner')) return 'planner'
+  return 'platform'
+}
+
+export const missingFactsLabelOf = (missing = []) => (
+  (Array.isArray(missing) ? missing : []).map(key => FACT_LABEL[key] ?? key).join('、')
+)
+
+// 询问通道：通知里说清下一步谁动，而不是只列一串字段名。
+export const factsAskTextOf = owner => (
+  owner === 'user'
+    ? '需要你补一句目标。'
+    : owner === 'planner'
+      ? '需要规划师补上这一版要求。'
+      : '平台会先记录这一拍，补齐后再发。'
+)
+
 // 每种回合的必需事实。可选事实写成 { key, optional: true } 的写法不值得；
 // 这里只列必需，其余由构建器按需取。
 export const TURN_FACTS = Object.freeze({

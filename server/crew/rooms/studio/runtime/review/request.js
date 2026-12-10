@@ -41,7 +41,7 @@ import { decideAcceptanceOutcome, decideClaimNudge, decideReviewRequest, decideR
 import { WAIT_KIND, WAIT_TTL_MS, openWait } from '../../../../waits.js'
 import { applyRoundEvents } from '../../../../rounds/command.js'
 import { requestProofSupplement } from './supplement.js'
-import { missingTurnFactsOf } from '../../plan/turn-facts.js'
+import { factsAskTextOf, missingFactsLabelOf, missingTurnFactsOf, ownerOfMissingFacts } from '../../plan/turn-facts.js'
 
 // 发起一轮复核：算清谁该看、把结果渲染成图、给每位验收员刷新复核副本并送出请求。
 // 这里只负责“把请求送到”；收到之后怎么算、算完去哪，是 verdict.js 和 settle.js 的事。
@@ -121,10 +121,11 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         stage: stageIndex,
         evidenceId: evidence.id,
         missing: supplementFacts.missing,
+        owner: ownerOfMissingFacts(supplementFacts.missing),
       })
       store.appendMessage(roomId, {
         kind: 'system',
-        text: `补交缺事实，这一轮先不发：${supplementFacts.missing.join('、')}。补齐后再补交。`,
+        text: `补交缺事实，这一轮先不发：${missingFactsLabelOf(supplementFacts.missing)}。${factsAskTextOf(ownerOfMissingFacts(supplementFacts.missing))}`,
         meta: { kind: 'facts_missing', stage: stageIndex },
       })
       return { requested: false, stage: stageIndex, reason: 'facts-missing' }
@@ -198,10 +199,11 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       stage: stageIndex,
       evidenceId: evidence.id,
       missing: reviewFacts.missing,
+      owner: ownerOfMissingFacts(reviewFacts.missing),
     })
     store.appendMessage(roomId, {
       kind: 'system',
-      text: `复核缺事实，这一轮先不发：${reviewFacts.missing.join('、')}。补齐后再复核。`,
+      text: `复核缺事实，这一轮先不发：${missingFactsLabelOf(reviewFacts.missing)}。${factsAskTextOf(ownerOfMissingFacts(reviewFacts.missing))}`,
       meta: { kind: 'facts_missing', stage: stageIndex },
     })
     return { requested: false, stage: stageIndex, reason: 'facts-missing' }

@@ -18,7 +18,7 @@ import { BLOCKED_REASON } from '../../../../../shared/states.js'
 import { roundGateOf } from '../round-gate.js'
 import { queueStudioEffect } from '../effects/queue.js'
 import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
-import { missingTurnFactsOf } from '../plan/turn-facts.js'
+import { factsAskTextOf, missingFactsLabelOf, missingTurnFactsOf, ownerOfMissingFacts } from '../plan/turn-facts.js'
 
 // 工作室建房后的第一次派发：先对齐，或直接交给主成员/执行官。
 export const startInitialStage = async ({
@@ -118,11 +118,12 @@ export const startInitialStage = async ({
         kind: 'plan',
         stage: decision.stageIndex,
         missing: planFacts.missing,
+        owner: ownerOfMissingFacts(planFacts.missing),
       })
       systemNotice({
         store,
         roomId: room.id,
-        text: `规划师这一拍缺事实，先补：${planFacts.missing.join('、')}。`,
+        text: `规划师这一拍缺事实，先不开始：${missingFactsLabelOf(planFacts.missing)}。${factsAskTextOf(ownerOfMissingFacts(planFacts.missing))}`,
       })
       return room
     }

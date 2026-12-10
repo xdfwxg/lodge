@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { existingTestChangesOf, isProtectedPath, isTestPath, protectedFilesOf, testChangeFingerprintOf } from './protected-files.js'
+import { existingTestChangesOf, isProtectedPath, isTestPath, protectedFilesOf, testChangeDiffOf, testChangeFingerprintOf } from './protected-files.js'
 
 test('dependency, CI and environment files are protected', () => {
   for (const file of [
@@ -108,6 +108,33 @@ test('the test-change fingerprint covers the assertion change, not just the path
   assert.notEqual(testChangeFingerprintOf({ files: ['test/a.test.js'], diff: second }), firstHash)
   // 没有测试改动时没有指纹。
   assert.equal(testChangeFingerprintOf({ files: ['src/a.js'], diff: first }), '')
+})
+
+test('the decision prompt gets the test diff, not only the file names', () => {
+  const diff = [
+    'diff --git a/src/a.js b/src/a.js',
+    '--- a/src/a.js',
+    '+++ b/src/a.js',
+    '@@ -1 +1 @@',
+    '-export const a = 1',
+    '+export const a = 2',
+    'diff --git a/test/a.test.js b/test/a.test.js',
+    '--- a/test/a.test.js',
+    '+++ b/test/a.test.js',
+    '@@ -1 +1 @@',
+    '-expect(a).toBe(1)',
+    '+expect(a).toBe(2)',
+  ].join('\n')
+  const section = testChangeDiffOf({ files: ['test/a.test.js'], diff })
+  assert.match(section, /diff --git a\/test\/a\.test\.js/)
+  assert.match(section, /-expect\(a\)\.toBe\(1\)/)
+  // 实现文件的段不进决定提示：决定只关心判分标准改成了什么。
+  assert.doesNotMatch(section, /src\/a\.js/)
+  // 限长后仍然带截断说明。
+  const short = testChangeDiffOf({ files: ['test/a.test.js'], diff, limit: 40 })
+  assert.ok(short.length < section.length)
+  assert.match(short, /截断/)
+  assert.equal(testChangeDiffOf({ files: ['src/a.js'], diff }), '')
 })
 
 test('git-quoted test paths are decoded instead of skipped', () => {

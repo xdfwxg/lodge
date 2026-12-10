@@ -19,7 +19,7 @@ import { allowedFilesFor } from '../delivery/write-boundary.js'
 import { beginWriteGuard } from '../../../workspace/guard.js'
 import { decideStageDispatch } from '../plan/dispatch-decision.js'
 import { taskPackageOf } from '../../../task-package.js'
-import { missingTurnFactsOf } from '../plan/turn-facts.js'
+import { factsAskTextOf, missingFactsLabelOf, missingTurnFactsOf, ownerOfMissingFacts } from '../plan/turn-facts.js'
 import { DECISION_STATUS } from '../../../../../shared/decision.js'
 import { stepNumberAt, stepTitleOf } from '../../../../../shared/step-label.js'
 
@@ -266,10 +266,11 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         kind: factsKind,
         stage: index,
         missing,
+        owner: ownerOfMissingFacts(missing),
       })
       store.appendMessage(roomId, {
         kind: 'system',
-        text: `派活缺事实，先补：${missing.join('、')}。`,
+        text: `派活缺事实，先不发：${missingFactsLabelOf(missing)}。${factsAskTextOf(ownerOfMissingFacts(missing))}`,
         meta: { kind: 'facts_missing', stage: index },
       })
       return

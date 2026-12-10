@@ -66,18 +66,13 @@ const headerPaths = line => {
   return [before, after]
 }
 
-// 这一版改动到底把判分标准改成了什么：路径和对应的 diff 段一起进指纹。
-// 规划师确认过一次之后，只有同样的改法才放行；执行官再改一版，指纹变了，要重新确认。
-export const testChangeFingerprintOf = ({ files = [], diff = '' } = {}) => {
-  const edited = [...new Set((Array.isArray(files) ? files : []).map(normalizePath).filter(isTestPath))]
-  if (edited.length === 0) return ''
-  const text = typeof diff === 'string' ? diff : ''
+// 从整段 diff 里只取这几个文件的段：指纹和决定回合看的是同一份改动。
+const diffSectionsOf = (text, wanted) => {
   const sections = []
-  const wanted = new Set(edited)
   let current = null
   let lines = []
   const flush = () => {
-    if (current !== null && wanted.has(current)) sections.push(`${current}\n${lines.join('\n')}`)
+    if (current !== null && wanted.has(current)) sections.push({ path: current, text: lines.join('\n') })
   }
   for (const line of text.split('\n')) {
     if (line.startsWith(HEADER)) {
@@ -90,8 +85,32 @@ export const testChangeFingerprintOf = ({ files = [], diff = '' } = {}) => {
     if (current !== null) lines.push(line)
   }
   flush()
-  const body = sections.length > 0 ? sections.sort().join('\n') : edited.sort().join('\n')
+  return sections
+}
+
+// 这一版改动到底把判分标准改成了什么：路径和对应的 diff 段一起进指纹。
+// 规划师确认过一次之后，只有同样的改法才放行；执行官再改一版，指纹变了，要重新确认。
+export const testChangeFingerprintOf = ({ files = [], diff = '' } = {}) => {
+  const edited = [...new Set((Array.isArray(files) ? files : []).map(normalizePath).filter(isTestPath))]
+  if (edited.length === 0) return ''
+  const text = typeof diff === 'string' ? diff : ''
+  const sections = diffSectionsOf(text, new Set(edited))
+  const body = sections.length > 0
+    ? sections.map(section => `${section.path}\n${section.text}`).sort().join('\n')
+    : edited.sort().join('\n')
   return createHash('sha256').update(body).digest('hex').slice(0, 16)
+}
+
+// 规划师做决定时要看的是“测试改成了什么”，不是只改过哪些文件。
+// 只截这几段，并且限长：决定回合的提示词不能被一份大 diff 撑爆。
+export const testChangeDiffOf = ({ files = [], diff = '', limit = 8000 } = {}) => {
+  const edited = [...new Set((Array.isArray(files) ? files : []).map(normalizePath).filter(isTestPath))]
+  if (edited.length === 0) return ''
+  const text = typeof diff === 'string' ? diff : ''
+  const body = diffSectionsOf(text, new Set(edited)).map(section => section.text).join('\n')
+  if (body === '') return ''
+  const max = Number.isInteger(limit) && limit > 0 ? limit : 8000
+  return body.length <= max ? body : `${body.slice(0, max)}\n…（diff 太长，后面截断了）`
 }
 
 export const existingTestChangesOf = ({ files = [], diff = '' } = {}) => {

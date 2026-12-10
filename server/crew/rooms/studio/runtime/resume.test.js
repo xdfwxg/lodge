@@ -91,6 +91,12 @@ test('a resume without the goal is held and leaves a facts-missing fact', async 
     ))
     assert.notEqual(missing, undefined)
     assert.deepEqual(missing.payload.missing, ['goal'])
+    assert.equal(missing.payload.owner, 'user')
+    // 通知里说人话，并说清下一步谁补；不出现 goal 这类内部键。
+    const notice = store.readMessages(room.id).find(message => message.meta?.factsMissing !== undefined)
+    assert.match(notice.text, /目标原话/)
+    assert.match(notice.text, /需要你/)
+    assert.doesNotMatch(notice.text, /\bgoal\b/)
   } finally {
     rmSync(dataDir, { recursive: true, force: true })
   }

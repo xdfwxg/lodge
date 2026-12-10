@@ -39,7 +39,8 @@ export const SEMANTIC_EVENTS = Object.freeze({
   'decision.answered': reduced(['pendingDecision', 'decisions']),
   'decision.defaulted': reduced(['pendingDecision']),
   'contract.approved': reduced(['contractApproval']),
-  'contract.amended': reduced(['plan', 'stages', 'contractRevision', 'planRevision', 'checkFloors', 'claimNudges', 'contractAmendedAt']),
+  // 契约改版是新标准：下一拍换一个会话上下文，旧例子和旧结论不跟着续。
+  'contract.amended': reduced(['plan', 'stages', 'contractRevision', 'planRevision', 'checkFloors', 'claimNudges', 'contractAmendedAt', 'sessionEpoch']),
   'round.inputs': reduced(['inputs']),
   'boundary.amended': reduced(['boundary']),
   'planner.decided': reduced(['lastPlannerDecision']),
@@ -283,7 +284,7 @@ export const ROUND_FIELD_OWNERS = Object.freeze({
   pendingDecision: ['decision.asked', 'decision.answered', 'decision.defaulted'],
   planRejections: ['plan.rejected'],
   stopAdvice: ['planner.stop_advice'],
-  sessionEpoch: ['round.reopened', 'round.resumed', 'stage.rewind'],
+  sessionEpoch: ['round.reopened', 'round.resumed', 'stage.rewind', 'contract.amended'],
   waits: ['wait.opened', 'wait.closed', 'wait.overdue', 'round.stopped', 'round.rejected', 'round.failed', 'round.superseded'],
   review: ['review.synced'],
   blocked: ['stage.blocked', 'stage.unblocked', 'stage.rewind', 'merge.conflict', 'merge.resolved'],
