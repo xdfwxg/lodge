@@ -41,6 +41,7 @@ import { decideAcceptanceOutcome, decideClaimNudge, decideReviewRequest, decideR
 import { WAIT_KIND, WAIT_TTL_MS, openWait } from '../../../../waits.js'
 import { applyRoundEvents } from '../../../../rounds/command.js'
 import { requestProofSupplement } from './supplement.js'
+import { missingTurnFactsOf } from '../../plan/turn-facts.js'
 
 // 发起一轮复核：算清谁该看、把结果渲染成图、给每位验收员刷新复核副本并送出请求。
 // 这里只负责“把请求送到”；收到之后怎么算、算完去哪，是 verdict.js 和 settle.js 的事。
@@ -69,6 +70,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   if (decision.ok !== true) reject(decision.code, decision.text)
   const { stage, outcome, ids, evidence, blind } = decision
   let targets = decision.targets
+  // 验收检查、证明重跑、反例和补交引用同一份任务内容；这一拍只算一次。
+  const receiptTask = taskPackageOf({ room, messages, stage, stageIndex })
   // 执行官要认领这一步的每一条要求，并给每条 evidence 要求一条检查：
   // 平台做集合对账，不靠验收员从整段 diff 反推“做没做、凭什么算做到”。
   // 第一次缺：把结果退回给执行官补齐（或说清为什么没做）；补过还不全，就照常复核，
@@ -104,6 +107,28 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       '确实没做到的，说明卡在哪，不要硬认领，也不要硬凑检查。',
       INTERNAL_PROMPT_MARKER,
     ].join('\n')
+    // 补交也是一次交给引擎的活：目标、契约版本、验收和交付都要在；缺了只能让它猜。
+    const supplementFacts = missingTurnFactsOf('supplement', {
+      package: receiptTask,
+      stageIndex,
+      evidence,
+      room,
+      messages,
+    })
+    if (supplementFacts.missing.length > 0) {
+      store.appendEvent(roomId, 'turn.facts_missing', {
+        kind: 'supplement',
+        stage: stageIndex,
+        evidenceId: evidence.id,
+        missing: supplementFacts.missing,
+      })
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: `补交缺事实，这一轮先不发：${supplementFacts.missing.join('、')}。补齐后再补交。`,
+        meta: { kind: 'facts_missing', stage: stageIndex },
+      })
+      return { requested: false, stage: stageIndex, reason: 'facts-missing' }
+    }
     const supplement = await requestProofSupplement({
       store,
       roomId,
@@ -159,8 +184,28 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   const canRefreshCopy = typeof reviewWorkspace.refreshReviewCopy === 'function' &&
     ((typeof reviewBranch === 'string' && reviewBranch !== '') ||
       reviewWorkspace.capabilities?.().vcs !== 'git')
-  // 验收检查、证明重跑和反例都引用同一份任务内容；先在派发这一拍算一次。
-  const receiptTask = taskPackageOf({ room, messages, stage, stageIndex })
+  // 复核这一拍缺事实就不发：验收员看不到交付/契约版本时，只能猜。
+  const reviewFacts = missingTurnFactsOf('review', {
+    package: receiptTask,
+    stageIndex,
+    evidence,
+    room,
+    messages,
+  })
+  if (reviewFacts.missing.length > 0) {
+    store.appendEvent(roomId, 'turn.facts_missing', {
+      kind: 'review',
+      stage: stageIndex,
+      evidenceId: evidence.id,
+      missing: reviewFacts.missing,
+    })
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: `复核缺事实，这一轮先不发：${reviewFacts.missing.join('、')}。补齐后再复核。`,
+      meta: { kind: 'facts_missing', stage: stageIndex },
+    })
+    return { requested: false, stage: stageIndex, reason: 'facts-missing' }
+  }
   // 验收员先看交付自检的收据；复核副本上的重跑是后一步，不能混进来。
   const selfCheckReceipts = events
     .filter(event => (

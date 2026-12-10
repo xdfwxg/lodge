@@ -77,7 +77,7 @@ export const decideAlignAutoConfirm = ({ room, isLead = false, turn } = {}) => {
 }
 
 // 验收已通过、规划师也收过尾：系统收口，不再等人点一次确认。
-export const decideSignoffAutoConfirm = ({ room, isLead = false, messages = [], stageIndex } = {}) => {
+export const decideSignoffAutoConfirm = ({ room, isLead = false, messages = [], events = [], stageIndex } = {}) => {
   if (!isLead) return false
   const floor = reworkFloor(messages, stageIndex)
   const verdict = [...messages].reverse().find(message => (
@@ -85,10 +85,21 @@ export const decideSignoffAutoConfirm = ({ room, isLead = false, messages = [], 
     (message.meta?.stage ?? 0) === stageIndex &&
     (message.seq ?? 0) > floor
   ))
+  // 这一步改过判分标准、规划师还没用改版/返工收口：不能自动签收。
+  // 否则“接受新标准还是恢复原测试”的问题会被一张旧的通过票绕过。
+  const latestStandardEdit = [...events].reverse().find(event => (
+    event?.type === 'review.standard_edit_routed' &&
+    (event?.payload?.stage ?? 0) === stageIndex
+  ))
+  const revision = room?.stages?.[stageIndex]?.contractRevision ?? room?.plan?.contract?.revision ?? 0
+  const standardEditPending = latestStandardEdit !== undefined &&
+    (latestStandardEdit.at ?? 0) > (verdict?.ts ?? 0) &&
+    Number(revision) <= Number(latestStandardEdit.payload?.contractRevision ?? 0)
   return Boolean(
     room?.stages?.[stageIndex]?.state === STAGE_STATE.active &&
     verdict !== undefined &&
     verdictPassed(verdict) &&
-    !hasLaterWorkStage(room, stageIndex)
+    !hasLaterWorkStage(room, stageIndex) &&
+    !standardEditPending
   )
 }

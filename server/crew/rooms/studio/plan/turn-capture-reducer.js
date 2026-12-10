@@ -27,13 +27,28 @@ const staleRule = context => {
   return stale.stale ? { outcome: 'stale', stale } : null
 }
 
+// 这一回合该用哪个工具收口：按交接的用途选，不按角色的第一个工具猜。
+// 规划师的决策回合要交 submit_decision / amend_acceptance，不是 submit_plan。
+const closureToolOf = context => {
+  const reason = context.assignment?.reason ?? ''
+  if (reason === 'decision') return 'submit_decision'
+  if (reason === 'review') return 'submit_verdict'
+  return closureToolsOf(context.roleKind ?? context.role)[0] ?? 'submit_work'
+}
+
 const stoppedRule = context => {
-  if (context.stopReason === '' || context.stopReason === 'completed') return null
+  // 回合正常结束、回执说闭环工具没交：和“没跑完”一样处理——先提醒，再收口。
+  const stopReason = context.closureMissing === true && (context.stopReason === '' || context.stopReason === 'completed')
+    ? 'incomplete'
+    : context.stopReason
+  if (stopReason === '' || stopReason === 'completed') return null
+  // 复核有自己的判定催办，不在这里重复。
+  if (context.assignment?.reason === 'review') return null
   const assignment = context.assignment
-  const closureTool = closureToolsOf(context.roleKind ?? context.role)[0] ?? 'submit_work'
+  const closureTool = closureToolOf(context)
   const stop = decideStoppedTurn({
     room: context.room,
-    stopReason: context.stopReason,
+    stopReason,
     memberId: context.memberId,
     closureTool,
     pausedByUser: context.pausedByUser === true,

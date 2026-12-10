@@ -304,6 +304,10 @@ export const verifierPromptOf = ({
     `当前步骤：${stepHeading}`,
     ...(stageMap === '' ? [] : [`整轮阶段：${stageMap}。后面还有 ${remaining} 个交付步骤。`]),
     ...(Number.isInteger(contract?.revision) ? [`合同版本：第 ${contract.revision} 版`] : []),
+    // 契约改过版：上一轮的判定看的是旧例子，不能把旧结论带进新一轮。
+    ...(Number.isInteger(contract?.revision) && contract.revision > 1
+      ? ['这一版契约改过：按这一版的例子重新看；上一版得出的矛盾/缺口结论不沿用。']
+      : []),
     ...(typeof meta?.baseline?.head !== 'string' || meta.baseline.head === ''
       ? []
       : [`交付起点：${sanitizeUntrusted(meta.baseline.head, 60)}`]),

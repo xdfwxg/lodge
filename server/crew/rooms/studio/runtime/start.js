@@ -18,6 +18,7 @@ import { BLOCKED_REASON } from '../../../../../shared/states.js'
 import { roundGateOf } from '../round-gate.js'
 import { queueStudioEffect } from '../effects/queue.js'
 import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
+import { missingTurnFactsOf } from '../plan/turn-facts.js'
 
 // 工作室建房后的第一次派发：先对齐，或直接交给主成员/执行官。
 export const startInitialStage = async ({
@@ -107,6 +108,24 @@ export const startInitialStage = async ({
       checks: savedChecks,
       historyNotes: history.text,
     })
+    const planFacts = missingTurnFactsOf('plan', {
+      package: task,
+      stageIndex: decision.stageIndex,
+      room,
+    })
+    if (planFacts.missing.length > 0) {
+      store.appendEvent(room.id, 'turn.facts_missing', {
+        kind: 'plan',
+        stage: decision.stageIndex,
+        missing: planFacts.missing,
+      })
+      systemNotice({
+        store,
+        roomId: room.id,
+        text: `规划师这一拍缺事实，先补：${planFacts.missing.join('、')}。`,
+      })
+      return room
+    }
     const opening = align
       ? alignmentPrompt(task)
       : directPrompt(task, roster.length === 1)

@@ -15,6 +15,8 @@ import { decideResume } from '../plan/resume-decision.js'
 import { applyRoundEvents } from '../../../rounds/command.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { roundGateOf } from '../round-gate.js'
+import { taskPackageOf } from '../../../task-package.js'
+import { missingTurnFactsOf } from '../plan/turn-facts.js'
 
 // 续接不是“再喊一声继续”：引擎不一定会话续跑，交回的必须是完整任务包。
 // 已做过动作的成员也带上原任务包，避免换会话后只剩一句“继续”而没有目标、契约和证据。
@@ -93,9 +95,38 @@ export const createResume = ({
     }
     if (decision.action === 'assignments') {
       if (!can('dispatch', room, stageIndex)) return
+      // 续接发出去的是完整任务包：缺哪一块就不发，别让引擎按上一次的残句猜。
+      const factsOf = item => {
+        const task = taskPackageOf({ room, memberId: item.memberId, messages, stage, stageIndex })
+        const kind = item.reason === 'review' ? 'review' : (item.reason === 'rework' ? 'rework' : 'dispatch')
+        const latestDelivery = kind === 'review'
+          ? [...evidence].reverse().find(message => message.meta?.kind === 'result') ?? null
+          : null
+        return missingTurnFactsOf(kind, { package: task, stageIndex, room, messages, evidence: latestDelivery })
+      }
+      const holdForFacts = (item, missing) => {
+        store.appendEvent(roomId, 'turn.facts_missing', {
+          kind: item.reason === 'review' ? 'review' : (item.reason === 'rework' ? 'rework' : 'dispatch'),
+          stage: stageIndex,
+          memberId: item.memberId,
+          assignmentId: item.id,
+          missing,
+        })
+        systemNotice({
+          store,
+          roomId,
+          text: `续接缺事实，这一拍先不发：${missing.join('、')}。补齐后会再试。`,
+          meta: { factsMissing: { stage: stageIndex, memberId: item.memberId } },
+        })
+      }
       for (const item of decision.items) {
         const from = item.fromMemberId ?? leadMemberOf(room)?.id ?? '房间'
         if (item.acted) {
+          const facts = factsOf(item)
+          if (facts.missing.length > 0) {
+            holdForFacts(item, facts.missing)
+            continue
+          }
           try {
             await sendToMember(
               item.memberId,
@@ -128,6 +159,11 @@ export const createResume = ({
         if (item.resumedAt != null) {
           closeAssignment(store, item.id, 'failed')
           systemNotice({ store, roomId, text: '这一步重启后仍然没有产出；待处理。' })
+          continue
+        }
+        const facts = factsOf(item)
+        if (facts.missing.length > 0) {
+          holdForFacts(item, facts.missing)
           continue
         }
         try {

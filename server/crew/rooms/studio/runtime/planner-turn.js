@@ -336,7 +336,13 @@ export const handlePlannerTurn = async (deps) => {
   // 验收已通过、规划师也收过尾：系统收口，不再等人点一次确认。
   if (
     typeof confirmStage === 'function' &&
-    decideSignoffAutoConfirm({ room, isLead, messages: store.readMessages(roomId), stageIndex })
+    decideSignoffAutoConfirm({
+      room,
+      isLead,
+      messages: store.readMessages(roomId),
+      events: typeof store.readEvents === 'function' ? store.readEvents(roomId, 5000) : [],
+      stageIndex,
+    })
   ) {
       // 系统收口失败要让人看见：accept 失败时返回 {ok:false}，吞掉它会让一个
       // 已经验收通过的房间永远停在这一步。

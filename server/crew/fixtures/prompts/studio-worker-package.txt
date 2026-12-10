@@ -1,4 +1,5 @@
 当前步骤：第 1 步「写清单」。这一步要交付：一份发布检查清单
+整轮目标（原话）：把发布检查做出来
 整轮阶段：第 1 步「写清单」。后面还有 0 个交付步骤。
 开工前读工作区里的 .crew/gate-context.json：验收例子、边界、proof 格式和 claim 都在这里。按其中的 claim 调用 lodge_gate_claim_task 认领，做完用 lodge_gate_submit_work 交回，字段按工具说明；没有认领或 claimId 对不上会被拒。
 要看渲染结果，用 lodge_gate 的 render_image（把 HTML/SVG 渲成 PNG）和 compare_images（像素差异）；你读不了图像时按数字判断。图和像素数字会交给验收员和人；看不到时会如实标。

@@ -103,6 +103,56 @@ test('stop wins over empty when both conditions hold', () => {
   assert.equal(fate.outcome, 'stopped')
 })
 
+test('a completed turn that did not close the lease is nudged, not counted as work', () => {
+  const planner = reduceTurnFate(context({
+    role: 'lead',
+    roleKind: 'planner',
+    memberId: 'planner',
+    stopReason: 'completed',
+    assignment: { ...openAssignment, reason: 'decision' },
+    closureMissing: true,
+    reply: '我看了看，没有交付。',
+  }))
+  assert.equal(planner.outcome, 'nudge')
+  assert.equal(planner.stop.closureTool, 'submit_decision')
+  assert.match(planner.stop.nudge.join('\n'), /amend_acceptance/)
+
+  // 已经提醒过一次：这一拍收口，不再无限催。
+  const closed = reduceTurnFate(context({
+    role: 'lead',
+    roleKind: 'planner',
+    memberId: 'planner',
+    stopReason: 'completed',
+    assignment: { ...openAssignment, reason: 'decision' },
+    closureMissing: true,
+    nudgedSinceSubmit: true,
+  }))
+  assert.equal(closed.outcome, 'stopped')
+  assert.equal(closed.stop.closeOpenAssignment, true)
+})
+
+test('an executor that replies without submit_work gets the work nudge', () => {
+  const fate = reduceTurnFate(context({
+    stopReason: 'completed',
+    assignment: openAssignment,
+    closureMissing: true,
+  }))
+  assert.equal(fate.outcome, 'nudge')
+  assert.equal(fate.stop.closureTool, 'submit_work')
+  assert.match(fate.stop.nudge.join('\n'), /submit_work/)
+})
+
+test('review turns keep their own verdict nudge', () => {
+  const fate = reduceTurnFate(context({
+    roleKind: 'verifier',
+    memberId: 'verifier',
+    stopReason: 'completed',
+    assignment: { ...openAssignment, reason: 'review' },
+    closureMissing: true,
+  }))
+  assert.equal(fate.outcome, 'captured')
+})
+
 test('the reducer does not depend on a store or mutate its input', () => {
   const input = context({ assignment: openAssignment, stopReason: 'incomplete' })
   const before = JSON.stringify(input)

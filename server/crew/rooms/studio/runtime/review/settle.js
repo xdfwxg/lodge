@@ -28,6 +28,7 @@ import { allowedFilesFor } from '../../delivery/write-boundary.js'
 import { nextObligationAttempt } from '../../../../work-obligations.js'
 import { WAIT_KIND, closeWait } from '../../../../waits.js'
 import { applyRoundEvents } from '../../../../rounds/command.js'
+import { missingTurnFactsOf } from '../../plan/turn-facts.js'
 
 // 同一份检查、同样的输出再次跑红，说明再退一次也不会变：这一步该交给人。
 // 只认平台亲手跑出来的红（平台拒收），验收员的判定不参与这条。
@@ -78,6 +79,70 @@ export const settleReview = ({
   // 收口规则和发起复核用的是同一份（reviewStateOf）：够票就过，退票够多就不可能过。
   const decision = decideSettlement({ round, waiting, room, stage: pending.stage })
   const { passed, rejected, reachedQuorum, impossible, settled } = decision
+  // 规划师的决定回合缺事实就不发：它看不到交付/契约版本时，只会回“没有交付”或按旧标准判。
+  const decisionFactsProblem = () => {
+    const messages = store.readMessages(roomId)
+    const packageOf = taskPackageOf({
+      room,
+      messages,
+      stage: room.stages?.[pending.stage] ?? null,
+      stageIndex: pending.stage,
+    })
+    const evidence = messages.find(message => message?.id === pending.evidenceId) ?? null
+    const { missing } = missingTurnFactsOf('decision', {
+      package: packageOf,
+      stageIndex: pending.stage,
+      room,
+      evidence,
+      pending,
+      judgment,
+      messages,
+    })
+    if (missing.length === 0) return false
+    store.appendEvent(roomId, 'turn.facts_missing', {
+      kind: 'decision',
+      stage: pending.stage,
+      evidenceId: pending.evidenceId,
+      missing,
+    })
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: `决定缺事实，先补：${missing.join('、')}。`,
+      meta: { kind: 'facts_missing', stage: pending.stage },
+    })
+    return true
+  }
+  // 收尾回合缺事实就不发：规划师看不到这一版契约和交付时，总结只能靠猜。
+  const summaryFactsProblem = () => {
+    const messages = store.readMessages(roomId)
+    const packageOf = taskPackageOf({
+      room,
+      messages,
+      stage: room.stages?.[pending.stage] ?? null,
+      stageIndex: pending.stage,
+    })
+    const evidence = messages.find(message => message?.id === pending.evidenceId) ?? null
+    const { missing } = missingTurnFactsOf('summary', {
+      package: packageOf,
+      stageIndex: pending.stage,
+      room,
+      evidence,
+      messages,
+    })
+    if (missing.length === 0) return false
+    store.appendEvent(roomId, 'turn.facts_missing', {
+      kind: 'summary',
+      stage: pending.stage,
+      evidenceId: pending.evidenceId,
+      missing,
+    })
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: `收尾缺事实，这一轮先不发：${missing.join('、')}。补齐后再收尾。`,
+      meta: { kind: 'facts_missing', stage: pending.stage },
+    })
+    return true
+  }
   // 步骤号只算可交付步骤；目标对齐和验收不占号，标题里自带的编号不重复。
   const stepNumber = stepNumberAt(room.stages, pending.stage) ?? pending.stage + 1
 
@@ -152,6 +217,7 @@ export const settleReview = ({
     })
     const lead = leadMemberOf(room)?.id
     if (!accepted && typeof lead === 'string' && lead !== '') {
+      if (decisionFactsProblem()) return true
       if (contractRelaysUsedOf({ events, stage: pending.stage }) >= MAX_STAGE_CONTRACT_RELAYS) {
         return stopForContractBudget({ store, roomId, stage: pending.stage, emit })
       }
@@ -193,7 +259,8 @@ export const settleReview = ({
           room,
         }),
         parentAssignmentId: reviewAssignment?.id ?? null,
-        beat: pending.evidenceId ? { evidence: String(pending.evidenceId) } : { fresh: true },
+        // 每一票是独立的一拍：同一份证据上的第二次判定不能被当成上一次的重复交接。
+        beat: verdictMessage?.id ? { verdict: String(verdictMessage.id) } : { fresh: true },
       }).catch(error => {
         systemNotice({ store, roomId, text: '没能叫规划师确认测试改动；稍后会自动再试。', error })
       })
@@ -307,6 +374,7 @@ export const settleReview = ({
       return true
     }
     // 没有推进端口时（旧装配或测试），退回让规划师收尾的交接。
+    if (summaryFactsProblem()) return true
     const passLead = leadMemberOf(room)?.id
     appendHandoffProjection({
       store,
@@ -452,6 +520,7 @@ export const settleReview = ({
     if (contractRelay) {
       const lead = leadMemberOf(room)?.id
       if (typeof lead === 'string' && lead !== '') {
+        if (decisionFactsProblem()) return true
         store.appendEvent(roomId, 'review.contract_gap_routed', {
           stage: pending.stage,
           verifier: pending.verifier,
@@ -495,7 +564,9 @@ export const settleReview = ({
             room,
           }),
           parentAssignmentId: reviewAssignment?.id ?? null,
-          beat: pending.evidenceId ? { evidence: String(pending.evidenceId) } : { fresh: true },
+          // 同一份证据被新的判定再次报出契约问题时，规划师要收到新的一拍；
+          // 用证据去重会把第二票当成上一票的重复，房间就停在没有下一步。
+          beat: verdictMessage?.id ? { verdict: String(verdictMessage.id) } : { fresh: true },
         }).catch(error => {
           systemNotice({ store, roomId, text: '没能叫规划师补上检查；稍后会自动再试。', error })
         })
@@ -695,6 +766,28 @@ export const settleReview = ({
           stage,
           stageIndex: pending.stage,
         })
+        // 返工这一拍缺事实就不发：执行官看不到契约版本、验收和工作范围时，只能凭上一轮的印象猜。
+        const reworkFacts = missingTurnFactsOf('rework', {
+          package: task,
+          stageIndex: pending.stage,
+          room: currentRoom,
+          messages,
+        })
+        if (reworkFacts.missing.length > 0) {
+          store.appendEvent(roomId, 'turn.facts_missing', {
+            kind: 'rework',
+            stage: pending.stage,
+            evidenceId: pending.evidenceId,
+            memberId: target,
+            missing: reworkFacts.missing,
+          })
+          store.appendMessage(roomId, {
+            kind: 'system',
+            text: `返工缺事实，这一轮先不发：${reworkFacts.missing.join('、')}。补齐后再返工。`,
+            meta: { kind: 'facts_missing', stage: pending.stage },
+          })
+          return null
+        }
         const workspaceCaps = (() => {
           try { return workspaceOf(currentRoom).capabilities?.() ?? {} } catch { return {} }
         })()
@@ -799,6 +892,8 @@ export const settleReview = ({
       })
       void Promise.all(deliveries)
     } else {
+      // 交回规划师做决定也是一拍：缺契约版本或交付事实时，决定只能靠猜。
+      if (decisionFactsProblem()) return true
       const lead = leadMemberOf(room)?.id
       if (typeof lead === 'string' && lead !== '') {
         // 只有重做预算用完、合并冲突或没有可执行官时才回到规划师/人。

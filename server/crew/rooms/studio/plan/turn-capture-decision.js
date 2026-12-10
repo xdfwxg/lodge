@@ -63,7 +63,7 @@ export const decideStoppedTurn = ({
       nudge: closureTool === 'submit_decision'
         ? [
           '这一回合没有交回结果。',
-          '退回之后用 lodge_gate_submit_decision 交回：decision 写 rework 或 human，reason 一句话说清为什么。',
+          '这是决定回合：用 lodge_gate_amend_acceptance 改验收方式，或用 lodge_gate_submit_decision 交回决定（rework 或 human），reason 写清为什么。',
           '不用再跑命令，也不要只把决定写进回复。',
         ]
         : [

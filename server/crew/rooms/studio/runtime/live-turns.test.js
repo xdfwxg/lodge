@@ -15,6 +15,7 @@ const store = messages => withAssignments({
   readRoom: () => ({
     id: 'room-1',
     roomType: 'studio',
+    goal: 'ship it',
     stages: [{ title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it' }],
     members: [
       { "id": "verifier", "role": "verifier", "name": "Verifier", "roleKind": "verifier", body: {"kind":"base","name":"Verifier"} },

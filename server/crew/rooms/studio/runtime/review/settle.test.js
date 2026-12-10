@@ -31,6 +31,15 @@ const settle = ({
   round: roundExtra = {},
 }) => {
   const store = existing ?? fakeStore(current)
+  // 复核请求背后的那份交付证据：决定回合的事实契约要能读到它。
+  if (!store.messages.some(message => message.id === 'e1')) {
+    store.appendMessage('room-1', {
+      id: 'e1',
+      kind: 'evidence',
+      authorId: 'executor',
+      meta: { stage: 0, kind: 'result', diff: '', changedFiles: ['src/a.js'] },
+    })
+  }
   const calls = []
   const round = { passed: 0, rejects: 1, required: 1, total: 1, requests: new Map(), evidenceId: 'e1', ...roundExtra }
   settleReview({
@@ -95,6 +104,25 @@ test('a contradictory contract goes to the planner, not an executor rework', () 
   ))
   assert.ok(handoff)
   assert.deepEqual(handoff.payload.to, ['planner'])
+})
+
+test('a contract conflict relay is a new beat for each verdict', () => {
+  // 同一份证据上的第二次判定不能被当成上一次的重复交接，否则规划师收不到新的一拍，房间停住。
+  const calls = []
+  settle({
+    room: room(),
+    judgment: {
+      decision: 'reject',
+      reason: '两条要求的例子互斥',
+      contractConflicts: [{ clauseIds: ['c3', 'c4'], why: '一条要求删除标点，另一条要求换成 -' }],
+    },
+    acceptance: [],
+    trigger: async args => {
+      calls.push(args)
+      return null
+    },
+  })
+  assert.equal(calls.at(-1)?.beat?.verdict, 'v1')
 })
 
 test('a contract conflict is not stopped by the rework budget', () => {

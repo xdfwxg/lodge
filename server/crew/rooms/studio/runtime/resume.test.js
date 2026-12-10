@@ -7,7 +7,7 @@ import test from 'node:test'
 import { createStore } from '../../../store.js'
 import { isOpenAssignment, isWorkAssignment } from '../../../assignments.js'
 import { decideResume } from '../plan/resume-decision.js'
-import { resumeBodyOf } from './resume.js'
+import { createResume, resumeBodyOf } from './resume.js'
 
 test('resuming an acted member resends the complete task package', () => {
   const body = resumeBodyOf({
@@ -23,6 +23,77 @@ test('a resume without a stored package still says what to do', () => {
   const body = resumeBodyOf({ prompt: '' })
   assert.match(body, /继续刚才没做完的部分/)
   assert.doesNotMatch(body, /完整的任务包/)
+})
+
+test('a resume without the goal is held and leaves a facts-missing fact', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'lodge-resume-facts-'))
+  try {
+    const store = createStore({ dataDir })
+    const room = {
+      id: 'room-facts',
+      kind: 'room',
+      name: '续接缺事实',
+      // 目标空着：续接要发的完整任务包缺第一块，平台不发，让房间停在原地等人补。
+      goal: '',
+      roomType: 'studio',
+      state: 'active',
+      live: true,
+      stages: [{
+        title: '实现',
+        kind: 'deliverable',
+        state: 'active',
+        deliverable: 'a.txt',
+        clauseIds: [],
+        assignees: ['w'],
+      }],
+      members: [{ id: 'w', name: '执行官', role: 'worker', roleKind: 'executor' }],
+      workers: ['w'],
+      verifiers: [],
+      version: 1,
+    }
+    store.writeRoom(room)
+    store.writeAssignment({
+      id: 'as-facts',
+      roomId: room.id,
+      stageIndex: 0,
+      fromMemberId: 'planner',
+      toMemberId: 'w',
+      reason: 'dispatch',
+      brief: { prompt: '改一下 a.txt' },
+      evidenceIds: [],
+      parentAssignmentId: null,
+      context: {},
+      createdAt: Date.now(),
+      sentAt: null,
+      submittedAt: null,
+      closedAt: null,
+      closeReason: null,
+      deliveryFailedAt: null,
+      updatedAt: Date.now(),
+    })
+    const sent = []
+    const resume = createResume({
+      store,
+      roomId: room.id,
+      emit: () => {},
+      sendToMember: async (...args) => { sent.push(args) },
+      integrator: { enqueue: () => {}, integrate: () => {} },
+      review: { request: async () => {} },
+      stageStarter: { startStage: async () => {} },
+      markResultReady: async () => {},
+    })
+    await resume()
+    assert.equal(sent.length, 0)
+    const missing = store.readEvents(room.id).find(event => (
+      event.type === 'turn.facts_missing' &&
+      event.payload?.kind === 'dispatch' &&
+      event.payload?.memberId === 'w'
+    ))
+    assert.notEqual(missing, undefined)
+    assert.deepEqual(missing.payload.missing, ['goal'])
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
 })
 
 test('a SIGKILLed process leaves a room and dispatch that can be resumed', () => {

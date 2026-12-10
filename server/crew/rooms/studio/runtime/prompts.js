@@ -100,6 +100,10 @@ export const studioWorkerPrompt = ({
       : ''
   return [
     `当前步骤：${stepHeading}。这一步要交付：${sanitizeUntrusted(pkg.stage?.deliverable ?? pkg.goal ?? '', 500)}`,
+    // 完整问题是原话，不是摘要：范围由工作包和边界约束，不靠隐藏目标。
+    ...(typeof pkg.goal !== 'string' || pkg.goal.trim() === ''
+      ? []
+      : [`整轮目标（原话）：${sanitizeUntrusted(pkg.goal, 1000)}`]),
     ...(stageMap === '' ? [] : [`整轮阶段：${stageMap}。${dependencyLabels.length === 0 ? '' : `依赖：${dependencyLabels.join('、')}；`}后面还有 ${remaining} 个交付步骤。`]),
     ...(Number.isInteger(contract?.revision)
       ? [`合同：第 ${contract.revision} 版${typeof contract.hash === 'string' && contract.hash !== '' ? `（${contract.hash.slice(0, 15)}…）` : ''}。`]

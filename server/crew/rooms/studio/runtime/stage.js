@@ -19,6 +19,7 @@ import { allowedFilesFor } from '../delivery/write-boundary.js'
 import { beginWriteGuard } from '../../../workspace/guard.js'
 import { decideStageDispatch } from '../plan/dispatch-decision.js'
 import { taskPackageOf } from '../../../task-package.js'
+import { missingTurnFactsOf } from '../plan/turn-facts.js'
 import { DECISION_STATUS } from '../../../../../shared/decision.js'
 import { stepNumberAt, stepTitleOf } from '../../../../../shared/step-label.js'
 
@@ -248,6 +249,31 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       port: room.ports?.[worker],
       environment: room.workspaceEnv?.[worker],
     })
+    // 派活/返工这一拍缺事实就不发：执行官看不到目标、契约版本或工作范围时只能猜。
+    // 重试不是退回：没有 NCR 也照样能开工，按派发的事实检查。
+    const factsKind = rework && !retry ? 'rework' : 'dispatch'
+    const factsProblems = assignees
+      .map(worker => missingTurnFactsOf(factsKind, {
+        package: taskFor(worker),
+        stageIndex: index,
+        messages,
+        room,
+      }))
+      .filter(result => result.missing.length > 0)
+    if (factsProblems.length > 0) {
+      const missing = [...new Set(factsProblems.flatMap(item => item.missing))]
+      store.appendEvent?.(roomId, 'turn.facts_missing', {
+        kind: factsKind,
+        stage: index,
+        missing,
+      })
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: `派活缺事实，先补：${missing.join('、')}。`,
+        meta: { kind: 'facts_missing', stage: index },
+      })
+      return
+    }
     const from = leadMemberOf(room)?.id ?? 'you'
     // 换人先落卡：投递失败、规划师先开口，都要让人看见这一棒交给了谁。
     // 同一拍（同一条重做消息 / 同一次重试）只投影一次，重试不会刷屏。

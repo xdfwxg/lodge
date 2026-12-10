@@ -13,6 +13,7 @@ const room = (over = {}) => ({
   state: 'active',
   live: true,
   demo: false,
+  goal: 'ship it',
   stages: [{ title: '实现', kind: 'deliverable', state: 'active', deliverable: 'ship it' }],
   verifiers: ['v1', 'v2'],
   members: [

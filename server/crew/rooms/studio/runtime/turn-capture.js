@@ -249,6 +249,13 @@ export const createTurnCapture = ({
     ))
     // 平台为未覆盖的契约要求要过一次补交：这一次完成的回合同样要收，不能按旧回合丢掉。
     const supplementRequested = supplementRequestOf({ room, stageIndex, memberId, startedAt })
+    // 回合正常结束，但租约要求的闭环工具没交（只回了文字）：这不算完成，按“没交回”提醒。
+    const closure = turn.receipt?.closure
+    const closureMissing = stopReason === 'completed' &&
+      assignment !== null &&
+      isOpenAssignment(assignment) &&
+      closure?.required === true &&
+      closure?.submitted !== true
     const fate = reduceTurnFate({
       room,
       role,
@@ -258,6 +265,7 @@ export const createTurnCapture = ({
       stageActivatedAt,
       assignment,
       stopReason,
+      closureMissing,
       pausedByUser: pausedRoom?.state === ROOM_STATE.paused && pausedRoom?.pauseReason === PAUSE_REASON.user,
       nudgedSinceSubmit,
       supplementRequested,

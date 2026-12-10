@@ -117,3 +117,38 @@ test('signoff auto-confirms only after a passed verdict with no later work stage
   }), false)
 })
 
+test('a pending grading-standard change blocks auto-signoff until it is resolved', () => {
+  const passed = [{ seq: 5, ts: 100, kind: 'verdict', meta: { stage: 0, pass: true } }]
+  const events = [{ type: 'review.standard_edit_routed', at: 200, payload: { stage: 0, contractRevision: 1 } }]
+  const unchanged = {
+    stages: [{ title: '实现', state: 'active', contractRevision: 1 }],
+    plan: { contract: { revision: 1 } },
+  }
+  assert.equal(decideSignoffAutoConfirm({
+    room: unchanged,
+    isLead: true,
+    messages: passed,
+    events,
+    stageIndex: 0,
+  }), false)
+  // 规划师改版后解除。
+  assert.equal(decideSignoffAutoConfirm({
+    room: {
+      stages: [{ title: '实现', state: 'active', contractRevision: 2 }],
+      plan: { contract: { revision: 2 } },
+    },
+    isLead: true,
+    messages: passed,
+    events,
+    stageIndex: 0,
+  }), true)
+  // 返工后新的通过票晚于这次路由，也解除。
+  assert.equal(decideSignoffAutoConfirm({
+    room: unchanged,
+    isLead: true,
+    messages: [{ seq: 9, ts: 300, kind: 'verdict', meta: { stage: 0, pass: true } }],
+    events,
+    stageIndex: 0,
+  }), true)
+})
+
