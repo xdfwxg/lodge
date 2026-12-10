@@ -1093,6 +1093,37 @@ npm run eval:ablation    # 验收提示词盲测（预注册规则见 evals/room
 
 **加一条能力时。** 先写能复现用户路径的自动用例，放在最靠近业务的那一层；在覆盖表加一行，写清需要真实模型、真实基座还是外部服务；房间动作只改 `server/route-table.js` 的动作清单，`route-sweep` 会检查处理器和 HTTP 路由；跑 `npm run check:acceptance`，确认表里引用的用例都还在。
 
+## 验证义务与三链联动（方案，未实现）
+
+（2026-12-10 方案；落地前不改变当前行为。详细工作稿在本地 `plans/`，稳定后并入本节。）
+
+**目标**：规划师、执行官、验收员读同一张要求状态表；验收员只处理它真正能判的东西；三个角色都快、准、负责。
+
+**义务**：每条契约 outcome 一条验证义务：
+
+- `verification`：`machine`（平台跑检查/证明+变异）、`semantic`（验收员判例子/语义）、`visual`（客观检查+人）。
+- `owner`：`platform` / `verifier` / `human`；以后可加 `planner` / `executor`。
+- `state`：`open → evidenced → verified | rejected | challenged → escalated | waived`。
+- `evidenceRefs`：命令、收据 id、文件行、预览 id；平台校验引用真实存在，不校验观点。
+
+**分期**：
+
+1. **只派生**：用契约 outcome、`check.receipt`、`verdict`、`preview`、`proof` 推出每条要求的状态；不建表、不升 schema，旧房间用同一个纯函数推导。
+2. **机器门**：`acceptance` / `visual` / `proof-facts` / `outcome-proofs` 在验收员之前跑；绿 → verified，红/没跑 → rejected 并返工，不叫验收员。
+3. **验收员只看残差**：只拿 semantic/visual 且已 evidenced 的义务；每条一个问题+产物+期望观察；答 `pass/fail/uncertain`+证据引用；可挑战 machine 检查“绑不住要求”；不确定升级给人/规划师。
+4. **工作图**：按义务就绪度调度，而不是按阶段；并发复核必须有 evidenceId/contractRevision 快照；澄清一问一答，平台路由，不进自由聊天。
+
+**三链**：
+
+- 规划师：开/改义务；可验证性门（evidence 有例子、judgment 有 why、visual 有归类）；改契约只重开相关义务；不写验收命令。
+- 执行官：任务包带未解决义务；`submit_work` 按义务交证明；机器门在提交时反馈；返工只带被拒义务和 NCR。
+- 验收员：只答语义残差；挑战机器检查；判定按义务 id 落到账本；`settle` 按 owner 路由：交付回执行官，契约回规划师，不确定/品味交人。
+- 收口：所有义务终态（verified/waived）；`complete.js` 先证明与现有 `deliveryClauseGaps`/quorum 等价，再接完成门。
+
+**不做**：第二套任务系统或第二张义务表；让规划师写验收命令；让验收员改文件或派活；默认双验收员；把形式化方法/保障案例做成全局默认。
+
+**链路边界**：三链的入口、任务包、证据、判定和路由已经存在；缺的是共享义务状态、规划/执行侧的义务视图、契约改版与义务 id 的绑定、完成门等价、崩溃恢复、并发快照和观测。先做派生+机器门，再补其余。
+
 ## 现在的对照
 
 | 原则 | 落在哪 | 成立 |
