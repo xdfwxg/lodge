@@ -109,8 +109,8 @@ export const presentRoom = (room, messages = [], assignments = [], events = []) 
     goalState,
     // 合同视图只读 task.package / check.receipt；放在共享投影里，状态快照和实时事件天然一致。
     contract: contractViewOf({ room: view, events }),
-    // 缺事实的指标只从事件算：什么时候缺、缺过几次、最后一次缺什么，不另存状态。
-    factGaps: factsGapsOf(events),
+    // 缺事实的指标只从事件算：这一轮缺过几次、最后一次缺什么，不另存状态。
+    factGaps: factsGapsOf(events, { roundId: view.workRound?.id ?? view.activeRoundId ?? '' }),
     items: roomItemsOf({ room: { ...view, goalState }, messages, events, delivery }),
     independenceLabel: independenceLabel(room),
     delivery,

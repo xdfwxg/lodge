@@ -591,6 +591,52 @@ test('a supplement turn that still does not submit marks the delivery stalled', 
   assert.ok(store.messages.some(message => /没有交回结果/.test(message.text ?? '')))
 })
 
+test('a completed turn without its closure tool is reminded once, then closed', async () => {
+  const room = makeRoom({
+    leadMemberId: 'planner',
+    members: [
+      { id: 'planner', name: '规划师', role: 'lead', roleKind: 'planner', body: { kind: 'base', ref: 'bot-plan', name: 'Planner' } },
+      { id: 'executor', name: '执行官', role: 'worker', roleKind: 'executor', body: { kind: 'base', ref: 'bot-exec', name: 'Exec' } },
+    ],
+    workers: ['executor'],
+  })
+  const store = fakeStore(room)
+  store.writeAssignment({
+    id: 'as-closure', roomId: 'room-1', stageIndex: 0, toMemberId: 'executor', reason: 'dispatch',
+    brief: {}, submittedAt: null, context: {}, sentAt: Date.now() - 60_000,
+  })
+  const sent = []
+  const turns = createLiveTurns({
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push(prompt)
+      return { messageId: `m${sent.length}` }
+    },
+    commands: { run: async () => ({}) },
+    files: { exists: () => false, read: () => Buffer.from('') },
+  })
+  // 租约要求 submit_work，回执说没交：这一回合不能按完成收下。
+  const receipt = {
+    closure: { required: true, submitted: false },
+    lease: { closure: { mode: 'required', tools: ['submit_work'] } },
+    submissions: [],
+  }
+  claim(turns, 't-closure-1', 'as-closure')
+  await turns.captureTurn({
+    reply: '做完了，但只写了文字', turnId: 't-closure-1', toolCalls: 3, stopReason: 'completed', receipt, at: Date.now(), durationMs: 1000,
+  }, 'bot-exec')
+  assert.equal(sent.filter(prompt => /submit_work/.test(prompt)).length, 1)
+  // 第二次不再重复提醒；已经提醒过一次，要收口，不能每回合重来。
+  claim(turns, 't-closure-2', 'as-closure')
+  await turns.captureTurn({
+    reply: '还是没交', turnId: 't-closure-2', toolCalls: 3, stopReason: 'completed', receipt, at: Date.now(), durationMs: 1000,
+  }, 'bot-exec')
+  assert.equal(sent.filter(prompt => /submit_work/.test(prompt)).length, 1)
+  assert.ok(store.messages.some(message => /没有交回结果/.test(message.text ?? '')))
+})
+
 test('a receipt that asks for another role’s tool is reported, not swallowed', async () => {
   const room = makeRoom({
     leadMemberId: 'planner',

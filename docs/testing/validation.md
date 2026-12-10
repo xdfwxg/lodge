@@ -2,6 +2,16 @@
 
 只记自动测试覆盖不到、实际跑过的路径。自动能力以 `npm test`、`npm run test:ui` 和 `docs/bots.md` 为准。
 
+## 2026-12-10 · 事实契约落地后的全量评测
+
+- 环境：Lodge `http://127.0.0.1:8787`，基座 `http://127.0.0.1:8799`；沙箱 on；引擎 pi / codex / claude。本机 `claude` CLI 走 DeepSeek anthropic 端点（`api.deepseek.com/anthropic`，`deepseek-v4-pro`）；界面标签不等于真实厂商。
+- 自动：`npm test` 3120 通过；`check:chain`（155 条）、`check:docs`、`check:facts`、`check:unused` 通过。评测在最新工作树上重启服务后跑，工作树改动当时未提交。
+- 房间评测：`npm run eval:rooms -- --validate` 九题独立尺子全 ok；全量 `npm run eval:rooms -- --parallel 2` **8/9 通过**，p50 235,148ms / p95 1,204,135ms，返工 3 次（涉及 2/9 次运行），人工救 0、空转 0、停在卡上 0，成本未报告（9 次运行都没有用量）。
+  - 失败 `bird-polish`：验收员判退回，指出候选提交（HEAD）是干净的，但工作区有未提交改动，`assets/bird-fixed.svg` 相对 HEAD 两处改动让 c1/c3 变红。根因已查到：验收员自己上一回合用 `sed` 改过复核副本、没有恢复，平台催它再判时没有重置副本，下一回合就把自己留下的改动当成交付判了。已改为每次叫验收员之前把副本重置到这一拍的候选提交（`review.copy_refresh_failed` 记失败事实，不因此作废复核）。复跑一次又在规划阶段停住：规划师选了看不了图的 `pi`；已把每台引擎的看图能力写进规划师的引擎清单。最终复验未完成——后台复跑随会话结束被停止，副本修复只有单测和代码验证，没有新的真实通过记录。
+  - `report-numbers` 2 次返工后通过（651s），`verify-catch` 132s 通过；全量结果里没有因缺事实停住的房间。
+- 定向（全量前，同一轮改动）：`--case report-numbers,verify-catch,bird-polish` 1/3；`verify-catch` 通过；`bird-polish` 退回后重做未交回；`report-numbers` 的验收员撞 5 分钟墙后平台自动重试，20 分钟评测上限到点。全量重跑时同一题通过。
+- 清理：13 间“评测 · …”房间全部 archive → delete；只留用户房间 `room-lodge`。
+
 ## 2026-12-09 · 返工链路与全量 dogfood
 
 - 环境：Lodge `http://127.0.0.1:8787`，基座 `http://127.0.0.1:8799`；沙箱 on；引擎 pi / codex / claude。本机 `claude` CLI 走 DeepSeek anthropic 端点（`api.deepseek.com/anthropic`，`deepseek-v4-pro`）；界面标签不等于真实厂商。

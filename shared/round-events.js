@@ -39,8 +39,8 @@ export const SEMANTIC_EVENTS = Object.freeze({
   'decision.answered': reduced(['pendingDecision', 'decisions']),
   'decision.defaulted': reduced(['pendingDecision']),
   'contract.approved': reduced(['contractApproval']),
-  // 契约改版是新标准：下一拍换一个会话上下文，旧例子和旧结论不跟着续。
-  'contract.amended': reduced(['plan', 'stages', 'contractRevision', 'planRevision', 'checkFloors', 'claimNudges', 'contractAmendedAt', 'sessionEpoch']),
+  // 契约改版是新标准：v2 起下一拍换一个会话上下文；v1 旧事件只改契约，重放时不补 epoch。
+  'contract.amended': reduced(['plan', 'stages', 'contractRevision', 'planRevision', 'checkFloors', 'claimNudges', 'contractAmendedAt', 'sessionEpoch'], [1, 2]),
   'round.inputs': reduced(['inputs']),
   'boundary.amended': reduced(['boundary']),
   'planner.decided': reduced(['lastPlannerDecision']),

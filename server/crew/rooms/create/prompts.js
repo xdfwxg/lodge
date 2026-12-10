@@ -7,12 +7,18 @@ const briefSection = handoffBrief => {
 }
 
 // 只列引擎：模型是每台引擎自己的身体，它自己知道用哪个；规划师不需要、也不该写。
+// 看图能力是平台已经查过的事实：目标里有图时，规划师得知道该选谁，不能靠猜。
 export const engineOptionsLine = engines => {
   const list = (Array.isArray(engines) ? engines : [])
     .filter(item => item?.available !== false)
-    .map(item => item.id)
+    .map(item => {
+      const images = item?.capabilities?.images
+      const checked = item?.capabilities?.imagesChecked === true
+      const vision = images === true ? '（能看图）' : (checked ? '（看不了图）' : '')
+      return `${item.id}${vision}`
+    })
   if (list.length === 0) return ''
-  return `可用引擎（engine）：${list.join('、')}。engine 只填这些名字之一；模型不用写，由引擎自己决定。`
+  return `可用引擎（engine）：${list.join('、')}。engine 只填这些名字之一；模型不用写，由引擎自己决定。目标里有图时，选标了“能看图”的引擎。`
 }
 
 // 同一个文件夹里已交付的合同：同类任务可以沿用条款、例子和边界，不必从零再写。

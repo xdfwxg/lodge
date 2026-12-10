@@ -74,6 +74,8 @@ export const createHandoff = ({ store, roomId, sendToMember, emit }) => {
       ...(typeof task?.taskContentHash === 'string' && task.taskContentHash !== ''
         ? { taskContentHash: task.taskContentHash }
         : {}),
+      // 交接时的契约版本：续接时和当前版本比，旧提示词不能当成新任务发回去。
+      ...(Number.isInteger(task?.contract?.revision) ? { contractRevision: task.contract.revision } : {}),
       ...(assignmentHash === null ? {} : { assignmentHash }),
     }
     const assignment = created

@@ -77,6 +77,52 @@ test('a fresh round does not search old history', async () => {
   assert.doesNotMatch(sentText, /相关历史/)
 })
 
+test('a room that somehow lost its goal does not start a planner turn', async () => {
+  // 创建和开轮都拒绝空目标；这条是防御：旧数据/导入绕过校验时，不能把空目标当成完整任务发出去。
+  const room = roomOf()
+  room.goal = ''
+  room.workRound.goal = ''
+  const events = []
+  const messages = []
+  let sent = 0
+  const store = {
+    readRoom: () => room,
+    readMessages: () => [],
+    searchMessages: () => [],
+    appendEvent: (_roomId, type, payload) => events.push({ type, payload }),
+    appendMessage: (_roomId, message) => messages.push(message),
+  }
+  const live = {
+    startStage: async () => {},
+    sendToMember: async () => {
+      sent += 1
+      return { messageId: null }
+    },
+  }
+  await startInitialStage({
+    store,
+    live,
+    room,
+    plan: null,
+    align: false,
+    workers: [worker],
+    lead: planner,
+    worker,
+    roster: [planner, worker],
+    goal: '',
+    continued: false,
+    engines: [],
+  })
+  assert.equal(sent, 0)
+  assert.ok(events.some(event => (
+    event.type === 'turn.facts_missing' && event.payload?.missing?.includes('goal')
+  )))
+  // 通知必须走可见的 notice，而不是被界面当账本吞掉。
+  assert.ok(messages.some(message => (
+    message.meta?.facts_missing === true && /目标原话/.test(message.text ?? '')
+  )))
+})
+
 test('a failed first dispatch leaves a visible setup stop instead of a silently idle room', async () => {
   const room = roomOf()
   room.workRound.plan = { stages: [] }

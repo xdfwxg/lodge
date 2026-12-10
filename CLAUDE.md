@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 产品规则、角色、验收契约、判断 | `Lodge.md` | `npm run check:docs`；文案改动跑 `npm test` |
 | Agent 平台、服务端、队列、沙箱、运行 | `docs/bots.md` 的「实现结构」「运行与恢复」 | `npm run check:chain`；`node --test <改动文件>.test.js`；基座/驱动改动加 `npm run check:base` |
+| 回合事实、发送门禁、续接与缺事实停住 | `docs/bots.md` 的「任务包」「事实契约」 | `npm test`；发送路径改动加 `npm run check:chain` |
 | 提示词、技能、MCP 工具面 | `Lodge.md` 的「能力归属」、`docs/bots.md` 的「角色技能与房间投影」 | `npm run check:prompts`、`npm test`；基座/驱动改动加 `npm run check:base` |
 | 界面、交互、文案 | `docs/bots.md` 的「界面与文案」、`shared/product-copy.js` | `npm run test:ui`、`npm test` |
 | 验收用例、门禁 | `docs/bots.md` 的「验收与真实运行」、`scripts/gates.mjs` | `npm run check:acceptance` |
@@ -59,7 +60,7 @@
 ## 文档
 
 - `Lodge.md`：产品规则、通用原则、判断内核。
-- `docs/bots.md`：Agent 平台、实现结构、运行、界面与验收。
+- `docs/bots.md`：Agent 平台、实现结构、运行、界面与验收、任务包与事实投影。
 - `CLAUDE.md`：本文，协作契约。
 
 行为、接口或边界变化更新 `docs/bots.md`；产品规则和判断变化更新 `Lodge.md`。没有新判断不新增文档，计划完成即并入正式文档并删除。

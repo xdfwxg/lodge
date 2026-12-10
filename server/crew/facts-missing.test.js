@@ -15,11 +15,27 @@ test('facts gaps are counted by turn kind and by the missing fact', () => {
   assert.deepEqual(gaps.byFact, { delivery: 2, contractRevision: 1, goal: 1 })
   assert.deepEqual(gaps.byOwner, { platform: 1, planner: 1, user: 1 })
   assert.deepEqual(gaps.last, { kind: 'dispatch', stage: 1, missing: ['goal'], owner: 'user' })
+  assert.equal(gaps.total, 3)
+})
+
+test('facts gaps can be read for one round without losing the room total', () => {
+  const events = [
+    { type: 'turn.facts_missing', roundId: 'round-1', payload: { kind: 'review', stage: 0, missing: ['delivery'] } },
+    { type: 'turn.facts_missing', roundId: 'round-2', payload: { kind: 'dispatch', stage: 0, missing: ['goal'] } },
+    { type: 'turn.facts_missing', roundId: 'round-2', payload: { kind: 'dispatch', stage: 1, missing: ['goal'] } },
+  ]
+  const current = factsGapsOf(events, { roundId: 'round-2' })
+  assert.equal(current.count, 2)
+  assert.deepEqual(current.byKind, { dispatch: 2 })
+  assert.equal(current.total, 3)
+  // 不传轮次时仍是全房间视角。
+  assert.equal(factsGapsOf(events).count, 3)
 })
 
 test('a room without facts gaps reports zero instead of an empty object', () => {
-  assert.deepEqual(factsGapsOf([]), { count: 0, byKind: {}, byFact: {}, byOwner: {}, last: null })
-  assert.deepEqual(factsGapsOf(undefined), { count: 0, byKind: {}, byFact: {}, byOwner: {}, last: null })
+  const zero = { count: 0, byKind: {}, byFact: {}, byOwner: {}, last: null, total: 0 }
+  assert.deepEqual(factsGapsOf([]), zero)
+  assert.deepEqual(factsGapsOf(undefined), zero)
 })
 
 test('an event without a kind is counted as unknown, not dropped', () => {

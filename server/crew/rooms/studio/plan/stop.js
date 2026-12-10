@@ -82,7 +82,7 @@ export const studioStop = (room, messages = []) => {
   if (work.acting !== null) return null
   // 平台已经给这一步落了一个停因（交付 blocker、越界、副本问题）：它比“验收通过等签收”
   // 更具体，也比一张没有动作的卡更早；先让人看到这一句。
-  if (room.blocked?.stage === index && ['delivery', 'boundary', 'proof-supplement'].includes(room.blocked?.reason)) {
+  if (room.blocked?.stage === index && ['delivery', 'boundary', 'proof-supplement', 'facts'].includes(room.blocked?.reason)) {
     const signal = blockedSignalOf(room)
     if (signal !== null) return signal
   }

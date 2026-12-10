@@ -150,5 +150,28 @@ test('a pending grading-standard change blocks auto-signoff until it is resolved
     events,
     stageIndex: 0,
   }), true)
+  // 老房间没有契约版本可升：路由之后没有新的通过票时不能放行。
+  const legacy = {
+    stages: [{ title: '实现', state: 'active', contractRevision: 1 }],
+    plan: { contract: null },
+  }
+  assert.equal(decideSignoffAutoConfirm({
+    room: legacy,
+    isLead: true,
+    messages: passed,
+    events: [{ type: 'review.standard_edit_routed', at: 200, payload: { stage: 0, contractRevision: null } }],
+    stageIndex: 0,
+  }), false)
+  // 规划师改的是别的阶段、这一阶段的版本没动：不能算回答了这一步的判分标准问题。
+  assert.equal(decideSignoffAutoConfirm({
+    room: {
+      stages: [{ title: '实现', state: 'active', contractRevision: 1 }],
+      plan: { contract: { revision: 2 } },
+    },
+    isLead: true,
+    messages: passed,
+    events,
+    stageIndex: 0,
+  }), false)
 })
 

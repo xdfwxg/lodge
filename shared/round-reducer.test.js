@@ -176,6 +176,7 @@ test('contract.amended replaces the contract and the affected stage revision', (
     claimNudges: { 0: 3 },
   }, {
     type: 'contract.amended',
+    v: 2,
     payload: {
       contractRevision: 2,
       plan: { contract: { revision: 3 } },
@@ -190,12 +191,18 @@ test('contract.amended replaces the contract and the affected stage revision', (
   assert.deepEqual(next.checkFloors, { c1: 10 })
   assert.deepEqual(next.claimNudges, { 0: 0 })
   assert.equal(next.contractAmendedAt, 10)
-  // 新标准换一个会话边界：下一拍不再续旧上下文。
+  // v2 改版换一个会话边界：下一拍不再续旧上下文。
   assert.equal(next.sessionEpoch, 1)
   assert.equal(reduceRound({ ...next, sessionEpoch: 4 }, {
     type: 'contract.amended',
+    v: 2,
     payload: { contractRevision: 3, plan: { contract: { revision: 4 } } },
   }).sessionEpoch, 5)
+  // v1 旧事件重放不凭空改 epoch：旧快照和重放结果保持一致。
+  assert.equal(reduceRound({ plan: { contract: { revision: 2 } }, sessionEpoch: 3 }, {
+    type: 'contract.amended',
+    payload: { contractRevision: 2, plan: { contract: { revision: 3 } } },
+  }).sessionEpoch, 3)
 })
 
 test('a stale contract amendment leaves the state untouched', () => {

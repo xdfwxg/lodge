@@ -2,11 +2,14 @@
 // 这里不判缺什么、也不决定发不发；那是 plan/turn-facts.js 的表和发送方的事。
 export const FACTS_MISSING_EVENT = 'turn.facts_missing'
 
-// 一轮里缺过几次、缺在哪几种回合、最常缺哪个事实、最后一次是什么。
+// 一轮里缺过几次、缺在哪几种回合、最常缺哪个事实、最后一次是什么；同时给出全房间总数。
 // 只读事件，不新增状态：房间、阶段、事件仍是唯一真相。
-export const factsGapsOf = (events = []) => {
-  const gaps = (Array.isArray(events) ? events : [])
+export const factsGapsOf = (events = [], { roundId = '' } = {}) => {
+  const all = (Array.isArray(events) ? events : [])
     .filter(event => event?.type === FACTS_MISSING_EVENT)
+  const gaps = roundId === ''
+    ? all
+    : all.filter(event => event?.roundId === roundId)
   const byKind = {}
   const byFact = {}
   const byOwner = {}
@@ -28,5 +31,7 @@ export const factsGapsOf = (events = []) => {
     byFact,
     byOwner,
     last: gaps.length === 0 ? null : (gaps.at(-1)?.payload ?? null),
+    // 房间视图默认看当前轮；这个总数留给“这间房总共缺过几次”。
+    total: all.length,
   }
 }

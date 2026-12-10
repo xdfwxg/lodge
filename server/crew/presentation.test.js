@@ -177,19 +177,28 @@ test('the webhook token never leaves the room, only whether it is on', () => {
 
 test('the room view counts facts gaps from the event ledger', () => {
   const presented = presentRoom(
-    { id: 'room-gaps', state: 'active', roomType: 'studio', members: [], stages: [] },
+    {
+      id: 'room-gaps',
+      state: 'active',
+      roomType: 'studio',
+      members: [],
+      stages: [],
+      workRound: { id: 'round-2', status: 'active' },
+    },
     [],
     [],
     [
-      { type: 'turn.facts_missing', payload: { kind: 'review', stage: 0, missing: ['delivery'], owner: 'platform' } },
-      { type: 'turn.facts_missing', payload: { kind: 'dispatch', stage: 1, missing: ['goal'], owner: 'user' } },
+      { type: 'turn.facts_missing', roundId: 'round-1', payload: { kind: 'review', stage: 0, missing: ['delivery'], owner: 'platform' } },
+      { type: 'turn.facts_missing', roundId: 'round-2', payload: { kind: 'dispatch', stage: 1, missing: ['goal'], owner: 'user' } },
     ],
   )
-  assert.equal(presented.factGaps.count, 2)
-  assert.deepEqual(presented.factGaps.byKind, { review: 1, dispatch: 1 })
-  assert.deepEqual(presented.factGaps.byFact, { delivery: 1, goal: 1 })
-  assert.deepEqual(presented.factGaps.byOwner, { platform: 1, user: 1 })
+  // 默认只看当前这一轮；房间总数另给。
+  assert.equal(presented.factGaps.count, 1)
+  assert.deepEqual(presented.factGaps.byKind, { dispatch: 1 })
+  assert.deepEqual(presented.factGaps.byFact, { goal: 1 })
+  assert.deepEqual(presented.factGaps.byOwner, { user: 1 })
   assert.deepEqual(presented.factGaps.last, { kind: 'dispatch', stage: 1, missing: ['goal'], owner: 'user' })
+  assert.equal(presented.factGaps.total, 2)
 })
 
 test('a studio room publishes one work state instead of making the caller infer it', () => {

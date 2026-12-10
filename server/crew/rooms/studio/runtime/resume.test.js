@@ -25,6 +25,81 @@ test('a resume without a stored package still says what to do', () => {
   assert.doesNotMatch(body, /完整的任务包/)
 })
 
+test('a resume after a contract amendment re-renders the prompt instead of resending the old one', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'lodge-resume-revision-'))
+  try {
+    const store = createStore({ dataDir })
+    const room = {
+      id: 'room-revision',
+      kind: 'room',
+      name: '续接改版',
+      goal: '做出 a.txt',
+      roomType: 'studio',
+      state: 'active',
+      live: true,
+      plan: {
+        contract: {
+          revision: 2,
+          outcomes: [{ id: 'c1', statement: 'a.txt 存在', acceptance: { kind: 'evidence', examples: [] } }],
+        },
+        done: ['a.txt 存在'],
+      },
+      stages: [{
+        title: '实现',
+        kind: 'deliverable',
+        state: 'active',
+        deliverable: 'a.txt',
+        clauseIds: ['c1'],
+        contractRevision: 2,
+        assignees: ['w'],
+      }],
+      members: [{ id: 'w', name: '执行官', role: 'worker', roleKind: 'executor' }],
+      workers: ['w'],
+      verifiers: [],
+      version: 1,
+    }
+    store.writeRoom(room)
+    store.writeAssignment({
+      id: 'as-revision',
+      roomId: room.id,
+      stageIndex: 0,
+      fromMemberId: 'planner',
+      toMemberId: 'w',
+      reason: 'dispatch',
+      brief: { prompt: '旧提示词：合同：第 1 版' },
+      evidenceIds: [],
+      parentAssignmentId: null,
+      // 派发时看的是第 1 版；现在房间已经是第 2 版。
+      context: { contractRevision: 1 },
+      createdAt: Date.now(),
+      sentAt: null,
+      submittedAt: null,
+      closedAt: null,
+      closeReason: null,
+      deliveryFailedAt: null,
+      updatedAt: Date.now(),
+    })
+    const sent = []
+    const resume = createResume({
+      store,
+      roomId: room.id,
+      emit: () => {},
+      sendToMember: async (...args) => { sent.push(args) },
+      integrator: { enqueue: () => {}, integrate: () => {} },
+      review: { request: async () => {} },
+      stageStarter: { startStage: async () => {} },
+      markResultReady: async () => {},
+    })
+    await resume()
+    assert.equal(sent.length, 1)
+    const text = sent[0][1]
+    assert.doesNotMatch(text, /第 1 版/)
+    assert.match(text, /第 2 版/)
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
 test('a resume without the goal is held and leaves a facts-missing fact', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'lodge-resume-facts-'))
   try {
@@ -93,10 +168,15 @@ test('a resume without the goal is held and leaves a facts-missing fact', async 
     assert.deepEqual(missing.payload.missing, ['goal'])
     assert.equal(missing.payload.owner, 'user')
     // 通知里说人话，并说清下一步谁补；不出现 goal 这类内部键。
-    const notice = store.readMessages(room.id).find(message => message.meta?.factsMissing !== undefined)
+    const notice = store.readMessages(room.id).find(message => message.meta?.facts_missing === true)
     assert.match(notice.text, /目标原话/)
-    assert.match(notice.text, /需要你/)
+    assert.match(notice.text, /目标补齐后继续/)
     assert.doesNotMatch(notice.text, /\bgoal\b/)
+    assert.doesNotMatch(notice.text, /你/)
+    // 同一个缺口连续重试只留一条：续接会重跑，时间线不能每跑一次多一条。
+    await resume()
+    assert.equal(store.readMessages(room.id).filter(message => message.meta?.facts_missing === true).length, 1)
+    assert.equal(store.readEvents(room.id).filter(event => event.type === 'turn.facts_missing').length, 1)
   } finally {
     rmSync(dataDir, { recursive: true, force: true })
   }

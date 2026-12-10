@@ -91,10 +91,18 @@ export const decideSignoffAutoConfirm = ({ room, isLead = false, messages = [], 
     event?.type === 'review.standard_edit_routed' &&
     (event?.payload?.stage ?? 0) === stageIndex
   ))
-  const revision = room?.stages?.[stageIndex]?.contractRevision ?? room?.plan?.contract?.revision ?? 0
+  // 只看这一阶段的契约版本：规划师改了别的阶段，不回答这一阶段的判分标准问题。
+  // 阶段没有版本号的旧房才退回整份计划的版本。
+  const stageRevision = room?.stages?.[stageIndex]?.contractRevision
+  const revision = Number.isInteger(stageRevision)
+    ? stageRevision
+    : Number(room?.plan?.contract?.revision ?? 0)
+  const routedRevision = latestStandardEdit?.payload?.contractRevision
+  // 老房间没有契约版本可升：等一张新的通过票（重做后）才解除，不能凭空放行。
+  const advanced = Number.isInteger(routedRevision) && revision > routedRevision
   const standardEditPending = latestStandardEdit !== undefined &&
     (latestStandardEdit.at ?? 0) > (verdict?.ts ?? 0) &&
-    Number(revision) <= Number(latestStandardEdit.payload?.contractRevision ?? 0)
+    !advanced
   return Boolean(
     room?.stages?.[stageIndex]?.state === STAGE_STATE.active &&
     verdict !== undefined &&

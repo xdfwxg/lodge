@@ -26,6 +26,36 @@ export const needWord = (kind, surface = 'island') => {
   return entry[surface] ?? entry.island
 }
 
+// 缺事实的通知：事实用普通人能读的名字，不说内部键；下一步按谁来补说清。
+// 这里只管文案，事实归属和检查仍由 studio/plan/turn-facts.js 决定。
+export const FACT_LABEL = Object.freeze({
+  goal: '目标原话',
+  stage: '阶段信息',
+  contract: '要求',
+  contractRevision: '要求版本',
+  acceptance: '验收要求',
+  workPackage: '工作范围',
+  environment: '工作环境',
+  delivery: '交付结果',
+  trigger: '这次判定的原因',
+  testChanges: '测试改动',
+  kind: '回合类型',
+})
+
+export const missingFactsLabelOf = (missing = []) => (
+  (Array.isArray(missing) ? missing : [])
+    .map(key => FACT_LABEL[key] ?? '一项内容')
+    .join('、')
+)
+
+export const FACTS_ASK = Object.freeze({
+  user: '目标补齐后继续。',
+  planner: '规划师补上这一版要求后继续。',
+  platform: '平台会先记录，补齐后再发。',
+})
+
+export const factsAskTextOf = owner => FACTS_ASK[owner] ?? FACTS_ASK.platform
+
 // 房间自己的状态词：与待办无关的那几个。界面只从这里转出，不再自己维护一张表。
 export const ROOM_STATE_WORD = Object.freeze({
   idle: '空闲中',

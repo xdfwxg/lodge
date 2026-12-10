@@ -241,14 +241,6 @@ export const createTurnCapture = ({
     const stopReason = typeof turn.stopReason === 'string' ? turn.stopReason : ''
     const pausedRoom = store.readRoom(roomId)
     const member = memberOf(room, memberId)
-    // “提醒过”只在真的停了、且有交接时才读消息；正常回合不为这条规则多读一遍。
-    const nudgedSinceSubmit = (stopReason !== '' && stopReason !== 'completed' && assignment !== null) && store.readMessages(roomId).some(message => (
-      message.meta?.kind === 'turn_incomplete' &&
-      message.meta?.assignmentId === assignment.id &&
-      Number(message.ts ?? 0) >= Number(assignment.submittedAt ?? assignment.sentAt ?? 0)
-    ))
-    // 平台为未覆盖的契约要求要过一次补交：这一次完成的回合同样要收，不能按旧回合丢掉。
-    const supplementRequested = supplementRequestOf({ room, stageIndex, memberId, startedAt })
     // 回合正常结束，但租约要求的闭环工具没交（只回了文字）：这不算完成，按“没交回”提醒。
     const closure = turn.receipt?.closure
     const closureMissing = stopReason === 'completed' &&
@@ -256,6 +248,17 @@ export const createTurnCapture = ({
       isOpenAssignment(assignment) &&
       closure?.required === true &&
       closure?.submitted !== true
+    // “提醒过”只在真的停了、或有交接没闭环时才读消息；正常回合不为这条规则多读一遍。
+    // 闭环缺失和 incomplete 走同一套提醒规则，否则每一回合都会重新提醒、永远不升级。
+    const nudgedSinceSubmit = (assignment !== null &&
+      ((stopReason !== '' && stopReason !== 'completed') || closureMissing === true)) &&
+      store.readMessages(roomId).some(message => (
+        message.meta?.kind === 'turn_incomplete' &&
+        message.meta?.assignmentId === assignment.id &&
+        Number(message.ts ?? 0) >= Number(assignment.submittedAt ?? assignment.sentAt ?? 0)
+      ))
+    // 平台为未覆盖的契约要求要过一次补交：这一次完成的回合同样要收，不能按旧回合丢掉。
+    const supplementRequested = supplementRequestOf({ room, stageIndex, memberId, startedAt })
     const fate = reduceTurnFate({
       room,
       role,

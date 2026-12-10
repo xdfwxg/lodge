@@ -41,7 +41,8 @@ import { decideAcceptanceOutcome, decideClaimNudge, decideReviewRequest, decideR
 import { WAIT_KIND, WAIT_TTL_MS, openWait } from '../../../../waits.js'
 import { applyRoundEvents } from '../../../../rounds/command.js'
 import { requestProofSupplement } from './supplement.js'
-import { factsAskTextOf, missingFactsLabelOf, missingTurnFactsOf, ownerOfMissingFacts } from '../../plan/turn-facts.js'
+import { missingTurnFactsOf } from '../../plan/turn-facts.js'
+import { holdForMissingFacts } from '../facts-gate.js'
 
 // 发起一轮复核：算清谁该看、把结果渲染成图、给每位验收员刷新复核副本并送出请求。
 // 这里只负责“把请求送到”；收到之后怎么算、算完去哪，是 verdict.js 和 settle.js 的事。
@@ -92,6 +93,27 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       ...(missed.length === 0 ? [] : [`这一步还有要求没被认领：${missed.join('、')}；`]),
       ...(uncheckedIds.length === 0 ? [] : [`这几条要求还没有检查：${uncheckedIds.join('、')}；`]),
     ].join('')
+    // 补交也是一次交给引擎的活：目标、契约版本、验收和交付都要在；缺了只能让它猜。
+    // 先核对再记账：发不出去的补交不能把“已经催过一次”的额度用掉。
+    const supplementFacts = missingTurnFactsOf('supplement', {
+      package: receiptTask,
+      stageIndex,
+      evidence,
+      room,
+      messages,
+    })
+    if (supplementFacts.missing.length > 0) {
+      holdForMissingFacts({
+        store,
+        roomId,
+        kind: 'supplement',
+        stage: stageIndex,
+        missing: supplementFacts.missing,
+        prefix: '补交',
+        extra: { evidenceId: evidence.id },
+      })
+      return { requested: false, stage: stageIndex, reason: 'facts-missing' }
+    }
     // 先把账记上，再真的送出去；送没送到决定这条系统消息怎么说。
     applyRoundEvents({
       store,
@@ -107,29 +129,6 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       '确实没做到的，说明卡在哪，不要硬认领，也不要硬凑检查。',
       INTERNAL_PROMPT_MARKER,
     ].join('\n')
-    // 补交也是一次交给引擎的活：目标、契约版本、验收和交付都要在；缺了只能让它猜。
-    const supplementFacts = missingTurnFactsOf('supplement', {
-      package: receiptTask,
-      stageIndex,
-      evidence,
-      room,
-      messages,
-    })
-    if (supplementFacts.missing.length > 0) {
-      store.appendEvent(roomId, 'turn.facts_missing', {
-        kind: 'supplement',
-        stage: stageIndex,
-        evidenceId: evidence.id,
-        missing: supplementFacts.missing,
-        owner: ownerOfMissingFacts(supplementFacts.missing),
-      })
-      store.appendMessage(roomId, {
-        kind: 'system',
-        text: `补交缺事实，这一轮先不发：${missingFactsLabelOf(supplementFacts.missing)}。${factsAskTextOf(ownerOfMissingFacts(supplementFacts.missing))}`,
-        meta: { kind: 'facts_missing', stage: stageIndex },
-      })
-      return { requested: false, stage: stageIndex, reason: 'facts-missing' }
-    }
     const supplement = await requestProofSupplement({
       store,
       roomId,
@@ -194,17 +193,14 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
     messages,
   })
   if (reviewFacts.missing.length > 0) {
-    store.appendEvent(roomId, 'turn.facts_missing', {
+    holdForMissingFacts({
+      store,
+      roomId,
       kind: 'review',
       stage: stageIndex,
-      evidenceId: evidence.id,
       missing: reviewFacts.missing,
-      owner: ownerOfMissingFacts(reviewFacts.missing),
-    })
-    store.appendMessage(roomId, {
-      kind: 'system',
-      text: `复核缺事实，这一轮先不发：${missingFactsLabelOf(reviewFacts.missing)}。${factsAskTextOf(ownerOfMissingFacts(reviewFacts.missing))}`,
-      meta: { kind: 'facts_missing', stage: stageIndex },
+      prefix: '复核',
+      extra: { evidenceId: evidence.id },
     })
     return { requested: false, stage: stageIndex, reason: 'facts-missing' }
   }

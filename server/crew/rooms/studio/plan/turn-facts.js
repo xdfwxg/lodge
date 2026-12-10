@@ -61,6 +61,8 @@ const FACT = {
       ))
       : null) ?? null
     if (evidence === null || evidence === undefined) return null
+    // 传进来的必须是一份结果，不能是判定或其他证据：否则空对象也会被当成“有交付”。
+    if (evidence.meta?.kind !== 'result') return null
     const meta = evidence.meta ?? {}
     return {
       id: evidence.id ?? null,
@@ -84,32 +86,19 @@ const FACT = {
   trigger: ctx => ctx.trigger ?? ctx.judgment ?? null,
 }
 
-// 缺的事实归谁补：目标只有用户能说清；契约/验收/判定原因归规划师；其余是平台没读到。
+// 缺的事实归谁补：目标只有用户能说清；契约/验收归规划师；判定和其余事实是平台没读到。
 const FACT_OWNER = Object.freeze({
   goal: 'user',
   contract: 'planner',
   contractRevision: 'planner',
   acceptance: 'planner',
-  trigger: 'planner',
+  // 判定来自验收员、由平台交给规划师；缺了是平台没把这一票带上，不是规划师的活。
+  trigger: 'platform',
   stage: 'platform',
   workPackage: 'platform',
   environment: 'platform',
   delivery: 'platform',
   kind: 'platform',
-})
-
-// 给用户看的名字：缺事实的通知里不出现 goal/contractRevision 这类内部键。
-const FACT_LABEL = Object.freeze({
-  goal: '目标原话',
-  stage: '这一步',
-  contract: '要求',
-  contractRevision: '要求版本',
-  acceptance: '验收要求',
-  workPackage: '工作范围',
-  environment: '工作环境',
-  delivery: '交付结果',
-  trigger: '这次判定的原因',
-  kind: '回合类型',
 })
 
 export const ownerOfMissingFacts = (missing = []) => {
@@ -119,25 +108,15 @@ export const ownerOfMissingFacts = (missing = []) => {
   return 'platform'
 }
 
-export const missingFactsLabelOf = (missing = []) => (
-  (Array.isArray(missing) ? missing : []).map(key => FACT_LABEL[key] ?? key).join('、')
-)
-
-// 询问通道：通知里说清下一步谁动，而不是只列一串字段名。
-export const factsAskTextOf = owner => (
-  owner === 'user'
-    ? '需要你补一句目标。'
-    : owner === 'planner'
-      ? '需要规划师补上这一版要求。'
-      : '平台会先记录这一拍，补齐后再发。'
-)
-
 // 每种回合的必需事实。可选事实写成 { key, optional: true } 的写法不值得；
 // 这里只列必需，其余由构建器按需取。
 export const TURN_FACTS = Object.freeze({
   // 方案回合：目标必须有；引擎列表有则带，房间只有一台引擎时由名册兜底，不算缺。
   plan: Object.freeze(['goal']),
-  decision: Object.freeze(['contract', 'contractRevision', 'delivery', 'trigger']),
+  // 决定要看到当前这一版的要求和例子，否则只能按上一版判。
+  decision: Object.freeze(['contract', 'contractRevision', 'acceptance', 'delivery', 'trigger']),
+  // 测试改动改判：决定的对象就是测试本身，没有测试改动事实就不该开这一拍。
+  grading: Object.freeze(['contract', 'contractRevision', 'acceptance', 'delivery', 'trigger', 'testChanges']),
   dispatch: Object.freeze(['goal', 'stage', 'contract', 'contractRevision', 'acceptance', 'workPackage', 'environment']),
   // 返工/重试：NCR 有则带，没有也照样能从阶段、工作包和 note 开工。
   rework: Object.freeze(['goal', 'stage', 'contract', 'contractRevision', 'acceptance', 'workPackage', 'environment']),

@@ -208,6 +208,8 @@ export const BLOCKED_REASON = Object.freeze({
   'proof-weak': 'proof-weak',
   // 平台要过一次补交，执行官这一回合收了但没交回证明：补交机会用完，让人看见。
   'proof-supplement': 'proof-supplement',
+  // 收口这一拍缺平台事实：发不出去，停成一张卡，不留在“进行中”里空转。
+  facts: 'facts',
 })
 
 export const PLANNER_DECISION_KIND = Object.freeze({

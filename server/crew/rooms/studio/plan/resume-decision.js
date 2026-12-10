@@ -44,6 +44,10 @@ export const decideResume = ({
           fromMemberId: item.fromMemberId ?? null,
           reason: item.reason,
           prompt: typeof item.brief?.prompt === 'string' ? item.brief.prompt : '',
+          // 派发时这一拍看的是哪一版契约；续接据此判断旧提示词是否过期。
+          contractRevision: Number.isInteger(item.context?.contractRevision) ? item.context.contractRevision : null,
+          // 并行派发时这一条交接只负责这一组条款：重渲染时要找回同一个工作包。
+          clauseIds: Array.isArray(item.context?.clauseIds) ? item.context.clauseIds : [],
           resumedAt: item.resumedAt ?? null,
           acted: messages.some(message => (
             message.kind === 'activity' &&

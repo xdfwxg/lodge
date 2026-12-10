@@ -16,7 +16,9 @@ import { applyRoundEvents } from '../../../rounds/command.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { roundGateOf } from '../round-gate.js'
 import { taskPackageOf } from '../../../task-package.js'
-import { factsAskTextOf, missingFactsLabelOf, missingTurnFactsOf, ownerOfMissingFacts } from '../plan/turn-facts.js'
+import { missingTurnFactsOf } from '../plan/turn-facts.js'
+import { holdForMissingFacts } from './facts-gate.js'
+import { studioWorkerPrompt } from './prompts.js'
 
 // 续接不是“再喊一声继续”：引擎不一定会话续跑，交回的必须是完整任务包。
 // 已做过动作的成员也带上原任务包，避免换会话后只剩一句“继续”而没有目标、契约和证据。
@@ -97,27 +99,61 @@ export const createResume = ({
       if (!can('dispatch', room, stageIndex)) return
       // 续接发出去的是完整任务包：缺哪一块就不发，别让引擎按上一次的残句猜。
       const factsOf = item => {
-        const task = taskPackageOf({ room, memberId: item.memberId, messages, stage, stageIndex })
+        // 并行派发的一个工作包只覆盖一组条款：按交接里记下的条款找回同一个包，
+        // 不能把整步的默认包当成它，否则续接会把范围放大。
+        const clauseIds = Array.isArray(item.clauseIds) ? item.clauseIds : []
+        const packages = Array.isArray(stage?.packages) ? stage.packages : []
+        const sorted = list => [...list].map(String).sort().join('\u0000')
+        const workPackage = clauseIds.length === 0
+          ? null
+          : packages.find(pkg => sorted(Array.isArray(pkg.clauseIds) ? pkg.clauseIds : []) === sorted(clauseIds)) ?? null
+        const task = taskPackageOf({ room, memberId: item.memberId, messages, stage, workPackage, stageIndex })
         const kind = item.reason === 'review' ? 'review' : (item.reason === 'rework' ? 'rework' : 'dispatch')
         const latestDelivery = kind === 'review'
           ? [...evidence].reverse().find(message => message.meta?.kind === 'result') ?? null
           : null
-        return missingTurnFactsOf(kind, { package: task, stageIndex, room, messages, evidence: latestDelivery })
+        return { task, ...missingTurnFactsOf(kind, { package: task, stageIndex, room, messages, evidence: latestDelivery }) }
       }
-      const holdForFacts = (item, missing) => {
-        store.appendEvent(roomId, 'turn.facts_missing', {
-          kind: item.reason === 'review' ? 'review' : (item.reason === 'rework' ? 'rework' : 'dispatch'),
-          stage: stageIndex,
+      const holdForFacts = (item, missing) => holdForMissingFacts({
+        store,
+        roomId,
+        kind: item.reason === 'review' ? 'review' : (item.reason === 'rework' ? 'rework' : 'dispatch'),
+        stage: stageIndex,
+        missing,
+        prefix: '继续这一步',
+        extra: { memberId: item.memberId, assignmentId: item.id },
+      })
+      // 交接时的契约版本和现在不一致：旧提示词里的要求/例子已经过期，按核对过的包重渲染。
+      const currentRevision = Number.isInteger(stage?.contractRevision)
+        ? stage.contractRevision
+        : (Number.isInteger(room.plan?.contract?.revision) ? room.plan.contract.revision : null)
+      const promptFor = (item, task) => {
+        const stale = Number.isInteger(item.contractRevision) &&
+          Number.isInteger(currentRevision) &&
+          item.contractRevision !== currentRevision
+        if (!stale) return item.prompt
+        const caps = (() => {
+          try { return workspaceOf(room).capabilities?.() ?? {} } catch { return {} }
+        })()
+        // 重做提示带着这一次退回的原因；重渲染时不能把它丢掉。
+        const note = item.reason === 'rework'
+          ? [...messages].reverse().find(message => (
+            message.kind === 'rework' && (message.meta?.stage ?? 0) === stageIndex
+          ))?.text ?? ''
+          : ''
+        return studioWorkerPrompt({
+          room,
+          messages,
           memberId: item.memberId,
-          assignmentId: item.id,
-          missing,
-          owner: ownerOfMissingFacts(missing),
-        })
-        systemNotice({
-          store,
-          roomId,
-          text: `续接缺事实，这一拍先不发：${missingFactsLabelOf(missing)}。${factsAskTextOf(ownerOfMissingFacts(missing))}`,
-          meta: { factsMissing: { stage: stageIndex, memberId: item.memberId } },
+          stage,
+          task,
+          index: stageIndex,
+          rework: item.reason === 'rework',
+          note,
+          readOnly: false,
+          workspace: { candidate: caps.candidate === true, isolation: caps.isolation },
+          port: room.ports?.[item.memberId],
+          environment: room.workspaceEnv?.[item.memberId],
         })
       }
       for (const item of decision.items) {
@@ -131,9 +167,9 @@ export const createResume = ({
           try {
             await sendToMember(
               item.memberId,
-              resumeBodyOf(item),
-              // 同一拍续接：带上原任务包，换会话也能接着做。
-              { intent: 'handoff', from, sendId: `resume-${item.id}` },
+              resumeBodyOf({ ...item, prompt: promptFor(item, facts.task) }),
+              // 同一拍续接：带上刚核对过的任务包，别只带派发时的旧文本。
+              { intent: 'handoff', from, sendId: `resume-${item.id}`, task: facts.task },
             )
           } catch (error) {
             systemNotice({ store, roomId, text: '上次没做完的这一步没能续接；待处理。', error })
@@ -168,10 +204,11 @@ export const createResume = ({
           continue
         }
         try {
-          await sendToMember(item.memberId, item.prompt, {
+          await sendToMember(item.memberId, promptFor(item, facts.task), {
             intent: item.reason === 'review' ? 'review' : 'handoff',
             from,
             sendId: `resume-${item.id}`,
+            task: facts.task,
           })
           // 只有真的送出去了才算“已经接过一次”：送失败要留给下一次重启重试，
           // 不能先把账记上，下一次重启直接把它判成“仍然没有产出”。

@@ -100,6 +100,12 @@ const COPY = {
     label: () => '补交时没有交回检查',
     detail: () => '平台要过一次补交，这一次没有交回；再试一次，或者退回重做这一步。',
   },
+  // 收口这一拍缺平台该读到的事实：不是谁干错了活，但这一步没法继续。
+  [BLOCKED_REASON.facts]: {
+    human: true,
+    label: () => '这一步没能继续',
+    detail: () => '还缺这一步要用的内容；补齐后再试一次，或者退回重做这一步。',
+  },
   [BLOCKED_REASON.completion]: {
     human: true,
     label: () => '这一轮还不能交付',

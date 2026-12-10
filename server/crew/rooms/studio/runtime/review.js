@@ -5,6 +5,23 @@ import { startReview } from './review/request.js'
 import { consumeVerdict } from './review/verdict.js'
 import { deliverSystem } from '../../../system-delivery.js'
 import { systemNotice } from '../../../notices.js'
+import { ensureCopyAt } from '../../../workspace/copies.js'
+import { workspaceOf } from './workspace.js'
+
+// 验收员每一回合都从候选提交重新开始：上一回合里它自己跑的反例/探索可能改过文件，
+// 不能让下一回合把那些改动当成交付来判。回合开始前把副本重置到这一拍复核的候选提交。
+export const refreshVerifierCopy = ({ store, roomId, verifier, evidenceId, workspace = null }) => {
+  const room = store.readRoom(roomId)
+  if (room === null) return false
+  const path = room.worktrees?.[verifier]
+  if (typeof path !== 'string' || path === '') return false
+  const evidence = (store.readMessages(roomId) ?? []).find(message => message?.id === evidenceId) ?? null
+  const candidate = evidence?.meta?.candidate
+  const branch = typeof room.branch === 'string' && room.branch !== '' ? room.branch : room.primaryBranch
+  const ref = typeof candidate === 'string' && candidate !== '' ? candidate : branch
+  ensureCopyAt({ workspace: workspace ?? workspaceOf(room), room, path, ref })
+  return true
+}
 
 export { proofRejectionOf } from './review/verdict.js'
 export { resumePausedForReviewPass } from './review/settle.js'
@@ -38,18 +55,34 @@ export const createReviewCoordinator = ({
     initial: store.readRoom?.(roomId)?.workRound?.review ?? null,
     // 复核催问必须送到：成员忙就排队，不再“送不到就把复核作废”；
     // 非 busy 的错误仍交给 session 收口，房间至少能看到“再叫一次复核”的卡。
-    deliver: (request, text) => deliverSystem({
-      store,
-      roomId,
-      memberId: request.verifier,
-      text,
-      options: {
-        intent: 'review',
-        ...(request.privateRoom === true ? { privateRoom: true } : {}),
-      },
-      label: '复核催问',
-      send: (memberId, text, options) => sendToMember(memberId, text, options),
-    }),
+    deliver: async (request, text) => {
+      // 催问会叫起验收员的下一回合：先把副本重置到候选提交，别让它判自己上一回合留下的改动。
+      // 重置失败不拦这一拍：复核发起时已经验过副本能用；这里失败多半是测试/普通目录，
+      // 保留旧行为，把失败记成事实，不把一整轮复核因此作废。
+      try {
+        refreshVerifierCopy({ store, roomId, verifier: request.verifier, evidenceId: request.evidenceId })
+      } catch (error) {
+        store.appendEvent?.(roomId, 'review.copy_refresh_failed', {
+          stage: request.stage,
+          verifier: request.verifier,
+          evidenceId: request.evidenceId,
+          reason: String(error?.message ?? error).slice(0, 300),
+        })
+        systemNotice({ store, roomId, text: '复核副本没能重置到这一版；这次照常叫验收员。', error, show: false })
+      }
+      return deliverSystem({
+        store,
+        roomId,
+        memberId: request.verifier,
+        text,
+        options: {
+          intent: 'review',
+          ...(request.privateRoom === true ? { privateRoom: true } : {}),
+        },
+        label: '复核催问',
+        send: (memberId, text, options) => sendToMember(memberId, text, options),
+      })
+    },
   })
 
   return {

@@ -280,6 +280,8 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
       roomId,
       events: [{
         type: 'contract.amended',
+        // v2：改版同时换会话边界；v1 旧事件不带这个语义。
+        v: 2,
         payload: {
           contractRevision: currentContract.revision,
           plan: nextPlan,
