@@ -47,7 +47,10 @@ export const studioWorkerPrompt = ({
   })
   const preserve = pkg.stage?.behavior === 'preserve'
   const clauseIds = pkg.stage?.clauseIds ?? []
-  const clauses = pkg.acceptance
+  // 返工这一拍只讲还没过的要求；验收清单本身仍是整步的（任务身份不变）。
+  const clauses = Array.isArray(pkg.focusClauseIds) && pkg.focusClauseIds.length > 0
+    ? pkg.acceptance.filter(item => pkg.focusClauseIds.includes(item.id))
+    : pkg.acceptance
   const assignedPackages = pkg.workPackage === null
     ? []
     : (Array.isArray(pkg.workPackage) ? pkg.workPackage : [pkg.workPackage])
@@ -132,6 +135,10 @@ export const studioWorkerPrompt = ({
     ...(packageClauses.length === 0
       ? []
       : [`你这个包负责的契约要求：${packageClauses.map(id => `[${sanitizeUntrusted(id, 40)}]`).join('、')}。这些要求由验收员逐条核，你只需要把东西做出来、并给出能重跑的检查。`]),
+    // 返工不是把整步再讲一遍：只列出还没过关的要求，其它已经验过或归人。
+    ...(!Array.isArray(pkg.focusClauseIds) || pkg.focusClauseIds.length === 0
+      ? []
+      : [`这次返工只覆盖这些没过的要求：${pkg.focusClauseIds.map(id => `[${sanitizeUntrusted(id, 40)}]`).join('、')}；不在其中的要求已经验过或归人判断，不要重做。`]),
     // 验收例子、边界、proof 形状和 claim 都只写在先读文件里，prompt 不再抄第二份。
     '开工前读工作区里的 .crew/gate-context.json：验收例子、边界、proof 格式和 claim 都在这里。按其中的 claim 调用 lodge_gate_claim_task 认领，做完用 lodge_gate_submit_work 交回，字段按工具说明；没有认领或 claimId 对不上会被拒。',
     // 视觉类交付要让引擎看见自己的结果：能力来自任务包，没声明就不承诺。

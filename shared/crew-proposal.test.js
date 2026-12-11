@@ -128,6 +128,50 @@ test('every outcome must say how it will be checked', () => {
   assert.match(unchecked.error, /没有写怎么验收/)
 })
 
+test('an evidence outcome without examples is refused before execution', () => {
+  const missing = normalizeCrewProposal({
+    ...proposal(),
+    contract: {
+      ...contract,
+      outcomes: [{
+        id: 'export',
+        statement: '导出能用',
+        observable: '点了会下载',
+        acceptance: { kind: 'evidence', visual: false },
+      }],
+    },
+  })
+  assert.match(missing.error, /没有给例子/)
+  // 空 why 的 judgment 同样过不去：它没有被归化成一条可验收的要求。
+  const noWhy = normalizeCrewProposal({
+    ...proposal(),
+    contract: {
+      ...contract,
+      outcomes: [{
+        id: 'export',
+        statement: '导出能用',
+        observable: '点了会下载',
+        acceptance: { kind: 'judgment', why: '  ' },
+      }],
+    },
+  })
+  assert.match(noWhy.error, /没有写怎么验收/)
+})
+
+test('a contract must declare visual consistently across outcomes', () => {
+  const mixed = normalizeCrewProposal({
+    ...proposal(),
+    contract: {
+      ...contract,
+      outcomes: [
+        { id: 'a', statement: 'a', observable: 'a', acceptance: { kind: 'judgment', visual: true, why: '看图' } },
+        { id: 'b', statement: 'b', observable: 'b', acceptance: { kind: 'judgment', why: '读字' } },
+      ],
+    },
+  })
+  assert.match(mixed.error, /每条 acceptance 都要写 visual/)
+})
+
 test('the platform does not judge whether an expect reads like output', () => {
   // 平台只跑命令、比对输出；一句“像描述”的话照样进契约，由运行事实回答对错。
   // 真房教训的反面：文字规则越长，越像平台在替 agent 做判断。

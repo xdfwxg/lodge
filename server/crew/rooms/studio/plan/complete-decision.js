@@ -3,6 +3,8 @@ import { persistenceKind } from '../../../service-policy.js'
 import { currentVerdictOf } from '../../../../../shared/attempt.js'
 import { ROUND_STATUS, STAGE_STATE } from '../../../../../shared/states.js'
 import { isClosedAssignment } from '../../../assignments.js'
+import { contractRevisionOf, resultEvidenceFor } from '../acceptance/verifiers.js'
+import { currentReceiptsOf, verificationObligationsOf } from '../acceptance/verification-obligations.js'
 
 // 收口只回答两件事：这一步能不能收、收口要产生哪些效果。
 // 这里不读库、不写文件、不发消息；runtime 按返回的 effect 列表执行。
@@ -48,6 +50,54 @@ export const deliveryClauseViolations = (room, messages = []) => deliveryClauseG
     ? `交付时契约要求 ${gap.clauseId} 没有落到任何阶段`
     : `交付时契约要求 ${gap.clauseId} 没有通过的判定`))
 
+// 这份交付已经产生过收据的阶段：有收据就说明机器验证已经介入，
+// 没绑住的要求不能靠一张判定绕过。没有收据的老交付仍按判定走。
+const receiptStagesOf = ({ room, messages, events }) => {
+  const stages = Array.isArray(room?.stages) ? room.stages : []
+  const flagged = new Set()
+  for (let index = 0; index < stages.length; index += 1) {
+    if (stages[index]?.kind !== 'deliverable') continue
+    const result = resultEvidenceFor(room, null, messages, index)
+    if (result === undefined || result === null) continue
+    const receipts = currentReceiptsOf({
+      events,
+      result,
+      stageRevision: contractRevisionOf(room, index),
+    })
+    if (receipts.length > 0) flagged.add(index)
+  }
+  return flagged
+}
+
+// 完成门：账本里已经指名判掉的要求不许收口；这份交付已经有收据时，机器要求必须都有绑定的收据。
+// 人放行过的阶段按人的决定走（人只事后否决，不让系统替人再挡一次）。
+const ledgerGaps = ({ room, messages = [], events = [] }) => {
+  const { obligations } = verificationObligationsOf({ room, messages, events })
+  const receiptStages = receiptStagesOf({ room, messages, events })
+  const released = new Set((Array.isArray(room?.stages) ? room.stages : [])
+    .map((_, index) => index)
+    .filter(index => currentVerdictOf(messages, index).released === true))
+  const seen = new Set()
+  const out = []
+  for (const item of obligations) {
+    if (released.has(item.stage)) continue
+    const rejected = item.state === 'rejected'
+    const unbound = item.verification === 'machine' &&
+      receiptStages.has(item.stage) &&
+      item.state !== 'verified'
+    if (!rejected && !unbound) continue
+    const key = `${item.clauseId ?? ''}:${item.stage}:${rejected ? 'rejected' : 'unbound'}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      clauseId: item.clauseId,
+      label: item.label ?? item.clauseId ?? '',
+      reason: rejected ? 'rejected' : 'unbound',
+    })
+  }
+  return out
+}
+
 const conclusionOf = room => ({
   kind: 'conclusion',
   authorId: 'system',
@@ -60,6 +110,7 @@ export const decideComplete = ({
   room,
   assignments = [],
   messages = [],
+  events = [],
   capabilities = null,
   roomRoot = '',
   completedAt = 0,
@@ -119,6 +170,21 @@ export const decideComplete = ({
         `这一轮还不能交付：合同要求「${gap.statement}」${
           gap.reason === 'unassigned' ? '还没有安排到任何一步' : '还没有通过检查'
         }。`,
+      )),
+    }
+  }
+
+  // 判定说通过、账本里却有指名反证（收据红了、逐条判不过，或机器要求没绑住）：
+  // 同一件事不能两张脸，先停在原地。人放行过的阶段不在这里重复挡。
+  const ledger = ledgerGaps({ room, messages, events })
+  if (ledger.length > 0) {
+    return {
+      action: 'blocked',
+      closeAssignments: [],
+      messages: ledger.slice(0, 3).map(gap => message(
+        gap.reason === 'rejected'
+          ? `这一轮还不能交付：要求「${gap.label}」还没有通过检查。`
+          : `这一轮还不能交付：要求「${gap.label}」的检查还没有绑住这次改动。`,
       )),
     }
   }

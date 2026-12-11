@@ -78,6 +78,8 @@ export const taskPackageOf = ({
   engines = [],
   checks = [],
   historyNotes = '',
+  // 返工只带还开着的要求：不在其中的条款已经验过或归人，执行官不用重做。
+  focusClauseIds = null,
 } = {}) => {
   const stages = Array.isArray(room?.stages) ? room.stages : []
   const index = Number.isInteger(stageIndex)
@@ -86,13 +88,18 @@ export const taskPackageOf = ({
   const current = stage ?? (index >= 0 ? stages[index] ?? null : null)
   const contract = room?.plan?.contract ?? null
   const clauseIds = Array.isArray(current?.clauseIds) ? current.clauseIds : []
+  const focus = Array.isArray(focusClauseIds)
+    ? new Set(focusClauseIds.filter(id => typeof id === 'string' && id !== ''))
+    : null
   const stageViews = stages.map((item, at) => stageViewOf(stages, item, at))
   const lastChecks = lastChecksOf(messages, index)
-  const acceptance = contract === null
-    ? []
-    : listOf(contract.outcomes).filter(outcome => (
-      clauseIds.length === 0 || clauseIds.includes(outcome?.id)
-    )).map(outcome => {
+  const outcomes = contract === null ? [] : listOf(contract.outcomes)
+  const scoped = outcomes.filter(outcome => clauseIds.length === 0 || clauseIds.includes(outcome?.id))
+  // 过期或写错的 focus 不能让返工范围变成空的：一条都对不上就按整步。
+  // 验收清单本身保持全量：任务身份和收据按同一条 hash 对账，返工范围只影响渲染。
+  const focused = focus === null ? null : scoped.filter(outcome => focus.has(outcome?.id))
+  const effectiveFocus = focused !== null && focused.length > 0 ? focused : null
+  const acceptance = scoped.map(outcome => {
       const measured = lastChecks.filter(check => check?.id === outcome?.id)
       return {
         id: outcome?.id ?? '',
@@ -132,6 +139,8 @@ export const taskPackageOf = ({
     remainingDeliverableCount: stages.filter((item, at) => at > index && item?.kind === 'deliverable').length,
     hasLaterWorkStage: hasLaterWorkStage({ stages }, index),
     workPackage: normalizeWorkPackage(workPackage),
+    // 返工这一拍只讲这些要求；它只影响提示词和 gate-context，不进任务身份。
+    focusClauseIds: effectiveFocus === null ? null : effectiveFocus.map(item => item.id),
     acceptance,
     requirements,
     done: listOf(room?.plan?.done, 6),

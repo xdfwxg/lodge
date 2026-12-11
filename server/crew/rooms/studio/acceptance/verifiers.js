@@ -90,7 +90,7 @@ export const resultEvidenceFor = (room, evidence, messages, stageIndex) => {
 }
 
 // 判定属于它当时看的那版契约：契约一改，旧票作废，必须按新标准重看。
-const contractRevisionOf = (room, stageIndex) => {
+export const contractRevisionOf = (room, stageIndex) => {
   const stageRevision = room?.stages?.[stageIndex]?.contractRevision
   if (Number.isInteger(stageRevision)) return stageRevision
   return Number.isInteger(room?.plan?.contract?.revision) ? room.plan.contract.revision : null

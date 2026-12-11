@@ -7,6 +7,7 @@ import { composeRoundView, roundSummaryOf } from './rounds/record.js'
 import { toDisplayText } from './members/labels.js'
 import { fail, ok } from './result.js'
 import { messageOrderOf } from '../../shared/message-order.js'
+import { verificationObligationsOf } from './rooms/studio/facade.js'
 
 export const createServiceQueries = ({
   store,
@@ -77,7 +78,7 @@ export const createServiceQueries = ({
     const messages = full ? projectionMessages : projectionMessages.slice(-SUMMARY_MESSAGES)
     const assignments = readAssignments(room.id, { limit: full ? FULL_ASSIGNMENTS : SUMMARY_ASSIGNMENTS })
     const events = readEvents?.(room.id, 5000) ?? []
-    return {
+    const view = {
       ...presentRoom(room, projectionMessages, assignments, events),
       brief: briefOf(room),
       messages,
@@ -91,6 +92,14 @@ export const createServiceQueries = ({
         }
         : { messagesSummary: true }),
     }
+    // 义务视图只在打开的房间上算：列表里每间房都推导一遍会把状态请求拖慢。
+    if (full && room.roomType === 'studio') {
+      const raw = readRecentMessages(room.id, 5000)
+        .slice()
+        .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+      view.verification = verificationObligationsOf({ room, messages: raw, events })
+    }
+    return view
   }
 
   // 这台机器上有哪些 Agent、房间能开什么，几十秒内不会变：每次状态请求都打两次基座 HTTP，

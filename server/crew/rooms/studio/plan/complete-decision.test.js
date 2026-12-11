@@ -234,3 +234,97 @@ test('a passing verdict for the owning stage unlocks completion', () => {
   })
   assert.equal(decision.action, 'finish')
 })
+
+test('a pass verdict does not override a clause the ledger rejected', () => {
+  const decision = decideComplete({
+    room: room({
+      stages: [{ title: '实现', kind: 'deliverable', state: 'passed', clauseIds: ['c1'] }],
+      plan: {
+        contract: {
+          revision: 1,
+          outcomes: [{ id: 'c1', statement: '导出按钮可用', acceptance: { kind: 'judgment', why: '人看' } }],
+        },
+      },
+      members: [{ id: 'verifier', name: '验收员', roleKind: 'verifier' }],
+    }),
+    assignments: [],
+    messages: [
+      { id: 'e1', kind: 'evidence', seq: 1, meta: { stage: 0, kind: 'result', contractRevision: 1 } },
+      {
+        id: 'v1',
+        kind: 'verdict',
+        authorId: 'verifier',
+        seq: 2,
+        meta: {
+          stage: 0,
+          pass: true,
+          evidenceId: 'e1',
+          judgment: { decision: 'pass', judgments: [{ clauseId: 'c1', decision: 'fail', evidence: '不行' }] },
+        },
+      },
+    ],
+    capabilities: capabilities(),
+    roomRoot: '/work',
+  })
+  assert.equal(decision.action, 'blocked')
+  assert.match(decision.messages[0].text, /要求「导出按钮可用」还没有通过检查/)
+})
+
+test('a delivery with receipts cannot finish while a machine requirement has no bound check', () => {
+  const roomOf = () => room({
+    stages: [{ title: '实现', kind: 'deliverable', state: 'passed', clauseIds: ['c1', 'c2'] }],
+    plan: {
+      contract: {
+        revision: 1,
+        outcomes: [
+          { id: 'c1', statement: '能跑', acceptance: { kind: 'evidence' } },
+          { id: 'c2', statement: '输出对', acceptance: { kind: 'evidence' } },
+        ],
+      },
+    },
+  })
+  const messages = [
+    { id: 'e1', kind: 'evidence', seq: 1, meta: { stage: 0, kind: 'result', contractRevision: 1 } },
+    { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 2, meta: { stage: 0, pass: true, evidenceId: 'e1' } },
+  ]
+  const bound = [{ type: 'check.receipt', payload: { id: 'cr1', deliveryId: 'e1', clauseIds: ['c1'], status: 'passed', vacuous: false, mutationStatus: 'killed' } }]
+  const blocked = decideComplete({
+    room: roomOf(),
+    assignments: [],
+    messages,
+    events: bound,
+    capabilities: capabilities(),
+    roomRoot: '/work',
+  })
+  assert.equal(blocked.action, 'blocked')
+  assert.match(blocked.messages[0].text, /要求「输出对」的检查还没有绑住这次改动/)
+
+  const covered = decideComplete({
+    room: roomOf(),
+    assignments: [],
+    messages,
+    events: [...bound, { type: 'check.receipt', payload: { id: 'cr2', deliveryId: 'e1', clauseIds: ['c2'], status: 'passed', vacuous: false, mutationStatus: 'killed' } }],
+    capabilities: capabilities(),
+    roomRoot: '/work',
+  })
+  assert.equal(covered.action, 'finish')
+})
+
+test('a human release still finishes even when a machine receipt is red', () => {
+  const decision = decideComplete({
+    room: room({
+      stages: [{ title: '实现', kind: 'deliverable', state: 'passed', clauseIds: ['c1'] }],
+      plan: { contract: { revision: 1, outcomes: [{ id: 'c1', statement: '能跑', acceptance: { kind: 'evidence' } }] } },
+    }),
+    assignments: [],
+    messages: [
+      { id: 'e1', kind: 'evidence', seq: 1, meta: { stage: 0, kind: 'result', contractRevision: 1 } },
+      { id: 'v1', kind: 'verdict', authorId: 'verifier', seq: 2, meta: { stage: 0, pass: false, evidenceId: 'e1' } },
+      { kind: 'system', seq: 3, meta: { kind: 'human_release', stage: 0 } },
+    ],
+    events: [{ type: 'check.receipt', payload: { id: 'cr1', deliveryId: 'e1', clauseIds: ['c1'], status: 'failed', vacuous: false, mutationStatus: 'unknown' } }],
+    capabilities: capabilities(),
+    roomRoot: '/work',
+  })
+  assert.equal(decision.action, 'finish')
+})

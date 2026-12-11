@@ -12,6 +12,7 @@ import { runCheck } from '../../checks/runner.js'
 import { artifactSetHashOf, recordCheckReceipt } from '../../checks/receipt.js'
 import { recordProofReceipts } from '../../checks/proof-receipts.js'
 import { acceptanceCheck } from './checks/acceptance.js'
+import { verificationObligationsOf } from '../../acceptance/verification-obligations.js'
 import { settleReview } from './settle.js'
 import { acceptanceChecksOf } from '../../acceptance/acceptance-checks.js'
 import { CHECK_RED, CHECK_UNRUN } from '../../acceptance/proofs.js'
@@ -23,7 +24,7 @@ import { roomStatusOf } from '../../../../../../shared/room-status.js'
 import { workspaceOf } from '../../runtime/workspace.js'
 import { ensureCopyAt } from '../../../../workspace/copies.js'
 import { ensurePreviews, verifierShotsOf } from '../../delivery/previews.js'
-import { reviewState, verifierIds } from '../../acceptance/verifiers.js'
+import { contractRevisionOf, reviewState, verifierIds } from '../../acceptance/verifiers.js'
 import { writeGateContext } from '../gate-context.js'
 import { taskPackageOf } from '../../../../task-package.js'
 import { nextDispatchObligation, openObligationOf } from '../../../../work-obligations.js'
@@ -231,6 +232,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
         store,
         roomId,
         task: receiptTask,
+        // 收据和派生视图用同一个版本源：这一阶段自己那一版契约。
+        contractRevision: contractRevisionOf(room, stageIndex),
         deliveryId: evidence.id,
         deliveryRef: reviewRef ?? null,
         grant: meta?.grant ?? null,
@@ -364,6 +367,97 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       requested: false,
       stage: stageIndex,
       reason: 'red-check',
+    }
+  }
+  // 机器门：契约里能机器判的要求，先看平台收据/证明是不是都过了。
+  // 缺检查或检查红了，不叫验收员——它没有可以判的机器事实，叫它只会多一轮催问。
+  // 用同一份派生义务视图，和房间状态、完成门读同一份口径。
+  const gateEvents = typeof store.readEvents === 'function'
+    ? store.readEvents(roomId, 5000)
+    : (Array.isArray(store.events) ? store.events : [])
+  const machineBlocked = verificationObligationsOf({ room, messages, events: gateEvents })
+    .obligations
+    .filter(item => item.stage === stageIndex && item.verification === 'machine' && item.state !== 'verified')
+  if (machineBlocked.length > 0) {
+    const rejected = machineBlocked.filter(item => item.state === 'rejected')
+    const weak = machineBlocked.filter(item => item.state === 'open' && item.evidenceRefs.length > 0)
+    const missing = machineBlocked.filter(item => item.state === 'open' && item.evidenceRefs.length === 0)
+    const lines = [
+      ...(rejected.length === 0 ? [] : [`平台检查没跑绿：${rejected.map(item => `[${item.clauseId}] ${item.label}`).join('、')}。`]),
+      ...(weak.length === 0 ? [] : [`这些检查没绑住改动：${weak.map(item => `[${item.clauseId}] ${item.label}`).join('、')}；换一条在改动前会失败的检查。`]),
+      ...(missing.length === 0 ? [] : [`这些要求还没有机器检查：${missing.map(item => `[${item.clauseId}] ${item.label}`).join('、')}。`]),
+      '执行官要给每条能机器判的要求交一条能在仓库根跑的检查；如果这条要求本来判不了，让规划师把它改成 judgment/visual。',
+    ]
+    const platformJudgment = {
+      version: JUDGMENT_VERSION,
+      type: 'verdict',
+      decision: 'reject',
+      reason: lines.join('\n'),
+      findings: [],
+      stage: stageIndex,
+      evidenceId: evidence.id,
+      actorId: null,
+      at: Date.now(),
+      source: 'policy',
+      platformRejected: 'acceptance',
+    }
+    if (validateJudgment(platformJudgment) === null) {
+      return { requested: false, stage: stageIndex, reason: 'invalid-judgment' }
+    }
+    const verdictMessage = store.appendMessage(roomId, {
+      kind: 'verdict',
+      authorId: 'system',
+      text: platformJudgment.reason,
+      meta: {
+        pass: false,
+        judgment: platformJudgment,
+        reason: platformJudgment.reason,
+        stage: stageIndex,
+        evidenceId: evidence.id,
+        review: true,
+        platform: true,
+        mode: 'bot',
+        simulated: false,
+        acceptanceChecks: acceptanceChecksOf(acceptance),
+      },
+    })
+    store.appendEvent(roomId, 'review.short_circuit', {
+      stage: stageIndex,
+      evidenceId: evidence.id,
+      reason: 'machine-gate',
+      rejected: rejected.map(item => item.clauseId),
+      missing: missing.map(item => item.clauseId),
+    })
+    session.begin({
+      stage: stageIndex,
+      evidenceId: evidence.id,
+      total: 1,
+      required: 1,
+      passed: 0,
+      rejects: 1,
+      requests: new Map(),
+    })
+    settleReview({
+      store,
+      roomId,
+      session,
+      room,
+      pending: { stage: stageIndex, verifier: 'system', evidenceId: evidence.id, acceptance },
+      judgment: platformJudgment,
+      gate: null,
+      turn: { reply: '' },
+      name: '平台',
+      pass: false,
+      verdictMessage,
+      reviewAssignment: null,
+      advanceStage: null,
+      handoffTrigger,
+      emit,
+    })
+    return {
+      requested: false,
+      stage: stageIndex,
+      reason: 'machine-gate',
     }
   }
   // 平台先把交付渲染成图；能看图的验收员可以核对客观内容，视觉效果由人看。

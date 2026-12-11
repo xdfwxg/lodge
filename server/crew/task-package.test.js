@@ -261,3 +261,36 @@ test('the room render capability is a task-package fact', () => {
   assert.equal('vision' in pkg.taskContent.environment.capabilities, false)
   assert.equal('role' in pkg.taskContent.environment.capabilities, false)
 })
+
+test('a rework package is narrowed to the requirements still open', () => {
+  const twoClauses = {
+    ...room,
+    stages: [{ ...room.stages[0], clauseIds: ['c1', 'c2'] }],
+  }
+  const full = taskPackageOf({ room: twoClauses, memberId: 'worker', stageIndex: 0 })
+  assert.deepEqual(full.acceptance.map(item => item.id), ['c1', 'c2'])
+  assert.equal(full.focusClauseIds, null)
+
+  const focused = taskPackageOf({
+    room: twoClauses,
+    memberId: 'worker',
+    stageIndex: 0,
+    focusClauseIds: ['c2'],
+  })
+  // 返工范围只影响渲染；验收清单和任务身份仍是整步的，收据和 manifest 才对得上。
+  assert.deepEqual(focused.focusClauseIds, ['c2'])
+  assert.deepEqual(focused.acceptance.map(item => item.id), ['c1', 'c2'])
+  assert.deepEqual(focused.requirements.map(item => item.id), ['c1', 'c2'])
+  assert.deepEqual(focused.stage.clauseIds, ['c1', 'c2'])
+  assert.equal(focused.taskContentHash, full.taskContentHash)
+
+  // 契约改版后旧 focus id 可能已经不在这一步：不能把返工包变成空包。
+  const stale = taskPackageOf({
+    room: twoClauses,
+    memberId: 'worker',
+    stageIndex: 0,
+    focusClauseIds: ['removed'],
+  })
+  assert.deepEqual(stale.acceptance.map(item => item.id), ['c1', 'c2'])
+  assert.equal(stale.focusClauseIds, null)
+})

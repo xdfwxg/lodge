@@ -50,6 +50,7 @@ export const dispatchCommandOf = ({
   actor = null,
   only = null,
   beat = null,
+  focusClauseIds = null,
   params = {},
 } = {}) => {
   if (!Number.isInteger(stageIndex) || stageIndex < 0) {
@@ -61,5 +62,7 @@ export const dispatchCommandOf = ({
     rework: rework === true,
     note: typeof note === 'string' ? note : '',
     only: onlyOf(only),
+    // 返工只带还开着的要求；空列表表示按整步派发。
+    focusClauseIds: onlyOf(focusClauseIds),
   }
 }

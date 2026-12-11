@@ -6,7 +6,7 @@ import { BLOCKED_REASON, STAGE_STATE } from '../../../../../shared/states.js'
 
 // 收口的执行器：判断在 plan/complete-decision.js，这里只把 effect 列表落到 store 和文件。
 export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
-  const { readMessages, readAssignments, appendMessage, appendEvent } = store
+  const { readMessages, readAssignments, readEvents, appendMessage, appendEvent } = store
 
   // 已经验收通过、却收不了口：不能停在“等人签收”这张没有动作的卡上。
   // 落成房间的停因，人看得到原因；也避免自动签收看到 signoff 又反复重试。
@@ -37,6 +37,8 @@ export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
       room,
       assignments,
       messages,
+      // 完成门和复核门读同一份收据：判定说通过、收据说没绑住时，不静默收口。
+      events: typeof readEvents === 'function' ? readEvents(room.id, 5000) : [],
       capabilities,
       roomRoot: typeof roomFiles.roomRootOf === 'function' ? roomFiles.roomRootOf(room) : '',
       completedAt: Date.now(),

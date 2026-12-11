@@ -115,6 +115,9 @@ export const createStudioRuntime = ({
         source: command.source,
         beat: command.beat,
         ...(command.only.length > 0 ? { only: command.only } : {}),
+        ...(Array.isArray(command.focusClauseIds) && command.focusClauseIds.length > 0
+          ? { focusClauseIds: command.focusClauseIds }
+          : {}),
       }
       : {})
   }

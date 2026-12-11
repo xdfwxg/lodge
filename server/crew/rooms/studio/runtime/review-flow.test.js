@@ -1960,6 +1960,85 @@ test('a verifier turn that does not finish is retried once before the round give
   assert.equal(verifierSends(), 2)
 })
 
+test('a red machine check is returned before the verifier turn', async () => {
+  // 契约说这条要求能机器判，平台的收据是红的：验收员没有可判的机器事实，
+  // 机器门先退回，不花一回合模型复核。
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-machine-gate-'))
+  registerWorkspaceProvider('test-machine-gate', {
+    capabilities: () => ({}),
+    isolatedCopy: () => ({ path: dir }),
+    removeIsolatedCopy: () => {},
+  })
+  const room = makeRoom({
+    verifiers: ['verifier'],
+    leadMemberId: 'planner',
+    stages: [{ title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it', clauseIds: ['c1'], assignees: ['executor'] }],
+    plan: {
+      contract: {
+        outcomes: [{
+          id: 'c1',
+          statement: '能跑',
+          observable: '跑一下',
+          acceptance: { kind: 'evidence', visual: false },
+        }],
+      },
+    },
+    workers: ['executor'],
+    repoPath: dir,
+    workspace: { provider: 'test-machine-gate' },
+    members: [
+      { id: 'planner', role: 'lead', roleKind: 'planner', body: { kind: 'base', name: 'Planner' } },
+      { id: 'executor', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
+      { id: 'verifier', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Verifier' } },
+    ],
+  })
+  const store = fakeStore(room)
+  const evidence = store.appendMessage('room-1', {
+    kind: 'evidence',
+    authorId: 'executor',
+    meta: {
+      stage: 0,
+      kind: 'result',
+      resultText: '',
+      diff: '',
+      changedFiles: [],
+      claimedOutcomes: ['c1'],
+      checks: [{ outcomeId: 'c1', command: 'node check.mjs' }],
+    },
+  })
+  // 检查交过、但平台收据是红的：认领/补交都不会再拦，机器门应该在这里挡住。
+  store.appendEvent('room-1', 'check.receipt', {
+    id: 'cr-failed',
+    deliveryId: evidence.id,
+    clauseIds: ['c1'],
+    status: 'failed',
+    vacuous: false,
+    mutationStatus: 'unknown',
+  })
+  const sent = []
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt, options = {}) => {
+      sent.push({ memberId, prompt, options })
+      return { messageId: `m${sent.length}` }
+    },
+    updateTasks: () => {},
+  })
+  const result = await review.request(0)
+  assert.equal(result.reason, 'machine-gate')
+  assert.equal(sent.some(item => item.memberId === 'verifier'), false)
+  assert.ok(store.events.some(event => (
+    event.type === 'review.short_circuit' && event.payload?.reason === 'machine-gate'
+  )))
+  const verdict = store.messages.find(message => message.kind === 'verdict' && message.meta?.platform === true)
+  assert.ok(verdict)
+  assert.match(verdict.text, /没跑绿/)
+  rmSync(dir, { recursive: true, force: true })
+})
+
 test('a red contract check goes straight back to the executor without a verifier turn', async () => {
   // 平台已经知道交付没过自己的检查：这一拍不再花一回合模型复核，直接退回。
   const dir = mkdtempSync(join(tmpdir(), 'lodge-red-check-'))
@@ -2266,4 +2345,103 @@ test('a rejection goes through the durable queue instead of a direct send', asyn
   // 返工不再由 settle 直接发给执行官：只发了复核请求。
   assert.equal(sent.length, 1)
   assert.equal(sent[0].memberId, 'verifier')
+})
+
+test('a rework only carries the requirements the verdict still rejects', async () => {
+  const room = makeRoom({
+    verifiers: ['verifier'],
+    stages: [{ title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it', clauseIds: ['c1', 'c2'] }],
+    plan: {
+      contract: {
+        outcomes: [
+          { id: 'c1', statement: '能跑', observable: '跑一下', acceptance: { kind: 'judgment', why: '看输出' } },
+          { id: 'c2', statement: '语气自然', observable: '读起来像人', acceptance: { kind: 'judgment', why: '读起来像人' } },
+        ],
+      },
+    },
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    authorId: 'executor',
+    meta: { stage: 0, kind: 'result', resultText: '', diff: '', changedFiles: ['src/a.js'] },
+  })
+  const sent = []
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    updateTasks: () => {},
+  })
+  await review.request(0)
+  await review.consume({
+    turn: { reply: '' },
+    memberId: 'verifier',
+    turnId: 't1',
+    room,
+    calls: [{
+      name: 'mcp__lodge_gate__submit_verdict',
+      input: JSON.stringify({
+        decision: 'REJECT',
+        reason: 'c1 还跑不起来',
+        judgments: [
+          { clauseId: 'c1', decision: 'fail', evidence: 'node check.mjs 退出 1' },
+          { clauseId: 'c2', decision: 'pass', evidence: '读起来没问题' },
+        ],
+      }),
+    }],
+  })
+  const executorPrompt = sent.filter(item => item.memberId === 'executor').map(item => item.prompt).join('\n')
+  // 退回范围写进交接：只修 c1，c2 已经判过 pass，不再重做。
+  assert.match(executorPrompt, /这次返工只覆盖这些没过的要求：\[c1\]/)
+  assert.doesNotMatch(executorPrompt, /\[c2\] 语气自然/)
+  const rework = store.messages.find(message => message.kind === 'rework')
+  assert.match(rework.meta.note, /这次返工只覆盖这些没过的要求：\[c1\]/)
+})
+
+test('an old contract outcome without an acceptance still reaches the verifier', async () => {
+  // 老契约没有 acceptance.kind：它不是“能机器判”，机器门不能挡，执行官也补不出检查。
+  const room = makeRoom({
+    verifiers: ['verifier'],
+    leadMemberId: 'planner',
+    stages: [{ title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it', clauseIds: ['c1'], assignees: ['executor'] }],
+    plan: {
+      contract: {
+        revision: 0,
+        outcomes: [{ id: 'c1', statement: '老要求', observable: '看一眼' }],
+      },
+    },
+    workers: ['executor'],
+    members: [
+      { id: 'planner', role: 'lead', roleKind: 'planner', body: { kind: 'base', name: 'Planner' } },
+      { id: 'executor', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
+      { id: 'verifier', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Verifier' } },
+    ],
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    authorId: 'executor',
+    meta: { stage: 0, kind: 'result', resultText: '', diff: '', changedFiles: [], claimedOutcomes: ['c1'] },
+  })
+  const sent = []
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async (memberId, prompt) => {
+      sent.push({ memberId, prompt })
+      return { messageId: `m${sent.length}` }
+    },
+    updateTasks: () => {},
+  })
+  const result = await review.request(0)
+  assert.notEqual(result.reason, 'machine-gate')
+  assert.equal(sent.some(item => item.memberId === 'verifier'), true)
 })

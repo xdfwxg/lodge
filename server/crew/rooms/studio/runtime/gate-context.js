@@ -35,6 +35,10 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
   const byId = new Map(results.map(item => [item.id, item]))
   const pkg = task ?? taskPackageOf({ room, stageIndex })
   const contract = contractForGate(pkg.contract)
+  // 返工只把还没过的要求写进先读文件；执行官的验收清单仍按整步待在任务包里。
+  const focus = Array.isArray(pkg.focusClauseIds) && pkg.focusClauseIds.length > 0
+    ? new Set(pkg.focusClauseIds)
+    : null
   // 画面内容或美感由人看，不进验收员的覆盖表；门禁也不能把它算成 needsYou。
   const humanVisualIds = humanVisualIdsOf({ room, stageIndex })
   return {
@@ -54,24 +58,26 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
     ...(pkg.environment?.capabilities === undefined
       ? {}
       : { environment: { capabilities: pkg.environment.capabilities, checkedAt: Date.now() } }),
-    requirements: (Array.isArray(pkg.requirements) ? pkg.requirements : []).map(outcome => {
-      if (typeof outcome === 'string') {
-        return {
-          id: '',
-          statement: sanitizeUntrusted(outcome, 300),
-          ...(results.length === 0 ? {} : { needsYou: needsVerifierOf(undefined) }),
+    requirements: (Array.isArray(pkg.requirements) ? pkg.requirements : [])
+      .filter(outcome => focus === null || typeof outcome === 'string' || focus.has(outcome?.id))
+      .map(outcome => {
+        if (typeof outcome === 'string') {
+          return {
+            id: '',
+            statement: sanitizeUntrusted(outcome, 300),
+            ...(results.length === 0 ? {} : { needsYou: needsVerifierOf(undefined) }),
+          }
         }
-      }
-      const examples = examplesOf(outcome)
-      return {
-        id: outcome.id,
-        statement: sanitizeUntrusted(outcome.statement ?? '', 300),
-        ...(humanVisualIds.has(outcome.id)
-          ? { needsYou: false }
-          : results.length === 0 ? {} : { needsYou: needsVerifierOf(byId.get(outcome.id)) }),
-        ...(examples.length === 0 ? {} : { examples }),
-      }
-    }),
+        const examples = examplesOf(outcome)
+        return {
+          id: outcome.id,
+          statement: sanitizeUntrusted(outcome.statement ?? '', 300),
+          ...(humanVisualIds.has(outcome.id)
+            ? { needsYou: false }
+            : results.length === 0 ? {} : { needsYou: needsVerifierOf(byId.get(outcome.id)) }),
+          ...(examples.length === 0 ? {} : { examples }),
+        }
+      }),
   }
 }
 

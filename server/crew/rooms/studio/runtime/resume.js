@@ -107,7 +107,17 @@ export const createResume = ({
         const workPackage = clauseIds.length === 0
           ? null
           : packages.find(pkg => sorted(Array.isArray(pkg.clauseIds) ? pkg.clauseIds : []) === sorted(clauseIds)) ?? null
-        const task = taskPackageOf({ room, memberId: item.memberId, messages, stage, workPackage, stageIndex })
+        // 返工续接保持退回时的范围：只带还开着的要求，不放大回整步。
+        const focusClauseIds = Array.isArray(item.focusClauseIds) ? item.focusClauseIds : []
+        const task = taskPackageOf({
+          room,
+          memberId: item.memberId,
+          messages,
+          stage,
+          workPackage,
+          stageIndex,
+          ...(focusClauseIds.length === 0 ? {} : { focusClauseIds }),
+        })
         const kind = item.reason === 'review' ? 'review' : (item.reason === 'rework' ? 'rework' : 'dispatch')
         const latestDelivery = kind === 'review'
           ? [...evidence].reverse().find(message => message.meta?.kind === 'result') ?? null
@@ -184,9 +194,15 @@ export const createResume = ({
                 rework: item.reason === 'rework',
                 source: 'platform',
                 only: [item.memberId],
+                ...(item.focusClauseIds.length === 0 ? {} : { focusClauseIds: item.focusClauseIds }),
               })
             } else {
-              await stageStarter.startStage(room, stageIndex, { only: [item.memberId], rework: item.reason === 'rework', source: 'platform' })
+              await stageStarter.startStage(room, stageIndex, {
+                only: [item.memberId],
+                rework: item.reason === 'rework',
+                source: 'platform',
+                ...(item.focusClauseIds.length === 0 ? {} : { focusClauseIds: item.focusClauseIds }),
+              })
             }
           } catch (error) {
             systemNotice({ store, roomId, text: '上次没做完的这一步没能继续；待处理。', error })

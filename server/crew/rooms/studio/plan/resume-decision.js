@@ -48,6 +48,8 @@ export const decideResume = ({
           contractRevision: Number.isInteger(item.context?.contractRevision) ? item.context.contractRevision : null,
           // 并行派发时这一条交接只负责这一组条款：重渲染时要找回同一个工作包。
           clauseIds: Array.isArray(item.context?.clauseIds) ? item.context.clauseIds : [],
+          // 返工包只带还开着的要求：续接重渲染时保持同一份范围。
+          focusClauseIds: Array.isArray(item.context?.focusClauseIds) ? item.context.focusClauseIds : [],
           resumedAt: item.resumedAt ?? null,
           acted: messages.some(message => (
             message.kind === 'activity' &&

@@ -53,7 +53,7 @@ const reworkBeatOf = (store, roomId, stageIndex) => {
 
 export const createStageStarter = ({ store, roomId, emit, handoff = null, sendToMember = null, askPlanner = null, integrate, enqueue, memberEnv = null, queueWork = null }) => {
   const handoffTrigger = handoff?.trigger ?? (async ({ to, prompt }) => sendToMember?.(to, prompt))
-  const startStage = async (room, index, { note = '', source = 'you', rework = false, retry = false, only = null, beat = null } = {}) => {
+  const startStage = async (room, index, { note = '', source = 'you', rework = false, retry = false, only = null, beat = null, focusClauseIds = null } = {}) => {
     const stage = room.stages[index]
     if (stage?.kind !== 'deliverable') return
     const stepNumber = stepNumberAt(room.stages, index) ?? index + 1
@@ -185,11 +185,26 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       return ids
     }
     const obligationIds = ensureObligations(dispatch.targets)
+    // 返工只重讲还开着的要求；不在清单里的条款已经验过或归人，不再塞给执行官。
+    const focus = rework && Array.isArray(focusClauseIds) && focusClauseIds.length > 0
+      ? [...new Set(focusClauseIds)]
+      : null
+    // 并行时每个成员只带自己包里被退回的那几条；自己的包不在退回范围时按整包派发。
+    const focusFor = worker => {
+      if (focus === null) return null
+      const scope = Array.isArray(targetsByMember.get(worker)?.clauseIds)
+        ? targetsByMember.get(worker).clauseIds
+        : []
+      if (scope.length === 0) return focus
+      const hit = focus.filter(id => scope.includes(id))
+      return hit.length === 0 ? null : hit
+    }
     const taskPackages = new Map()
     // 一次派发只投影一次：prompt、gate-context 和投递拿到的是同一个对象。
     const taskFor = worker => {
       if (taskPackages.has(worker)) return taskPackages.get(worker)
       const target = targetsByMember.get(worker)
+      const workerFocus = focusFor(worker)
       const task = taskPackageOf({
         room,
         memberId: worker,
@@ -197,6 +212,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         stage,
         workPackage: target?.workPackage ?? null,
         stageIndex: index,
+        ...(workerFocus === null ? {} : { focusClauseIds: workerFocus }),
       })
       task.identity.obligationId = obligationIds.get(worker) ?? null
       taskPackages.set(worker, task)
@@ -382,6 +398,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
 
     if (!parallel) {
       const worker = assignees[0]
+      const workerFocus = focusFor(worker)
       await handoffTrigger({
         room,
         stage,
@@ -395,7 +412,8 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
         beat: handoffBeat,
         task: taskFor(worker),
         context: {
-          clauseIds: targetsByMember.get(worker).clauseIds,
+          clauseIds: workerFocus ?? targetsByMember.get(worker).clauseIds,
+          ...(workerFocus === null ? {} : { focusClauseIds: workerFocus }),
           obligationId: obligationIds.get(worker) ?? null,
         },
         beforeSend: assignment => writeContext(worker, assignment),
@@ -441,27 +459,31 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
 
     // 并行派发逐个送进成员自己的工作副本；群里的 @ 只是投影，不能靠它唤醒，
     // 否则基座会让所有成员在同一个房间目录里干活，后写的直接覆盖先写的。
-    const settled = await Promise.allSettled(assignees.map(worker => handoffTrigger({
-      room,
-      stage,
-      index,
-      from,
-      to: worker,
-      reason: rework ? 'rework' : 'dispatch',
-      prompt: promptFor(worker),
-      rework,
-      parentAssignmentId: parentAssignment?.id ?? null,
-      beat: handoffBeat,
-      task: taskFor(worker),
-      context: {
-        base: stageBase,
-        parallel: true,
-        clauseIds: targetsByMember.get(worker).clauseIds,
-        obligationId: obligationIds.get(worker) ?? null,
-      },
-      privateRoom: true,
-      beforeSend: assignment => writeContext(worker, assignment),
-    })))
+    const settled = await Promise.allSettled(assignees.map(worker => {
+      const workerFocus = focusFor(worker)
+      return handoffTrigger({
+        room,
+        stage,
+        index,
+        from,
+        to: worker,
+        reason: rework ? 'rework' : 'dispatch',
+        prompt: promptFor(worker),
+        rework,
+        parentAssignmentId: parentAssignment?.id ?? null,
+        beat: handoffBeat,
+        task: taskFor(worker),
+        context: {
+          base: stageBase,
+          parallel: true,
+          clauseIds: workerFocus ?? targetsByMember.get(worker).clauseIds,
+          ...(workerFocus === null ? {} : { focusClauseIds: workerFocus }),
+          obligationId: obligationIds.get(worker) ?? null,
+        },
+        privateRoom: true,
+        beforeSend: assignment => writeContext(worker, assignment),
+      })
+    }))
     // 只 @ 真正收到任务的人：先送，再投影。
     const delivered = assignees.filter((worker, at) => settled[at].status === 'fulfilled')
     for (const worker of delivered) {
@@ -488,6 +510,8 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
           source,
           actor: 'platform',
           only: failed,
+          // 失败分支重派保持这次的返工范围；重派时按成员自己的包再取一次交集。
+          ...(focus === null ? {} : { focusClauseIds: focus }),
           beat: handoffBeat,
           dedupeKey: `studio.dispatch:${roundId ?? ''}:${index}:failed:${beatKey || failed.join(',')}`,
         })).then(queued => {

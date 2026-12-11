@@ -77,6 +77,13 @@ export const consumeVerdict = async ({
   if (decision.action === 'nudge-refused') {
     pending.gateRefusedNudges = decision.count
     session.sync?.()
+    // Phase 0 指标：复核因为哪一类被催、催了几次；只做诊断，不参与重放。
+    store.appendEvent?.(roomId, 'review.nudged', {
+      stage: pending.stage,
+      verifier: memberId,
+      flag: 'gate-refused',
+      attempt: decision.count,
+    })
     const clauses = coverageNeedsOf({
       room,
       stageIndex: pending.stage,
@@ -88,6 +95,12 @@ export const consumeVerdict = async ({
   if (decision.action === 'nudge-missing') {
     pending.verdictNudges = decision.count
     session.sync?.()
+    store.appendEvent?.(roomId, 'review.nudged', {
+      stage: pending.stage,
+      verifier: memberId,
+      flag: 'verdict-missing',
+      attempt: decision.count,
+    })
     const clauses = coverageNeedsOf({
       room,
       stageIndex: pending.stage,
@@ -117,6 +130,12 @@ export const consumeVerdict = async ({
       pending[`${next.flag}Attempts`] = next.attempts
       pending[next.flag] = true
       session.sync?.()
+      store.appendEvent?.(roomId, 'review.nudged', {
+        stage: pending.stage,
+        verifier: memberId,
+        flag: next.flag,
+        attempt: next.attempts,
+      })
       void session.deliver(pending, next.nudge).catch(() => {})
       return true
     }

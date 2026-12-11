@@ -46,6 +46,7 @@ export const checkRuntimeOf = grant => {
 
 export const checkReceiptOf = ({
   task = null,
+  contractRevision = null,
   deliveryId = null,
   deliveryRef = null,
   artifacts = [],
@@ -59,6 +60,11 @@ export const checkReceiptOf = ({
   id: typeof id === 'string' && id !== '' ? id : `cr-${randomUUID()}`,
   schemaVersion: CHECK_RECEIPT_VERSION,
   taskContentHash: task?.taskContentHash ?? null,
+  // 收据绑定它执行时的那版契约：契约改版后重新复核，新收据算数，旧收据不跟过来。
+  // 阶段有自己的版本时用阶段版本（派生和判定都按它）；否则退回合同版本。
+  contractRevision: Number.isInteger(contractRevision)
+    ? contractRevision
+    : (Number.isInteger(task?.contract?.revision) ? task.contract.revision : null),
   deliveryId: typeof deliveryId === 'string' && deliveryId !== '' ? deliveryId : null,
   deliveryRef: typeof deliveryRef === 'string' && deliveryRef !== '' ? deliveryRef : null,
   clauseIds: Array.isArray(check.clauseIds)

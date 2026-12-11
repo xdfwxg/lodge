@@ -19,6 +19,7 @@ import { systemNotice } from '../../../../notices.js'
 import { amendAcceptancePrompt, gradingStandardPrompt } from '../../acceptance/amend-prompt.js'
 import { createHash } from 'node:crypto'
 import { CHECK_RED } from '../../acceptance/proofs.js'
+import { verificationObligationsOf } from '../../acceptance/verification-obligations.js'
 import { OWNER, ownerOfFacts, rejectionFactsOf } from './owners.js'
 import { studioWorkerPrompt } from '../prompts.js'
 import { writeGateContext } from '../gate-context.js'
@@ -43,6 +44,27 @@ export const checkFingerprintOf = acceptance => {
     .map(item => `${item.command ?? ''}|${item.exit ?? ''}|${digest(item.output)}`)
     .sort()
   return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16)
+}
+
+// 返工只带还开着的要求：机器收据红了/没绑住、语义判定不过，都是执行官要修的那几条。
+// 老房没有契约、推不出条款时返回空数组，返工仍按整步走。
+const reworkClauseIdsOf = ({ store, roomId, room, stageIndex }) => {
+  try {
+    const events = typeof store.readEvents === 'function' ? store.readEvents(roomId, 5000) : []
+    const messages = store.readMessages(roomId) ?? []
+    const { obligations } = verificationObligationsOf({ room, messages, events })
+    return [...new Set((Array.isArray(obligations) ? obligations : [])
+      .filter(item => (
+        item.stage === stageIndex &&
+        item.clauseId !== null &&
+        // 判过没过的条款要修；机器要求没验过（缺检查/没绑住）也要修。
+        // 语义要求只是“还没轮到验收员判”，不塞进返工包。
+        (item.state === 'rejected' || (item.verification === 'machine' && item.state === 'open'))
+      ))
+      .map(item => item.clauseId))]
+  } catch {
+    return []
+  }
 }
 
 // 规划师已经就同一版测试改动往前走了一版契约：这次不再拦。
@@ -565,11 +587,19 @@ export const settleReview = ({
     }
     if (relay.kind === 'rework') {
       // 验收员直接交回执行官；规划师不转达退回，只在最后收尾。
+      // 返工包只带还开着的条款；推不出来时按整步走，不把要求悄悄丢掉。
+      const focusClauseIds = reworkClauseIdsOf({
+        store,
+        roomId,
+        room: store.readRoom(roomId) ?? room,
+        stageIndex: pending.stage,
+      })
       store.appendEvent(roomId, 'review.rework_routed', {
         stage: pending.stage,
         verifier: pending.verifier,
         targets: relay.targets,
         reworksUsed,
+        ...(focusClauseIds.length === 0 ? {} : { focus: focusClauseIds }),
       })
       const parallel = relay.targets.length > 1
       const blockerFindings = (Array.isArray(judgment?.findings) ? judgment.findings : [])
@@ -584,7 +614,11 @@ export const settleReview = ({
       // 覆盖缺口不是“实现不对”，而是“这条要求没有被检查盯住”：写清楚哪条、为什么。
       const gapLines = (Array.isArray(judgment?.coverageGaps) ? judgment.coverageGaps : [])
         .map(gap => `- 覆盖缺口 [${sanitizeUntrusted(gap.clauseId ?? '', 40)}]：${sanitizeUntrusted(gap.why ?? '', 300)}`)
-      const problemLines = [...findingLines, ...gapLines]
+      // 退回范围要写死：执行官只修这些，不用把整步再猜一遍。
+      const focusLines = focusClauseIds.length === 0 ? [] : [
+        `这次返工只覆盖这些没过的要求：${focusClauseIds.map(id => `[${sanitizeUntrusted(id, 40)}]`).join('、')}；其它要求已经验过或归人判断，不要重做。`,
+      ]
+      const problemLines = [...focusLines, ...findingLines, ...gapLines]
       const baseNote = reason === '' ? '按验收意见重做这一步。' : reason
       const note = problemLines.length === 0
         ? baseNote
@@ -636,7 +670,10 @@ export const settleReview = ({
         verdictId: verdictMessage.id,
         evidenceId: pending.evidenceId ?? null,
         obligationId: null,
-        clauseIds: [...new Set((Array.isArray(gaps) ? gaps : []).map(gap => gap?.clauseId).filter(Boolean))],
+        clauseIds: [...new Set([
+          ...focusClauseIds,
+          ...(Array.isArray(gaps) ? gaps : []).map(gap => gap?.clauseId).filter(Boolean),
+        ])],
         findings: blockerFindings.map(item => ({
           title: item.title ?? '',
           severity: item.severity ?? '',
@@ -667,15 +704,25 @@ export const settleReview = ({
       // 否则旧交接已经关掉、卡也投影了，执行官却没收到活，房间只能等下一次报告“卡住”。
       const reworkRoom = store.readRoom(roomId) ?? room
       const reworkMessages = store.readMessages(roomId)
+      // 并行返工时每个成员只带自己那一包被退回的条款；自己的包不在退回范围时按整包重做。
+      const focusByTarget = new Map(relay.targets.map(target => {
+        if (focusClauseIds.length === 0) return [target, []]
+        const parent = latestDispatchAssignment(store, roomId, pending.stage, target)
+        const scope = Array.isArray(parent?.context?.clauseIds) ? parent.context.clauseIds : []
+        const hit = scope.length === 0 ? focusClauseIds : focusClauseIds.filter(id => scope.includes(id))
+        return [target, hit]
+      }))
       const reworkTasks = new Map()
       const reworkMissing = new Map()
       for (const target of relay.targets) {
+        const targetFocus = focusByTarget.get(target) ?? []
         const task = taskPackageOf({
           room: reworkRoom,
           memberId: target,
           messages: reworkMessages,
           stage,
           stageIndex: pending.stage,
+          ...(targetFocus.length === 0 ? {} : { focusClauseIds: targetFocus }),
         })
         const { missing } = missingTurnFactsOf('rework', {
           package: task,
@@ -732,6 +779,7 @@ export const settleReview = ({
           source: 'verifier',
           actor: 'verifier',
           only: relay.targets,
+          ...(focusClauseIds.length === 0 ? {} : { focusClauseIds }),
           beat: reworkNote?.id ? { message: reworkNote.id } : null,
           dedupeKey: `studio.dispatch:${roundId}:${pending.stage}:rework:${reworkNote?.id ?? verdictMessage.id}`,
         })).then(queued => {
@@ -748,6 +796,7 @@ export const settleReview = ({
         if (parent !== null) {
           closeAssignment(store, parent.id, 'failed')
         }
+        const targetFocus = focusByTarget.get(target) ?? []
         const currentRoom = store.readRoom(roomId) ?? room
         const messages = store.readMessages(roomId)
         // 返工是同一义务的再次履行：关闭旧实例，开一个指回父级的新实例。
@@ -823,11 +872,15 @@ export const settleReview = ({
           rework: true,
           task,
           context: {
-            clauseIds: task.workPackage === null
-              ? (Array.isArray(stage?.clauseIds) ? stage.clauseIds : [])
-              : (Array.isArray(task.workPackage)
-                ? task.workPackage.flatMap(item => item.clauseIds ?? [])
-                : (task.workPackage.clauseIds ?? [])),
+            // 返工只覆盖被退回的条款；没有清单时才按整包/整步。
+            clauseIds: targetFocus.length > 0
+              ? targetFocus
+              : task.workPackage === null
+                ? (Array.isArray(stage?.clauseIds) ? stage.clauseIds : [])
+                : (Array.isArray(task.workPackage)
+                  ? task.workPackage.flatMap(item => item.clauseIds ?? [])
+                  : (task.workPackage.clauseIds ?? [])),
+            ...(targetFocus.length === 0 ? {} : { focusClauseIds: targetFocus }),
             viewHash,
             ncrId: ncr.id,
             obligationId,

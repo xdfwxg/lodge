@@ -99,3 +99,18 @@ test('recording writes the receipt once and returns the same id to callers', () 
   assert.equal(events[0].payload.id, receipt.id)
   assert.equal(receipt.deliveryId, 'evidence-1')
 })
+
+test('a receipt binds to the stage revision when the caller has one', () => {
+  const explicit = checkReceiptOf({
+    task,
+    contractRevision: 1,
+    check: { command: 'true', status: 'passed' },
+  })
+  assert.equal(explicit.contractRevision, 1)
+  // 没有阶段版本时退回任务包里的合同版本。
+  const fallback = checkReceiptOf({
+    task: { ...task, contract: { revision: 2 } },
+    check: { command: 'true', status: 'passed' },
+  })
+  assert.equal(fallback.contractRevision, 2)
+})
