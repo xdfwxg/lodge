@@ -23,6 +23,17 @@ test('a fuse digest carries facts, and the reply is rendered by the product', ()
   assert.match(event.turn.reply, /node ×30/)
 })
 
+test('a digest carries the model the engine actually reported', () => {
+  const event = normalizeMessage({
+    kind: 'digest',
+    digest: { turnId: 't3', model: 'deepseek-chat', usage: { input: 1, output: 2 } },
+  }, 'Lodge')
+  assert.equal(event.turn.model, 'deepseek-chat')
+  // 没报就不写，不拿房间里的声明冒充实际。
+  const bare = normalizeMessage({ kind: 'digest', digest: { turnId: 't4' } }, 'Lodge')
+  assert.equal('model' in bare.turn, false)
+})
+
 test('a digest carries whether the turn resumed and why', () => {
   const event = normalizeMessage({
     kind: 'digest',

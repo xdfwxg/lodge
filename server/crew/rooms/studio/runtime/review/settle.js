@@ -25,6 +25,7 @@ import { studioWorkerPrompt } from '../prompts.js'
 import { writeGateContext } from '../gate-context.js'
 import { taskPackageOf } from '../../../../task-package.js'
 import { workspaceOf } from '../workspace.js'
+import { refreshMemberCopyAt } from '../member-copy.js'
 import { allowedFilesFor } from '../../delivery/write-boundary.js'
 import { nextObligationAttempt } from '../../../../work-obligations.js'
 import { WAIT_KIND, closeWait } from '../../../../waits.js'
@@ -58,12 +59,43 @@ const reworkClauseIdsOf = ({ store, roomId, room, stageIndex }) => {
         item.stage === stageIndex &&
         item.clauseId !== null &&
         // 判过没过的条款要修；机器要求没验过（缺检查/没绑住）也要修。
-        // 语义要求只是“还没轮到验收员判”，不塞进返工包。
-        (item.state === 'rejected' || (item.verification === 'machine' && item.state === 'open'))
+        // 归规划师的（判不了、契约缺口）不进执行官返工包——那不是交付的问题。
+        ((item.state === 'rejected' && item.route === 'executor') ||
+          (item.verification === 'machine' && item.state === 'open'))
       ))
       .map(item => item.clauseId))]
   } catch {
     return []
+  }
+}
+
+// 让规划师的决定和受审交付看同一份产物：它的副本先对齐到这一拍候选。
+// 对齐失败不拦决定：交接里已经有 diff / 证据，规划师按这些判断；失败留一条可查的事实。
+const refreshDecisionCopy = ({ store, roomId, room, stageIndex, memberId, evidenceId }) => {
+  if (typeof memberId !== 'string' || memberId === '' ||
+    typeof evidenceId !== 'string' || evidenceId === '') return
+  try {
+    const current = store.readRoom(roomId) ?? room
+    const refreshed = refreshMemberCopyAt({
+      store,
+      roomId,
+      memberId,
+      evidenceId,
+      workspace: workspaceOf(current),
+    })
+    store.appendEvent?.(roomId, refreshed ? 'decision.copy_refreshed' : 'decision.copy_unavailable', {
+      stage: stageIndex,
+      memberId,
+      evidenceId,
+    })
+  } catch (error) {
+    store.appendEvent?.(roomId, 'decision.copy_refresh_failed', {
+      stage: stageIndex,
+      memberId,
+      evidenceId,
+      reason: String(error?.message ?? error).slice(0, 300),
+    })
+    systemNotice({ store, roomId, text: '决定用的副本没能对齐这次交付；规划师按交接里的说明判断。', error, show: false })
   }
 }
 
@@ -232,6 +264,15 @@ export const settleReview = ({
       if (contractRelaysUsedOf({ events, stage: pending.stage }) >= MAX_STAGE_CONTRACT_RELAYS) {
         return stopForContractBudget({ store, roomId, stage: pending.stage, emit })
       }
+      // 规划师要判的“测试改动”必须在它自己的副本里也能看到；否则它会拿旧副本否定交接。
+      refreshDecisionCopy({
+        store,
+        roomId,
+        room,
+        stageIndex: pending.stage,
+        memberId: lead,
+        evidenceId: pending.evidenceId,
+      })
       store.appendEvent(roomId, 'review.standard_edit_routed', {
         stage: pending.stage,
         verifier: pending.verifier,
@@ -278,6 +319,85 @@ export const settleReview = ({
       })
       return true
     }
+  }
+
+  // 验收员明确说“判不了”：不把不确定当通过，也不退给执行官重做。
+  // 交给规划师补验收方式（或由规划师开决策卡）；同一阶段有契约预算。
+  const clauseJudgments = Array.isArray(judgment?.judgments) ? judgment.judgments : []
+  const uncertainties = clauseJudgments
+    .filter(item => item?.decision === 'uncertain' && typeof item?.clauseId === 'string' && item.clauseId !== '')
+    .map(item => ({ clauseId: item.clauseId, why: String(item.evidence ?? '').slice(0, 300) }))
+  // 只有一张“通过但有几条判不了”的票才走这条路。交付本身被退回时（有 fail），
+  // 先让执行官把它改对；契约问题等下一轮复核再说，不让两条线抢同一个回合。
+  const passedWithUncertain = pass === true &&
+    uncertainties.length > 0 &&
+    !clauseJudgments.some(item => item?.decision === 'fail')
+  if (!contractProblem && passedWithUncertain) {
+    const events = typeof store.readEvents === 'function' ? store.readEvents(roomId, 5000) : []
+    if (contractRelaysUsedOf({ events, stage: pending.stage }) >= MAX_STAGE_CONTRACT_RELAYS) {
+      return stopForContractBudget({ store, roomId, stage: pending.stage, emit })
+    }
+    const lead = leadMemberOf(room)?.id
+    if (typeof lead === 'string' && lead !== '') {
+      if (decisionFactsProblem()) return true
+      // 规划师改验收方式时看的是这一份交付：副本先对齐到这一拍候选。
+      refreshDecisionCopy({
+        store,
+        roomId,
+        room,
+        stageIndex: pending.stage,
+        memberId: lead,
+        evidenceId: pending.evidenceId,
+      })
+      store.appendEvent(roomId, 'review.uncertain_routed', {
+        stage: pending.stage,
+        verifier: pending.verifier,
+        uncertainties,
+      })
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: '验收员有几条要求判不了；交给规划师补验收方式，不重做交付。',
+      })
+      appendHandoffProjection({
+        store,
+        roomId,
+        room,
+        from: pending.verifier,
+        targets: [lead],
+        message: to => handoffText.uncertain({ names: to.map(id => memberDisplayName(room, id)).join('、@') }),
+        meta: {
+          stage: pending.stage,
+          reason: 'decision',
+          dedupeKey: `uncertain:${pending.stage}:${verdictMessage.id}:${lead}`,
+        },
+      })
+      void handoffTrigger({
+        room,
+        stage: room.stages?.[pending.stage],
+        index: pending.stage,
+        from: pending.verifier,
+        to: lead,
+        reason: 'decision',
+        prompt: amendAcceptancePrompt({
+          stageIndex: pending.stage,
+          stageTitle: room.stages?.[pending.stage]?.title ?? '',
+          uncertainties,
+          room,
+        }),
+        parentAssignmentId: reviewAssignment?.id ?? null,
+        beat: verdictMessage?.id ? { verdict: String(verdictMessage.id) } : { fresh: true },
+      }).catch(error => {
+        systemNotice({ store, roomId, text: '没能叫规划师补验收方式；稍后会自动再试。', error })
+      })
+      return true
+    }
+    // 没有规划师可以接手：先停下，不把不确定混成通过。
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: '验收员有几条要求判不了，但房间没有规划师可以接手；先停在这里。',
+    })
+    markBlocked({ store, roomId, emit, stage: pending.stage, reason: 'plan' })
+    return true
   }
 
   if (reachedQuorum) {
@@ -533,6 +653,14 @@ export const settleReview = ({
       const lead = leadMemberOf(room)?.id
       if (typeof lead === 'string' && lead !== '') {
         if (decisionFactsProblem()) return true
+        refreshDecisionCopy({
+          store,
+          roomId,
+          room,
+          stageIndex: pending.stage,
+          memberId: lead,
+          evidenceId: pending.evidenceId,
+        })
         store.appendEvent(roomId, 'review.contract_gap_routed', {
           stage: pending.stage,
           verifier: pending.verifier,
@@ -573,6 +701,7 @@ export const settleReview = ({
             stageTitle,
             gaps,
             conflicts,
+            ...(uncertainties.length === 0 ? {} : { uncertainties }),
             room,
           }),
           parentAssignmentId: reviewAssignment?.id ?? null,
@@ -950,6 +1079,14 @@ export const settleReview = ({
       if (decisionFactsProblem()) return true
       const lead = leadMemberOf(room)?.id
       if (typeof lead === 'string' && lead !== '') {
+        refreshDecisionCopy({
+          store,
+          roomId,
+          room,
+          stageIndex: pending.stage,
+          memberId: lead,
+          evidenceId: pending.evidenceId,
+        })
         // 只有重做预算用完、合并冲突或没有可执行官时才回到规划师/人。
         appendHandoffProjection({
           store,

@@ -454,3 +454,15 @@ test('a package may cover a directory, not just an exact path', () => {
   })
   assert.equal(result.error, undefined)
 })
+
+test('covers may be goal sentence ids and are resolved before validation', () => {
+  const goal = '先做导出。再补测试。'
+  const result = normalizeCrewProposal(proposal({
+    contract: {
+      ...contract,
+      outcomes: [{ ...contract.outcomes[0], covers: ['g1'] }],
+    },
+  }), { goal })
+  assert.equal(result.error, undefined)
+  assert.deepEqual(result.proposal.contract.outcomes[0].covers, ['先做导出'])
+})

@@ -32,7 +32,11 @@ export const stopForReworkBudget = ({ store, roomId, stage, emit = null }) => st
 
 // 同一阶段“交给规划师改契约”的次数：覆盖缺口、契约矛盾、改判分标准。
 // 只看房间事件，不另存计数器；重启后照样数得对。
-const CONTRACT_RELAY_EVENTS = new Set(['review.contract_gap_routed', 'review.standard_edit_routed'])
+const CONTRACT_RELAY_EVENTS = new Set([
+  'review.contract_gap_routed',
+  'review.standard_edit_routed',
+  'review.uncertain_routed',
+])
 
 export const contractRelaysUsedOf = ({ events = [], stage } = {}) => (Array.isArray(events) ? events : [])
   .filter(event => (

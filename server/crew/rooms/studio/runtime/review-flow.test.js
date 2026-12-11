@@ -2128,6 +2128,89 @@ test('a red contract check goes straight back to the executor without a verifier
 
 
 
+test('a small machine-only step skips the verifier and advances on a platform pass', async () => {
+  // 这一步每条要求都能由检查判、检查全绿并绑住改动、改动都在计划文件里：
+  // 不起整轮验收员，平台落一条判定继续推进。
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-fast-path-'))
+  registerWorkspaceProvider('test-fast-path', {
+    capabilities: () => ({}),
+    isolatedCopy: () => ({ path: dir }),
+    removeIsolatedCopy: () => {},
+  })
+  const room = makeRoom({
+    verifiers: ['verifier'],
+    leadMemberId: 'planner',
+    stages: [{
+      title: 'impl',
+      kind: 'deliverable',
+      state: 'active',
+      deliverable: 'ship it',
+      clauseIds: ['c1'],
+      assignees: ['executor'],
+      packages: [{ title: '导出', files: ['src/a.js'], clauseIds: ['c1'] }],
+    }],
+    plan: {
+      contract: {
+        outcomes: [{
+          id: 'c1',
+          statement: '能跑',
+          observable: '跑一下',
+          acceptance: { kind: 'evidence', examples: [{ input: 'node check.mjs', expect: 'ok' }] },
+        }],
+      },
+    },
+    workers: ['executor'],
+    repoPath: dir,
+    workspace: { provider: 'test-fast-path' },
+    members: [
+      { id: 'planner', role: 'lead', roleKind: 'planner', body: { kind: 'base', name: 'Planner' } },
+      { id: 'executor', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
+      { id: 'verifier', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Verifier' } },
+    ],
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    authorId: 'executor',
+    meta: {
+      stage: 0,
+      kind: 'result',
+      resultText: '',
+      diff: '',
+      changedFiles: ['src/a.js'],
+      claimedOutcomes: ['c1'],
+      checks: [{ outcomeId: 'c1', command: 'node check.mjs' }],
+    },
+  })
+  const sent = []
+  const advanced = []
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed', exit: 0, stdout: 'ok' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    advanceStage: async (_roomId, stage) => {
+      advanced.push(stage)
+      return { ok: true }
+    },
+    sendToMember: async (...args) => {
+      sent.push(args)
+      return { messageId: 'm1' }
+    },
+    updateTasks: () => {},
+  })
+  const result = await review.request(0)
+  await new Promise(resolve => setImmediate(resolve))
+  rmSync(dir, { recursive: true, force: true })
+  assert.equal(result.requested, false)
+  assert.equal(result.reason, 'fast-path')
+  assert.deepEqual(sent, [], '没有叫验收员')
+  assert.deepEqual(advanced, [0], '平台判定直接推进')
+  const verdict = store.messages.find(message => message.kind === 'verdict')
+  assert.equal(verdict?.meta?.fastPath, true)
+  assert.ok(store.events.some(event => event.type === 'review.fast_path'))
+})
+
 test('a normal PASS verdict references the check receipt instead of copying its output', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'lodge-receipt-pass-'))
   registerWorkspaceProvider('test-receipt-pass', {
@@ -2153,6 +2236,8 @@ test('a normal PASS verdict references the check receipt instead of copying its 
     workers: ['executor'],
     repoPath: dir,
     workspace: { provider: 'test-receipt-pass' },
+    // 高风险步骤不走小任务快路：这一条测的是验收员自己提交判定。
+    workRound: { id: 'round-1', status: 'active', highRisk: true },
     members: [
       { id: 'planner', role: 'lead', roleKind: 'planner', body: { kind: 'base', name: 'Planner' } },
       { id: 'executor', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
@@ -2195,7 +2280,7 @@ test('a normal PASS verdict references the check receipt instead of copying its 
         outsideDiff: '无',
         coverage: [{ item: '能跑', evidence: '看过检查输出' }],
         // 契约给了例子：例子是期望不是命令，验收员必须逐条给结论。
-        judgments: [{ clauseId: 'c1', decision: 'pass', evidence: '照着例子核对过输出' }],
+        judgments: [{ clauseId: 'c1', decision: 'pass', evidence: '照着例子核对过输出', evidenceRefs: ['check:c1'] }],
         falsify: [{ command: 'node --test' }],
       }),
     }, proofCall],
@@ -2234,6 +2319,8 @@ test('a contract that changed only its examples is reviewed again, not reused', 
     workers: ['executor'],
     repoPath: dir,
     workspace: { provider: 'test-reuse-pass' },
+    // 高风险步骤不走小任务快路：旧票必须按新例子再复核一次。
+    workRound: { id: 'round-1', status: 'active', highRisk: true },
     members: [
       { id: 'planner', role: 'lead', roleKind: 'planner', body: { kind: 'base', name: 'Planner' } },
       { id: 'executor', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
@@ -2391,7 +2478,7 @@ test('a rework only carries the requirements the verdict still rejects', async (
         reason: 'c1 还跑不起来',
         judgments: [
           { clauseId: 'c1', decision: 'fail', evidence: 'node check.mjs 退出 1' },
-          { clauseId: 'c2', decision: 'pass', evidence: '读起来没问题' },
+          { clauseId: 'c2', decision: 'pass', evidence: '读起来没问题', evidenceRefs: ['file:src/a.js'] },
         ],
       }),
     }],
@@ -2444,4 +2531,85 @@ test('an old contract outcome without an acceptance still reaches the verifier',
   const result = await review.request(0)
   assert.notEqual(result.reason, 'machine-gate')
   assert.equal(sent.some(item => item.memberId === 'verifier'), true)
+})
+
+test('a verdict records the stage contract revision, not the plan revision', async () => {
+  // 契约只改了一部分步骤：未受影响的步骤保有自己的版本，判定也必须写这一版，
+  // 否则复核状态按阶段版本过滤时会丢掉这一票。
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-stage-revision-'))
+  registerWorkspaceProvider('test-stage-revision', {
+    capabilities: () => ({}),
+    isolatedCopy: () => ({ path: dir }),
+    removeIsolatedCopy: () => {},
+  })
+  const room = makeRoom({
+    verifiers: ['verifier'],
+    autoDeliver: true,
+    leadMemberId: 'planner',
+    stages: [{ title: 'impl', kind: 'deliverable', state: 'active', deliverable: 'ship it', clauseIds: ['c1'], assignees: ['executor'], contractRevision: 1 }],
+    plan: {
+      contract: {
+        revision: 2,
+        outcomes: [{
+          id: 'c1',
+          statement: '能跑',
+          observable: '跑一下',
+          acceptance: { kind: 'evidence', examples: [{ input: 'node check.mjs', expect: 'ok' }] },
+        }],
+      },
+    },
+    workers: ['executor'],
+    repoPath: dir,
+    workspace: { provider: 'test-stage-revision' },
+    // 高风险步骤不走小任务快路：这一条测的是验收员判定写哪一版契约。
+    workRound: { id: 'round-1', status: 'active', highRisk: true },
+    members: [
+      { id: 'planner', role: 'lead', roleKind: 'planner', body: { kind: 'base', name: 'Planner' } },
+      { id: 'executor', role: 'worker', roleKind: 'executor', body: { kind: 'base', name: 'Exec' } },
+      { id: 'verifier', role: 'verifier', roleKind: 'verifier', body: { kind: 'base', name: 'Verifier' } },
+    ],
+  })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    authorId: 'executor',
+    meta: {
+      stage: 0,
+      kind: 'result',
+      resultText: '',
+      diff: '',
+      changedFiles: ['src/a.js'],
+      claimedOutcomes: ['c1'],
+      checks: [{ outcomeId: 'c1', command: 'node check.mjs' }],
+    },
+  })
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed', exit: 0, stdout: 'ok' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    advanceStage: async () => ({ ok: true }),
+    sendToMember: async () => ({ messageId: 'm1' }),
+  })
+  await review.request(0)
+  await review.consume({
+    turn: { reply: '已提交' },
+    memberId: 'verifier',
+    turnId: 't1',
+    room,
+    calls: [{
+      name: 'mcp__lodge_gate__submit_verdict',
+      input: JSON.stringify({
+        decision: 'PASS',
+        reason: '达标',
+        outsideDiff: '无',
+        coverage: [{ item: '能跑', evidence: '看过检查输出' }],
+        judgments: [{ clauseId: 'c1', decision: 'pass', evidence: '核对过', evidenceRefs: ['check:c1'] }],
+        falsify: [{ command: 'node --test' }],
+      }),
+    }, proofCall],
+  })
+  const verdict = store.messages.find(message => message.kind === 'verdict')
+  assert.equal(verdict?.meta?.contractRevision, 1)
+  rmSync(dir, { recursive: true, force: true })
 })

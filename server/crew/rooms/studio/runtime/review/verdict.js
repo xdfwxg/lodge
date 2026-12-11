@@ -6,6 +6,7 @@ import { sanitizeUntrusted } from '../../../../../../shared/untrusted-text.js'
 import { memberOf } from '../../../../room-members.js'
 import { memberDisplayName } from '../../../../members/labels.js'
 import { closeAssignment } from '../../../../assignments.js'
+import { contractRevisionOf } from '../../acceptance/verifiers.js'
 import { lateReviewStillValid } from '../../acceptance/review-policy.js'
 import { verdictRetryPrompt } from '../../acceptance/review-prompts.js'
 import { REVIEW_CHECKS } from './checks/index.js'
@@ -185,7 +186,8 @@ export const consumeVerdict = async ({
       verifier: pending.verifier,
       turnId,
       // 判定对着哪一版合同、履行的是哪份复核义务：审计链靠这两个 id 接上。
-      contractRevision: Number.isInteger(current?.plan?.contract?.revision) ? current.plan.contract.revision : null,
+      // 用这一步自己的版本：契约只改部分阶段时，未受影响的阶段不能被写成新版本，否则复核状态会丢掉这一票。
+      contractRevision: contractRevisionOf(current, pending.stage),
       obligationId: pending.assignment?.context?.obligationId ?? null,
       ...(Array.isArray(pending.proofReceiptIds) && pending.proofReceiptIds.length > 0
         ? { proofReceiptIds: pending.proofReceiptIds }

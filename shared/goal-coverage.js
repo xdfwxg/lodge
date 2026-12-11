@@ -1,18 +1,13 @@
 // 目标覆盖：目标按句读，每句要么被某条要求的 covers 原样接住，要么在非目标里写明不做。
 // 平台只做逐字匹配，不判断“接住得对不对”；作用是把漏句从隐形变成可见。
-import { coverageKeyOf } from './contract.js'
-
-const SENTENCE_SPLIT = /[。；;！？!?\n]+/u
+import { coverageKeyOf, goalSentencesOf } from './contract.js'
 
 const keysOf = values => (Array.isArray(values) ? values : [])
   .map(value => coverageKeyOf(value))
   .filter(key => key.length >= 2)
 
 export const goalCoverageOf = ({ goal = '', outcomes = [], nonGoals = [] } = {}) => {
-  const sentences = String(goal)
-    .split(SENTENCE_SPLIT)
-    .map(sentence => sentence.trim())
-    .filter(sentence => coverageKeyOf(sentence).length >= 2)
+  const sentences = goalSentencesOf(goal)
   const covers = keysOf((Array.isArray(outcomes) ? outcomes : [])
     .flatMap(outcome => (Array.isArray(outcome?.covers) ? outcome.covers : [])))
   const excluded = keysOf(nonGoals)

@@ -11,6 +11,7 @@ export const amendAcceptancePrompt = ({
   stageTitle,
   gaps = [],
   conflicts = [],
+  uncertainties = [],
   room = null,
   recovery = '改完平台会重新复核；改成要检查证明的，平台会先退回执行官补命令',
 }) => [
@@ -33,6 +34,13 @@ export const amendAcceptancePrompt = ({
     ? [
       '契约自相矛盾（这几条要求/例子互斥，交付不可能同时满足；改成能同时成立的说法）：',
       ...conflicts.map(item => `- ${(Array.isArray(item.clauseIds) ? item.clauseIds : []).map(id => `[${sanitizeUntrusted(id, 40)}]`).join(' 和 ')}：${sanitizeUntrusted(item.why ?? '', 300)}`),
+    ]
+    : []),
+  ...(Array.isArray(uncertainties) && uncertainties.length > 0
+    ? [
+      '验收员判不了这些要求（不是交付没做到，是现有验收方式无法从证据判断）：',
+      ...uncertainties.map(item => `- [${sanitizeUntrusted(item.clauseId ?? '', 40)}] ${sanitizeUntrusted(item.why ?? '', 300)}`),
+      '把它们改成能判的形式（能亲眼看到的给例子，只能人判的写 why），或者判断确实只能人定，就开一张决策卡。',
     ]
     : []),
   '你是规划师：改这一条要求的验收方式，不要让人重做已经做对的东西。',

@@ -20,6 +20,7 @@ export const proofBoundOf = item => (
 
 // 契约给了例子的要求必须由验收员亲手核对：例子是期望不是命令，平台没有跑过它。
 // 没有例子时，检查跑绿并绑住了这次改动就算平台判得了；判不了才要验收员逐条给结论。
+// 小任务快路是唯一例外：全部义务都是 machine、且没有越界风险时，平台可以整体跳过这一轮。
 export const needsVerifierOf = item => !(
   item?.status === 'passed' &&
   (item?.vacuous !== true || item?.mutation === 'killed') &&

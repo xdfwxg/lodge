@@ -208,6 +208,26 @@ body.is-mac-shell[data-side=rail] .crew-island-wrap{padding-top:36px}
 .studio-topbar .crew-link:hover{color:var(--bt-ink);text-decoration:underline;text-underline-offset:2px}
 .studio-topbar-dot{flex:none;color:var(--bt-ink-4);font-size:11px}
 .studio-last-seen{width:min(760px,100%);margin:18px auto 0;padding:0 16px;box-sizing:border-box;color:var(--bt-ink-3);font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper)}
+.studio-brief{width:min(760px,100%);margin:10px auto 0;padding:0 16px;box-sizing:border-box;color:var(--bt-ink-3);font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper)}
+.studio-brief-state{color:var(--bt-ink-2);font-weight:600}
+.studio-brief-proof{margin-top:2px;color:var(--bt-ink-3)}
+.studio-brief-last{color:var(--bt-ink-3)}
+.studio-brief-dot{color:var(--bt-ink-4)}
+.studio-brief-decide{display:flex;align-items:baseline;gap:6px;margin:6px 0 0;padding:0;border:0;background:none;color:var(--bt-ink);font:inherit;font-weight:600;cursor:pointer;text-align:left}
+.studio-brief-decide:hover{text-decoration:underline;text-underline-offset:2px}
+.studio-brief-decide-title{color:var(--bt-ink-3);font-weight:500}
+.studio-ledger{margin-top:4px}
+.studio-ledger-summary{cursor:pointer;color:var(--bt-ink-3);list-style:none}
+.studio-ledger-summary::-webkit-details-marker{display:none}
+.studio-ledger-summary::before{content:"▸ ";color:var(--bt-ink-4)}
+.studio-ledger[open] .studio-ledger-summary::before{content:"▾ "}
+.studio-ledger-list{margin:4px 0 0;padding:0;list-style:none;display:grid;gap:2px}
+.studio-ledger-row{display:flex;gap:8px;align-items:baseline;color:var(--bt-ink-3)}
+.studio-ledger-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.studio-ledger-state{flex:none;color:var(--bt-ink-3)}
+.studio-ledger-row[data-state="rejected"] .studio-ledger-state{color:var(--bt-ink-2);font-weight:600}
+.studio-ledger-high{flex:none;font-size:10px;color:var(--bt-ink-3);border:1px solid var(--bt-line-2);border-radius:999px;padding:0 5px}
+@media (max-width:760px){.studio-brief{margin-top:8px;padding:0 14px}}
 .crew-history-fold{display:block;margin:6px auto 14px;padding:4px 10px;border:0;border-radius:999px;background:transparent;color:var(--bt-ink-3);font:inherit;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);cursor:pointer}
 .crew-history-fold:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .crew-history-fold:focus-visible{outline:none;box-shadow:0 0 0 2px var(--bt-accent-wash)}

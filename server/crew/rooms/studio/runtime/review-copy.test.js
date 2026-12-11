@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { refreshVerifierCopy } from './review.js'
+import { refreshMemberCopyAt } from './member-copy.js'
 
 const storeOf = ({ room, messages = [] }) => ({
   readRoom: () => room,
@@ -69,4 +70,31 @@ test('a room without a verifier copy does not try to refresh one', () => {
     workspace,
   }), false)
   assert.equal(calls.length, 0)
+})
+
+test('a planner decision copy resets to the reviewed candidate too', () => {
+  const calls = []
+  const room = {
+    id: 'room-1',
+    worktrees: { planner: '/tmp/planner-copy' },
+    branch: 'crew/room-1/worker',
+    primaryBranch: 'main',
+  }
+  const store = storeOf({
+    room,
+    messages: [{ id: 'e1', kind: 'evidence', meta: { kind: 'result', candidate: 'candidate-sha' } }],
+  })
+  const workspace = {
+    probeWorktree: () => 'ok',
+    refreshReviewCopy: args => calls.push(args),
+  }
+  assert.equal(refreshMemberCopyAt({
+    store,
+    roomId: 'room-1',
+    memberId: 'planner',
+    evidenceId: 'e1',
+    workspace,
+  }), true)
+  assert.equal(calls[0].path, '/tmp/planner-copy')
+  assert.equal(calls[0].branch, 'candidate-sha')
 })

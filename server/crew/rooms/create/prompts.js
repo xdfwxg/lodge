@@ -1,5 +1,5 @@
 import { handoffBriefGoalText } from '../../../../shared/handoff-brief.js'
-import { CONTRACT_COVERS_RULE, CONTRACT_EXAMPLE_RULE } from '../../../../shared/contract.js'
+import { CONTRACT_COVERS_RULE, CONTRACT_EXAMPLE_RULE, goalWithSentenceIdsOf } from '../../../../shared/contract.js'
 
 const briefSection = handoffBrief => {
   const text = handoffBriefGoalText(handoffBrief)
@@ -55,7 +55,7 @@ export const alignmentPrompt = (task = null) => {
   const suite = pkg.planning?.checks ?? []
   const priorContracts = pkg.planning?.priorContracts ?? []
   return [
-    `目标：${pkg.goal ?? ''}${briefSection(handoffBrief)}`,
+    `目标：${goalWithSentenceIdsOf(pkg.goal ?? '')}${briefSection(handoffBrief)}`,
     engineOptionsLine(engines),
     // 项目套件是上一轮真正绑定改动的检查；已经在当前版本上跑过，先看结果再决定沿用。
     ...(Array.isArray(suite) && suite.length > 0

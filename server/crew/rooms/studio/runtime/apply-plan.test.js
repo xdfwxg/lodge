@@ -284,6 +284,27 @@ test('a human-approval room applies the plan but waits for the person before sta
   assert.equal(ctx.room.workRound.plan.contract.revision, 1)
 })
 
+test('a high-risk contract waits for the person even on an auto room', async () => {
+  // 改受保护文件的合同不能平台自己批：脚本/评测房间也一样，人看过才开工。
+  const ctx = setup()
+  await ctx.applier('room-1', proposal({
+    plan: {
+      done: ['能跑'],
+      stages: [{
+        title: '实现',
+        deliverable: '依赖更新',
+        clauseIds: ['out'],
+        packages: [{ title: '全部', files: ['package.json'], clauseIds: ['out'] }],
+      }],
+    },
+  }))
+  assert.deepEqual(ctx.started, [], '没批准前不派第一步')
+  assert.equal(ctx.room.workRound.contractApproval, 'pending')
+  const risk = ctx.messages.find(message => message.meta?.kind === 'contract_risk')
+  assert.ok(risk)
+  assert.match(risk.text, /受保护文件/)
+})
+
 test('an engine that needs its own control plane is swapped by the platform in a model-only room', async () => {
   // 真房教训：规划师点了 Codex CLI，房间是最稳（只连模型），codex 启动要连 chatgpt.com，
   // 回合根本起不来，房间白停两分钟。引擎归平台：换一台能开工的，并说清换了谁。
@@ -569,7 +590,9 @@ test('a high-risk stage gets two verifiers from different vendors', async () => 
   const verifiers = ctx.room.members.filter(member => member.role === 'verifier')
   assert.equal(verifiers.length, 2)
   assert.notEqual(verifiers[0].body.engine, verifiers[1].body.engine)
-  assert.deepEqual(ctx.started, [1])
+  // 改受保护文件是高风险合同：等人看过才开工。
+  assert.equal(ctx.room.workRound.contractApproval, 'pending')
+  assert.deepEqual(ctx.started, [])
 })
 
 test('a high-risk stage on a single-vendor machine is labelled self-review', async () => {
@@ -588,17 +611,17 @@ test('a high-risk stage on a single-vendor machine is labelled self-review', asy
   assert.ok(ctx.messages.some(message => /同源复核/.test(message.text ?? '')))
 })
 
-test('a high-risk stage starts without any probe record', async () => {
+test('a stage starts without any probe record', async () => {
   // 接入即胜任：没有“测过”的记录不拦派活，也不降级——按结构开人，照常开工。
   const ctx = setup()
   await ctx.applier('room-1', proposal({
     plan: {
-      done: ['依赖更新'],
-      stages: [{ title: '升级依赖', deliverable: '锁文件已更新', clauseIds: ['out'], packages: [{ title: '升级', files: ['package.json'], clauseIds: ['out'] }] }],
+      done: ['导出可用'],
+      stages: [{ title: '实现', deliverable: '导出可用', clauseIds: ['out'], packages: [{ title: '导出', files: ['src/export.js'], clauseIds: ['out'] }] }],
     },
   }))
   assert.deepEqual(ctx.started, [1])
-  assert.equal(ctx.room.members.filter(member => member.role === 'verifier').length, 2)
+  assert.equal(ctx.room.members.filter(member => member.role === 'verifier').length, 1)
   assert.equal(ctx.room.workRound.planRejections ?? 0, 0)
 })
 

@@ -2,6 +2,8 @@
 // 数据源是已有的收据、判定、证据和预览；平台、验收员、规划师读同一份。
 // 这是“验证义务账本”的第一期：先证明推导和现有判定等价，再接完成门。
 import { REVIEW_STATE } from '../../../../../shared/states.js'
+import { currentVerdictOf } from '../../../../../shared/attempt.js'
+import { protectedFilesOf } from '../../../protected-files.js'
 import { coverageGapsOf } from './coverage.js'
 import { humanVisualIdsOf } from './human-visual.js'
 import { CHECK_RED, CHECK_UNRUN } from './proofs.js'
@@ -66,6 +68,10 @@ const verdictProblemOf = ({ verdicts, clauseId }) => {
     if ((Array.isArray(judgment.judgments) ? judgment.judgments : []).some(item => (
       item?.clauseId === clauseId && item?.decision === 'fail'
     ))) return 'executor'
+    // 判不了不是交付错：交给规划师补验收方式，不逼验收员猜。
+    if ((Array.isArray(judgment.judgments) ? judgment.judgments : []).some(item => (
+      item?.clauseId === clauseId && item?.decision === 'uncertain'
+    ))) return 'planner'
   }
   return null
 }
@@ -146,7 +152,12 @@ export const verificationObligationsOf = ({ room = null, messages = [], events =
     const receipts = currentReceiptsOf({ events, result, stageRevision })
     const review = reviewState({ room, messages, stageIndex: index })
     const verdicts = Array.isArray(review.verdicts) ? review.verdicts : []
+    // 人放行过这一步：这一步的账本按“人接受”收口，不把验收员的退回再翻出来。
+    const waived = currentVerdictOf(messages, index).released === true
     const visualIds = humanVisualIdsOf({ room, stageIndex: index })
+    // 这一步会写受保护文件：它的每条要求都带着更大的爆炸半径，验证不能只靠一条绿检查。
+    const stageProtected = protectedFilesOf((Array.isArray(stage?.packages) ? stage.packages : [])
+      .flatMap(pkg => (Array.isArray(pkg?.files) ? pkg.files : [])))
     const clauseIds = Array.isArray(stage?.clauseIds) ? stage.clauseIds : []
     const stageOutcomes = outcomes.filter(outcome => (
       clauseIds.length === 0 || clauseIds.includes(outcome.id)
@@ -161,8 +172,10 @@ export const verificationObligationsOf = ({ room = null, messages = [], events =
       const owner = ownerOf(verification)
       let state = 'open'
       let route = owner === 'human' ? 'human' : null
+      // 这一条有没有绑住这次改动的平台收据；有的话，语义要求也可以由平台结清。
+      const mine = item.clauseId === null ? [] : receipts.filter(receipt => receipt.clauseIds.includes(item.clauseId))
+      const settledByReceipt = item.clauseId !== null && receiptStateOf(mine) === 'verified'
       if (verification === 'machine' && item.clauseId !== null) {
-        const mine = receipts.filter(receipt => receipt.clauseIds.includes(item.clauseId))
         state = receiptStateOf(mine)
         if (state === 'rejected') route = 'executor'
       } else if (verification === 'semantic') {
@@ -174,16 +187,39 @@ export const verificationObligationsOf = ({ room = null, messages = [], events =
           const semantic = semanticStateOf({ verdicts, outcome: item.outcome, overall: review.state })
           state = semantic.state
           route = semantic.route
+          // 绑定收据已经结清了这一条：语义残差不挡，和验证深度 machine 一致。
+          // 判过没过的仍然按 rejected 走（上面先算）。
+          if (state === 'open' && settledByReceipt) state = 'verified'
         }
       }
+      if (waived) {
+        state = 'waived'
+        route = null
+      }
+      // 风险看爆炸半径和不确定性：受保护文件、视觉、只能人判断的是高风险；
+      // 能被绑住这次改动的检查结清的是低风险；其余是常规。
+      // 验证深度跟着风险走：高风险永远要人看过或验收员判过，低风险可以只靠绑定检查。
+      const highRisk = verification === 'visual' || stageProtected.length > 0 ||
+        item.outcome?.acceptance?.kind === 'judgment'
+      const risk = highRisk ? 'high' : settledByReceipt ? 'low' : 'normal'
+      const depth = highRisk
+        ? (verification === 'visual' ? 'human' : 'review')
+        : verification === 'visual'
+          ? 'human'
+          : settledByReceipt ? 'machine' : 'review'
       obligations.push({
         stage: index,
         clauseId: item.clauseId,
         label: item.label,
         verification,
         owner,
+        risk,
+        depth,
         state,
         route,
+        // 有可识别的复核证据（判定或平台收据）时，完成门可以只读这张账；
+        // 都没有时（老房/手动通过的步骤）仍由阶段判定把关，账本不替它断言“没人验过”。
+        evidenced: review.state !== REVIEW_STATE.none || receipts.length > 0,
         evidenceRefs: refsOf({
           receipts: item.clauseId === null ? [] : receipts.filter(receipt => receipt.clauseIds.includes(item.clauseId)),
           verdicts,
@@ -198,7 +234,8 @@ export const verificationObligationsOf = ({ room = null, messages = [], events =
     out.total += 1
     out[item.state] = (out[item.state] ?? 0) + 1
     if (item.owner === 'human') out.human += 1
+    if (item.risk === 'high') out.highRisk += 1
     return out
-  }, { total: 0, open: 0, verified: 0, rejected: 0, human: 0 })
+  }, { total: 0, open: 0, verified: 0, rejected: 0, waived: 0, human: 0, highRisk: 0 })
   return { obligations, counts }
 }

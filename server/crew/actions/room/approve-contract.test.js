@@ -99,7 +99,8 @@ test('approving a stale contract version is refused', async () => {
   assert.deepEqual(ctx.started, [])
 })
 
-test('a room that does not need human approval cannot be approved', async () => {
+test('a high-risk contract on an auto room still waits for the person and can be approved', async () => {
+  // 高风险合同把 approval=auto 的房间也停在 pending；人批准后照常开工。
   const ctx = setup()
   ctx.room.approval = 'auto'
   const result = await ctx.actions['approve-contract']({
@@ -107,6 +108,22 @@ test('a room that does not need human approval cannot be approved', async () => 
     room: ctx.room,
     readBody: async () => ({ revision: 2 }),
   })
+  assert.equal(result.ok, true)
+  assert.equal(ctx.room.workRound.contractApproval, 'approved')
+  assert.deepEqual(ctx.started, [1])
+})
+
+test('a contract that is not waiting for approval cannot be approved', async () => {
+  // 房间的 approval 是 auto，但合同是高风险时也会停在 pending；
+  // 批准只认“合同在等你批准”这一个事实，不认房间怎么建。
+  const ctx = setup()
+  ctx.room.approval = 'auto'
+  ctx.room.workRound.contractApproval = 'approved'
+  const result = await ctx.actions['approve-contract']({
+    roomId: 'room-1',
+    room: ctx.room,
+    readBody: async () => ({ revision: 2 }),
+  })
   assert.equal(result.ok, false)
-  assert.match(result.error, /不需要人批准/)
+  assert.match(result.error, /合同不在等你批准/)
 })

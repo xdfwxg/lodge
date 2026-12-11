@@ -33,6 +33,7 @@ import { enforceWriteBoundary } from './result.js'
 import { reduceTurnFate } from '../plan/turn-capture-reducer.js'
 import { applyTurnFateEffects } from './turn-capture-effects.js'
 import { applyRoundEvents } from '../../../rounds/command.js'
+import { turnAccountOf } from '../../../accounting.js'
 
 export const createTurnCapture = ({
   store,
@@ -99,6 +100,17 @@ export const createTurnCapture = ({
           applyRoundEvents({ store, roomId, events: [{ type: 'usage.recorded', payload: { usage } }] })
         }
       }
+    }
+    // 每回合的账：谁、哪个引擎和模型、多少 token、费用报没报。没有用量也记，
+    // 引擎和模型是回合事实；费用未知就写 unknown，不拿 0 冒充免费。
+    if (!resumeTurn && claimOnce(`turn:accounted:${turnId}`)) {
+      const accountRoom = store.readRoom(roomId) ?? room
+      store.appendEvent?.(roomId, 'turn.accounted', {
+        turnId,
+        memberId,
+        role,
+        ...turnAccountOf({ turn, member: memberId === null ? null : memberOf(accountRoom, memberId) }),
+      })
     }
     // 回执与角色对账：基座说它实际拿到了什么，业务对照自己要求了什么；对不上记一条事实。
     if (room !== null && memberId !== null && turn?.receipt !== undefined

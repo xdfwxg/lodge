@@ -15,6 +15,16 @@ import { LastSeenLine } from '../last-seen.js'
 import { DEFAULT_PROMISE_SCHEDULE } from '../../../../shared/promise.js'
 import { stripAttachmentTags } from '../../../../shared/attachments.js'
 import { studioTyping } from './typing.js'
+import { StudioBriefLine } from './brief-line.js'
+
+// 拍板只有一个入口：把视线和焦点带到那张卡上，动作留在卡上。
+const focusDecisionCard = () => {
+  const card = typeof document === 'undefined' ? null : document.querySelector('[data-room-decision]')
+  if (card === null) return false
+  card.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  card.querySelector('button:not([disabled]), textarea, input')?.focus?.({ preventScroll: true })
+  return true
+}
 
 // 工作室的房间视图：一条聊天记录、一行状态、一个输入框；动作只在轮到你时出现。
 export const studioView = {
@@ -64,13 +74,7 @@ export const studioView = {
           // 拍板只有一个地方：岛上的“去处理”把人带到那张卡，动作留在卡上。
           // 只认真正的拍板信号（needs）；kind 是所有决策类信号的家族名，
           // 拿它判断会把复核超时、卡住这些也一起吞掉，按钮就“点了没反应”。
-          if (signal?.needs === 'decision') {
-            const card = typeof document === 'undefined' ? null : document.querySelector('[data-room-decision]')
-            if (card === null) return false
-            card.scrollIntoView({ block: 'center', behavior: 'smooth' })
-            card.querySelector('button:not([disabled]), textarea, input')?.focus?.({ preventScroll: true })
-            return true
-          }
+          if (signal?.needs === 'decision') return focusDecisionCard()
           // 连不上模型服务时，按钮就是“重试”：立刻再连一次，不等下一轮自动重连。
           if (signal?.needs === 'connection' && typeof actions.resume === 'function') {
             actions.resume()
@@ -96,6 +100,8 @@ export const studioView = {
           return true
         },
       }),
+      // 岛上讲目标与步骤；这一行只补谁在做、在等谁、验到哪、谁验的。
+      h(StudioBriefLine, { key: `brief-${room.id}`, room, onDecision: focusDecisionCard }),
       h(LastSeenLine, { key: `seen-${room.goalState?.id ?? room.id}`, room }),
       h(PausedPanel, {
         room,

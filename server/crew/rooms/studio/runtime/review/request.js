@@ -14,6 +14,7 @@ import { recordProofReceipts } from '../../checks/proof-receipts.js'
 import { acceptanceCheck } from './checks/acceptance.js'
 import { verificationObligationsOf } from '../../acceptance/verification-obligations.js'
 import { settleReview } from './settle.js'
+import { fastPathOf } from './fast-path.js'
 import { acceptanceChecksOf } from '../../acceptance/acceptance-checks.js'
 import { CHECK_RED, CHECK_UNRUN } from '../../acceptance/proofs.js'
 import { deliveryFactsOf, requiresProofOf } from '../../acceptance/acceptance.js'
@@ -375,8 +376,8 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
   const gateEvents = typeof store.readEvents === 'function'
     ? store.readEvents(roomId, 5000)
     : (Array.isArray(store.events) ? store.events : [])
-  const machineBlocked = verificationObligationsOf({ room, messages, events: gateEvents })
-    .obligations
+  const ledgerObligations = verificationObligationsOf({ room, messages, events: gateEvents }).obligations
+  const machineBlocked = ledgerObligations
     .filter(item => item.stage === stageIndex && item.verification === 'machine' && item.state !== 'verified')
   if (machineBlocked.length > 0) {
     const rejected = machineBlocked.filter(item => item.state === 'rejected')
@@ -458,6 +459,92 @@ export const startReview = async ({ store, roomId, session, stageIndex, handoffT
       requested: false,
       stage: stageIndex,
       reason: 'machine-gate',
+    }
+  }
+  // 小任务快路：每条要求都能由平台检查判、检查全绿并绑住改动、没碰受保护文件和既有测试、
+  // 改动都在计划写过的文件里——平台直接落一条判定继续推进，不起整轮验收员。
+  const fastPath = fastPathOf({
+    room,
+    stage,
+    obligations: ledgerObligations.filter(item => item.stage === stageIndex),
+    acceptance,
+    changedFiles: Array.isArray(evidence.meta?.changedFiles) ? evidence.meta.changedFiles : [],
+    diff: typeof evidence.meta?.diff === 'string' ? evidence.meta.diff : '',
+    unchecked,
+  })
+  if (fastPath.ok) {
+    const fastJudgment = {
+      version: JUDGMENT_VERSION,
+      type: 'verdict',
+      decision: 'pass',
+      reason: '这一步只有能机器判的要求：检查全绿，并且能区分这次改动。',
+      findings: [],
+      coverage: [],
+      judgments: [],
+      outsideDiff: '无',
+      stage: stageIndex,
+      evidenceId: evidence.id,
+      actorId: null,
+      at: Date.now(),
+      source: 'policy',
+      fastPath: true,
+    }
+    if (validateJudgment(fastJudgment) !== null) {
+      const verdictMessage = store.appendMessage(roomId, {
+        kind: 'verdict',
+        authorId: 'system',
+        text: fastJudgment.reason,
+        meta: {
+          pass: true,
+          judgment: fastJudgment,
+          reason: fastJudgment.reason,
+          stage: stageIndex,
+          evidenceId: evidence.id,
+          review: true,
+          platform: true,
+          fastPath: true,
+          mode: 'bot',
+          simulated: false,
+          acceptanceChecks: acceptanceChecksOf(acceptance),
+        },
+      })
+      store.appendEvent(roomId, 'review.fast_path', {
+        stage: stageIndex,
+        evidenceId: evidence.id,
+        checks: acceptance.map(item => item.id),
+      })
+      store.appendMessage(roomId, {
+        kind: 'system',
+        text: '这一步只有能机器判的要求：检查全绿，交付范围也没有越界；不用再起一轮验收。',
+        meta: { kind: 'fast_path', stage: stageIndex },
+      })
+      session.begin({
+        stage: stageIndex,
+        evidenceId: evidence.id,
+        total: 1,
+        required: 1,
+        passed: 1,
+        rejects: 0,
+        requests: new Map(),
+      })
+      settleReview({
+        store,
+        roomId,
+        session,
+        room,
+        pending: { stage: stageIndex, verifier: 'system', evidenceId: evidence.id, acceptance },
+        judgment: fastJudgment,
+        gate: null,
+        turn: { reply: '' },
+        name: '平台',
+        pass: true,
+        verdictMessage,
+        reviewAssignment: null,
+        advanceStage,
+        handoffTrigger,
+        emit,
+      })
+      return { requested: false, stage: stageIndex, reason: 'fast-path' }
     }
   }
   // 平台先把交付渲染成图；能看图的验收员可以核对客观内容，视觉效果由人看。

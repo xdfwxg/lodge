@@ -68,6 +68,48 @@ const receipt = ({ clauseIds = ['o1'], status = 'passed', vacuous = false, mutat
   },
 })
 
+test('risk and verification depth follow blast radius, uncertainty and receipt settlement', () => {
+  const report = verificationObligationsOf({
+    room: roomOf(),
+    messages: messagesOf({ verdict: 'pass' }),
+    events: [receipt()],
+  })
+  const byId = Object.fromEntries(report.obligations.map(item => [item.clauseId, item]))
+  // 机器要求有绑定收据：低风险，平台就能结清。
+  assert.equal(byId.o1.risk, 'low')
+  assert.equal(byId.o1.depth, 'machine')
+  // 有例子的语义要求还没有绑定收据：常规风险，要验收员看。
+  assert.equal(byId.o2.risk, 'normal')
+  assert.equal(byId.o2.depth, 'review')
+  // 只能人判断的视觉要求：高风险，深度是人。
+  assert.equal(byId.o3.risk, 'high')
+  assert.equal(byId.o3.depth, 'human')
+  assert.equal(report.counts.highRisk, 1)
+})
+
+test('a binding receipt settles an example clause to machine depth', () => {
+  const report = verificationObligationsOf({
+    room: roomOf(),
+    messages: messagesOf(),
+    events: [receipt({ clauseIds: ['o2'] })],
+  })
+  const o2 = report.obligations.find(item => item.clauseId === 'o2')
+  assert.equal(o2.risk, 'low')
+  assert.equal(o2.depth, 'machine')
+  // 绑定收据结清了这一条：没有判定也算 verified，和深度一致。
+  assert.equal(o2.state, 'verified')
+})
+
+test('writing a protected file makes every clause of that stage high risk', () => {
+  const room = roomOf()
+  room.stages[0].packages = [{ title: '升级', files: ['package.json'], clauseIds: ['o1', 'o2', 'o3'] }]
+  const report = verificationObligationsOf({ room, messages: messagesOf(), events: [receipt()] })
+  const o1 = report.obligations.find(item => item.clauseId === 'o1')
+  assert.equal(o1.risk, 'high')
+  // 高风险不会被一条绿检查结清：深度仍要验收员。
+  assert.equal(o1.depth, 'review')
+})
+
 test('a machine clause is verified by its receipt, a semantic clause by the verdict', () => {
   const report = verificationObligationsOf({
     room: roomOf(),
@@ -101,6 +143,50 @@ test('a red receipt rejects only its clause and routes it to the executor', () =
   assert.equal(o1.route, 'executor')
   // 同一份交付里别的 clause 不受影响。
   assert.equal(report.obligations.find(item => item.clauseId === 'o2').state, 'verified')
+})
+
+test('a stage the person released records its obligations as waived', () => {
+  const messages = messagesOf()
+  messages.push({
+    id: 'v1', seq: 2, kind: 'verdict', authorId: 'verifier',
+    meta: {
+      stage: 0,
+      pass: false,
+      evidenceId: 'e1',
+      contractRevision: 1,
+      judgment: { decision: 'reject', judgments: [{ clauseId: 'o2', decision: 'fail', evidence: '例子不过' }] },
+    },
+  })
+  messages.push({ id: 'r1', seq: 3, kind: 'system', meta: { kind: 'human_release', stage: 0 } })
+  const report = verificationObligationsOf({ room: roomOf(), messages, events: [receipt({ status: 'failed' })] })
+  assert.equal(report.obligations.every(item => item.state === 'waived'), true)
+  assert.equal(report.counts.waived, 3)
+  assert.equal(report.counts.rejected, 0)
+})
+
+test('a clause the verifier could not judge routes to the planner and is not verified', () => {
+  // “判不了”不是交付错，也不是通过：义务停在 rejected，主人是规划师。
+  const messages = messagesOf()
+  messages.push({
+    id: 'v1', seq: 2, kind: 'verdict', authorId: 'verifier',
+    meta: {
+      stage: 0,
+      pass: true,
+      evidenceId: 'e1',
+      contractRevision: 1,
+      judgment: {
+        decision: 'pass',
+        coverage: [{ item: 'o2 outcome', evidence: '跑了例子' }],
+        judgments: [{ clauseId: 'o2', decision: 'uncertain', evidence: '例子没法判断边界' }],
+      },
+    },
+  })
+  const report = verificationObligationsOf({ room: roomOf(), messages, events: [receipt()] })
+  const byId = Object.fromEntries(report.obligations.map(item => [item.clauseId, item]))
+  assert.equal(byId.o2.state, 'rejected')
+  assert.equal(byId.o2.route, 'planner')
+  // 同一票里别的语义要求不受影响。
+  assert.equal(byId.o1.state, 'verified')
 })
 
 test('a coverage gap on a clause routes to the planner, not the executor', () => {

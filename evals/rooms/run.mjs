@@ -38,6 +38,8 @@ const engines = list(option('--engine', ''))
 // 点名验收员：默认由平台按阶段结构挑，评测想固定一台引擎时才传。
 // 模型不在这层：每台引擎用自己的默认模型，评测不替它选。
 const verifierEngine = option('--verifier-engine', '')
+// 对照实验：用交接简报把执行官引擎钉住（简报是规划师必须遵守的约束，不改产品路由）。
+const executorEngine = option('--executor-engine', '')
 // 盲测用：验收提示词的变体。产品默认 full；评测只按条件显式传。
 const verifierPrompt = option('--verifier-prompt', '')
 if (verifierPrompt !== '' && !['full', 'domain', 'minimal'].includes(verifierPrompt)) {
@@ -198,7 +200,7 @@ for (const engine of engines.length === 0 ? [null] : engines) {
     variants.push({
       engine,
       memory,
-      label: `${engine ?? 'auto'}${memory === 'seeded' ? ' · 有记忆' : ''}`,
+      label: `${engine ?? 'auto'}${memory === 'seeded' ? ' · 有记忆' : ''}${executorEngine === '' ? '' : ` · 执行官=${executorEngine}`}`,
     })
   }
 }
@@ -281,7 +283,7 @@ const waitForRoom = async roomId => {
   let lastFingerprint = null
   let stopPolls = 0
   // 评测替人做的动作必须记账：它们是“人工救”，不能混进平台自己完成。
-  const rescues = { network: 0, temp: 0, signoff: 0 }
+  const rescues = { network: 0, temp: 0, signoff: 0, contract: 0 }
   while (Date.now() < deadline) {
     await sleep(3_000)
     let state = null
@@ -296,6 +298,7 @@ const waitForRoom = async roomId => {
       status: room.workRound?.status ?? null,
       stages: (room.stages ?? []).map(item => item?.state ?? null),
       approvals: (room.approvals ?? []).filter(item => item?.state === 'pending').length,
+      contractApproval: room.workRound?.contractApproval ?? null,
       needs: room.needsYou?.kind ?? null,
       turnCount: room.turnCount ?? null,
       assignments: (room.assignments ?? []).map(item => [item?.sentAt ?? null, item?.submittedAt ?? null, item?.closedAt ?? null]),
@@ -351,6 +354,23 @@ const waitForRoom = async roomId => {
       } catch {}
     }
     if (approvedTemp) continue
+    // 高风险合同会停在“等你看合同”：评测扮演看一眼的人，代批一次并记账。
+    // 这不是绕过门禁——合同本身仍然按质量门判过；这里只是补上无人值守时缺的那个人。
+    if (room?.workRound?.contractApproval === 'pending' &&
+      Number.isInteger(room?.workRound?.plan?.contract?.revision)) {
+      try {
+        await json(`${lodge}/api/rooms/${room.id}/approve-contract`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ revision: room.workRound.plan.contract.revision }),
+        })
+        rescues.contract += 1
+        console.log(`approved contract (by eval): ${room.id} rev ${room.workRound.plan.contract.revision}`)
+        continue
+      } catch (error) {
+        console.log(`contract approval failed (by eval): ${room.id} · ${String(error?.message ?? error).slice(0, 120)}`)
+      }
+    }
     // 房间若仍停在签收（旧房间或将来恢复的门），评测扮演事后看一眼的人：
     // 代点必须记账，结果行会写 delivered-after-signoff。当前流程验收通过就交付，这里通常不触发。
     if (room?.pendingSignoff !== null && room?.pendingSignoff !== undefined && Number.isInteger(room.pendingSignoff.stage)) {
@@ -512,6 +532,18 @@ const runOne = async ({ testCase, variant, run }) => {
           repoPath: repo,
           ...(verifierEngine === '' ? {} : { verifier: { engine: verifierEngine } }),
           ...(verifierPrompt === '' ? {} : { verifierPrompt }),
+          // 对照实验的执行官引擎写进交接简报：规划师仍然自己组队，只是必须守住这条约束。
+          ...(executorEngine === '' ? {} : {
+            handoffBrief: {
+              topic: `评测交接：${testCase.id}`,
+              consensus: [],
+              disagreements: [],
+              unknowns: [],
+              constraints: [`执行官固定用 ${executorEngine} 引擎；不要换别的引擎。`],
+              todos: [],
+            },
+            handoffBriefReviewed: true,
+          }),
         }
         const members = membersOf(variant)
         if (members !== undefined) body.members = members
@@ -559,14 +591,20 @@ const runOne = async ({ testCase, variant, run }) => {
           checkPasses: check.pass,
         })
         const accepted = outcome.accepted
-        const rescues = waited.rescues ?? { network: 0, temp: 0, signoff: 0 }
-        const rescueTotal = rescues.network + rescues.temp + rescues.signoff
+        const rescues = waited.rescues ?? { network: 0, temp: 0, signoff: 0, contract: 0 }
+        const rescueTotal = rescues.network + rescues.temp + rescues.signoff + (rescues.contract ?? 0)
         // 空转信号：轮子亮过 round.idle_surfaced（同一个状态只记一次）。
         const idle = (room.idleReportedAt ?? room.workRound?.idleReportedAt ?? null) !== null
         row = {
           caseId: testCase.id,
           variant: variant.label,
           engine: variant.engine,
+          // 规划师实际把执行官开到了哪台引擎；对照实验据此判断条件有没有守住。
+          executors: (room?.members ?? [])
+            .filter(member => member?.roleKind === 'executor' || member?.role === 'worker')
+            .map(member => member?.body?.engine ?? '')
+            .filter(Boolean)
+            .join(','),
           memory: variant.memory,
           run,
           goal: testCase.goal,
@@ -613,6 +651,12 @@ const runOne = async ({ testCase, variant, run }) => {
           caseId: testCase.id,
           variant: variant.label,
           engine: variant.engine,
+          // 规划师实际把执行官开到了哪台引擎；对照实验据此判断条件有没有守住。
+          executors: (room?.members ?? [])
+            .filter(member => member?.roleKind === 'executor' || member?.role === 'worker')
+            .map(member => member?.body?.engine ?? '')
+            .filter(Boolean)
+            .join(','),
           memory: variant.memory,
           run,
           goal: testCase.goal,
@@ -746,7 +790,7 @@ const lines = [
     row.verdict ?? '—',
     row.needs ?? '—',
     row.rescued === true
-      ? `网${row.rescues?.network ?? 0}/临${row.rescues?.temp ?? 0}/签${row.rescues?.signoff ?? 0}`
+      ? `网${row.rescues?.network ?? 0}/临${row.rescues?.temp ?? 0}/签${row.rescues?.signoff ?? 0}/合${row.rescues?.contract ?? 0}`
       : '—',
     row.idle === true ? 'yes' : '—',
     row.rework,

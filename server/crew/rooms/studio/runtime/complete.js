@@ -33,12 +33,13 @@ export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
     const messages = readMessages(room.id)
     const roomWorkspace = workspace.provider(room)
     const capabilities = roomWorkspace.capabilities()
+    // 完成门、交付清单和复核门读同一份收据；清单里也带上这些引用。
+    const events = typeof readEvents === 'function' ? readEvents(room.id, 5000) : []
     const decision = decideComplete({
       room,
       assignments,
       messages,
-      // 完成门和复核门读同一份收据：判定说通过、收据说没绑住时，不静默收口。
-      events: typeof readEvents === 'function' ? readEvents(room.id, 5000) : [],
+      events,
       capabilities,
       roomRoot: typeof roomFiles.roomRootOf === 'function' ? roomFiles.roomRootOf(room) : '',
       completedAt: Date.now(),
@@ -91,7 +92,11 @@ export const createRoomCompleter = ({ store, emit, roomFiles, workspace }) => {
         type: 'delivery.snapshot',
         // 退回后再次交付要留第二份快照，不能被上一次的幂等键挡住。
         idempotencyKey: `delivery:${roundId}:e${epoch}`,
-        payload: traceOfDelivery(room, messages),
+        payload: traceOfDelivery(room, messages, {
+          events,
+          completedAt: decision.completedAt ?? Date.now(),
+          commit: committed && capabilities.commit === true ? commitHash : null,
+        }),
       }]),
     ]
     const finished = store.finishWorkRound?.({

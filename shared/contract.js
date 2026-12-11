@@ -45,7 +45,43 @@ export const MAX_EXAMPLE_FIELD = 500
 // 不做语义理解——它防的是漏句和凭空加要求，不替规划师判断“理解对不对”。
 export const MAX_COVERS = 3
 export const MAX_COVER_CHARS = 300
-export const CONTRACT_COVERS_RULE = '每条要求带 covers：把目标里对应的一句原样抄进去，平台按原文核对。'
+export const CONTRACT_COVERS_RULE = '每条要求带 covers：填目标句子 id（g1、g2）或原句，平台按原文核对。'
+
+// 目标按句读：规划提示给出带 id 的句子，covers 可以只填 id，平台在归一化时还原成原句。
+// 句子切法和目标覆盖共用一份，避免提示里的 g1 和校验里的 g1 不是同一句。
+export const GOAL_SENTENCE_SPLIT = /[。；;！？!?\n]+/u
+export const goalSentencesOf = goal => String(goal ?? '')
+  .split(GOAL_SENTENCE_SPLIT)
+  .map(sentence => sentence.trim())
+  .filter(sentence => coverageKeyOf(sentence).length >= 2)
+
+export const resolveGoalCovers = ({ covers = [], sentences = [] } = {}) => (Array.isArray(covers) ? covers : [])
+  .map(cover => {
+    const raw = String(cover ?? '').trim()
+    const match = /^g(\d+)$/i.exec(raw)
+    if (match === null) return raw
+    return sentences[Number(match[1]) - 1] ?? raw
+  })
+  .filter(cover => cover !== '')
+
+// 提示词里的目标逐句标 id：不复制一份句子清单，只在原句前加 [g1]。
+// 这样规划师可以直接填 id，提示长度只多几个字符，目标原文一个字不改。
+export const goalWithSentenceIdsOf = goal => {
+  const raw = String(goal ?? '')
+  if (raw.trim() === '') return raw
+  const sentences = goalSentencesOf(raw)
+  if (sentences.length === 0) return raw
+  let out = raw
+  let from = 0
+  for (const [index, sentence] of sentences.entries()) {
+    const at = out.indexOf(sentence, from)
+    if (at < 0) continue
+    const marker = `[g${index + 1}] `
+    out = `${out.slice(0, at)}${marker}${out.slice(at)}`
+    from = at + marker.length + sentence.length
+  }
+  return out
+}
 
 const coversOf = value => (Array.isArray(value) ? value : [])
   .map(item => text(item, MAX_COVER_CHARS))
@@ -61,14 +97,14 @@ export const contractCoversProblemOf = (contract, goal) => {
   for (const outcome of Array.isArray(contract?.outcomes) ? contract.outcomes : []) {
     const covers = Array.isArray(outcome?.covers) ? outcome.covers : []
     if (covers.length === 0) {
-      return `契约要求「${outcome.id}」没有引用目标原文：加 covers，把目标里对应的一句话原样抄进去（1–3 句，不改写、不补写）。`
+      return `契约要求「${outcome.id}」没有引用目标原文：加 covers，填目标句子 id（g1、g2）或原样抄那一句（1–3 句，不改写、不补写）。`
     }
     const invented = covers.find(quote => {
       const key = coverKeyOf(quote)
       return key.length < 2 || !goalKey.includes(key)
     })
     if (invented !== undefined) {
-      return `契约要求「${outcome.id}」的 covers 有一句在目标里找不到：「${invented}」。原样抄目标里的句子，不要改写或补写；一个 cover 只抄连续的一段，中间跳过别的句子时拆成多条 covers。`
+      return `契约要求「${outcome.id}」的 covers 有一句在目标里找不到：「${invented}」。填目标句子 id（g1、g2）或原样抄目标里的句子；一个 cover 只抄连续的一段，中间跳过别的句子时拆成多条 covers。`
     }
   }
   return ''

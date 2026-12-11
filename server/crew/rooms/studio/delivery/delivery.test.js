@@ -364,3 +364,136 @@ test('delivery trace links clauses to stage, evidence, verdict and rework count'
   const snapshot = { contractRevision: 3, clauses: [], stages: [] }
   assert.equal(buildDelivery(room({ deliverySnapshot: snapshot }), linked).trace, snapshot)
 })
+
+test('the delivery trace is a manifest: candidate, outputs, sources, receipts, verdicts and commit', () => {
+  const manifestRoom = room({
+    inputs: {
+      groups: ['g1'],
+      files: [{ inputId: 'g1', name: 'a.png', mime: 'image/png', sha256: 'hash-a', path: '/local/a.png' }],
+    },
+    plan: {
+      contract: {
+        revision: 3,
+        hash: 'sha256:contract',
+        outcomes: [{ id: 'c1', statement: '保存后刷新仍生效', observable: '刷新后仍在' }],
+      },
+    },
+    stages: [
+      { title: '对齐', kind: 'decision', state: 'passed' },
+      { title: '实现', kind: 'deliverable', state: 'passed', clauseIds: ['c1'] },
+    ],
+  })
+  const linked = [
+    {
+      id: 'e1',
+      kind: 'evidence',
+      seq: 1,
+      meta: {
+        stage: 1,
+        kind: 'result',
+        candidate: 'candidate-sha',
+        assignmentId: 'as-1',
+        obligationId: 'obl-1',
+        contractRevision: 3,
+        changedFiles: ['src/a.js'],
+        outputs: [{ path: 'src/a.js', sha256: 'a'.repeat(64), bytes: 10 }],
+        sources: { skills: ['lodge-build@1'], mcp: ['gate@1'] },
+        grant: {
+          work: 'read-write',
+          network: 'none',
+          backend: 'mxc',
+          sandbox: 'seatbelt',
+          policyHash: 'p1',
+        },
+      },
+    },
+    {
+      id: 'v1',
+      kind: 'verdict',
+      authorId: 'verifier',
+      seq: 2,
+      meta: {
+        stage: 1,
+        pass: true,
+        evidenceId: 'e1',
+        verifier: 'verifier',
+        contractRevision: 3,
+        judgment: { decision: 'pass', reason: '核对过' },
+      },
+    },
+  ]
+  const events = [
+    {
+      type: 'check.receipt',
+      payload: {
+        id: 'cr1',
+        deliveryId: 'e1',
+        clauseIds: ['c1'],
+        status: 'passed',
+        origin: 'contract',
+        command: 'node check.mjs',
+        vacuous: false,
+        mutationStatus: 'killed',
+        baselineStatus: 'failed',
+        artifactSetHash: 'sha256:set',
+        contractRevision: 3,
+      },
+    },
+    { type: 'check.receipt', payload: { id: 'cr-old', deliveryId: 'e0', clauseIds: ['c1'], status: 'failed' } },
+  ]
+  const trace = traceOfDelivery(manifestRoom, linked, { events, completedAt: 1234, commit: 'abcdef' })
+  assert.equal(trace.manifestVersion, 1)
+  assert.equal(trace.roomId, 'room-1')
+  assert.equal(trace.roundId, 'round-1')
+  assert.equal(trace.goal, '保存后刷新仍生效')
+  assert.equal(trace.stages[1].candidate, 'candidate-sha')
+  assert.deepEqual(trace.stages[1].outputs, [{ path: 'src/a.js', sha256: 'a'.repeat(64), bytes: 10 }])
+  assert.deepEqual(trace.stages[1].sources, { skills: ['lodge-build@1'], mcp: ['gate@1'] })
+  assert.equal(trace.stages[1].grant.backend, 'mxc')
+  assert.equal(trace.stages[1].verdicts[0].verifier, 'verifier')
+  assert.equal(trace.stages[1].verdicts[0].pass, true)
+  assert.equal(trace.stages[1].verdicts[0].contractRevision, 3)
+  assert.deepEqual(trace.receipts.map(item => item.id), ['cr1'])
+  assert.deepEqual(trace.artifacts, [{ path: 'src/a.js', sha256: 'a'.repeat(64), bytes: 10 }])
+  assert.deepEqual(trace.inputs, [{ inputId: 'g1', name: 'a.png', mime: 'image/png', sha256: 'hash-a' }])
+  assert.equal(trace.completedAt, 1234)
+  assert.equal(trace.commit, 'abcdef')
+})
+
+test('the manifest sums what the delivery cost, per engine and model', () => {
+  const trace = traceOfDelivery(room(), messages, {
+    events: [
+      { type: 'turn.accounted', payload: { engine: 'claude', vendor: 'claude', model: 'sonnet', tokens: { input: 100, output: 20 }, costMicroUsd: 1500, costStatus: 'reported' } },
+      { type: 'turn.accounted', payload: { engine: 'pi', vendor: 'pi', tokens: { input: 50, output: 5 }, costMicroUsd: null, costStatus: 'unknown' } },
+      { type: 'turn.accounted', payload: { engine: 'claude', vendor: 'claude', model: 'sonnet', tokens: { input: 10, output: 2 }, costMicroUsd: 500, costStatus: 'reported' } },
+    ],
+  })
+  assert.deepEqual(trace.accounting.engines, ['claude', 'pi'])
+  assert.deepEqual(trace.accounting.models, ['sonnet'])
+  assert.deepEqual(trace.accounting.tokens, { input: 160, output: 27 })
+  // 有一笔没报费用：合计只算报过的，状态是 partial，不把未知当 0。
+  assert.equal(trace.accounting.costMicroUsd, 2000)
+  assert.equal(trace.accounting.costStatus, 'partial')
+  assert.equal(trace.accounting.turns, 3)
+})
+
+test('the manifest says whether the review was independent and whether a person must sample', () => {
+  // 高风险 + 同源：照实要求人抽查，不把同源记成独立复核。
+  const sameVendor = traceOfDelivery(room({
+    independence: 'none',
+    workRound: { id: 'round-1', status: 'completed', highRisk: true },
+  }), messages, { events: [] })
+  assert.deepEqual(sameVendor.review, {
+    independence: 'none',
+    label: '同源复核',
+    highRisk: true,
+    highRiskObligations: 0,
+    humanSampleRequired: true,
+  })
+  const crossVendor = traceOfDelivery(room({
+    independence: 'vendor',
+    workRound: { id: 'round-1', status: 'completed', highRisk: true },
+  }), messages, { events: [] })
+  assert.equal(crossVendor.review.humanSampleRequired, false)
+  assert.equal(crossVendor.review.label, '独立复核')
+})

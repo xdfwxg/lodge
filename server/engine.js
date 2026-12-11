@@ -129,6 +129,8 @@ export const normalizeMessage = (raw, responderName) => {
         turnId: digest.turnId,
         at: digest.at ?? raw.at ?? common.at,
         durationMs: digest.durationMs,
+        // 引擎自己报的实际模型：没有就不写，不拿房间里的声明冒充实际。
+        ...(typeof digest.model === 'string' && digest.model !== '' ? { model: digest.model } : {}),
         // 保险丝断掉的事实由基座交，句子由产品写；没有事实才用基座的文字。
         reply: (limit === null ? '' : limitCopyOf(limit)) || (digest.reply ?? ''),
         // 终态是基座的事实，Lodge 只读：stopped/failed 的回合不是交付结果。

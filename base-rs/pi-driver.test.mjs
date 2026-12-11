@@ -265,9 +265,8 @@ try {
     && event.message?.kind === 'turn'
     && event.message?.turn?.turnId === activity.message.turnId)
   const receipt = receiptTurn.message.turn.receipt
-  // pi 的自报模型随终态走：房间拿它核对“写着的”和“实际跑的”。
-  // 模型不进回合公开事实（产品不知道模型）。
-  assert.equal(receiptTurn.message.turn.model, undefined)
+  // pi 的自报模型随终态走：和用量一起进回合账本，产品按实际模型记账。
+  assert.equal(receiptTurn.message.turn.model, 'fake-pi-model')
   assert.equal(receipt.outcome, 'completed')
   assert.ok(receipt.lease !== undefined, '回执带实际生效的租约')
   assert.ok(

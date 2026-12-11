@@ -228,8 +228,14 @@ const JUDGMENTS_SCHEMA = {
   type: 'object',
   properties: {
     clauseId: { type: 'string', maxLength: 40, description: '契约要求的 id。' },
-    decision: { type: 'string', enum: ['pass', 'fail'] },
-    evidence: { type: 'string', maxLength: 500, description: '你依据什么判断；写清看到的结果或读到的内容。' },
+    decision: { type: 'string', enum: ['pass', 'fail', 'uncertain'] },
+    evidence: { type: 'string', maxLength: 500, description: '你依据什么判断；证据不足以判断时写 uncertain，并在 evidence 里说清缺什么，不要猜。' },
+    evidenceRefs: {
+      type: 'array',
+      maxItems: 6,
+      items: { type: 'string', maxLength: 240 },
+      description: '判通过时引用的真实证据 id：file:<改动文件>、check:<gate-context 里的检查 id>、preview:<预览 id>。文字说明不能单独当证据。',
+    },
   },
   required: ['clauseId', 'decision', 'evidence'],
   additionalProperties: false,
@@ -278,7 +284,7 @@ const FALSIFY_SCHEMA = {
 export const GATE_TOOLS = Object.freeze([
   {
     name: 'submit_verdict',
-    description: '提交这一步的验收判定：通过 或 不通过。你的职责只有两件事：检查有没有覆盖目标；契约里只能人判断的要求成不成立。平台的验收检查会先跑一遍；任何一条没跑绿，判通过会被改判退回。通过必须覆盖 gate-context 里 needsYou 的要求（逐条写要求和你核对的证据；没有这类要求时 coverage 写空数组），并在 judgments 里逐条判断契约里只能人判断的要求和有例子的要求（pass/fail + 证据；例子写你亲手跑出来的结果）；通过还必须写 outsideDiff（diff 之外的风险；没有就写「无」）；检查覆盖不到的要求写进 coverageGaps，有覆盖缺口不能判通过。不通过必须落在契约检查/例子在交付上没通过、judgments 的 fail、coverageGaps（契约漏了行为），或 contractConflicts（契约要求/例子互相矛盾，交付不可能同时满足）上；只凭“我看代码不对”的退回无效。发现契约自己矛盾时写 contractConflicts，它会交给规划师改契约，不会让执行官重做。falsify 的 command 最多 500 字：更长的检查写进仓库脚本，命令只调用它。调用后不用再把 JSON 写进回复。',
+    description: '提交这一步的验收判定：通过 或 不通过。你的职责只有两件事：检查有没有覆盖目标；契约里只能人判断的要求成不成立。平台的验收检查会先跑一遍；任何一条没跑绿，判通过会被改判退回。通过必须覆盖 gate-context 里 needsYou 的要求（逐条写要求和你核对的证据；没有这类要求时 coverage 写空数组），并在 judgments 里逐条判断契约里只能人判断的要求和有例子的要求（pass/fail + 证据；例子写你亲手跑出来的结果）；通过还必须写 outsideDiff（diff 之外的风险；没有就写「无」）；检查覆盖不到的要求写进 coverageGaps，有覆盖缺口不能判通过。不通过必须落在契约检查/例子在交付上没通过、judgments 的 fail、coverageGaps（契约漏了行为），或 contractConflicts（契约要求/例子互相矛盾，交付不可能同时满足）上；只凭“我看代码不对”的退回无效。发现契约自己矛盾时写 contractConflicts，它会交给规划师改契约，不会让执行官重做；证据不足以判断时在 judgments 里写 uncertain，平台会交给规划师补验收方式，不把不确定当通过或退回。falsify 的 command 最多 500 字：更长的检查写进仓库脚本，命令只调用它。调用后不用再把 JSON 写进回复。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -296,7 +302,7 @@ export const GATE_TOOLS = Object.freeze([
           type: 'array',
           maxItems: 6,
           items: JUDGMENTS_SCHEMA,
-          description: '只能人判断的要求，以及契约给了例子的要求：逐条写 pass/fail 和证据（例子写你亲手跑出来的结果）；通过时这些必须全部 pass。',
+          description: '只能人判断的要求，以及契约给了例子的要求：逐条写 pass/fail/uncertain 和证据（例子写你亲手跑出来的结果）；判通过的每一条用 evidenceRefs 引用真实证据（改动文件、平台检查或预览 id）；通过时 pass 之外只能是 uncertain——平台会交给规划师补验收方式，不把不确定当通过或退回。',
         },
         coverageGaps: {
           type: 'array',
@@ -437,7 +443,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'submit_plan',
-    description: `提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（每位只写 engine；name 可以留空，默认用角色名“执行官”；模型由引擎自己决定，不要写）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 covers（把目标里对应的一句话原样抄进去）：${CONTRACT_COVERS_RULE}一个 cover 只抄连续的一段；跨过中间内容就拆成多条。目标里每一句都要有着落：被某条要求的 covers 引用，或写进 nonGoals 并说明这次不做。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界。input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判。每条 acceptance 再写 visual：这个结果本身是一张图、或必须在渲染结果上判断时写 true，文字或检查就够时写 false。视觉分工写死：图的客观事实（渲染成立、非空白、尺寸/格式）用 {kind:"evidence", visual:true}，平台做客观检查，验收员按例子核对交付的实际输出；画面内容或美感（完整、像不像、风格）必须用 {kind:"judgment", visual:true, why}，交付后由人看，验收员不替你签这个字。只读输入里需要看图的，写进 plan.visualInputs，并且必须同时写进 plan.inputs。这里只处理图片/渲染图，不处理视频。${CONTRACT_EXAMPLE_RULE}检查命令由执行官在 lodge_gate_submit_work 的 proof 字段交回时给；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。证明不写进工作包，也不是工作区文件；执行官交回时通过 proof 字段提交。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。`,
+    description: `提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（每位只写 engine；name 可以留空，默认用角色名“执行官”；模型由引擎自己决定，不要写）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 covers（填目标句子 id，如 g1、g2，或原句）：${CONTRACT_COVERS_RULE}一个 cover 只填连续的一段；跨过中间内容就拆成多条。目标里每一句都要有着落：被某条要求的 covers 引用，或写进 nonGoals 并说明这次不做。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界。input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判。每条 acceptance 再写 visual：这个结果本身是一张图、或必须在渲染结果上判断时写 true，文字或检查就够时写 false。视觉分工写死：图的客观事实（渲染成立、非空白、尺寸/格式）用 {kind:"evidence", visual:true}，平台做客观检查，验收员按例子核对交付的实际输出；画面内容或美感（完整、像不像、风格）必须用 {kind:"judgment", visual:true, why}，交付后由人看，验收员不替你签这个字。只读输入里需要看图的，写进 plan.visualInputs，并且必须同时写进 plan.inputs。这里只处理图片/渲染图，不处理视频。${CONTRACT_EXAMPLE_RULE}检查命令由执行官在 lodge_gate_submit_work 的 proof 字段交回时给；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。证明不写进工作包，也不是工作区文件；执行官交回时通过 proof 字段提交。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -462,7 +468,7 @@ export const GATE_TOOLS = Object.freeze([
                     minItems: 1,
                     maxItems: 3,
                     items: { type: 'string', minLength: 1, maxLength: 300 },
-                    description: '目标里对应的一到三句原话，逐字抄，不改写。',
+                    description: '目标句子的 id（g1、g2，推荐）或目标里对应的一到三句原话；填 id 时平台会还原成原句。',
                   },
                   acceptance: {
                     type: 'object',

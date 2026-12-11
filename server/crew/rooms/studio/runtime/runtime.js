@@ -13,7 +13,9 @@ import { busyBaseDeferral } from '../../../base-busy.js'
 import { applyRoundEvents } from '../../../rounds/command.js'
 import { refreshRenderCapability } from '../../render-capability.js'
 import { syncMemberVision } from '../../../vision.js'
-import { slowStageCandidateOf, slowStageOf, slowStageTextOf } from './slow-stage.js'
+import { slowStageCandidateOf, slowStageOf, slowStageTextOf, stageBudgetExceededOf } from './slow-stage.js'
+import { NEXT_ACTION_MS, nextActionMissingOf } from './next-action.js'
+import { markBlocked } from './blocked-write.js'
 import { deliverableStageIndex } from './turn-utils.js'
 
 export { busyBaseDeferral } from '../../../base-busy.js'
@@ -326,25 +328,72 @@ export const createStudioRuntime = ({
     requestReview: async (entry, stage) => entry.turns.requestReview(stage),
     resolveMerged: async (entry, stage) => entry.turns.resolveMerged(stage),
     startStage: (entry, room, index, options = {}) => startStageFresh(entry, room, index, options),
-    // 调度器每拍问一次：这一步是不是比预期慢。只报一条事实，不自动停人。
-    checkSlow: (entry, room) => {
+    // 调度器每拍问一次：慢不慢、到没到预算、下一步还在不在。
+    // 慢只报一次；到硬预算落超时卡；四类下一步都没有时补一次 resume。
+    checkSlow: async (entry, room) => {
       const current = store.readRoom(room.id) ?? room
-      // 先做便宜的阈值判断；没到阈值就不读消息。
-      if (slowStageCandidateOf(current, Date.now()) === null) return false
-      const slow = slowStageOf({
-        room: current,
-        messages: typeof store.readMessages === 'function' ? store.readMessages(current.id) : [],
-        now: Date.now(),
-      })
-      if (slow === null) return false
-      systemNotice({
-        store,
-        roomId: current.id,
-        text: slowStageTextOf(slow.elapsedMs),
-        meta: { slowStage: slow.index, slowFrom: slow.startedAt },
-      })
-      store.appendEvent?.(current.id, 'stage.slow', { stage: slow.index, elapsedMs: slow.elapsedMs })
-      return true
+      const now = Date.now()
+      // 1) 硬预算：到线就停成一张卡，别静默等外部超时。
+      const budget = stageBudgetExceededOf(current, now)
+      if (budget !== null && (current.blocked === null || current.blocked === undefined)) {
+        markBlocked({
+          store,
+          roomId: current.id,
+          emit,
+          stage: budget.index,
+          reason: 'timeout',
+          text: `这一步已经用了 ${Math.max(1, Math.round(budget.elapsedMs / 60_000))} 分钟，超过这一步的时间预算；先停下。`,
+          preserve: ['timeout'],
+        })
+        store.appendEvent?.(current.id, 'stage.budget_exceeded', { stage: budget.index, elapsedMs: budget.elapsedMs })
+        return true
+      }
+      // 2) 慢提示：只报一次。
+      let slow = null
+      if (slowStageCandidateOf(current, now) !== null) {
+        slow = slowStageOf({
+          room: current,
+          messages: typeof store.readMessages === 'function' ? store.readMessages(current.id) : [],
+          now,
+        })
+        if (slow !== null) {
+          systemNotice({
+            store,
+            roomId: current.id,
+            text: slowStageTextOf(slow.elapsedMs),
+            meta: { slowStage: slow.index, slowFrom: slow.startedAt },
+          })
+          store.appendEvent?.(current.id, 'stage.slow', { stage: slow.index, elapsedMs: slow.elapsedMs })
+        }
+      }
+      // 3) 空转对账：没有在跑/等待/卡/排队时，把下一步补上。
+      const queue = typeof store.readWork === 'function' ? (store.readWork(current.id) ?? []) : []
+      const missing = nextActionMissingOf({ room: current, queue, now })
+      if (missing !== null && typeof entry?.turns?.resume === 'function') {
+        const last = Number(entry.lastReconcileAt ?? 0)
+        if (now - last >= NEXT_ACTION_MS) {
+          entry.lastReconcileAt = now
+          store.appendEvent?.(current.id, 'room.next_action_missing', {
+            stage: missing.stageIndex,
+            completionPending: missing.completionPending === true,
+            idleFor: missing.idleFor,
+          })
+          await entry.turns.resume({ reason: 'next-action' })
+          // 对账补没补上，要用同一份派生再看一次：补上了才算处理；
+          // 没补上要把事实留下，让空转报告和诊断看得见平台没接住，而不是静默吞掉。
+          const after = store.readRoom(current.id) ?? current
+          const queueAfter = typeof store.readWork === 'function' ? (store.readWork(current.id) ?? []) : []
+          const still = nextActionMissingOf({ room: after, queue: queueAfter, now: Date.now() })
+          if (still === null) return true
+          store.appendEvent?.(current.id, 'room.next_action_unrepaired', {
+            stage: still.stageIndex,
+            completionPending: still.completionPending === true,
+            idleFor: still.idleFor,
+          })
+          return slow !== null
+        }
+      }
+      return slow !== null
     },
     sendToMember: (entry, room, memberId, text, options = {}) => sendMember(room.id, room, memberId, text, options),
 

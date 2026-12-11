@@ -34,7 +34,8 @@ test('turn prompts carry facts, not another copy of the role or format', () => {
   const worker = studioWorkerPrompt({ room, messages: [], memberId: 'w', stage: room.stages[0], index: 0 })
   assert.doesNotMatch(worker, /像给同事发消息|不自评|不要为了合群/)
   assert.ok(worker.length <= 1_000)
-  assert.ok(alignmentPrompt(taskPackageOf({ room: { id: 'r', roomType: 'studio', goal: '做导出', stages: [], members: [], plan: null } })).length <= 900)
+  // 目标句子前的 [g1] 是原话的标注，不是额外内容；给这几个字符留余量。
+  assert.ok(alignmentPrompt(taskPackageOf({ room: { id: 'r', roomType: 'studio', goal: '做导出', stages: [], members: [], plan: null } })).length <= 910)
 })
 
 test('chat style lives in CHAT_VOICE, not in the speaker or host turn prompt', () => {

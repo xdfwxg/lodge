@@ -21,6 +21,7 @@ import { withStepIdentity } from '../../../rounds/step-identity.js'
 import { queueStudioEffect } from '../effects/queue.js'
 import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
 import { applyRoundEvents } from '../../../rounds/command.js'
+import { contractApprovalRequiredOf, contractApprovalTextOf } from '../plan/contract-approval.js'
 
 // 退回是平台在教规划师改：给三次机会再停下来问人。三次都改不对，说明不是措辞问题。
 const rejectionLimit = 3
@@ -340,6 +341,9 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   const workerPath = firstWorker === undefined ? '' : (current.worktrees?.[firstWorker.memberId] ?? '')
   let contractRevision = null
   let workIndex = -1
+  // 合同质量门的结果在提交点算出，开工前的分支也要读同一份。
+  let contractRisk = { required: false, reasons: [] }
+  let needHuman = current.approval === 'human'
   try {
     // 风险等级随队伍一起落库：开几位验收员由它决定。
     applyRoundEvents({
@@ -400,6 +404,9 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     // 但对齐的等待保留——下一版方案可以从干净状态再来，不会留下“有人没计划”的半间房。
     const committedStages = structuredClone(stages)
     if (workIndex >= 0) activateStage({ stages: committedStages }, workIndex)
+    // 契约质量门：高风险合同必须有人看过才能开工，脚本/评测房间沿用房间自己的 approval。
+    contractRisk = contractApprovalRequiredOf({ contract: planForStages.contract, stages: committedStages })
+    needHuman = current.approval === 'human' || contractRisk.required
     const committed = applyRoundEvents({
       store,
       roomId,
@@ -408,8 +415,9 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
         payload: {
           plan: planForStages,
           stages: committedStages,
-          // 界面房间停在“等你看合同”；评测/脚本房间平台校验后直接开工。
-          contractApproval: current.approval === 'human' ? 'pending' : 'approved',
+          // 界面房间停在“等你看合同”；高风险合同不管房间怎么建都停在这里；
+          // 评测/脚本房间的低风险合同平台校验后直接开工。
+          contractApproval: needHuman ? 'pending' : 'approved',
           // 开工前的边界卡：计划能写什么、这台机器的保护检查过没有，随轮次保存，界面和回执读同一份。
           // 引擎自己的控制面和开发网站分开写：它是引擎启动要连的，不是这轮干活要去的。
           boundary: { ...boundary, engineSites },
@@ -467,7 +475,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
               idempotencyKey: `contract:${roundId}:${contractRevision.revision}:proposed`,
               payload: { ...contractRevision, planRevision: 1 },
             },
-            ...(current.approval === 'human'
+            ...(needHuman
               ? []
               : [{
                 type: 'contract.approved',
@@ -483,6 +491,14 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   }
   const crewText = crew.map(item => `${item.role} ${memberDisplayName(store.readRoom(roomId), item.memberId)}（${item.engine}）`).join('、')
   store.appendMessage(roomId, { kind: 'system', text: `队伍已经开好：${crewText}。` })
+  // 房间本来就要人批时，合同卡已经在等；高风险额外的原因说清，人知道该看哪。
+  if (contractRisk.required && current.approval !== 'human') {
+    store.appendMessage(roomId, {
+      kind: 'system',
+      text: contractApprovalTextOf(contractRisk.reasons),
+      meta: { kind: 'contract_risk', stage: 0 },
+    })
+  }
   for (const swap of swaps) {
     store.appendMessage(roomId, {
       kind: 'system',
@@ -490,7 +506,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     })
   }
   emit?.('room', store.readRoom(roomId))
-  if (workIndex >= 0 && current.approval !== 'human') {
+  if (workIndex >= 0 && !needHuman) {
     const roundId = current.workRound?.id ?? current.activeRoundId ?? null
     try {
       const queued = await queueStudioEffect({

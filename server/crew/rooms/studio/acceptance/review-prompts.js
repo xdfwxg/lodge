@@ -30,7 +30,7 @@ export const verdictRetryPrompt = ({ clauses = [], refusals = [] } = {}) => {
       ? []
       : ['按原话缺什么就补什么，然后重新调用 mcp__lodge_gate__submit_verdict；不要改用文字判定，文字判定带不了覆盖表。']),
     '参数照这个形状写：',
-    '{"decision":"通过 或 不通过","reason":"一句结论","outsideDiff":"diff 之外最值得担心的风险；没有就写 无","coverage":[{"item":"下面的要求原样抄","evidence":"你实际跑过的命令或读过的文件"}],"judgments":[{"clauseId":"契约要求 id","decision":"pass 或 fail","evidence":"依据"}],"coverageGaps":[{"clauseId":"契约要求 id","why":"现有检查为什么盯不住这条要求"}],"contractConflicts":[{"clauseIds":["契约要求 id","另一条要求 id"],"why":"两条为什么互斥"}],"falsify":[{"command":"在交付上通过、在改动前就失败的检查命令"}]}',
+    '{"decision":"通过 或 不通过","reason":"一句结论","outsideDiff":"diff 之外最值得担心的风险；没有就写 无","coverage":[{"item":"下面的要求原样抄","evidence":"你实际跑过的命令或读过的文件"}],"judgments":[{"clauseId":"契约要求 id","decision":"pass / fail / uncertain","evidence":"依据"}],"coverageGaps":[{"clauseId":"契约要求 id","why":"现有检查为什么盯不住这条要求"}],"contractConflicts":[{"clauseIds":["契约要求 id","另一条要求 id"],"why":"两条为什么互斥"}],"falsify":[{"command":"在交付上通过、在改动前就失败的检查命令"}]}',
     ...(list.length === 0
       ? []
       : ['这一阶段要覆盖的要求（每条都要进 coverage）：', ...list.map(text => `- ${sanitizeUntrusted(text, 300)}`)]),
@@ -284,6 +284,17 @@ export const verifierPromptOf = ({
   const files = Array.isArray(meta.changedFiles) && meta.changedFiles.length > 0
     ? meta.changedFiles
     : (Array.isArray(meta.files) ? meta.files : [])
+  // 判通过的逐条结论必须引用真实证据；这里把这一拍能引用的 id 直接列出来。
+  const refCandidates = [
+    ...(Array.isArray(acceptance) ? acceptance : [])
+      .map(item => item?.id)
+      .filter(id => typeof id === 'string' && id !== '')
+      .map(id => `check:${id}`),
+    ...files.slice(0, 8).map(file => `file:${file}`),
+    ...(Array.isArray(room?.previews) ? room.previews : [])
+      .filter(preview => preview?.stage === stageIndex && preview?.id !== undefined)
+      .map(preview => `preview:${preview.id}`),
+  ].slice(0, 10)
   const diffText = typeof meta.diff === 'string' ? meta.diff : ''
   const diffShown = diffText.length > DIFF_BUDGET
     ? `${diffText.slice(0, DIFF_BUDGET)}\n…（后面还有 ${diffText.length - DIFF_BUDGET} 个字符没有放进提示；请在复核副本里按文件读全文）`
@@ -349,7 +360,7 @@ export const verifierPromptOf = ({
       : [
         '下面这些要求需要你亲手核对（平台判不了的，或契约给了例子的），并在 coverage 里逐条给结论（clauseId 和 item 原样抄，evidence 写你实际读过、跑过、看到什么）；其余要求平台已经跑过，在 reason 里一句话说明你核对过什么就行。',
         ...(handCheckItems.some(item => typeof item === 'object' && item.acceptance?.kind === 'judgment')
-          ? ['标成 judgment 的条款还要同时写进 judgments：clauseId、pass/fail 和证据；coverage 行也照抄同一句要求。']
+          ? ['标成 judgment 的条款还要同时写进 judgments：clauseId、pass/fail/uncertain 和证据；判通过的每一条用 evidenceRefs 引用这一拍真实存在的 id（file:<改动文件>、check:<检查 id>、preview:<预览 id>）；coverage 行也照抄同一句要求。证据不足以判断时写 uncertain，不要猜。']
           : []),
         ...handCheckItems.map(item => (
           typeof item === 'string'
@@ -364,6 +375,9 @@ export const verifierPromptOf = ({
       : []),
     '执行官交回的检查只验过绑定，没验过它盯没盯住那句要求；它另外写的测试是被审对象，全绿不能当通过理由——测试和实现犯同一个错时两边都绿。目标说“去掉 X”，就要看到既不出现 X、也没拿别的字符顶替。',
     '通过之前必须亲手验过：至少读一个改动文件，或跑一条检查；只依据平台摘要判通过会被退回重问。检查覆盖不到的要求写进 coverageGaps：有缺口不能判通过。',
+    ...(refCandidates.length === 0
+      ? []
+      : [`这一拍可以引用的证据 id：${refCandidates.join('、')}；判通过的 judgments 要用 evidenceRefs 指向其中一条。`]),
     pkg.stage?.behavior === 'preserve'
       ? '这一步要保持原有行为：通过还要带至少一条 falsify，用检查去撞被保留的行为；平台会在复核副本和改动前的版本上各跑一次，两次结果都记进证据。交付上跑红是反例，两边都绿才是这一步要的结果；改动前就红时你自己判断是行为变了还是命令写错了，并在结论里说清。'
       : '通过还要带至少一条 falsify：一条能撞这次交付行为的检查命令（新文件、新输出、退出码）。平台会在复核副本和改动前的版本上各跑一次，两次结果都记进证据；在交付上跑红就是找到反例，应该判不通过。命令可以自己构造两边状态（比如先 git archive 旧版本再补上新检查），那样两边都绿是对的，在 note 里写清你看到了什么就行；恒过命令（true、echo）没有信息，换成能撞这次行为的检查。',

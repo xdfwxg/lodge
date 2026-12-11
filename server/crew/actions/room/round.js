@@ -102,7 +102,8 @@ export const createRoundActions = deps => {
     'approve-contract': async ({ roomId, room: input, readBody }) => {
       const body = await readBody()
       const current = readRoom(roomId) ?? input
-      if (current.approval !== 'human') return fail('conflict', '这间房不需要人批准')
+      // 需要人批的两种来源：房间本来就要人批，或合同是高风险（改受保护文件/并行改文件/只能人判断）。
+      // 后一种房间的 approval 仍是 auto，所以这里只认“合同在等你批准”这一个事实。
       const gate = roundGateOf({ room: current, action: 'contract.approve', by: COMMAND_BY.YOU })
       if (gate.ok !== true) return fail(gate.code, gate.text)
       const round = current.workRound ?? {}

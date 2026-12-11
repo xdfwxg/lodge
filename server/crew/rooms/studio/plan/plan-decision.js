@@ -199,7 +199,10 @@ export const decidePlan = ({
     notices.push(`这一步是高风险，但只有 ${verifierCrew.length} 位可用的独立验收员；这一轮按现有成员验收。${idleText}`)
   }
   if (verifierPlan.selfReview) {
-    notices.push(`验收员和执行官用的是同一个程序；这一轮照实记成同源复核，不算独立复核。${idleText}`)
+    // 高风险又只有同一个程序能验收：不把同源当独立，照实要求人抽查。
+    notices.push(verifierPlan.slots > 1
+      ? `这一步是高风险，但验收员和执行官用的是同一个程序；平台不把它算作独立复核（同源复核），交付后请你抽查一份结果。${idleText}`
+      : `验收员和执行官用的是同一个程序；这一轮照实记成同源复核，不算独立复核。${idleText}`)
   }
   return {
     ok: true,

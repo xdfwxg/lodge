@@ -1,6 +1,6 @@
 // 规划师提交的“方案 + 队伍”只在这里归一化形状；模型是否存在、厂商是否独立、
 // 工作区能不能并行，都由服务端再校验，不把 structuredContent 当授权。
-import { MAX_EXAMPLE_FIELD, ambiguousExampleText, clauseIdOf, contractAmbiguousExampleOf, contractCoversProblemOf, contractExampleTooLongOf, contractVisualProblemOf, normalizeContract } from './contract.js'
+import { MAX_EXAMPLE_FIELD, ambiguousExampleText, clauseIdOf, contractAmbiguousExampleOf, contractCoversProblemOf, contractExampleTooLongOf, contractVisualProblemOf, goalSentencesOf, normalizeContract, resolveGoalCovers } from './contract.js'
 import { isProofPath } from './proof.js'
 import { isTestPath } from './test-paths.js'
 import { isVisualPath } from './artifact.js'
@@ -83,7 +83,20 @@ export const normalizeCrewProposal = (input, { goal = '' } = {}) => {
   if (tooLong !== null) {
     return { error: `契约要求「${tooLong.id}」的例子太长（${tooLong.field} ${tooLong.length} 字，上限 ${MAX_EXAMPLE_FIELD}）：把长命令写进仓库里的脚本，例子只调用它。` }
   }
-  const contract = normalizeContract(input.contract)
+  // covers 可以先填目标句子 id（g1、g2）：这里按提示里同一份切句还原成原句，再走逐字核对。
+  const sentences = goalSentencesOf(goal)
+  const contractInput = input.contract !== null && typeof input.contract === 'object' &&
+    Array.isArray(input.contract.outcomes)
+    ? {
+      ...input.contract,
+      outcomes: input.contract.outcomes.map(outcome => (
+        outcome !== null && typeof outcome === 'object' && Array.isArray(outcome.covers)
+          ? { ...outcome, covers: resolveGoalCovers({ covers: outcome.covers, sentences }) }
+          : outcome
+      )),
+    }
+    : input.contract
+  const contract = normalizeContract(contractInput)
   if (contract === null) return { error: '方案里没有目标契约：写清可观察结果、边界、非目标和假设' }
   const visualProblem = contractVisualProblemOf(contract)
   if (visualProblem !== '') return { error: visualProblem }

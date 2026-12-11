@@ -3,6 +3,8 @@ import { STAGE_STATE } from '../../../../../shared/states.js'
 // 一步跑得比预期久时，给一条人话事实；只报一次，不自动停，也不改判。
 // 慢不是错误：人可以继续等、说一句换个做法，或自己点停止。
 export const SLOW_STAGE_MS = 8 * 60_000
+// 慢提示之后还有硬预算：到线就落一张超时卡，别等到评测/人从外部发现房间停了。
+export const STAGE_BUDGET_MS = 20 * 60_000
 
 const activeDeliverableOf = room => {
   const stages = Array.isArray(room?.stages) ? room.stages : []
@@ -21,6 +23,14 @@ export const slowStageCandidateOf = (room, now = Date.now()) => {
   if (active === null) return null
   const elapsedMs = now - active.startedAt
   return elapsedMs < SLOW_STAGE_MS ? null : { ...active, elapsedMs }
+}
+
+// 硬预算：到线就不再只是提示，调用方应落一张可见的停因卡。
+export const stageBudgetExceededOf = (room, now = Date.now()) => {
+  const active = activeDeliverableOf(room)
+  if (active === null) return null
+  const elapsedMs = now - active.startedAt
+  return elapsedMs < STAGE_BUDGET_MS ? null : { ...active, elapsedMs }
 }
 
 // 同一步只报一次：消息里已经有这一轮（同一 activatedAt）的慢提示，就不再打扰。

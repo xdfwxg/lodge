@@ -270,6 +270,38 @@ test('a pass verdict does not override a clause the ledger rejected', () => {
   assert.match(decision.messages[0].text, /要求「导出按钮可用」还没有通过检查/)
 })
 
+test('a semantic requirement the verifier never judged blocks completion and says so', () => {
+  // 验收员判通过，却有一条只能人判断的要求没写进 judgments、也没被覆盖表盯住：
+  // 账本里它还是 open，收口不能把它当成过了。
+  const decision = decideComplete({
+    room: room({
+      stages: [{ title: '实现', kind: 'deliverable', state: 'passed', clauseIds: ['c1'] }],
+      plan: {
+        contract: {
+          revision: 1,
+          outcomes: [{ id: 'c1', statement: '错误提示看得懂', acceptance: { kind: 'judgment', why: '靠人读' } }],
+        },
+      },
+      members: [{ id: 'verifier', name: '验收员', roleKind: 'verifier' }],
+    }),
+    assignments: [],
+    messages: [
+      { id: 'e1', kind: 'evidence', seq: 1, meta: { stage: 0, kind: 'result', contractRevision: 1 } },
+      {
+        id: 'v1',
+        kind: 'verdict',
+        authorId: 'verifier',
+        seq: 2,
+        meta: { stage: 0, pass: true, evidenceId: 'e1', contractRevision: 1, judgment: { decision: 'pass', coverage: [], judgments: [] } },
+      },
+    ],
+    capabilities: capabilities(),
+    roomRoot: '/work',
+  })
+  assert.equal(decision.action, 'blocked')
+  assert.match(decision.messages[0].text, /要求「错误提示看得懂」还没有验收结论/)
+})
+
 test('a delivery with receipts cannot finish while a machine requirement has no bound check', () => {
   const roomOf = () => room({
     stages: [{ title: '实现', kind: 'deliverable', state: 'passed', clauseIds: ['c1', 'c2'] }],

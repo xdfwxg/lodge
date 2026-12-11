@@ -2,7 +2,7 @@ import { roomModeForType } from '../kinds.js'
 import { resolveOrchestration } from '../../orchestration/index.js'
 import { resolveRoomType } from '../kinds.js'
 import { normalizeHandoffBrief } from '../../../../shared/handoff-brief.js'
-import { contractVisualProblemOf, normalizeContract } from '../../../../shared/contract.js'
+import { contractVisualProblemOf, goalSentencesOf, normalizeContract, resolveGoalCovers } from '../../../../shared/contract.js'
 import { normalizeReceipt } from '../../../../shared/receipt.js'
 import { stripAttachmentTags } from '../../../../shared/attachments.js'
 import { visualInputsProblemOf } from '../../../../shared/crew-proposal.js'
@@ -97,7 +97,20 @@ export const normalizeRequest = body => {
 export const normalizePlan = ({ body }) => {
   let plan = null
   if (body.plan !== undefined && body.plan !== null) {
-    const contract = normalizeContract(body.plan.contract)
+    // 建房时直接带方案也接受句子 id：和规划师提交走同一套还原。
+    const sentences = goalSentencesOf(body.goal)
+    const rawContract = body.plan.contract
+    const contractInput = rawContract !== null && typeof rawContract === 'object' && Array.isArray(rawContract.outcomes)
+      ? {
+        ...rawContract,
+        outcomes: rawContract.outcomes.map(outcome => (
+          outcome !== null && typeof outcome === 'object' && Array.isArray(outcome.covers)
+            ? { ...outcome, covers: resolveGoalCovers({ covers: outcome.covers, sentences }) }
+            : outcome
+        )),
+      }
+      : rawContract
+    const contract = normalizeContract(contractInput)
     // 建房时直接给方案也不能绕过规划师的契约规则：边界、非目标、每条要求的验收方式。
     // 这些规则和规划师交方案时读同一份；少一条，执行官写什么都会被放过。
     if (contract !== null) {

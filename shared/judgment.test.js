@@ -37,6 +37,50 @@ test('decision option ids stay unique', () => {
   assert.deepEqual(out.options.map(option => option.id), ['A', 'A-2'])
 })
 
+test('an uncertain clause is a legal clause decision on a pass', () => {
+  // 模型可以说“这条判不了”；不要把它静默丢掉，也不要逼它猜 pass/fail。
+  const input = {
+    decision: 'pass',
+    reason: '其余都过，这条判不了',
+    outsideDiff: '无',
+    coverage: [],
+    judgments: [{ clauseId: 'c3', decision: 'uncertain', evidence: '契约没写从证据怎么判断' }],
+  }
+  assert.equal(verdictInputError(input), null)
+  const out = judgmentFromGate({ type: 'verdict', input, stage: 1, actorId: 'v1' })
+  assert.equal(out.decision, 'pass')
+  assert.deepEqual(out.judgments.map(item => item.decision), ['uncertain'])
+  // 文本兜底走同一张表：中文“拿不准”也认。
+  const text = verdict([
+    'PASS',
+    '```json',
+    JSON.stringify({ reason: '判不了', judgments: [{ clauseId: 'c3', decision: '拿不准', evidence: '没有可看的证据' }] }),
+    '```',
+  ].join('\n'))
+  assert.equal(text.judgments[0].decision, 'uncertain')
+})
+
+test('a judgment keeps only evidence refs that name a real kind of fact', () => {
+  const out = normalizeJudgment({
+    type: 'verdict',
+    text: [
+      'PASS',
+      '```json',
+      JSON.stringify({
+        reason: '通过',
+        judgments: [{
+          clauseId: 'c1',
+          decision: 'pass',
+          evidence: '核对过',
+          evidenceRefs: ['check:c1', 'file:src/a.js', 'preview:p1', '我把整个项目看了一遍', 'check:c1'],
+        }],
+      }),
+      '```',
+    ].join('\n'),
+  })
+  assert.deepEqual(out.judgments[0].evidenceRefs, ['check:c1', 'file:src/a.js', 'preview:p1'])
+})
+
 test('the first line still decides pass or reject', () => {
   assert.equal(verdict('PASS\n看起来没问题').decision, 'pass')
   assert.equal(verdict('**REJECT**\n还缺 beta').decision, 'reject')

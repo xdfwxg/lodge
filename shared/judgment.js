@@ -69,7 +69,26 @@ const JUDGMENT_DECISION = Object.freeze({
   没通过: 'fail',
   否: 'fail',
   false: 'fail',
+  // 证据不足以判断：合法的出口，交给规划师补验收方式，不逼模型猜。
+  uncertain: 'uncertain',
+  不确定: 'uncertain',
+  拿不准: 'uncertain',
 })
+
+// 判定引用的证据只认三类真实 id：改动文件、平台检查、预览。
+// 自由文字可以写很多，但“我核对过”对不上任何一份能查的事实；引用是判定能落地的那一半。
+const EVIDENCE_REF = /^(file|check|preview):(.+)$/
+const normalizeEvidenceRefs = value => {
+  if (!Array.isArray(value)) return []
+  const refs = []
+  for (const item of value) {
+    const text = clip(typeof item === 'string' ? item : item?.ref ?? item?.id, 240)
+    if (!EVIDENCE_REF.test(text) || refs.includes(text)) continue
+    refs.push(text)
+    if (refs.length >= 6) break
+  }
+  return refs
+}
 
 const normalizeJudgments = value => {
   if (!Array.isArray(value)) return []
@@ -82,7 +101,8 @@ const normalizeJudgments = value => {
     const decision = JUDGMENT_DECISION[String(item.decision ?? '').trim().toLowerCase()] ?? ''
     const evidence = clip(item.evidence, LIMITS.coverageEvidence)
     if (clauseId === '' || decision === '' || evidence === '') continue
-    rows.push({ clauseId, decision, evidence })
+    const evidenceRefs = normalizeEvidenceRefs(item.evidenceRefs)
+    rows.push({ clauseId, decision, evidence, ...(evidenceRefs.length === 0 ? {} : { evidenceRefs }) })
     if (rows.length >= LIMITS.judgments) break
   }
   return rows
@@ -528,6 +548,6 @@ export const gateResultOf = judgment => {
   }
 }
 
-export const VERDICT_JSON_HINT = '结论之后附一段 ```json 代码块：{"reason":"一句话结论","coverage":[{"item":"目标或交付物里的要求原文","evidence":"你实际读了哪个文件、跑了什么、看到什么"}],"judgments":[{"clauseId":"契约 id","decision":"pass 或 fail","evidence":"依据"}],"coverageGaps":[{"clauseId":"契约 id","why":"现有检查为什么盯不住这条要求"}],"contractConflicts":[{"clauseIds":["契约 id","另一条契约 id"],"why":"两条要求/例子为什么互斥"}],"falsify":[{"clause":"契约 id","command":"能在复核副本里跑的反例检查","note":"想打穿什么"}],"findings":[{"title":"缺口","severity":"blocker","evidence":"具体证据","check":"你实际跑的哪条检查或目标哪一行会因它失败"}],"outsideDiff":"diff 之外最值得担心的一条风险；没有就写「无」"}；最多 3 条 findings/falsify，没有就写空数组。通过时必须覆盖需要你核对的要求和至少一次反例尝试；没有需要核对的要求时 coverage 写空数组；只能人判断的要求逐条写进 judgments 且全部 pass；有 coverageGaps 或 contractConflicts 不能判通过；不通过要落在 judgments 的 fail、coverageGaps、contractConflicts，或至少一条带 check 的 blocker/major 上。falsify 的 command 最多 500 字，长检查写进仓库脚本、命令只调用它。'
+export const VERDICT_JSON_HINT = '结论之后附一段 ```json 代码块：{"reason":"一句话结论","coverage":[{"item":"目标或交付物里的要求原文","evidence":"你实际读了哪个文件、跑了什么、看到什么"}],"judgments":[{"clauseId":"契约 id","decision":"pass / fail / uncertain","evidence":"依据","evidenceRefs":["file:改动文件 / check:检查 id / preview:预览 id"]}],"coverageGaps":[{"clauseId":"契约 id","why":"现有检查为什么盯不住这条要求"}],"contractConflicts":[{"clauseIds":["契约 id","另一条契约 id"],"why":"两条要求/例子为什么互斥"}],"falsify":[{"clause":"契约 id","command":"能在复核副本里跑的反例检查","note":"想打穿什么"}],"findings":[{"title":"缺口","severity":"blocker","evidence":"具体证据","check":"你实际跑的哪条检查或目标哪一行会因它失败"}],"outsideDiff":"diff 之外最值得担心的一条风险；没有就写「无」"}；最多 3 条 findings/falsify，没有就写空数组。通过时必须覆盖需要你核对的要求和至少一次反例尝试；没有需要核对的要求时 coverage 写空数组；只能人判断的要求逐条写进 judgments，判通过的每一条要用 evidenceRefs 引用真实证据（改动文件、平台检查或预览）；通过时 pass 之外只能是 uncertain（平台交给规划师补验收方式），不把不确定当通过；有 coverageGaps 或 contractConflicts 不能判通过；不通过要落在 judgments 的 fail、coverageGaps、contractConflicts，或至少一条带 check 的 blocker/major 上。falsify 的 command 最多 500 字，长检查写进仓库脚本、命令只调用它。'
 
 export const DECISION_JSON_HINT = '第二行起附一段 ```json 代码块：{"reason":"怎么改 / 要人拍板什么","actionRequired":"要人做什么"}；“交给人”时 actionRequired 必填，缺失时用 reason 兜底。'

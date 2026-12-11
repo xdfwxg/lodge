@@ -9,6 +9,7 @@ import { outsideDiffCheck } from './outside-diff.js'
 import { protectedFilesCheck } from './protected-files.js'
 import { coverageCheck } from './coverage.js'
 import { verifierScopeCheck } from './verifier-scope.js'
+import { evidenceRefsCheck } from './evidence-refs.js'
 import { proofFactsCheck } from './proof-facts.js'
 import { proofRerunCheck } from './proof-rerun.js'
 import { foreignReadsCheck } from './foreign-reads.js'
@@ -24,6 +25,7 @@ export const REVIEW_CHECKS = Object.freeze([
   protectedFilesCheck,
   coverageCheck,
   verifierScopeCheck,
+  evidenceRefsCheck,
   proofFactsCheck,
   proofRerunCheck,
   foreignReadsCheck,

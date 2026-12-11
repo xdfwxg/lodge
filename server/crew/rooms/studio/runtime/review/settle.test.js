@@ -161,6 +161,8 @@ test('changing an existing test is a grading-standard change, not a pass', () =>
   })
   const routed = store.events.find(event => event.type === 'review.standard_edit_routed')
   assert.ok(routed)
+  // 规划师决定前先把它的副本对齐到这次交付；没副本也要留一条事实，不能静默跳过。
+  assert.ok(store.events.some(event => event.type.startsWith('decision.copy_')))
   assert.deepEqual(routed.payload.files, ['test/slug.test.js'])
   assert.equal(store.events.find(event => event.type === 'review.passed'), undefined)
   assert.equal(store.messages.filter(message => message.kind === 'rework').length, 0)
@@ -503,5 +505,78 @@ test('a high-risk closing vote does not wait for the bodies to differ', () => {
   const { store, calls } = settlePass({ room: room({ highRisk: true, independence: 'none' }) })
   assert.equal(calls.includes('advance'), true)
   assert.equal(store.current.pendingSignoff, undefined)
+})
+
+test('a pass with a clause the verifier cannot judge goes to the planner, not a rework', () => {
+  // 验收员说“这条判不了”：不是交付没做到，是验收方式没法从证据判断。
+  // 不把它当通过，也不退给执行官重做——执行官的交付会原样再交一遍。
+  const { store, calls } = settle({
+    room: room(),
+    judgment: {
+      decision: 'pass',
+      reason: '其余都过，这条判不了',
+      judgments: [{ clauseId: 'c3', decision: 'uncertain', evidence: '契约没写怎么从证据判断姿态' }],
+    },
+    acceptance: [],
+    pass: true,
+    round: { passed: 1, rejects: 0 },
+  })
+  const routed = store.events.find(event => event.type === 'review.uncertain_routed')
+  assert.ok(routed)
+  assert.deepEqual(routed.payload.uncertainties.map(item => item.clauseId), ['c3'])
+  assert.equal(store.events.some(event => event.type === 'review.passed'), false)
+  assert.equal(store.messages.filter(message => message.kind === 'rework').length, 0)
+  const handoff = store.events.find(event => (
+    event.type === 'handoff.recorded' && event.payload.reason === 'decision'
+  ))
+  assert.ok(handoff)
+  assert.deepEqual(handoff.payload.to, ['planner'])
+  // 规划师拿到的提示要说清哪条、为什么判不了。
+  assert.match(calls.at(-1)?.prompt ?? '', /\[c3\]/)
+  assert.match(calls.at(-1)?.prompt ?? '', /判不了/)
+})
+
+test('a reject with a fail still goes to the executor even when another clause is uncertain', () => {
+  // 交付本身错了先修交付；契约问题等下一轮复核，不让两条线抢同一个回合。
+  const { store } = settle({
+    room: room(),
+    judgment: {
+      decision: 'reject',
+      reason: '实现不对',
+      judgments: [
+        { clauseId: 'c1', decision: 'fail', evidence: '边界没过' },
+        { clauseId: 'c3', decision: 'uncertain', evidence: '判不了' },
+      ],
+    },
+    acceptance: [],
+  })
+  assert.equal(store.events.some(event => event.type === 'review.uncertain_routed'), false)
+  assert.equal(store.messages.filter(message => message.kind === 'rework').length, 1)
+})
+
+test('the uncertain relay stops for the person once the contract budget is used up', () => {
+  const current = room()
+  const store = fakeStore(current)
+  for (let index = 0; index < 3; index += 1) {
+    store.appendEvent('room-1', 'review.uncertain_routed', {
+      stage: 0,
+      verifier: 'verifier',
+      uncertainties: [{ clauseId: 'c3', why: '判不了' }],
+    })
+  }
+  const { store: later } = settle({
+    room: current,
+    store,
+    judgment: {
+      decision: 'pass',
+      reason: '这条判不了',
+      judgments: [{ clauseId: 'c3', decision: 'uncertain', evidence: '判不了' }],
+    },
+    acceptance: [],
+    pass: true,
+    round: { passed: 1, rejects: 0 },
+  })
+  assert.equal(later.messages.filter(message => message.meta?.kind === 'contract_budget').length, 1)
+  assert.equal(later.events.filter(event => event.type === 'review.uncertain_routed').length, 3)
 })
 

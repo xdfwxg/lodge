@@ -5,23 +5,12 @@ import { startReview } from './review/request.js'
 import { consumeVerdict } from './review/verdict.js'
 import { deliverSystem } from '../../../system-delivery.js'
 import { systemNotice } from '../../../notices.js'
-import { ensureCopyAt } from '../../../workspace/copies.js'
-import { workspaceOf } from './workspace.js'
+import { refreshMemberCopyAt } from './member-copy.js'
 
 // 验收员每一回合都从候选提交重新开始：上一回合里它自己跑的反例/探索可能改过文件，
 // 不能让下一回合把那些改动当成交付来判。回合开始前把副本重置到这一拍复核的候选提交。
-export const refreshVerifierCopy = ({ store, roomId, verifier, evidenceId, workspace = null }) => {
-  const room = store.readRoom(roomId)
-  if (room === null) return false
-  const path = room.worktrees?.[verifier]
-  if (typeof path !== 'string' || path === '') return false
-  const evidence = (store.readMessages(roomId) ?? []).find(message => message?.id === evidenceId) ?? null
-  const candidate = evidence?.meta?.candidate
-  const branch = typeof room.branch === 'string' && room.branch !== '' ? room.branch : room.primaryBranch
-  const ref = typeof candidate === 'string' && candidate !== '' ? candidate : branch
-  ensureCopyAt({ workspace: workspace ?? workspaceOf(room), room, path, ref })
-  return true
-}
+export const refreshVerifierCopy = ({ store, roomId, verifier, evidenceId, workspace = null }) =>
+  refreshMemberCopyAt({ store, roomId, memberId: verifier, evidenceId, workspace })
 
 export { proofRejectionOf } from './review/verdict.js'
 export { resumePausedForReviewPass } from './review/settle.js'
