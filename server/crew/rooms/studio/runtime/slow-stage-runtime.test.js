@@ -78,6 +78,38 @@ test('a next action the reconciler cannot repair is recorded, not swallowed', as
   assert.ok(events.some(event => event.type === 'room.next_action_unrepaired'))
 })
 
+test('two independent next steps at once are recorded as a platform conflict', async () => {
+  const stage = { title: '实现', kind: 'deliverable', state: 'active', activatedAt: Date.now() }
+  const room = {
+    id: 'room-conflict',
+    state: 'active',
+    members: [],
+    stages: [stage],
+    busyMembers: ['worker'],
+    pendingDecision: { status: 'open', stage: 0 },
+    workRound: { id: 'round-1', status: 'active', stages: [stage], waits: [], updatedAt: Date.now() },
+  }
+  const events = []
+  const store = {
+    readRoom: () => room,
+    readMessages: () => [],
+    appendMessage: () => {},
+    appendEvent: (_roomId, type, payload) => { events.push({ type, payload }) },
+  }
+  const runtime = createStudioRuntime({
+    store,
+    engine: {},
+    emit: () => {},
+    ports: {},
+    approvals: {},
+    refreshRoom: () => {},
+  })
+  assert.equal(await runtime.checkSlow({}, room), false)
+  const conflict = events.find(event => event.type === 'room.next_action_conflict')
+  assert.ok(conflict)
+  assert.deepEqual([...conflict.payload.kinds].sort(), ['card', 'running'])
+})
+
 test('a reconciler that brings back a waiting fact is trusted', async () => {
   const stage = { title: '实现', kind: 'deliverable', state: 'active', activatedAt: Date.now() }
   const room = {

@@ -14,7 +14,7 @@ import { applyRoundEvents } from '../../../rounds/command.js'
 import { refreshRenderCapability } from '../../render-capability.js'
 import { syncMemberVision } from '../../../vision.js'
 import { slowStageCandidateOf, slowStageOf, slowStageTextOf, stageBudgetExceededOf } from './slow-stage.js'
-import { NEXT_ACTION_MS, nextActionMissingOf } from './next-action.js'
+import { NEXT_ACTION_MS, nextActionMissingOf, nextActionOf } from './next-action.js'
 import { markBlocked } from './blocked-write.js'
 import { deliverableStageIndex } from './turn-utils.js'
 
@@ -368,6 +368,13 @@ export const createStudioRuntime = ({
       }
       // 3) 空转对账：没有在跑/等待/卡/排队时，把下一步补上。
       const queue = typeof store.readWork === 'function' ? (store.readWork(current.id) ?? []) : []
+      // 同一个回合出现两类以上下一步是平台 bug：记事实，不猜哪一个对。
+      const derived = nextActionOf({ room: current, queue, now })
+      if (derived.conflict) {
+        store.appendEvent?.(current.id, 'room.next_action_conflict', {
+          kinds: [...new Set(derived.actions.map(item => item.kind))],
+        })
+      }
       const missing = nextActionMissingOf({ room: current, queue, now })
       if (missing !== null && typeof entry?.turns?.resume === 'function') {
         const last = Number(entry.lastReconcileAt ?? 0)

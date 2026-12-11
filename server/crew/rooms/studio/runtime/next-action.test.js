@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { NEXT_ACTION_MS, nextActionMissingOf, nextActionsOf } from './next-action.js'
+import { NEXT_ACTION_MS, nextActionMissingOf, nextActionOf, nextActionsOf } from './next-action.js'
 
 const stage = { state: 'active', kind: 'deliverable' }
 const room = over => ({
@@ -80,6 +80,32 @@ test('the four sources are derived once, in one place', () => {
     now: 1_500,
   }).actions
   assert.deepEqual([...new Set(actions.map(item => item.kind))].sort(), ['card', 'queue', 'running', 'wait'])
+})
+
+test('a running turn and its own wait are one next step, not two', () => {
+  const derived = nextActionOf({
+    room: room({
+      busyMembers: ['worker'],
+      workRound: { ...room().workRound, waits: [{ kind: 'dispatch', stage: 0, deadline: 2_000 }] },
+    }),
+    now: 1_500,
+  })
+  assert.equal(derived.action.kind, 'running')
+  assert.equal(derived.conflict, false)
+})
+
+test('two independent kinds at once are a platform conflict, and the turn still leads', () => {
+  const derived = nextActionOf({
+    room: room({ busyMembers: ['worker'], pendingDecision: { status: 'open', stage: 0 } }),
+    now: 1_500,
+  })
+  assert.equal(derived.action.kind, 'running')
+  assert.equal(derived.conflict, true)
+})
+
+test('a card or queued work alone is the one next step', () => {
+  assert.equal(nextActionOf({ room: room({ pendingDecision: { status: 'open' } }), now: 1_500 }).action.kind, 'card')
+  assert.equal(nextActionOf({ room: room(), queue: [{ status: 'pending' }], now: 1_500 }).action.kind, 'queue')
 })
 
 test('an inactive round has no next-action demand', () => {

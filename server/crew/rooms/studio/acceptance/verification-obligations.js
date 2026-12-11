@@ -1,7 +1,7 @@
 // 每条契约要求现在什么状态：只读派生，不改任何写入路径。
 // 数据源是已有的收据、判定、证据和预览；平台、验收员、规划师读同一份。
 // 这是“验证义务账本”的第一期：先证明推导和现有判定等价，再接完成门。
-import { REVIEW_STATE } from '../../../../../shared/states.js'
+import { REVIEW_STATE, STAGE_STATE } from '../../../../../shared/states.js'
 import { currentVerdictOf } from '../../../../../shared/attempt.js'
 import { protectedFilesOf } from '../../../protected-files.js'
 import { coverageGapsOf } from './coverage.js'
@@ -182,6 +182,9 @@ export const verificationObligationsOf = ({ room = null, messages = [], events =
         if (item.outcome === null) {
           if (review.state === REVIEW_STATE.pass) state = 'verified'
           else if (review.state === REVIEW_STATE.reject) state = 'rejected'
+          // 老房/示例房：阶段已经通过，判定可能在消息窗口外或没有单独的结果凭证；
+          // 阶段通过是轮次事实，不能因此在界面上把已交付的要求写成“待判”。
+          else if (stage?.state === STAGE_STATE.passed) state = 'verified'
           if (state === 'rejected') route = 'executor'
         } else {
           const semantic = semanticStateOf({ verdicts, outcome: item.outcome, overall: review.state })

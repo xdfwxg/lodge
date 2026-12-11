@@ -71,6 +71,16 @@ test('the ledger keeps which clause was verified, waived or still open, and who 
   ])
 })
 
+test('when the server projects one next action, the brief reads that one', () => {
+  const waiting = studioBriefOf(room({
+    wait: { label: '验收员的结论' },
+    nextAction: { active: true, action: { kind: 'wait', wait: 'review' } },
+  }))
+  assert.equal(waiting.waiting, '验收员的结论')
+  const queued = studioBriefOf(room({ nextAction: { active: true, action: { kind: 'queue' } } }))
+  assert.equal(queued.doing, '平台在派发')
+})
+
 test('a chat room and a room with nothing to say have no brief', () => {
   assert.equal(studioBriefOf(room({ modeCapabilities: { stages: false } })), null)
   assert.equal(studioBriefOf({

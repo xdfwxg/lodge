@@ -1,5 +1,6 @@
 export { buildMemberHandoff } from './delivery/member-handoff.js'
 export { coverageRequirementsOf } from './acceptance/coverage.js'
 export { verificationObligationsOf } from './acceptance/verification-obligations.js'
+export { nextActionOf } from './runtime/next-action.js'
 export { hasLaterWorkStage } from './acceptance/review-policy.js'
 export { sessionContractOf } from '../session-scope.js'

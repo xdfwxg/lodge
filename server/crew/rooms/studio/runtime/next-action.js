@@ -73,6 +73,23 @@ export const nextActionsOf = ({ room = null, queue = [], now = Date.now() } = {}
  * 没有下一步时返回缺口的形状，交给对账循环补；有下一步就返回 null。
  * 只有一种“没有”算平台空转：轮次还活着、有人手、且过了一拍还没有任何动作。
  */
+// 一个回合只有一个“下一步”：在跑的回合和它自己的等待描述的是同一棒，合并成 turn；
+// 人卡和队列是另外两类。两类以上同时存在就是平台 bug，记事实但不猜哪一个对。
+export const nextActionOf = ({ room = null, queue = [], now = Date.now() } = {}) => {
+  const { active, actions } = nextActionsOf({ room, queue, now })
+  if (!active) return { active: false, action: null, conflict: false }
+  const turn = actions.find(item => item.kind === 'running') ?? actions.find(item => item.kind === 'wait') ?? null
+  const card = actions.find(item => item.kind === 'card') ?? null
+  const queued = actions.find(item => item.kind === 'queue') ?? null
+  const chosen = [turn, card, queued].filter(Boolean)
+  return {
+    active: true,
+    action: turn ?? card ?? queued ?? null,
+    actions,
+    conflict: chosen.length > 1,
+  }
+}
+
 export const nextActionMissingOf = ({ room, queue = [], now = Date.now(), thresholdMs = NEXT_ACTION_MS } = {}) => {
   const { active, actions } = nextActionsOf({ room, queue, now })
   if (!active) return null

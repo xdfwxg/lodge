@@ -7,7 +7,7 @@ import { composeRoundView, roundSummaryOf } from './rounds/record.js'
 import { toDisplayText } from './members/labels.js'
 import { fail, ok } from './result.js'
 import { messageOrderOf } from '../../shared/message-order.js'
-import { verificationObligationsOf } from './rooms/studio/facade.js'
+import { nextActionOf, verificationObligationsOf } from './rooms/studio/facade.js'
 
 export const createServiceQueries = ({
   store,
@@ -78,8 +78,11 @@ export const createServiceQueries = ({
     const messages = full ? projectionMessages : projectionMessages.slice(-SUMMARY_MESSAGES)
     const assignments = readAssignments(room.id, { limit: full ? FULL_ASSIGNMENTS : SUMMARY_ASSIGNMENTS })
     const events = readEvents?.(room.id, 5000) ?? []
+    // 一个活动回合只有一个下一步：界面、对账和诊断读同一份派生。
+    const workQueue = typeof store.readWork === 'function' ? (store.readWork(room.id) ?? []) : []
     const view = {
       ...presentRoom(room, projectionMessages, assignments, events),
+      nextAction: nextActionOf({ room, queue: workQueue }),
       brief: briefOf(room),
       messages,
       rounds: readWorkRounds(room.id).map(roundSummaryOf),

@@ -1029,7 +1029,7 @@ npm run desktop      # 构建后启动 Electron
 
 **灵动岛。** 休息 216×44，只放当前一步；悬停长到 400×54，露出目标、步骤轨和下一步；有提醒时一直展开，第二行只放那件事；打开是 30 圆角面板。只在状态变化时动一次，尊重 `prefers-reduced-motion`。
 
-**工作室的一步简报。** 岛讲目标和步骤；岛下一行（`room/studio/brief-line.js`）只补四件事：谁在做或在等谁、验证账（已验几条、几条已放行、几条没过、几条高风险）、最后一条已验证的事实和谁验的、要你拍板时那一个「去处理」。数据全部从服务端投影读（`verification` 的 `counts`/`obligations`、最近判定、`wait`、`pendingDecision`），界面不另推一份；没有可说的就不占位置。逐条明细默认收起（`<details>`）：只列没过、已放行、待判和高风险的条款，已验的留在计数里，并注明谁验的、下一步归谁；全部验完且没有高风险时不再铺明细。
+**工作室的一步简报。** 岛讲目标和步骤；岛下一行（`room/studio/brief-line.js`）只补四件事：谁在做或在等谁、验证账（已验几条、几条已放行、几条没过、几条高风险）、最后一条已验证的事实和谁验的、要你拍板时那一个「去处理」。数据全部从服务端投影读（`nextAction`、`verification` 的 `counts`/`obligations`、最近判定、`wait`、`pendingDecision`），界面不另推一份；有 `nextAction` 时只认它，没有时退回现场字段。没有可说的就不占位置。逐条明细默认收起（`<details>`）：只列没过、已放行、待判和高风险的条款，已验的留在计数里，并注明谁验的、下一步归谁；全部验完且没有高风险时不再铺明细。已在示例工作室上做过一次确定性的视觉核对（不依赖模型）：岛、简报、结果卡和输入条在同一屏，简报读作“已验 1/1 · 最新：……（验收员验的）”。
 
 | 状态键 | 工作室 | 聊天室 |
 |---|---|---|
@@ -1155,7 +1155,7 @@ npm run eval:ablation    # 验收提示词盲测（预注册规则见 evals/room
 3. **预算要有出口。** 回合/复核的墙钟和 token 预算到线时，落一张卡（继续等 / 换做法 / 停），不能只留一条“比预期慢”的提示让房间静默超时。
 4. **covers 结构化。** 平台从目标里抽出候选句子并给 id，规划师只选 id；不让弱模型逐字抄目标原句、再被校验退三次。这是帮模型把事做成，不是放松验收。
 
-**落地（2026-12-11）**：1）`runtime/member-copy.js` 在规划师做测试改动、契约缺口和退回决定前，把它的副本对齐到这一拍候选；找不到副本时留 `decision.copy_*` 事实，不静默跳过。2）`runtime/next-action.js` 把四个来源（在跑的回合、带主和期限的等待、要人拍的卡、队列命令）派生在同一处，调度器的 `checkSlow` 据此补一次 `resume`；“全部步骤已过、轮次还活着”也算缺口，交给 `resume` 收口。对账跑过仍没有下一步时记 `room.next_action_unrepaired`，不再把它当处理完静默吞掉。要人拍的卡包括合同批准、开放问题、停因、决策、签收和引擎审批。3）`STAGE_BUDGET_MS` 20 分钟，到线用现有的超时卡停下，不再等外部超时。4）`covers` 接受 `g1`、`g2` 这类句子 id；规划提示在原句前标 `[g1]`，`normalizeCrewProposal` 和建房入口在归一化时还原成原句。回归见 `member-copy`/`next-action`/`slow-stage`/`crew-proposal` 的测试；真实对照待模型余额恢复后重跑。
+**落地（2026-12-11）**：1）`runtime/member-copy.js` 在规划师做测试改动、契约缺口和退回决定前，把它的副本对齐到这一拍候选；找不到副本时留 `decision.copy_*` 事实，不静默跳过。2）`runtime/next-action.js` 把四个来源（在跑的回合、带主和期限的等待、要人拍的卡、队列命令）派生在同一处，调度器的 `checkSlow` 据此补一次 `resume`；“全部步骤已过、轮次还活着”也算缺口，交给 `resume` 收口。对账跑过仍没有下一步时记 `room.next_action_unrepaired`，不再把它当处理完静默吞掉。要人拍的卡包括合同批准、开放问题、停因、决策、签收和引擎审批。房间视图带 `nextAction`（在跑/等待合并成一棒，人卡和队列各算一类），界面只认这一份派生；两类独立下一步同时出现记 `room.next_action_conflict`，平台不猜哪一个对。3）`STAGE_BUDGET_MS` 20 分钟，到线用现有的超时卡停下，不再等外部超时。4）`covers` 接受 `g1`、`g2` 这类句子 id；规划提示在原句前标 `[g1]`，`normalizeCrewProposal` 和建房入口在归一化时还原成原句。回归见 `member-copy`/`next-action`/`slow-stage`/`crew-proposal` 的测试；真实对照待模型余额恢复后重跑。
 
 **一笔可算的账（2026-12-11）**：每个回合落一条 `turn.accounted`（`server/crew/accounting.js`）：engine、vendor（这个仓库里厂商就是引擎）、引擎自报的 model、input/output tokens、`costMicroUsd` 和 `costStatus`。引擎没报费用就是 `unknown`，不拿 0 冒充免费；没报模型就不写，不拿成员声明冒充实际。交付清单的 `accounting` 汇总本次交付的引擎/模型/token/费用，混合时是 `partial`。评测 `evals/rooms` 报 p50/p95、费用、返工和停住。
 

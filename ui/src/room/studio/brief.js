@@ -9,6 +9,9 @@ const nameOf = (members, id) => {
 
 const clip = (text, max = 80) => (text.length > max ? `${text.slice(0, max)}…` : text)
 
+// 判定文本常以“通过：”开头；简报里“最新”后面不需要再说一遍结论。
+const cleanReason = text => String(text ?? '').replace(/^(?:通过|PASS|接受|同意)\s*[：:]\s*/i, '').trim()
+
 // 最后一条已验证的事实：优先读最近一条通过判定（带理由和验的人）；
 // 窗口里没有判定消息时，退到账本里最后一条已验的要求。
 const lastVerifiedOf = (room, members) => {
@@ -16,7 +19,7 @@ const lastVerifiedOf = (room, members) => {
     .filter(message => message?.kind === 'verdict' && message?.meta?.pass === true)
   const latest = verdicts.at(-1)
   if (latest !== undefined) {
-    const text = String(latest.meta?.judgment?.reason ?? latest.text ?? '').trim()
+    const text = cleanReason(latest.meta?.judgment?.reason ?? latest.text ?? '')
     return {
       text: text === '' ? '' : clip(text),
       by: nameOf(members, latest.authorId),
@@ -68,15 +71,30 @@ export const studioBriefOf = room => {
   const step = stage === null
     ? ''
     : (stepHeadingAt(stages, active, { title: String(stage.title ?? '') }) || `第 ${active + 1} 步`)
-  const doing = (Array.isArray(room.busyMembers) ? room.busyMembers : [])
+  // 服务端投影了唯一下一步时只认它；没有时退回现场字段（旧快照/测试）。
+  const action = room.nextAction?.active === true ? room.nextAction.action : null
+  const busy = (Array.isArray(room.busyMembers) ? room.busyMembers : [])
     .map(id => nameOf(room.members, id))
     .filter(Boolean)
-  const waiting = typeof room.wait?.label === 'string' ? room.wait.label.trim() : ''
-  const decision = room.pendingDecision?.status === 'open'
-    ? (typeof room.pendingDecision.title === 'string' && room.pendingDecision.title.trim() !== ''
+  const doing = action?.kind === 'queue'
+    ? '平台在派发'
+    : (action === null || action.kind === 'running') && busy.length > 0
+      ? `${busy.join('、')}在做`
+      : ''
+  const waiting = action === null || action.kind === 'wait'
+    ? (typeof room.wait?.label === 'string' ? room.wait.label.trim() : '')
+    : ''
+  const decision = action?.kind === 'card'
+    ? (typeof room.pendingDecision?.title === 'string' && room.pendingDecision.title.trim() !== ''
       ? room.pendingDecision.title.trim()
-      : '有一个决定等你拍板')
-    : (room.needsYou?.kind === 'decision' ? String(room.needsYou.label ?? '有一个决定等你拍板') : '')
+      : String(room.needsYou?.label ?? '有一个决定等你拍板'))
+    : action === null
+      ? (room.pendingDecision?.status === 'open'
+        ? (typeof room.pendingDecision.title === 'string' && room.pendingDecision.title.trim() !== ''
+          ? room.pendingDecision.title.trim()
+          : '有一个决定等你拍板')
+        : (room.needsYou?.kind === 'decision' ? String(room.needsYou.label ?? '有一个决定等你拍板') : ''))
+      : ''
   const counts = room.verification?.counts ?? null
   const last = lastVerifiedOf(room, room.members ?? [])
   const verdicts = (Array.isArray(room.messages) ? room.messages : [])
@@ -84,7 +102,7 @@ export const studioBriefOf = room => {
   const obligations = obligationsOf(room, verdicts, room.members ?? [])
   const brief = {
     step,
-    doing: doing.length === 0 ? '' : `${doing.join('、')}在做`,
+    doing,
     waiting,
     decision,
     counts,
