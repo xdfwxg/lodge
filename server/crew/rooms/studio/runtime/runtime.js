@@ -13,12 +13,24 @@ import { busyBaseDeferral } from '../../../base-busy.js'
 import { applyRoundEvents } from '../../../rounds/command.js'
 import { refreshRenderCapability } from '../../render-capability.js'
 import { syncMemberVision } from '../../../vision.js'
-import { slowStageCandidateOf, slowStageOf, slowStageTextOf, stageBudgetExceededOf } from './slow-stage.js'
+import { slowStageCandidateOf, slowStageOf, slowStageTextOf, slowSteeredTextOf, stageBudgetExceededOf } from './slow-stage.js'
 import { NEXT_ACTION_MS, nextActionMissingOf, nextActionOf } from './next-action.js'
 import { markBlocked } from './blocked-write.js'
 import { deliverableStageIndex } from './turn-utils.js'
+import { activeDispatchAssignments } from '../../../assignments.js'
+import { ROOM_STATE } from '../../../../../shared/states.js'
 
 export { busyBaseDeferral } from '../../../base-busy.js'
+
+// 正在跑的执行官：这一步有交接、又被基座标成 working 的那几位；验收员不在其中。
+const runningExecutorsOf = (store, room, stageIndex) => {
+  const busy = new Set(Array.isArray(room?.busyMembers) ? room.busyMembers : [])
+  if (busy.size === 0) return []
+  const ids = activeDispatchAssignments(store, room.id, stageIndex)
+    .map(assignment => assignment.toMemberId)
+    .filter(memberId => busy.has(memberId))
+  return [...new Set(ids)]
+}
 
 // 工作室上下文运行时：阶段派发、执行、验收、重做和确认都走群聊 @，没有讨论轮次。
 export const createStudioRuntime = ({
@@ -332,6 +344,8 @@ export const createStudioRuntime = ({
     // 慢只报一次；到硬预算落超时卡；四类下一步都没有时补一次 resume。
     checkSlow: async (entry, room) => {
       const current = store.readRoom(room.id) ?? room
+      // 停下的房间不再计时：暂停/停止之后，慢提示和超时卡都不该继续长出来。
+      if (current.state === ROOM_STATE.paused || current.state === ROOM_STATE.stopped) return false
       const now = Date.now()
       // 1) 硬预算：到线就停成一张卡，别静默等外部超时。
       const budget = stageBudgetExceededOf(current, now)
@@ -348,7 +362,7 @@ export const createStudioRuntime = ({
         store.appendEvent?.(current.id, 'stage.budget_exceeded', { stage: budget.index, elapsedMs: budget.elapsedMs })
         return true
       }
-      // 2) 慢提示：只报一次。
+      // 2) 慢提示：只报一次。有人在跑就先让它把现在的产物交回，而不是继续精修到超时。
       let slow = null
       if (slowStageCandidateOf(current, now) !== null) {
         slow = slowStageOf({
@@ -357,13 +371,29 @@ export const createStudioRuntime = ({
           now,
         })
         if (slow !== null) {
+          const steering = runningExecutorsOf(store, current, slow.index)
+          for (const memberId of steering) {
+            const ref = (current.members ?? []).find(member => member.id === memberId)?.body?.ref
+            if (typeof ref !== 'string' || ref === '') continue
+            if (typeof engine?.interruptBot !== 'function') continue
+            // 收成“没交回”，不是“失败”：下一回合只补交，交回之后照常验收。
+            void engine.interruptBot(ref, { outcome: 'incomplete' }).catch(() => {})
+          }
           systemNotice({
             store,
             roomId: current.id,
-            text: slowStageTextOf(slow.elapsedMs),
-            meta: { slowStage: slow.index, slowFrom: slow.startedAt },
+            text: steering.length > 0 ? slowSteeredTextOf(slow.elapsedMs) : slowStageTextOf(slow.elapsedMs),
+            meta: {
+              slowStage: slow.index,
+              slowFrom: slow.startedAt,
+              ...(steering.length === 0 ? {} : { steer: steering }),
+            },
           })
-          store.appendEvent?.(current.id, 'stage.slow', { stage: slow.index, elapsedMs: slow.elapsedMs })
+          store.appendEvent?.(current.id, 'stage.slow', {
+            stage: slow.index,
+            elapsedMs: slow.elapsedMs,
+            ...(steering.length === 0 ? {} : { steer: steering }),
+          })
         }
       }
       // 3) 空转对账：没有在跑/等待/卡/排队时，把下一步补上。

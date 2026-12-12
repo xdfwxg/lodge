@@ -47,3 +47,9 @@ export const slowStageTextOf = elapsedMs => {
   const minutes = Math.max(1, Math.round(Number(elapsedMs) / 60_000))
   return `这一步已经用了 ${minutes} 分钟，比预期慢。可以继续等，或在输入条说一句换个做法；要停就点岛上的停止。`
 }
+
+// 有人正在跑的时候，慢不是只提示：先让它把现在的产物交回，验收员有意见再返工。
+export const slowSteeredTextOf = elapsedMs => {
+  const minutes = Math.max(1, Math.round(Number(elapsedMs) / 60_000))
+  return `这一步已经用了 ${minutes} 分钟，比预期慢。已经让执行官先把现在的产物交回；验收员有意见再改。要停就点岛上的停止。`
+}

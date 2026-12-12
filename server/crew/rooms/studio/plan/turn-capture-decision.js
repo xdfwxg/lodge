@@ -68,6 +68,7 @@ export const decideStoppedTurn = ({
         ]
         : [
           '这一回合没有交回结果。',
+          '先把现在的产物交回，不要再继续打磨细节；验收员会指出要改的地方，再返工。',
           '先调用 lodge_gate_claim_task 认领：next 写下一步，files 写打算改的文件；认领后才能交回。',
           '做完后用 lodge_gate_submit_work 交回：summary 一句话写清交回了什么，files 列出这次改动的文件路径（相对仓库根）。',
           '交付物没齐就说明卡在哪，不要交空清单。',

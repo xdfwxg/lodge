@@ -225,6 +225,8 @@ pub struct TurnRegistry {
     deadlines: Mutex<HashMap<String, u64>>,
     /// 每回合的活体事实：模型、工具、最后输出、预算。
     heartbeats: Mutex<HashMap<String, Heartbeat>>,
+    /// 回合里已经发生的用量：每来一帧就更新；回合被外部停下时用它，不拿 0 冒充没用过。
+    usages: Mutex<HashMap<String, crate::model::TurnUsage>>,
     /// 停因的结构化细节：idle / tool / wall 与对应的量，产品据此写人话。
     stop_details: Mutex<HashMap<String, serde_json::Value>>,
     /// 每回合真正落下去的边界；回合开跑时记下，落终态时写进 digest。
@@ -433,6 +435,33 @@ impl TurnRegistry {
             outputs.clear();
         }
         outputs.entry(turn_id.to_string()).or_default().note(source, line);
+    }
+
+    /// 引擎报一次用量就更新一次累计值；中途停下时 digest 用这份，不报 0。
+    /// 回合已经被外部收走之后不再写：那一份终态已经用了收走时的数。
+    pub fn note_usage(&self, turn_id: &str, usage: &crate::model::TurnUsage) {
+        let live = self
+            .turns
+            .lock()
+            .map(|turns| turns.values().any(|handle| handle.turn_id == turn_id))
+            .unwrap_or(false);
+        if !live {
+            return;
+        }
+        if let Ok(mut map) = self.usages.lock() {
+            map.insert(turn_id.to_string(), usage.clone());
+        }
+    }
+
+    /// 正常收尾后清掉累计值：终态帧的用量才是准数，旧的流式累计不该留在内存里。
+    pub fn clear_usage(&self, turn_id: &str) {
+        if let Ok(mut map) = self.usages.lock() {
+            map.remove(turn_id);
+        }
+    }
+
+    fn take_usage(&self, turn_id: &str) -> Option<crate::model::TurnUsage> {
+        self.usages.lock().ok()?.remove(turn_id)
     }
 
     /// 回合开跑时记下活体事实；没有它就没有 heartbeat，不拿空对象冒充。
@@ -734,7 +763,14 @@ pub fn settle_forced(
     if let Some(entry) = receipt.as_mut() {
         annotate_closure(entry);
     }
-    finish(store, events, thread_id, bot_id, turn_id, outcome, text, usage, grant, receipt, output, egress, limit, stop_detail, sources, session);
+    // 调用方给的是 0 不代表这一回合没用过模型：驱动每来一帧就累计一次，
+    // 外部停下时用这份累计值，账上才不会把 9 分钟的执行记成 0 token。
+    let partial = registry.take_usage(turn_id);
+    let usage = match partial {
+        Some(partial) if usage.input == 0 && usage.output == 0 && usage.cache_read == 0 => partial,
+        _ => usage.clone(),
+    };
+    finish(store, events, thread_id, bot_id, turn_id, outcome, text, &usage, grant, receipt, output, egress, limit, stop_detail, sources, session);
     registry.clear_heartbeat(turn_id);
 }
 
@@ -823,6 +859,8 @@ fn finish(
             "output": usage.output,
             "cacheRead": usage.cache_read,
         },
+        // 引擎到底报没报用量：没报的回合是“未知”，不是“0 token”。
+        "usageReported": usage.input > 0 || usage.output > 0 || usage.cache_read > 0,
 
     });
     // 引擎自己报的模型：没有就不写，不拿房间里的声明冒充实际。
@@ -1192,6 +1230,55 @@ mod tests {
             .and_then(|message| message.get("digest"))
             .expect("digest");
         assert_eq!(digest["receipt"]["closure"], serde_json::json!({ "required": true, "submitted": false }));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn a_forced_stop_reports_the_usage_already_seen() {
+        // 被外部停下（超时、叫停、平台收口）的回合此前只报 0 token；
+        // 驱动每来一帧就累计，停下的 digest 用这份累计值。
+        let path = std::env::temp_dir().join(format!("lodge-forced-usage-{}.db", uuid::Uuid::new_v4()));
+        let store = std::sync::Arc::new(crate::store::Store::open(&path).unwrap());
+        store.start_turn("t1", "b1", "turn-1").unwrap();
+        let events = crate::events::EventBus::new(store.clone()).expect("bus");
+        let registry = TurnRegistry::default();
+        assert!(registry.try_register("t1", TurnHandle {
+            thread_id: "t1".into(),
+            bot_id: "b1".into(),
+            turn_id: "turn-1".into(),
+            cancel: CancelToken::new(),
+        }));
+        registry.note_usage("turn-1", &TurnUsage {
+            input: 1200,
+            output: 300,
+            cache_read: 0,
+            tool_calls: 7,
+            model: None,
+        });
+        settle_forced(
+            &store,
+            &events,
+            &registry,
+            "t1",
+            "b1",
+            "turn-1",
+            TurnOutcome::Incomplete,
+            "",
+            &TurnUsage::default(),
+        );
+        let messages = store.thread_messages("t1", 100).unwrap();
+        let digest = messages
+            .iter()
+            .find(|message| message.get("kind").and_then(serde_json::Value::as_str) == Some("digest"))
+            .and_then(|message| message.get("digest"))
+            .expect("digest");
+        assert_eq!(digest["usage"]["input"], 1200);
+        assert_eq!(digest["usage"]["output"], 300);
+        assert_eq!(digest["usageReported"], true);
+        assert_eq!(digest["stopReason"], "incomplete");
+        assert!(registry.take_usage("turn-1").is_none(), "取走一次就清掉");
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("db-wal"));
         let _ = std::fs::remove_file(path.with_extension("db-shm"));

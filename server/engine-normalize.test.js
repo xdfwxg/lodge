@@ -34,6 +34,18 @@ test('a digest carries the model the engine actually reported', () => {
   assert.equal('model' in bare.turn, false)
 })
 
+test('a digest carries whether the engine reported usage at all', () => {
+  const stopped = normalizeMessage({
+    kind: 'digest',
+    digest: { turnId: 't5', usage: { input: 0, output: 0 }, usageReported: false, stopReason: 'incomplete' },
+  }, 'Lodge')
+  assert.equal(stopped.turn.usageReported, false)
+  assert.equal(stopped.turn.stopReason, 'incomplete')
+  // 没带这个字段的老回合保持原样，账本按旧行为读。
+  const legacy = normalizeMessage({ kind: 'digest', digest: { turnId: 't6' } }, 'Lodge')
+  assert.equal('usageReported' in legacy.turn, false)
+})
+
 test('a digest carries whether the turn resumed and why', () => {
   const event = normalizeMessage({
     kind: 'digest',

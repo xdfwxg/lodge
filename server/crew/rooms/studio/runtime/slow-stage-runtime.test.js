@@ -37,6 +37,74 @@ test('a slow stage writes one notice and stays quiet after that', async () => {
   assert.equal(messages.length, 1)
 })
 
+test('a slow stage with a running executor asks it to submit first', async () => {
+  const room = {
+    id: 'room-steer',
+    state: 'active',
+    members: [{ id: 'worker', body: { ref: 'bot-worker' } }],
+    busyMembers: ['worker'],
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active', activatedAt: Date.now() - 9 * 60_000 }],
+  }
+  const messages = []
+  const store = {
+    readRoom: () => room,
+    readMessages: () => messages,
+    readAssignments: () => [{ toMemberId: 'worker', reason: 'dispatch' }],
+    appendMessage: (roomId, message) => {
+      const saved = { id: `m${messages.length + 1}`, ...message, meta: { ...(message.meta ?? {}) } }
+      messages.push(saved)
+      return saved
+    },
+    appendEvent: () => {},
+  }
+  const interrupts = []
+  const runtime = createStudioRuntime({
+    store,
+    engine: { interruptBot: async (ref, body) => { interrupts.push({ ref, body }) } },
+    emit: () => {},
+    ports: {},
+    approvals: {},
+    refreshRoom: () => {},
+  })
+  assert.equal(await runtime.checkSlow({}, room), true)
+  // 先收成“没交回”，不是“失败”；下一回合只补交，验收员再提意见。
+  assert.deepEqual(interrupts, [{ ref: 'bot-worker', body: { outcome: 'incomplete' } }])
+  assert.match(messages[0].text, /先把现在的产物交回/)
+  assert.deepEqual(messages[0].meta.steer, ['worker'])
+  // 同一步只叫一次。
+  assert.equal(await runtime.checkSlow({}, room), false)
+  assert.equal(interrupts.length, 1)
+})
+
+test('a paused room stops counting stage time', async () => {
+  const room = {
+    id: 'room-paused',
+    state: 'paused',
+    members: [],
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active', activatedAt: Date.now() - 30 * 60_000 }],
+  }
+  const messages = []
+  const events = []
+  const store = {
+    readRoom: () => room,
+    readMessages: () => messages,
+    appendMessage: () => {},
+    appendEvent: (_roomId, type) => { events.push(type) },
+  }
+  const runtime = createStudioRuntime({
+    store,
+    engine: {},
+    emit: () => {},
+    ports: {},
+    approvals: {},
+    refreshRoom: () => {},
+  })
+  // 暂停之后不该再长出慢提示，更不该落超时卡。
+  assert.equal(await runtime.checkSlow({}, room), false)
+  assert.deepEqual(messages, [])
+  assert.deepEqual(events, [])
+})
+
 test('a next action the reconciler cannot repair is recorded, not swallowed', async () => {
   const stage = { title: '实现', kind: 'deliverable', state: 'active', activatedAt: Date.now() }
   const room = {

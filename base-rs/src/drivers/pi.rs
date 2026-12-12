@@ -508,6 +508,8 @@ async fn pi_turn_body(app: &Arc<App>, ctx: &DriverContext, retry: &std::sync::Ar
                             model: reported,
                         };
                         usage.merge(&next);
+                        // 每来一条消息就更新累计值：外部停下时 digest 用它，不报 0。
+                        ctx.turns.note_usage(&ctx.turn_id, &usage);
                     }
                     pi_error = message.and_then(error_of);
                 }
@@ -732,6 +734,8 @@ fn settle_pi(
     if ctx.cancel.is_cancelled() {
         return;
     }
+    // 终态用量是准数；流式累计到这里作废。
+    app.turns.clear_usage(&ctx.turn_id);
     settle(
         &app.turns,
         &app.store,

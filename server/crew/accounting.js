@@ -12,6 +12,9 @@ export const turnAccountOf = ({ turn = null, member = null } = {}) => {
   const usage = turn?.usage !== null && typeof turn?.usage === 'object' ? turn.usage : null
   const costMicroUsd = microOf(usage?.costUsd)
   const engine = typeof member?.body?.engine === 'string' ? member.body.engine : ''
+  // 引擎没报用量（或者这一回合被停下、只报了一部分）时，0 不等于“没用过”。
+  // 基座在 digest 里写 usageReported；没写的老回合保持旧行为，按已报处理。
+  const tokensReported = usage !== null && turn?.usageReported !== false
   return {
     // 这个仓库里“厂商”就是引擎：复核独立性也按它判。
     ...(engine === '' ? {} : { engine, vendor: engine }),
@@ -20,6 +23,7 @@ export const turnAccountOf = ({ turn = null, member = null } = {}) => {
       input: Number.isFinite(usage?.input) ? usage.input : 0,
       output: Number.isFinite(usage?.output) ? usage.output : 0,
     },
+    tokensStatus: tokensReported ? 'reported' : 'unknown',
     costMicroUsd,
     costStatus: costMicroUsd === null ? 'unknown' : 'reported',
     durationMs: Number.isFinite(turn?.durationMs) ? turn.durationMs : null,

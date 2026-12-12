@@ -22,6 +22,8 @@ const accountingOf = events => {
     .filter(event => event?.type === 'turn.accounted')
     .map(event => event.payload ?? {})
   const reported = turns.filter(turn => turn.costStatus === 'reported' && Number.isFinite(turn.costMicroUsd))
+  // token 只加引擎真报过的回合；有回合没报时是 partial，全没报才是 unknown。
+  const knownTokens = turns.filter(turn => turn.tokensStatus !== 'unknown')
   const listOf = key => unique(turns.map(turn => turn[key]))
   return {
     turns: turns.length,
@@ -29,9 +31,12 @@ const accountingOf = events => {
     vendors: listOf('vendor'),
     models: listOf('model'),
     tokens: {
-      input: turns.reduce((sum, turn) => sum + (Number(turn.tokens?.input) || 0), 0),
-      output: turns.reduce((sum, turn) => sum + (Number(turn.tokens?.output) || 0), 0),
+      input: knownTokens.reduce((sum, turn) => sum + (Number(turn.tokens?.input) || 0), 0),
+      output: knownTokens.reduce((sum, turn) => sum + (Number(turn.tokens?.output) || 0), 0),
     },
+    tokensStatus: turns.length === 0 || knownTokens.length === 0
+      ? 'unknown'
+      : knownTokens.length === turns.length ? 'reported' : 'partial',
     costMicroUsd: reported.reduce((sum, turn) => sum + turn.costMicroUsd, 0),
     costStatus: turns.length === 0 || reported.length === 0
       ? 'unknown'

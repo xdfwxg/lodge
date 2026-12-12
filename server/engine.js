@@ -138,6 +138,8 @@ export const normalizeMessage = (raw, responderName) => {
         toolCalls: digest.toolCalls,
         tools: digest.tools ?? [],
         usage: digest.usage,
+        // 引擎到底报没报用量：没报就是 unknown，账上不把 0 当成没用过。
+        ...(digest.usageReported === undefined ? {} : { usageReported: digest.usageReported }),
         hookCoverage: digest.hookCoverage,
         // 平台实际落下去的边界：随回合事实一起进房间，复核员能看到它。
         ...(digest.grant === undefined ? {} : { grant: digest.grant }),

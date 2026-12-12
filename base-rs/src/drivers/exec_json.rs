@@ -733,6 +733,8 @@ fn settle_turn(
     if ctx.cancel.is_cancelled() {
         return;
     }
+    // 终态帧的用量是准数；流式累计到这里就作废，不留第二份。
+    app.turns.clear_usage(&ctx.turn_id);
     settle(
         &app.turns,
         &app.store,
@@ -1041,6 +1043,8 @@ async fn read_claude_stream(
     // 判定提交的全量入参随回执走：按下标记住每次调用的入参。
     let mut tool_inputs: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut usage = TurnUsage::default();
+    // 流式累计：assistant 帧各自报一次用量，回合被外部停下时用它补齐“已用掉的部分”。
+    let mut partial = TurnUsage::default();
     let mut clock = TurnClock::start(&ctx.budget);
     // 这一回合实际在用的会话：续跑时是旧句柄；引擎中途换了会话就跟着换。
     let mut active_session = session_id;
@@ -1064,7 +1068,7 @@ async fn read_claude_stream(
                 if resumed {
                     drop_session(app, ctx, profile, active_session.as_deref());
                 }
-                settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &TurnUsage::default());
+                settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &partial);
                 return;
             }
             Err(_) => {
@@ -1073,7 +1077,7 @@ async fn read_claude_stream(
                 let ClockExpiry::Wall(reason) = expiry;
                 // 停下不是失败：句柄留着，但水位清空，下一回合把上下文重发一遍再接着做。
                 mark_session_pending(app, ctx, profile, active_session.as_deref());
-                settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, &TurnUsage::default());
+                settle_turn(app, ctx, profile, TurnOutcome::Stopped, &reason, &partial);
                 return;
             }
         };
@@ -1113,6 +1117,11 @@ async fn read_claude_stream(
             }
             "assistant" => {
                 text.push_str(&assistant_text(&frame));
+                // 每条 assistant 消息都带这一轮的 usage：先累计，外部停下时才有数可报。
+                if let Some(next) = claude_message_usage_of(&frame) {
+                    partial.merge(&next);
+                    app.turns.note_usage(&ctx.turn_id, &partial);
+                }
                 for call in tool_uses_of(&frame) {
                     if !count_tool(app, ctx, profile, &mut tool_calls, &mut usage, &mut tool_items, &call.id) {
                         return;
@@ -1192,14 +1201,14 @@ async fn read_claude_stream(
     if limit_reached(&over, &over_mem, &over_disk) {
         note_limit(app, ctx, &limit);
         mark_session_pending(app, ctx, profile, active_session.as_deref());
-        settle_turn(app, ctx, profile, TurnOutcome::Stopped, "", &TurnUsage::default());
+        settle_turn(app, ctx, profile, TurnOutcome::Stopped, "", &partial);
         return;
     }
     let reason = stderr_reason(&stderr_tail, &format!("{} 没有给出终态就退出了", profile.id));
     if resumed {
         drop_session(app, ctx, profile, active_session.as_deref());
     }
-    settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &TurnUsage::default());
+    settle_turn(app, ctx, profile, TurnOutcome::Failed, &reason, &partial);
 }
 
 /// assistant 帧里的正文；thinking 是中间推理，不进房间。
@@ -1295,6 +1304,19 @@ fn claude_usage_of(frame: &Value) -> TurnUsage {
         tool_calls: 0,
         model: None,
     }
+}
+
+/// assistant 帧：`message.usage` 是这一次模型调用的用量；没有就当作未报，不编 0。
+fn claude_message_usage_of(frame: &Value) -> Option<TurnUsage> {
+    let usage = frame.get("message").and_then(|message| message.get("usage"))?;
+    let count = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+    Some(TurnUsage {
+        input: count("input_tokens"),
+        output: count("output_tokens"),
+        cache_read: count("cache_read_input_tokens"),
+        tool_calls: 0,
+        model: None,
+    })
 }
 
 /// result 帧的失败判定：CLI 自己说 is_error、subtype 以 error 开头，或 stop_reason=error。

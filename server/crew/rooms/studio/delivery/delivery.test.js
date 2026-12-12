@@ -471,6 +471,8 @@ test('the manifest sums what the delivery cost, per engine and model', () => {
   assert.deepEqual(trace.accounting.engines, ['claude', 'pi'])
   assert.deepEqual(trace.accounting.models, ['sonnet'])
   assert.deepEqual(trace.accounting.tokens, { input: 160, output: 27 })
+  // 三笔都没有明确标“未报”，按已报计；没报的时刻是 unknown，不拿 0 冒充。
+  assert.equal(trace.accounting.tokensStatus, 'reported')
   // 有一笔没报费用：合计只算报过的，状态是 partial，不把未知当 0。
   assert.equal(trace.accounting.costMicroUsd, 2000)
   assert.equal(trace.accounting.costStatus, 'partial')

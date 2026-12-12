@@ -192,7 +192,21 @@ pub async fn set_skills(
     Ok(Json(json!({ "assignedSkills": skills })))
 }
 
-pub async fn interrupt(State(app): State<Arc<App>>, Path(id): Path<String>) -> Json<Value> {
+/// 叫停一回合。默认是外部停下；带 `{"outcome":"incomplete"}` 时按“没交回结果”收口——
+/// 平台用它把跑得太久的回合收成一次补交，而不是记成失败。
+pub async fn interrupt(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    body: Option<Json<Value>>,
+) -> Json<Value> {
+    let outcome = match body
+        .as_ref()
+        .and_then(|Json(value)| value.get("outcome"))
+        .and_then(Value::as_str)
+    {
+        Some("incomplete") => crate::model::TurnOutcome::Incomplete,
+        _ => crate::model::TurnOutcome::Stopped,
+    };
     if let Some(handle) = app.turns.cancel_bot(&id) {
         settle_forced(
             &app.store,
@@ -201,8 +215,8 @@ pub async fn interrupt(State(app): State<Arc<App>>, Path(id): Path<String>) -> J
             &handle.thread_id,
             &handle.bot_id,
             &handle.turn_id,
-            crate::model::TurnOutcome::Stopped,
-            "已停下",
+            outcome,
+            if outcome == crate::model::TurnOutcome::Incomplete { "" } else { "已停下" },
             &crate::model::TurnUsage::default(),
         );
     }
