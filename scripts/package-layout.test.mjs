@@ -20,8 +20,15 @@ test('a mac package carries the server, UI, rust base, runtime and license', () 
   ])
 })
 
+test('a clean package does not require a bundled runtime', () => {
+  const layout = packageLayout({ app: '/app/Lodge.app', runtimes: false })
+  assert.equal(layout.required.includes('runtimes/pi/pi'), false)
+  assert.ok(layout.required.includes('base-rs/lodge-base-slice'))
+})
+
 test('arguments ignore a flag with no value', () => {
-  assert.deepEqual(packageArgs([]), { app: 'release/mac-arm64/Lodge.app' })
-  assert.deepEqual(packageArgs(['--app', '/tmp/Lodge.app']), { app: '/tmp/Lodge.app' })
-  assert.deepEqual(packageArgs(['--app', '--gui']), { app: 'release/mac-arm64/Lodge.app' })
+  assert.deepEqual(packageArgs([]), { app: 'release/mac-arm64/Lodge.app', clean: false })
+  assert.deepEqual(packageArgs(['--app', '/tmp/Lodge.app']), { app: '/tmp/Lodge.app', clean: false })
+  assert.deepEqual(packageArgs(['--app', '--gui']), { app: 'release/mac-arm64/Lodge.app', clean: false })
+  assert.equal(packageArgs(['--clean']).clean, true)
 })

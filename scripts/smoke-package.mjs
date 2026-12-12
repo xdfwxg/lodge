@@ -6,9 +6,9 @@ import { join, resolve } from 'node:path'
 import { packageArgs, packageLayout } from './package-layout.mjs'
 import { DEFAULT_BASE_URL } from '../shared/ports.js'
 
-const { app: appPath } = packageArgs(process.argv.slice(2))
+const { app: appPath, clean } = packageArgs(process.argv.slice(2))
 const app = resolve(appPath)
-const layout = packageLayout({ app })
+const layout = packageLayout({ app, runtimes: !clean })
 for (const file of layout.required) {
   if (!existsSync(join(layout.resources, file))) throw new Error(`missing packaged file: ${file}`)
 }

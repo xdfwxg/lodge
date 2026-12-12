@@ -3,6 +3,15 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+// 纯净包：不随包带任何 agent runtime，用用户自己装好的 CLI。目录要留着，
+// electron-builder 的 extraResources 需要一个存在的来源。
+if (process.argv.includes('--none')) {
+  rmSync(join(process.cwd(), 'build', 'runtimes'), { recursive: true, force: true })
+  mkdirSync(join(process.cwd(), 'build', 'runtimes'), { recursive: true })
+  console.log('runtimes: clean build (none bundled)')
+  process.exit(0)
+}
+
 const PLATFORM = process.env.LODGE_RUNTIME_PLATFORM ?? process.platform
 const ARCH = process.env.LODGE_RUNTIME_ARCH ?? process.arch
 const FORCE = process.argv.includes('--force')

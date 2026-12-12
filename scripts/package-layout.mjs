@@ -2,7 +2,8 @@ import { join } from 'node:path'
 
 // 打包产物的目录形状是发布契约：冒烟脚本和测试读同一份清单，避免“清单里少一项”。
 // 只发 macOS：基座是我们自己的 Rust 可执行文件，随包放在 Resources/base-rs。
-export const packageLayout = ({ app }) => {
+// 纯净包（--clean）不带 agent runtime，清单里也不要求它。
+export const packageLayout = ({ app, runtimes = true }) => {
   const resources = join(app, 'Contents', 'Resources')
   return {
     resources,
@@ -18,7 +19,7 @@ export const packageLayout = ({ app }) => {
       'app/node_modules/nodemailer/package.json',
       'base-rs/lodge-base-slice',
       'base-rs/lodge-render',
-      'runtimes/pi/pi',
+      ...(runtimes ? ['runtimes/pi/pi'] : []),
       'licenses/third_party/OpenMausBot-LICENSE.txt',
     ],
   }
@@ -29,5 +30,6 @@ export const packageArgs = argv => {
   const value = at < 0 ? undefined : argv[at + 1]
   return {
     app: typeof value === 'string' && !value.startsWith('--') ? value : 'release/mac-arm64/Lodge.app',
+    clean: argv.includes('--clean'),
   }
 }

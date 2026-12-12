@@ -2,11 +2,19 @@ name: Package Windows
 
 on:
   workflow_dispatch:
+    inputs:
+      runtimes:
+        description: '是否随包带 Pi runtime'
+        type: choice
+        options:
+          - clean
+          - bundled
+        default: clean
 
 permissions:
   contents: read
 
-# 手动触发：在 Windows 本机构建 Rust 基座、运行时和 NSIS 安装包，产物作为 artifact。
+# 手动触发：在 Windows 本机构建 Rust 基座和 NSIS 安装包，产物作为 artifact。
 # 先不进 release：Windows 沙箱还没有真机验收，验证过再并入发版。
 jobs:
   windows:
@@ -26,8 +34,13 @@ jobs:
       - run: npm test
 
       - run: npm run prepare:base
-      - run: npm run prepare:runtimes
+      # 纯净包不下载任何 agent runtime，用用户自己装好的 CLI。
+      - if: inputs.runtimes == 'clean'
+        run: npm run prepare:runtimes -- --none
+      - if: inputs.runtimes != 'clean'
+        run: npm run prepare:runtimes
       - run: npm run prepare:capability
+      - run: npm run prepare:server-deps
       - run: npm run build
       - run: npx electron-builder --win --x64 --publish never
 
@@ -44,14 +57,16 @@ jobs:
             "$root/resources/app/node_modules/nodemailer/package.json",
             "$root/resources/base-rs/lodge-base-slice.exe",
             "$root/resources/base-rs/lodge-render.exe",
-            "$root/resources/runtimes/pi/pi.exe",
             "$root/resources/licenses/third_party/OpenMausBot-LICENSE.txt"
           )
+          if ('${{ inputs.runtimes }}' -ne 'clean') {
+            $required += "$root/resources/runtimes/pi/pi.exe"
+          }
           foreach ($file in $required) {
             if (-not (Test-Path $file)) { throw "missing $file" }
           }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-installer
+          name: windows-installer-${{ inputs.runtimes }}
           path: release/Lodge-*-x64.exe
