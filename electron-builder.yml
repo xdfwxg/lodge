@@ -18,6 +18,12 @@ extraResources:
     to: app/shared
   - from: ui/dist
     to: app/ui/dist
+  # server 以 resources/app 为根：它 import 的 platform/paths.js 和装角色技能用的
+  # skills/role-packs 都按这个根读，缺一个服务就起不来或建房时装不上技能。
+  - from: platform
+    to: app/platform
+  - from: skills
+    to: app/skills
   - from: electron/app-package.json
     to: app/package.json
   - from: LICENSE
@@ -31,6 +37,9 @@ extraResources:
   # 首次启动跑一次能力基准要用的脚本、能力表和假引擎（和研究室同一套探针）。
   - from: build/capability
     to: app/base-rs
+  # server 在 asar 外运行；它自己的运行时依赖放在旁边，Node 才解析得到。
+  - from: build/server-deps/node_modules
+    to: app/node_modules
   - from: build/icon.png
     to: icon.png
 
@@ -45,3 +54,18 @@ mac:
   identity: '-'
   hardenedRuntime: false
   gatekeeperAssess: false
+
+# Windows 装安装包，只出 x64。未签名：首次运行会被 SmartScreen 拦一次，
+# 和 macOS 的 ad-hoc 是同一类取舍；不做自动更新。
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Lodge

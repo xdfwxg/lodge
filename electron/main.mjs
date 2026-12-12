@@ -154,7 +154,9 @@ const bundledRuntimes = () => findBundledRuntimes({
 const rustBasePath = () => {
   const explicit = process.env.LODGE_BASE_RS_BIN
   if (typeof explicit === 'string' && explicit !== '' && existsSync(explicit)) return explicit
-  const bundled = join(process.resourcesPath, 'base-rs', 'lodge-base-slice')
+  // Windows 的基座产物带 .exe；打包和开发构建用同一个后缀规则。
+  const name = process.platform === 'win32' ? 'lodge-base-slice.exe' : 'lodge-base-slice'
+  const bundled = join(process.resourcesPath, 'base-rs', name)
   return existsSync(bundled) ? bundled : null
 }
 
@@ -217,7 +219,7 @@ const ensureBase = async () => {
   if (baseUrl !== '' && await isBaseUp(baseUrl)) return baseUrl
   if (rustBasePath() === null) {
     throw new Error(
-      '没有找到基座可执行文件：打包版应在 Resources/base-rs/lodge-base-slice，开发时先跑 npm run base:rs:build，或用 LODGE_BASE_RS_BIN 指定。',
+      '没有找到基座可执行文件：打包版应在 Resources/base-rs/lodge-base-slice（Windows 是 .exe），开发时先跑 npm run base:rs:build，或用 LODGE_BASE_RS_BIN 指定。',
     )
   }
   return startRustBase()

@@ -43,6 +43,21 @@ pub async fn register(
     id: &str,
     path: Option<&str>,
 ) -> Result<Registration, String> {
+    // 已经有画像的引擎（codex / claude / pi）：手动点名只是“再用发现层的目录扫一次，
+    // 然后探针”，不写第二份画像。找不到也说清，让用户可以改粘贴完整路径。
+    if path.is_none() && crate::drivers::profiles::find(id).is_some() {
+        let discovered = crate::discovery::probe(store, &[id.to_string()])
+            .await
+            .into_iter()
+            .find(|item| item.kind == id)
+            .ok_or_else(|| format!("没有 {id} 的引擎画像"))?;
+        if discovered.binary.is_none() {
+            return Err(format!(
+                "没有在 PATH 和常见安装目录里找到 {id}；把可执行文件的完整路径粘贴进来。"
+            ));
+        }
+        return Ok(Registration { instance: discovered.to_public_instance() });
+    }
     let (kind, display, binary) = candidate(id, path)?;
     let work = store
         .dir()
@@ -423,13 +438,21 @@ fn candidate(id: &str, path: Option<&str>) -> Result<(String, String, PathBuf), 
             });
         return Ok((id.to_string(), display, binary));
     }
+    // 用户手输的是命令名：用发现层同一套目录再扫一次，不要求它已经进了 PATH。
+    if let Some(found) = crate::discovery::find_in(&crate::discovery::search_dirs(), id) {
+        let display = crate::discovery::known_agent_display(id)
+            .map(str::to_string)
+            .or_else(|| crate::drivers::profiles::find(id).map(|profile| profile.display.to_string()))
+            .unwrap_or_else(|| id.to_string());
+        return Ok((id.to_string(), display, found));
+    }
     if let Some(found) = crate::discovery::known_agent_binary(id) {
         let display = crate::discovery::known_agent_display(id).unwrap_or(id).to_string();
         return Ok((id.to_string(), display, found));
     }
     Err(format!(
-        "没有在 PATH 里找到 {id}。先按官方文档安装它；装好后再点一次“检查并登记”。\
-         也可以指定可执行文件的完整路径。"
+        "没有在 PATH 和常见安装目录里找到 {id}。先按官方文档安装它；装好后再点一次“检查并登记”。\
+         也可以把可执行文件的完整路径粘贴进来。"
     ))
 }
 

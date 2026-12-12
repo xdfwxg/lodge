@@ -18,8 +18,10 @@
     "prepare:runtimes": "node scripts/prepare-runtimes.mjs",
     "prepare:base": "node scripts/prepare-base-rs.mjs",
     "prepare:capability": "node scripts/prepare-capability.mjs",
-    "package:mac": "npm run prepare:runtimes && npm run prepare:base && npm run prepare:capability && npm run build && electron-builder --mac --publish never",
-    "package:mac:dir": "npm run prepare:runtimes && npm run prepare:base && npm run prepare:capability && npm run build && electron-builder --mac dir --publish never",
+    "package:mac": "npm run prepare:runtimes && npm run prepare:base && npm run prepare:capability && npm run prepare:server-deps && npm run build && electron-builder --mac --publish never",
+    "package:mac:dir": "npm run prepare:runtimes && npm run prepare:base && npm run prepare:capability && npm run prepare:server-deps && npm run build && electron-builder --mac dir --publish never",
+    "package:win": "npm run prepare:runtimes && npm run prepare:base && npm run prepare:capability && npm run prepare:server-deps && npm run build && electron-builder --win --x64 --publish never",
+    "package:win:dir": "npm run prepare:runtimes && npm run prepare:base && npm run prepare:capability && npm run prepare:server-deps && npm run build && electron-builder --win --x64 --dir --publish never",
     "preview": "vite preview",
     "test:e2e": "node --test server/crew/e2e-room.test.js",
     "test": "node scripts/test.mjs",
@@ -91,7 +93,8 @@
     "base:rs:codex:mcp": "npm run base:rs:build && node base-rs/codex-mcp-real.test.mjs",
     "check:base": "npm run base:rs:unit && npm run base:rs:test",
     "gc:worktrees": "node scripts/gc-worktrees.mjs",
-    "check:chain": "node scripts/check-chain.mjs"
+    "check:chain": "node scripts/check-chain.mjs",
+    "prepare:server-deps": "node scripts/prepare-server-deps.mjs"
   },
   "dependencies": {
     "chrome-devtools-mcp": "1.13.0",

@@ -70,11 +70,20 @@ pub fn fallback_search_dirs() -> Vec<PathBuf> {
             dirs.push(home.join(".local").join("bin"));
             dirs.push(home.join(".bun").join("bin"));
             dirs.push(home.join(".cargo").join("bin"));
+            // winget / Microsoft Store 的命令别名：codex、claude 这类 CLI 会落在这里。
+            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                dirs.push(PathBuf::from(&local).join("Microsoft").join("WindowsApps"));
+                dirs.push(PathBuf::from(&local).join("Programs"));
+            }
             if let Some(appdata) = std::env::var_os("APPDATA") {
                 dirs.push(PathBuf::from(appdata).join("npm"));
             }
-            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-                dirs.push(PathBuf::from(local).join("Programs"));
+            // 常见包管理器与独立安装目录。
+            dirs.push(home.join("scoop").join("shims"));
+            dirs.push(home.join(".volta").join("bin"));
+            dirs.push(home.join(".codex").join("bin"));
+            if let Some(program_data) = std::env::var_os("ProgramData") {
+                dirs.push(PathBuf::from(program_data).join("chocolatey").join("bin"));
             }
         }
         #[cfg(not(windows))]

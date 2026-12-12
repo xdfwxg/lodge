@@ -1278,6 +1278,10 @@ body[data-side=rail] .crew-side-me{justify-content:center;padding:8px 0}
 .crew-agent-state[data-state=bad]{color:var(--bt-danger-text)}
 .crew-agent-reason{margin:0;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-2)}
 .crew-agent-actions{display:flex;gap:16px;padding-top:3px}
+.crew-agent-path{display:flex;align-items:center;gap:10px}
+.crew-agent-path-input{flex:1;min-width:0;height:32px;box-sizing:border-box;padding:0 10px;border:1px solid var(--bt-line-2);border-radius:8px;background:var(--bt-field-bg);color:var(--bt-ink);font:inherit;font-size:var(--bt-text-helper)}
+.crew-agent-path-input::placeholder{color:var(--bt-ink-3)}
+.crew-agent-path-input:focus{outline:none;border-color:var(--bt-accent);box-shadow:0 0 0 3px var(--bt-accent-wash)}
 
 /* 已交付之后人看过再退回：一行输入 + 一个动作，不展开成大表单。 */
 .studio-delivery-rewind-form {

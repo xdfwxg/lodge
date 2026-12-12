@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
 import { requestGuard } from './http-guard.js'
+import { supportsPicker } from './system-dialog.js'
 import {
   ATTACHMENT_FILE_MAX_BYTES,
   ATTACHMENT_IMAGE_MAX_BYTES,
@@ -191,14 +192,14 @@ const HANDLERS = {
   'GET /api/ping': async ({ res }) => json(res, 200, { server: 'lodge' }),
 
   'POST /api/system/choose-directory': async ({ res, chooseDirectory }) => {
-    if (process.platform !== 'darwin') {
+    if (!supportsPicker()) {
       return json(res, 501, { error: '当前系统还不支持从 web 选择目录；请粘贴目录路径' })
     }
     return json(res, 200, await chooseDirectory())
   },
 
   'POST /api/system/choose-file': async ({ res, chooseFile }) => {
-    if (process.platform !== 'darwin') {
+    if (!supportsPicker()) {
       return json(res, 501, { error: '当前系统还不支持从 web 选择程序；请粘贴程序路径' })
     }
     return json(res, 200, await chooseFile())

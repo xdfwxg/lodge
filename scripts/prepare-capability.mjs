@@ -24,6 +24,6 @@ for (const file of files) {
   }
   copyFileSync(from, join(dest, file))
 }
-// 基座按 LODGE_PI_BIN 直接执行这个文件：必须有可执行位。
-chmodSync(join(dest, 'fake-pi.mjs'), 0o755)
+// 基座按 LODGE_PI_BIN 直接执行这个文件：POSIX 上必须有可执行位。
+if (process.platform !== 'win32') chmodSync(join(dest, 'fake-pi.mjs'), 0o755)
 console.log(`capability bench bundled: ${dest}`)

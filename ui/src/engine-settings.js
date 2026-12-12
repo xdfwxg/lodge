@@ -66,28 +66,68 @@ export const agentRowsOf = engines => (engines ?? [])
 // 空列表有两种：真的没装，和读不到。后者要把原因写在原地。
 export const agentEmptyTextOf = issue => (typeof issue === 'string' && issue !== '' ? issue : '没有找到 Agent。')
 
+// 没找到的引擎不进列表，但不能静默：要说清少了谁，并给出粘贴路径的入口。
+// 只报“有画像、本来该自动发现”的那几台；名单之外的 Agent 不在这里凑数。
+export const missingAgentNamesOf = engines => (engines ?? [])
+  .filter(engine => engine?.state === 'unavailable')
+  .map(engine => engine?.name ?? engine?.id)
+  .filter(name => typeof name === 'string' && name !== '')
+
+// 手输的可能是命令名（codex），也可能是完整路径（C:\…\codex.cmd）。
+// 路径交给“按路径接入”，命令名交给“按名字再扫一次”，两条都走基座的发现和冒烟。
+export const looksLikePathOf = value => {
+  const text = String(value ?? '').trim()
+  return text.includes('/') || text.includes('\\') || /^[A-Za-z]:/.test(text)
+}
+
 // 「本机的 Agent」：只看和修，不在这里挑谁干活。选人仍然由建房和房间决定。
 export function EngineSettings({ open = false, engines = [], issue = '', onRefresh = null }) {
   const [checking, setChecking] = useState(false)
   const [registering, setRegistering] = useState('')
   const [registerError, setRegisterError] = useState('')
+  const [pastedPath, setPastedPath] = useState('')
   const checkedOnOpen = useRef(false)
   const { busyId, note, login, reset } = useEngineLogin(onRefresh)
   const list = Array.isArray(engines) ? engines : []
 
   // 接入是用户主动触发的真实动作：会给这台程序跑一次冒烟，必须说清楚在做什么。
   const register = async ({ id = '', path = '' } = {}) => {
-    if (registering !== '') return
+    if (registering !== '') return false
     setRegistering(id !== '' ? id : 'file')
     setRegisterError('')
     try {
-      await registerEngine({ id, path })
+      const engines = await registerEngine({ id, path })
       await onRefresh?.()
+      // 注册成功、引擎仍不可用（装到了但跑不起来）：把原因留在原地，列表会把它藏掉。
+      const found = Array.isArray(engines)
+        ? engines.find(engine => (id !== '' && engine.id === id) || (path !== '' && engine.binary === path))
+        : undefined
+      if (found !== undefined && found.state !== 'available'
+        && typeof found.reason === 'string' && found.reason !== '') {
+        setRegisterError(found.reason)
+        return false
+      }
+      return true
     } catch (error) {
       setRegisterError(String(error?.message ?? error))
+      return false
     } finally {
       setRegistering('')
     }
+  }
+
+  // 选择器打不开时的兜底，也是“自动发现没扫到”的入口：
+  // 命令名让基座按发现目录再扫一次；完整路径直接按路径接入。
+  const registerPath = async () => {
+    const value = pastedPath.trim()
+    if (value === '') {
+      setRegisterError('输入命令名或程序路径')
+      return
+    }
+    const ok = looksLikePathOf(value)
+      ? await register({ path: value })
+      : await register({ id: value })
+    if (ok) setPastedPath('')
   }
 
   const chooseAndRegister = async () => {
@@ -136,6 +176,7 @@ export function EngineSettings({ open = false, engines = [], issue = '', onRefre
   }, [open, reset])
 
   const rows = agentRowsOf(list)
+  const missing = missingAgentNamesOf(list)
   // 空列表有两种：真的没装，和读不到。后者必须说清，并给它一个重连的动作。
   const emptyText = agentEmptyTextOf(issue)
   const check = () => void runCheck(rows.map(row => row.id))
@@ -190,6 +231,30 @@ export function EngineSettings({ open = false, engines = [], issue = '', onRefre
         disabled: registering !== '',
         onClick: () => void chooseAndRegister(),
       }, registering === 'file' ? '正在接入…' : '接入其他程序…')),
+    // 没找到的引擎不静默：说清少了谁，并给出一个可以再扫一次或直接指路的入口。
+    missing.length === 0 ? null : h('p', { className: 'crew-field-hint' },
+      `没找到：${missing.join('、')}。可以输入命令名让它再扫一次，或把程序路径粘贴到下面接入。`),
+    h('div', { className: 'crew-agent-path' },
+      h('input', {
+        className: 'crew-agent-path-input',
+        type: 'text',
+        value: pastedPath,
+        placeholder: '命令名或程序路径，例如 codex',
+        'aria-label': '命令名或程序路径',
+        onChange: event => setPastedPath(event.target.value),
+        onKeyDown: event => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            void registerPath()
+          }
+        },
+      }),
+      h('button', {
+        type: 'button',
+        className: 'crew-agent-action',
+        disabled: registering !== '',
+        onClick: () => void registerPath(),
+      }, registering === 'file' ? '正在接入…' : '接入')),
     registerError === '' ? null : h('p', { className: 'crew-field-hint', role: 'alert' }, registerError),
     note === '' ? null : h('p', { className: 'crew-field-hint', role: 'status' }, note))
 }

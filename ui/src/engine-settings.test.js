@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { EngineSettings, agentEmptyTextOf, agentRowOf, agentRowsOf, agentStateLabel, versionLabelOf } from './engine-settings.js'
+import { EngineSettings, agentEmptyTextOf, agentRowOf, agentRowsOf, agentStateLabel, looksLikePathOf, missingAgentNamesOf, versionLabelOf } from './engine-settings.js'
 
 test('the version line leaves out the name it sits next to', () => {
   assert.equal(versionLabelOf('2.1.311 (Claude Code)', 'Claude Code'), '2.1.311')
@@ -91,18 +91,37 @@ test('an installed but undriven agent is listed as “还不能用”, not hidde
   assert.match(rows[1].reason, /还没接入/)
 })
 
-test('not-installed agents are not in the engine list at all', () => {
-  const rows = agentRowsOf([
+test('not-installed agents are not rows, but the page still names them', () => {
+  const engines = [
     { id: 'claude', name: 'Claude Code', state: 'unavailable', available: false, reason: '没找到 claude 命令' },
     { id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true },
-  ])
+  ]
+  const rows = agentRowsOf(engines)
   assert.deepEqual(rows.map(row => row.id), ['pi'])
-  const html = renderToStaticMarkup(h(EngineSettings, { open: false, engines: [
-    { id: 'claude', name: 'Claude Code', state: 'unavailable', available: false },
-    { id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true },
-  ] }))
+  assert.deepEqual(missingAgentNamesOf(engines), ['Claude Code'])
+  const html = renderToStaticMarkup(h(EngineSettings, { open: false, engines }))
   assert.match(html, /Pi/)
-  assert.doesNotMatch(html, /Claude Code/)
+  // 不静默：少了谁要写在原地，并给一个可以再扫一次或直接指路的入口。
+  assert.match(html, /没找到：Claude Code/)
+  assert.match(html, /aria-label="命令名或程序路径"/)
+  assert.match(html, /再扫一次/)
+  assert.match(html, /接入/)
+})
+
+test('a package installed outside PATH can be registered by name or by path', () => {
+  const engines = [{ id: 'codex', name: 'Codex CLI', state: 'unavailable', available: false, reason: '没找到 codex 命令' }]
+  assert.deepEqual(missingAgentNamesOf(engines), ['Codex CLI'])
+  const html = renderToStaticMarkup(h(EngineSettings, { open: false, engines }))
+  assert.match(html, /没找到：Codex CLI/)
+  assert.match(html, /placeholder="命令名或程序路径/)
+})
+
+test('a typed command name is not mistaken for a path', () => {
+  assert.equal(looksLikePathOf('codex'), false)
+  assert.equal(looksLikePathOf('codex.cmd'), false)
+  assert.equal(looksLikePathOf('C:\\Tools\\codex.cmd'), true)
+  assert.equal(looksLikePathOf('/usr/local/bin/codex'), true)
+  assert.equal(looksLikePathOf('./bin/codex'), true)
 })
 
 test('the settings list offers 接入 for an undriven agent and a picker for anything else', () => {

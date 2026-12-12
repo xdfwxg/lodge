@@ -11,6 +11,11 @@ export const packageLayout = ({ app }) => {
       'app/server/index.js',
       'app/shared/system-policy.js',
       'app/ui/dist/index.html',
+      // server 以 resources/app 为根读这几样，缺一个就起不来或装不上角色技能。
+      'app/platform/paths.js',
+      'app/skills/role-packs/NOTICE.md',
+      // server 在 asar 外跑，它的运行时依赖必须也在外面。
+      'app/node_modules/nodemailer/package.json',
       'base-rs/lodge-base-slice',
       'base-rs/lodge-render',
       'runtimes/pi/pi',

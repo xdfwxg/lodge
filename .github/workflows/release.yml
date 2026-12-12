@@ -38,6 +38,9 @@ jobs:
           app="release/mac-arm64/Lodge.app"
           test -f "$app/Contents/Resources/app/server/index.js"
           test -f "$app/Contents/Resources/app/ui/dist/index.html"
+          test -f "$app/Contents/Resources/app/platform/paths.js"
+          test -f "$app/Contents/Resources/app/skills/role-packs/NOTICE.md"
+          test -f "$app/Contents/Resources/app/node_modules/nodemailer/package.json"
           test -x "$app/Contents/Resources/base-rs/lodge-base-slice"
           file "$app/Contents/Resources/base-rs/lodge-base-slice" | grep -q 'arm64'
           test -f "$app/Contents/Resources/runtimes/pi/pi"

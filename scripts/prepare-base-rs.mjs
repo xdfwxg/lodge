@@ -1,5 +1,5 @@
 // 打包只带我们自己构建的 Rust 基座：cargo build，然后把二进制放进 build/base-rs。
-// 发布只发 macOS：二进制按本机目标架构构建，不交叉编译。
+// 二进制按本机目标构建，不交叉编译：macOS 产 zip，Windows 产安装包，各自在本机构建。
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -35,6 +35,7 @@ for (const name of names) {
   }
   const dest = join(destRoot, name)
   copyFileSync(built, dest)
-  chmodSync(dest, 0o755)
+  // Windows 不看可执行位；chmod 在那里没有意义。
+  if (process.platform !== 'win32') chmodSync(dest, 0o755)
 }
 console.log(`base bundled: ${destRoot} (${profile})`)

@@ -1,0 +1,57 @@
+name: Package Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 手动触发：在 Windows 本机构建 Rust 基座、运行时和 NSIS 安装包，产物作为 artifact。
+# 先不进 release：Windows 沙箱还没有真机验收，验证过再并入发版。
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - run: npm ci
+      # 打包前先跑同一份单测清单；Windows 专属的沙箱测试也在里面。
+      - run: npm test
+
+      - run: npm run prepare:base
+      - run: npm run prepare:runtimes
+      - run: npm run prepare:capability
+      - run: npm run build
+      - run: npx electron-builder --win --x64 --publish never
+
+      - name: Verify packaged contents
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'release/win-unpacked'
+          $required = @(
+            "$root/resources/app/server/index.js",
+            "$root/resources/app/ui/dist/index.html",
+            "$root/resources/app/platform/paths.js",
+            "$root/resources/app/skills/role-packs/NOTICE.md",
+            "$root/resources/app/node_modules/nodemailer/package.json",
+            "$root/resources/base-rs/lodge-base-slice.exe",
+            "$root/resources/base-rs/lodge-render.exe",
+            "$root/resources/runtimes/pi/pi.exe",
+            "$root/resources/licenses/third_party/OpenMausBot-LICENSE.txt"
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path $file)) { throw "missing $file" }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: release/Lodge-*-x64.exe
