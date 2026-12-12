@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1344 1792" width="1344" height="1792">
+  <g fill="none" stroke="#2b2620" stroke-linecap="round" stroke-linejoin="round">
+    <!-- tail feathers: emerge from body outline, trail up-right -->
+    <path d="M 846 1128 C 910 1062, 975 985, 1060 905" stroke-width="7"/>
+    <path d="M 852 1175 C 920 1105, 995 1030, 1088 950" stroke-width="8"/>
+    <path d="M 855 1222 C 925 1158, 1005 1090, 1105 1025" stroke-width="7"/>
+    <path d="M 852 1268 C 922 1215, 1000 1160, 1105 1105" stroke-width="6"/>
+
+    <!-- wing: spreads upper-right from the middle of the body -->
+    <path d="M 690 1335 C 745 1200, 850 1020, 1040 800 C 1100 700, 1135 645, 1150 585 C 1095 655, 1000 755, 935 860 C 870 965, 805 1120, 770 1260 C 750 1320, 715 1360, 690 1335 Z" stroke-width="7"/>
+    <path d="M 715 1300 C 780 1160, 890 960, 1090 720" stroke-width="5"/>
+    <path d="M 738 1275 C 800 1150, 905 960, 1100 745" stroke-width="4"/>
+    <path d="M 758 1250 C 815 1140, 915 970, 1105 775" stroke-width="4"/>
+
+    <!-- body outline: downward arc, belly bows down toward lower-left -->
+    <path d="M 530 1240 C 470 1270, 430 1370, 452 1470 C 478 1565, 570 1620, 665 1600 C 760 1580, 830 1465, 852 1310 C 860 1225, 860 1155, 848 1115 C 832 1190, 798 1260, 755 1310 C 688 1420, 612 1475, 560 1455 C 540 1435, 538 1330, 530 1240 Z" stroke-width="8"/>
+
+    <!-- head: lower-left -->
+    <circle cx="468" cy="1330" r="80" stroke-width="8"/>
+
+    <!-- beak: points lower-left -->
+    <path d="M 418 1255 C 356 1310, 310 1380, 280 1440 C 334 1418, 390 1388, 426 1378 Z" fill="#2b2620" stroke="none"/>
+
+    <!-- eye -->
+    <circle cx="446" cy="1300" r="11" fill="#2b2620" stroke="none"/>
+
+    <!-- legs + feet: connect belly to feet at bottom -->
+    <path d="M 552 1535 C 542 1610, 540 1680, 548 1745" stroke-width="7"/>
+    <path d="M 630 1555 C 628 1620, 630 1685, 636 1750" stroke-width="7"/>
+    <!-- toes -->
+    <path d="M 548 1745 L 498 1752 M 548 1745 L 548 1754 M 548 1745 L 596 1752" stroke-width="6"/>
+    <path d="M 636 1750 L 588 1756 M 636 1750 L 636 1758 M 636 1750 L 682 1756" stroke-width="6"/>
+  </g>
+</svg>

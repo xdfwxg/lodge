@@ -1,14 +1,20 @@
 # Agent 平台的设计
 
-本文回答：Lodge 围绕 agent 做哪些事、为什么这样做，以及实现、运行、界面和验收的事实。前面各节对应仓库里已实现的机制；「G+」和「路线图」是下一阶段的计划，单独标明，落地前不改变当前行为。
+本文回答：Lodge 围绕 agent 做哪些事、为什么这样做，以及实现、运行、界面和验收的事实。全文分三部分：**地图**（做什么、为什么）、**手册**（怎么实现）、**状态**（现在到哪、哪些已验证）；状态里的计划、方向和历史都按日期读，落地前不改变当前行为。
 
-> **文档边界**：`Lodge.md` 是产品规则、通用原则和判断内核的唯一来源；本文只写 agent 平台的实现、运行、界面规格和验收，以及这些原则在平台层的落地。两边冲突时，产品判断以 `Lodge.md` 为准，实现事实以本文为准；同一个事实只在一处定义。
+> **文档边界**：`Lodge.md` 是产品规则、通用原则和判断内核的唯一来源；本文只写 agent 平台的实现、运行、界面规格和验收，以及这些原则在平台层的落地。两边冲突时，产品判断以 `Lodge.md` 为准，实现事实以本文为准；同一个事实只在一处定义。本文不重述产品规则：每条实现写“对应 `Lodge.md` 哪条 + 怎么实现 + 证据在哪”。
+>
+> **读法**：第一部分是结构和边界，不读代码也能懂；第二部分是实现细节，规则仍以 `Lodge.md` 为准；第三部分是状态、计划和方向，按日期读，不属于地图。
 
 **原则：平台不裁剪 agent 能做什么，只保证它做过的事看得见、停得下、交得回；约束落在副作用上，不在能力上。**
 
-**本节目录**：[产品与原则](#目标) · [任务包与事实](#任务包房间交给引擎的结构化事实) · [实现与运行](#实现结构) · [界面与验收](#界面与文案) · [历史与计划](#已知的补丁与根修2026-12-05)
+**本节目录**：[第一部分 地图](#第一部分地图做什么为什么边界在哪) · [第二部分 手册](#第二部分手册怎么实现落在哪个文件) · [第三部分 状态](#第三部分状态现在到哪哪些已验证按日期读)
 
 **产品是轻的：只给 agent 赋能，不占用户的时间。** 用户的时间该花在真正干活上——想清要什么、看结果、决定下一步，而不是读我们的过程、维护我们的设置、替 agent 过它的卡。尺子不是“功能全不全”，是“这一下之后，用户少花了多少时间”。所以：一屏一个决定；能默认的做对，不设成选项；边界卡只为拦住做不了的事，不为人管边界；过程收进详情，结果放在最先看到的地方；需要人持续照看才成立的功能，砍掉或重做。
+
+本文按三部分读：**地图 → 手册 → 状态**。地图回答“做什么、为什么、边界在哪”，不读代码也能懂；手册回答“怎么实现、落在哪个文件”，规则仍以 `Lodge.md` 为准；状态回答“现在到哪、哪些已验证”，按日期读，不当地图。
+
+# 第一部分：地图（做什么、为什么、边界在哪）
 
 ## 目标
 
@@ -158,7 +164,7 @@ Agent 平台的目标只有三条：
 
 ## 整条链路的 16 段
 
-（2026-12-08）从用户输入目标，到产品、基座、引擎，再回到证据、复核和交付，只有这 16 段；每段只有一个代码落点。“还能更好”只写方向和触发条件，不写待办。
+（2026-12-08）工作室主链从用户输入目标，到产品、基座、引擎，再回到证据、复核和交付，只有这 16 段；每段只有一个代码落点。“还能更好”只写方向和触发条件，不写待办。聊天室是另一条五段链，见本节末；界面是这些段落上的投影，规格在「界面与文案」，不单列一段。
 
 | # | 环节 | 代码落点 | 这一段由谁保证 | 还能更好吗 |
 | --- | --- | --- | --- | --- |
@@ -179,6 +185,10 @@ Agent 平台的目标只有三条：
 | 15 | 成本与预算 | `shared/usage.js`、`rounds/budget.js`、`evals/rooms/costs.mjs` | 用量事实带 costStatus；未知不冒充 0；预算只按已知下限 + token 保险丝 | 引擎报真实费用；基座 heartbeat 目前没有费用 |
 | 16 | 评测与门禁 | `evals/rooms/`、`scripts/gates.mjs`、`check:undef` | 真房评测 + 独立尺子；静态门禁查未声明名字 | **有**：失败路径用例、kill/restart 演练、关键模块覆盖 |
 
+**16 段之外的落点**：`server/crew/accounting.js`（每回合账本）、`plan/contract-approval.js`（高风险合同人批）、`runtime/next-action.js`（四源下一步）、`runtime/member-copy.js`（决定副本对齐）、`review/fast-path.js`（小任务快路）、`review/checks/evidence-refs.js`（判定引用校验）、`acceptance/verification-obligations.js`（验证账与 `ready`）、`ui/src/room/studio/brief*.js`（一步简报）。它们挂在第 3、4、10、11、12、13 段上，不新增段。
+
+**聊天室的行动地图（工作室主链之外的五段）**：主持分流（`rooms/create/lodge.js`、`rooms/chat/host-intent.js`、`chat/chief.js`）→ 请人与席位（`rooms/chat/cast.js`、`shared/chat-stances.js`、`shared/chat-voice.js`）→ 发言与消息投影（`rooms/chat/projection.js`、`rooms/chat/scheduler.js`）→ 结论与交接简报（`rooms/chat/brief.js`、`shared/handoff-brief.js`）→ 转工作室或归档（`rooms/chat/service.js`、`rounds/start.js`）。规则见 `Lodge.md` 的「聊天室」与「两条腿」。聊天室不走工作室的 16 段，也不共用工作室的账本投影。
+
 ## 约束落在哪一层
 
 先问一句：这条规则能不能让代码拒绝？能，就不写进提示词。提示词只留给模型真正擅长的事：理解目标、取舍、措辞。
@@ -195,6 +205,117 @@ Agent 平台的目标只有三条：
 | assignment 只有事实，没有状态机 | `assignments.js`、`assignment-projections.js` | `assignments.test.js`、`work-state.test.js` |
 | 分层与禁止编排框架 | `layer-boundaries.test.js`、`negative-list.test.js` | 同名测试 |
 | 用户文案不漂 | `shared/product-copy.js` | `ui/src/copy.test.js`、`server/crew/copy.test.js` |
+
+## 实现结构
+
+`Lodge.md` 的[原则总表](../Lodge.md#原则总表)是唯一判断源；这里只留实现事实。
+
+**形态。** Node 24、ESM、无框架；UI 用 React 19 + Vite；桌面用 Electron 壳。基座是本仓库的 Rust 薄基座 `base-rs/`，默认 8799；数据在 SQLite 单文件（`SCHEMA_VERSION=10`，版本不一致拒绝启动）和房间目录的 `transcript.jsonl` / 证据里。旧数据不迁移，`npm run data:reset` 重建。
+
+**目录。**
+
+- `server/crew/rooms/studio/{plan,delivery,runtime,acceptance}/`：规划与阶段、交付与交接、运行时编排、验收与判定；验收规则一条一个文件。
+- `server/crew/{kernel,store,actions}/`、`server/http.js`、`server/app.js`：状态与转换、仓库与事务、HTTP 动作、传输与组合根。
+- `shared/` 是纯契约；`ui/src/` 是界面；`electron/` 是壳；业务只写 `server/crew/`，驱动差异在 `server/base.js`，依赖只向内。
+- 平台的目标是多平台，macOS 先做；沙箱是“中性边界 + 可替换后端”，契约只写能力需求，新平台的后端必须过同一套攻击基准，不改房间契约。基座不认识房间、阶段、工作包、判定；它只认识声明（租约字段、画像、沙箱输入）。
+- 独立性是事实不是闸：同源与否由 `server/crew/independence.js` 算出，写进交付卡和摘要（独立复核 / 同源复核 / 你来确认），换身体和收尾都不因它拦。
+
+**房型是策略，不是第二套房间模型。** `Room` 记录是唯一实体；`room-types/*` 是描述符，`rooms/<mode>/kind.js` 只装配创建运行、只读投影和生命周期三组窄接口；新增模式 = 描述符 + kind + 视图 + 自己的动作入口，不改 `Room`、另一间房或共享房间协议。运行期不切换房型；底层角色仍是规划师、执行官、验收员三类。
+
+**不可拆分标尺。** 一个模式的创建记录、等待信号和只读投影能独立测试、独立变化，所以各自成模块；房间身份、消息和交接必须一起保持一致，所以留在房间本体。
+
+**五层与门禁。** 内核 → 业务 → 驱动/端口 → 传输 → 界面。`server/api-contract.js` 是显式协议：每个接口的方法、路径、回应形状和鉴权口径；路由表就是它本身，少处理函数或写下表外接口，启动即失败。依赖方向由 dependency-cruiser 拒绝：`no-circular`、`ui-not-to-server`、`server-not-to-ui`、`shared-not-to-node`、`crew-not-to-transport`、`kernel-not-to-room-engines`、`chat-not-to-studio` 等。`shared/` 不 import `node:`；`electron/` 不 import `server/` 或 `ui/`。
+
+**状态图。**
+
+```text
+房间  idle / active / paused / stopped / archived
+  └─ 轮次  planning → active → completed / rejected / failed / superseded / stopped
+       ├─ 工作室  阶段 pending → active → passed；交接只记 sent / submitted / closed 事实
+       └─ 聊天室  discussing → summarizing → concluded → discussing
+```
+
+- 房间与轮次是两层事实；交接没有状态机，`work-state.js` 只回答“这一刻谁在动、在等谁、算不算卡住”。`stopOf` 是“停没停”的唯一事实，`needsYou` 只是它的投影。
+- 轮次终态不回退；退回是重新打开阶段或新建交接，不改终态记录。开始、完成、停止、退回、失败、作废在同一个事务里改轮次、房间指针和事件。
+- 建房把项目、房间和第一轮当成一次提交写；任何一张表失败都一起回滚，不留下半间房。组队的计划落库是提交点：成员先开出来，计划写不进去就把新成员撤回，对齐继续等下一版；房间在等用户回答问题时，方案不落地，不替人清掉问题。
+- 建房接口直接带方案也过同一套契约校验：边界、非目标、每条要求的验收方式、可见要求的例子和 clause id 都要成立，不能从 API 绕开规划师的规则。首轮派发失败时，方案已经落库的房间标成 `setup` 停因；用户说一句就把同一阶段重新派发，不是一间看起来在跑、其实没人动的房。
+
+**链路归属（状态只从这里写）。**
+
+| 链路 | 唯一入口 | 谁拥有状态 |
+| --- | --- | --- |
+| 派发 | `rooms/studio/command.js` → `effects/queue.js` → `runtime.handleWork`/`runDispatch` | 效果队列；不直接叫成员 |
+| 转移门 | `rooms/studio/round-gate.js` + `shared/studio-commands.js` | 动作 × 状态表 |
+| 阶段转移 | `shared/stage-transitions.js`（`rooms/studio/plan/stage-transitions.js` 只是 facade） | 阶段状态 |
+| 结果与证据 | `runtime/worker-result.js` + `runtime/result.js` | 证据、候选和写边界 |
+| 复核 | `runtime/review/session.js`（检查点）+ `request/verdict/settle` | 复核轮次 |
+| 规划决定 | `plan/planner-decision.js`（判定）+ `runtime/planner-routing.js`（落决定、交接） | `lastPlannerDecision` |
+| 补交 | `runtime/review/supplement.js` | 一次性补交事实 |
+| 停因 | `rooms/studio/block.js` + `blocked.js`（文案） | `room.blocked` |
+| 暂停/恢复 | `pause.js` | `state`、`pauseReason`、`idle`、`noProgress`；用户、额度、监督面、成员异常、审批、换身体、复核放行只在各自出口留事件 |
+| 等待 | `waits.js` | `workRound.waits` |
+| 证据窗口 | `rooms/studio/acceptance/evidence-window.js` | 最后一次重做之后交回的证据；认领对账和检查收集读同一份 |
+| 等人回答 | `rooms/studio/runtime/plan-wait.js` | `openQuestion`、`planBlock`、`lastPlanBlock`；方案没过、缺事实、预算到线都写同一份等待，已有卡时不叠第二张 |
+| 续接 | `runtime/resume.js` + `plan/resume-decision.js` | 重启后的同一份交接 |
+| 交接与合并 | `delivery/handoff.js` + `delivery/integration.js` | assignment 与集成结果 |
+
+`round-gate-coverage.test.js` 锁住入口清单和这些写路径：新链路自己写 `blocked`/`supplement`/`openQuestion`/`planBlock`、绕过队列或另开阶段状态表都会红；`pause.test.js` 锁住暂停/恢复只有一个写形状。
+- 终态轮拒绝写入；`shared/work-round.js` 是轮次字段的唯一清单，`shared/states.js` 是状态与转移的唯一清单。
+- 轮次写入只走命令层：`applyRoundEvents({ store, roomId, events })` 用纯 reducer 把语义事件算成状态，快照和事件同事务；事件带 `applied_seq`，阶段状态由 `shared/stage-transitions.js` 校验。旧的 `*.applied` / `round.patched` 补丁只在重放旧日志时认。
+- 工作室的四类入口（HTTP 动作、gate 工具、持久队列、回合捕获/规划师回合）共用 `shared/studio-commands.js` 的“动作 × 状态”表和 `rooms/studio/round-gate.js` 的适配：允许、拒绝（带原因）、或者现在不行等人（`wait`）。
+- 聊天室得出结论后在同一间房进入执行（`chat → studio`），不是另开一间房：讨论期的成员身体和群先从 live 摘下，工作室存好、接上后才退役，平台生成的讨论临时目录同时收掉；人选的非 git 文件夹是用户数据，不删。工作室没建起来就把聊天室原样接回，讨论不丢。进入执行和界面建房同一条规则：合同先由人看过（`approval: 'human'`），交接简报里的分歧由人在结论卡上确认后再开工。
+
+**数据与队列。**
+
+- `room` 存房间；`work_round` 存一轮的目标、计划、阶段、门、决策、费用、预算和交付；`messages` 存时间线并带 `work_round_id`；`room_event` 存结构化事件；`assignment` 存交接事实；`work_item` 是唯一持久队列；`project` 只做轮次分组；`profile` 存当前用户；`frame_claim` 记“这一份已经落过”；`message_fts` 是本房间的历史索引。
+- 房间级消息 `work_round_id=NULL`；工作室消息归当前轮，轮次结束后到达的归最后一轮；聊天室保持房间级连续。证据和结论都是消息。
+- `work_item` 先落库再执行：定时、审批、重试、聊天轮次和启动回收都进它，带租约、退避、`dedupe_key` 和死信；每房单活，房间之间并发。`dedupeKey` 只在 pending / leased / done 时挡重复，failed 时清掉，让同一意图能重试。
+- `transcript.jsonl` 先追加并 fsync，再写 SQLite；轮次级目标、结论和证据文件可重建。启动时只补“日志已写、库没写”的消息。
+- 基座按 `(group, sendId)` 落 `send_receipts`；同一 `sendId` 在 running / completed 时重投返回原受理，不另起回合。
+
+**恢复与排查。**
+
+- 重建一间房：`npm run data:rebuild -- --room <id> [--round <id>]`。只读重放：`npm run replay:round -- --room <id>`、`npm run replay:chat -- --room <id>`；只报差异，不改状态、不补造内容。
+- 回合和帧的采集有账本：`frame_claim(room_id, key)` 让基座重放、重连、重启后再送一次也只落一次；SSE 游标在 `.data/base-cursor`，只用于续接，不作业务真相。
+- 重启路径要真的杀进程再拉起：attach 失败只在启动日志里出现一行，单测抓不到这类状态错层。
+
+
+**工作区与身体。** 产品规则见 [Lodge.md 的「工作区与身体」](../Lodge.md#工作区与身体)；这里只写实现。git 仓库用独立 worktree，普通目录原地修改；原地目录没有独立复核副本，验收员在同一个目录只读，不写结果。依赖默认复制到每个成员；`.env` 只给执行官，规划师和验收员的只读副本会删掉它。并行执行官各在自己的 worktree 里做，结束后由系统集成，冲突停下交给人。验收员在自己的只读副本里跑检查；副本的探活、刷新、重建只有一个拥有者（`workspace/copies.js`）。电脑是一种工作区：选“在这台电脑上干活”就是同意，提供方是外部 MCP，必须配置本机回环的 `LODGE_DESKTOP_MCP_URL`（约定 `http://127.0.0.1:8897/mcp`），没配或不是回环就拒绝建房。聊天室没有工作区，永远不碰用户的电脑。
+
+**已知迁移与缺口。**
+
+- 外部动作的事实归基座仍在迁移：基座 `BOUNDARY_CROSSING` 决定是否越界，产品 `EXTERNAL_RULES` 只决定“要不要问人、卡上怎么写”；目标形态是基座把结构化 `boundary` 带回来，产品只消费。
+- “跑一条命令”仍有两套实现：判定工具自己 `spawnSync`，平台的证明/反例走基座 `/api/sandbox/run`；目标形态是判定工具只提交结构化结果，命令统一由执行端口跑。
+- 没做：引擎不持凭据（模型流量由基座代理注入 key）；所有离开盒子的效果走平台出口；claude 的原生审批卡；codex 的沙箱校验；探索型步骤的“可复核来源”形态。
+- Windows 沙箱后端已写、未真机验证，装好前 `box` 报 `off`；Linux 没有后端，不假装有。
+
+## 给后续 agent 功能的七条规则
+
+1. 新能力先问：它约束的是副作用还是能力？能落在副作用上，就别砍能力。
+2. 新状态必须有一处推导，不许每个模块各写一个“停没停”。
+3. 新证据必须有运行事实（谁跑的命令、输出、退出码），不许只信自述。
+4. 新交接的身份必须包含所有影响语义的输入；去重必须留痕。
+5. 新拒绝必须可执行，并发生在动作前——隔一个回合才出现的拒绝是愿望。
+6. 新预算或限制迟到点要停、交回人，并写明理由——限制是保险丝，不是判断。
+7. 新控制先问：它在限制边界，还是在替 agent 踩节拍？后者放回运行面；房间不得拥有回合 API 或存活时钟。
+
+## 文档地图
+
+- `docs/bots.md`（本文）：agent 平台的目标、必须原则、设计思想、实现结构、运行、界面和验收，以及任务包和事实投影。
+- `Lodge.md`：产品规则、房间细节、通用原则与判断内核。
+- `CLAUDE.md`：协作契约。
+
+计划文档完成即删：稳定下来的规则并进这两份，不再保留 `docs/plans/`。没有新判断不新增文档。
+
+## 阅读顺序
+
+`shared/role-definitions.js` → `server/crew/tool-scope.js` → `turn-lease.js` → `shared/turn-budget.js` → `rooms/studio/runtime/turn-capture.js` → `kernel/live/*` → `stop.js` → `shared/gate.js` → `gate/mcp-server.js` → `acceptance/*`。
+
+G+ 当前：`supervisor.js` → 房间 reducer。出现第二个心跳读者时，再把 `run-facts.js` 抽成独立端口。
+
+产品与角色细节在 `Lodge.md`；实现、运行、界面与验收都在这份里。
+
+# 第二部分：手册（怎么实现、落在哪个文件）
 
 ## 任务包：房间交给引擎的结构化事实
 
@@ -409,7 +530,7 @@ Agent 平台的目标只有三条：
 - 同一个成员的连续消息只画一次说话人；中间夹过程组、换人，或隔了五分钟，就重新起一块。
 - 结果卡状态只有四种：有验收且全过写「验收员判通过」，有验收没过写「验收员判退回」（都标明是验收员的判断，不是平台结论），没有验收写「已交付 · 未验收」，人放行过写「你放行了这一步」；只有通过和放行带绿色勾。「接着做」「退回重做」和「以后每周也这样」常显，下载/聊天等图标动作悬停出现。
 - 结果卡详情带上一轮的四组事实（文件、重做、用时、费用），同一目标再来时一眼看出差在哪；只给摘要，不把上一轮完整轮次塞进房间视图。
-- 慢不是错误：一步超过 8 分钟，平台在时间线说一次「比预期慢」，并给出继续等 / 说一句换个做法 / 点停止的入口；过程组一直显示这一步已经用了多少分钟。只报一次，不自动停人，也不改判。
+- 慢不是错误，但慢要收口：一步超过 8 分钟，平台在时间线说一次「比预期慢」。有执行官正在跑时，平台先把这一回合收成「没交回」（基座按 `incomplete` 落终态，不是失败），再补一条「先把现在的产物交回，不要再精修」；交回后照常验收，验收员有意见再返工。没有人在跑时只提示，给出继续等 / 说一句换个做法 / 点停止的入口；过程组一直显示这一步已经用了多少分钟。只报一次，不自动停人，也不改判。
 - 主链每条内容都有归属：成员或平台。没有归属的聊天不进主链；运行限制归到触发它的成员 / 回合，进交付卡，不生成匿名气泡或“—”。例：`file-write-create ...` 是某个执行官回合的运行限制，应该归到该成员 / 回合并进交付卡；不能变成中间一枚无主气泡，也不能显示“—”。这由 items 适配器一次解决，不单独打补丁；重构完成后这类气泡不会进入主链。
 - 一条链不按轮次切章节；长任务用目标、步骤、尝试分组，仍在同一条链上。
 
@@ -698,64 +819,12 @@ Agent 平台的目标只有三条：
 - **专业渲染是基座能力（2026-12-06 / 2026-12-07）**：基座自带 `lodge-render`（resvg 0.50），把 SVG 渲成 PNG；`lodge-render audit` 读 PNG 交回尺寸、颜色数、明暗对比和空白判定，基座用 `/api/render/audit` 把它交给产品，平台的客观视觉审计走这一份，不再依赖 macOS 的 `sips`；HTML/CSS 走基座已有的浏览器截图入口，二者共用尺寸、倍率、背景和像素裁剪，回执带 sha256、字体环境指纹和渲染器版本。基座健康检查声明它，房间在建房和每轮派发前各对一次（变了才写回），产品把二进制放进成员工作区的 `.lodge/bin`，地址与路径写进 `.lodge/env`。成员通过 `lodge_gate` 的 `render_image` 调渲染（SVG 和图片比较交给基座的受限执行，HTML 由 MCP 进程同步调基座截图入口），用 `compare_images` 比较两张 PNG（changed / ratio / maxDelta / meanDelta，可出差异图）。视觉类交付在复核前由平台自动出预览：HTML 由基座的截图入口先把工作区内的 CSS、图片、字体和普通脚本内联成自包含页面再截（外链、module 脚本和超大资源保持原样，缺失清单随截图回执交回），首屏之外再截一张页底（同一窗口高度，基座只把这次渲染的 body 上移到页底，vh 布局不变；两图相同不重复上传），SVG 走基座渲染器、透明稿用棋盘格底，位图用原图；预览随证据交给验收员和交付卡；任务输入里的图片作为「输入」参考图一并附上（不计入交付文件，验收提示会说明先附的是参照物）——发现能力不靠引擎“想起来调用工具”。视觉交付要能离线打开：交回时平台检查 HTML 里的外部资源，有外链就退回，执行官在还能改的时候看到（不再靠提示词重复这条规则）；没内联的缺口写进验收提示和交付卡；交付卡另写整轮视觉由机器核对还是由人判断（`judgedBy`），不再记验收员能不能看图。SVG 预览在基座受限执行里跑（进程树、内存、磁盘、断网都由基座守），HTML 截图本来就在基座的渲染沙箱里。**平台 MCP 与基座回环（2026-12-09）**：gate 进程随引擎在回合沙箱里，沙箱只放行 URL 型 MCP 和审批端口；基座给平台自己的 MCP 进程加 `LODGE_IN_TURN_SANDBOX=1`，gate 回连基座失败时用同一沙箱里的 `.lodge/bin/lodge-render` 副本执行 `render_image` / `compare_images`；没有这个平台标记绝不本地执行成员可改的二进制。基座端口不因此放进沙箱。引擎自己决定什么时候渲染、渲染给谁看；产品不做渲染器，也不按引擎或任务类型开分支。
 - **沙箱开没开是显式事实**：`box: off` 时工作室建房会被拒绝（“沙箱没有打开”），聊天室照常；不假装有边界。
 - **两道闸，两个问题**：基座管“这一刻这个动作能不能做”（按回合+目标缓存），产品管“这一步还问不问”（按步+类）；前者是授权，后者是提问策略，不是两份真相。
-## 基座当前的能力与缺口（2026-12-02）
-
-这一节是盘点，不是原则；原则在上面「基座在守什么」。
-
-### 现在有的
-
-| 能力 | 入口 / 事实 |
-| --- | --- |
-| 执行边界 | 沙箱、写边界、出口代理；受控执行 `POST /api/sandbox/run`、`/git`、`/capture`；回合租约 |
-| 审批通道 | `POST /api/approvals`；外部动作先问人，答不上就拒绝 |
-| 回合事实与回执 | digest（终态、工具数、用量、出网账）、outputTail、沙箱拒绝、`turn.started/completed` |
-| 回合活体事实 | `turn.heartbeat`（每 5 秒）：模型请求、工具、最后输出、预算剩余 |
-| 结构化停因 | digest 的 `stopDetail`（现在只有 wall 与 `maxMs`；idle/tool 判停已删） |
-| 监督面 | worker 自己的事件循环；nudge 接回同一会话，pause 停下当前回合并开人卡；基座不再用 idle/tool 判停 |
-| 引擎接入 | discovery、registration、profiles、引擎自检、lastTurn |
-| 稳定契约 | 一条 SSE、持久游标、类型化帧（message / runtime / group）、帧校验 |
-| 配额 | 进程树、内存、磁盘、单文件；超限整组停并写进回执 |
-| 会话与历史 | sessions、groups / messages、cards、attachments、skills、MCP servers |
-| 平台执行者 | 受控 git、截图渲染、证明/反例执行；只接受声明根 |
-| 专业渲染 | `lodge-render`（resvg）：SVG → PNG，尺寸 / 倍率 / 背景 / 裁剪；HTML 走截图入口（基座内联本地 CSS/图片/字体、可截页底）；成员工具 `render_image` / `compare_images`；路径随健康检查声明，产品写进成员环境 |
-
-### 需要加的（base-rs）
-
-无。
-
-队列长度属于房间自己的投影，不进基座心跳：基座不拥有待派发消息。产品侧的独立监督面与被停先 resume 已落地，见文末「G+」。
-
-### 已删除（2026-12-02）
-
-`work_watch`（目录监听，产品从未消费）、`usage` 表（只写不读）、`meta` 表（无人读写）、`leases` 存储（父租约删掉后只写不读）、父租约 `parentId/covers`、旧入口 `settings.engine`、`Lease` 的范围字段（驱动只用 id）。
-
-### 不属于基座
-
-房间、阶段、角色、验收、派发、证据判定——这些是产品的事。基座只回答“发生了什么、能不能做、预算还剩多少”。
-
-### 语言边界与迁移（2026-12-02）
-
-三处都换 Rust 技术上可行，但不建议现在一起换；它们不是同一层。
-
-| 部分 | 现在 | 全 Rust 可行 | 决定 |
-| --- | --- | --- | --- |
-| 发现 / 基座事实 | Rust | 已经是 | 留在 `base-rs` |
-| 准入规则（谁能进、什么角色、`unknown` 怎么处理） | JS | 可行 | 留在 `shared` / `server/crew` |
-| G+ 运行时 | JS 已落地（阶段 1、2），`run-facts` 尚未抽出 | 可行 | 继续 JS dogfood；稳定后只抽纯 reducer / run-facts |
-
-- **基座只报事实**：发现、定位、版本/参数、指纹、注册冒烟/ACP、登录探测、控制面声明、事实存储。它不知道房间、角色和“该不该列”。
-- **准入规则是产品策略**：放 `shared` / `server/crew`，不塞进 `base-rs`；否则薄基座会开始知道房间。
-- **G+ 的 JS 形态已落地（阶段 1、2）**：先继续在真实房间 dogfood；契约稳定、瓶颈实测成立后再 port。
-- **性能不是理由**：房间慢在模型回合，不在 Node；Rust 不会缩短一次模型调用。
-- **真要全 Rust**：只在“单一二进制 / 团队 Rust-first / G+ 设计已冻结 / 实测 reducer、run-facts 是瓶颈”同时成立时做；分阶段先抽纯状态机，房间规则、提示词、验收和 UI 契约留在产品层。
-
-一句话：**基座留 Rust，准入规则留产品层，G+ 先用 JS 跑实；稳定后只把纯 reducer / run-facts 抽 Rust。**
 
 ## 引擎发现与入场：规划师出人，预检事实，失败即事实（2026-12-02）
 
 > 产品规则，不是现状；与旧的自检准入表述冲突时，以本节为准。落地分两条线：引擎准入先按本节改造；G+ 修运行时。两条可并行。
 
-**总规则：安装是用户自己的事，产品不提供安装入口；用户装到系统能看见的地方（PATH、常见目录、环境变量），发现层就该看到。本机找到的 agent 都能进清单；没找到的不列，不冒充已装。发现后可登记使用：装了但还没接入的，第一次要用时自动检查/登记，设置里也可以主动接入；失败就说原因；登录由产品提供。产品不判断引擎好不好。规划师从这间房能用的清单里出人、点名引擎，平台只按房间等级和角色做结构适配；任务跑起来，行不行由引擎自己证明，不行就如实说“因为引擎 X，这件事没法做”，并给下一步。**
+**总规则：安装是用户自己的事，产品不提供安装入口；用户装到系统能看见的地方（PATH、常见目录、环境变量），发现层就该看到。本机找到的 agent 都能进可用清单；没找到的不冒充已装，但设置页写明少了谁，并给一个“输入命令名或程序路径”的入口——命令名按发现目录再扫一次，路径直接接入；自动发现失败不能变成沉默。装了但还没接入的，第一次要用时自动检查/登记，设置里也可以主动接入；失败就说原因；登录由产品提供。产品不判断引擎好不好。规划师从这间房能用的清单里出人、点名引擎，平台只按房间等级和角色做结构适配；任务跑起来，行不行由引擎自己证明，不行就如实说“因为引擎 X，这件事没法做”，并给下一步。**
 
 **“发现即登记、登记即同权”不是“同等权限”**：本机找到就能进清单，登记后同权；但能不能当成员、能当哪个角色，由房间等级和角色边界决定；规划师只读、验收员只连模型、执行官能写——角色边界不是等级。
 
@@ -803,12 +872,12 @@ Agent 平台的目标只有三条：
 检查只看五件事：装没装、登录没有、房间等级、角色边界、工具面。另有一个前提：**已接入**。这五件够做决定，但房间等级和角色边界不是直接探测，它们要读两个底层事实：控制面（引擎启动要连的自家服务）和工具面。每件只有三态：行 / 不行 / `unknown`（不知道）；查不到写 `unknown`，不写 false。
 
 - **装没装 / 已接入是前提，不是“试试”**：没装 → 不列；装了没接入 → 第一次要用时自动检查/登记，或用户在设置里点「接入」；不知道 → 检查/登记；没有接入就没有派活这回事。
-- **发现是自动的**：列表/刷新时扫 PATH、环境变量和常见安装目录；已知 agent 的装没装是廉价事实，不用用户填。没找到的不进清单，不提供安装入口；找到但没接的可以主动接入，名单之外的程序按路径接入。不扫全盘、不猜路径；装在任意非标准位置又不在 PATH 的，发现层没有线索，用户把它放进 PATH 即可。发现后第一次要用时自动检查/登记（只跑一次冒烟）；登录由产品提供。
+- **发现是自动的，也可以手动再扫一次**：列表/刷新时扫 PATH、环境变量和常见安装目录（macOS 的 Homebrew/local；Windows 的 npm、WindowsApps、scoop、volta、chocolatey、`.codex\bin` 等）；已知 agent 的装没装是廉价事实，不用用户填。没找到的不进可用清单，不提供安装入口，但设置页在列表下写明少了谁，并给一个“输入命令名或程序路径”的入口：命令名走发现层同一套目录再扫，找到就探针登记；完整路径直接接入；都已经有画像的引擎按名字登记只重新探针，不写第二份画像。找到但没接的可以主动接入，名单之外的程序按路径接入。不扫全盘、不猜路径。发现后第一次要用时自动检查/登记（只跑一次冒烟）；登录由产品提供。
 - **登录**：已知不行 → 登录卡；`unknown` → 派活，失败后开卡。多数驱动只有 `unknown`，不要拿一个通用标志当“没登录”。
 - **边界（房间等级、角色边界、工具面、控制面）**：已知不行 → 换身体或换房间等级；`unknown` → 不当作“能”，换一台能确认的，确认不了就说清，不派。
 - **能力 / 结果**：已知行或登录未知 → 派活；失败后如实说原因，仍是事实。
 - 没有全局就绪状态机、评分或可派活集；只有这一次的六件事。
-- 人 / 建房 / 设置：只列本机找到的（可用 / 未接入 / 未检查），带动作；没找到的不列，没有安装入口；设置页尾可接入名单之外的本机程序。规划师 / `offered`：这间房能用的子集，标出被排除的原因；同一张表、同一快照。
+- 人 / 建房 / 设置：列本机找到的（可用 / 未接入 / 未检查），带动作；没找到的不作为可用项，设置页尾写明名字并用“命令名或程序路径”兜底（命令名再扫一次，路径直接接入），也能接入名单之外的本机程序。规划师 / `offered`：这间房能用的子集，标出被排除的原因；同一张表、同一快照。
 
 规划师可以点名这间房能用的清单里任何一台；不能用的人能在设置里看到，带“第一次派活时自动检查/登记”或“换房间等级”，不是静默消失。
 
@@ -868,89 +937,6 @@ Agent 平台的目标只有三条：
 - **后端可替换**。`apply(Command)` 是唯一接缝：macOS 默认用 Seatbelt（规则见 `sandbox/seatbelt.rs`）；Windows 用预建的 AppContainer 槽位 + ACL + WFP + Job Object（`sandbox/windows.rs`、边界由 `sandbox/win_plan.rs` 算）。安装时一次管理员权限建好固定数量的槽位；运行时按回合借一个槽位，并发回合各用一个身份，超过槽位数 fail closed，不会退化成共享身份。可写授权按回合收回，WFP 只放行回环代理端口。真机尚未验证，装好前 `box` 报 `off`。MXC 的 ProcessContainer 只作为这套身份模型的设计来源，不是运行依赖；沙箱只有 macOS 和 Windows 两个后端，别的平台是 `none`。Windows 目标在 macOS 上至少做编译校验：`cargo check --target x86_64-pc-windows-gnu`。
 - **复现包**随交付带上：canonical policy hash、厂商 schema 版本、探针套件版本与结果、backend、os_build、输出哈希、出网账（声明的网站清单与实际连接并排），以及 rerun 命令。
 
-## 实现结构
-
-`Lodge.md` 的[原则总表](../Lodge.md#原则总表)是唯一判断源；这里只留实现事实。
-
-**形态。** Node 24、ESM、无框架；UI 用 React 19 + Vite；桌面用 Electron 壳。基座是本仓库的 Rust 薄基座 `base-rs/`，默认 8799；数据在 SQLite 单文件（`SCHEMA_VERSION=10`，版本不一致拒绝启动）和房间目录的 `transcript.jsonl` / 证据里。旧数据不迁移，`npm run data:reset` 重建。
-
-**目录。**
-
-- `server/crew/rooms/studio/{plan,delivery,runtime,acceptance}/`：规划与阶段、交付与交接、运行时编排、验收与判定；验收规则一条一个文件。
-- `server/crew/{kernel,store,actions}/`、`server/http.js`、`server/app.js`：状态与转换、仓库与事务、HTTP 动作、传输与组合根。
-- `shared/` 是纯契约；`ui/src/` 是界面；`electron/` 是壳；业务只写 `server/crew/`，驱动差异在 `server/base.js`，依赖只向内。
-- 平台的目标是多平台，macOS 先做；沙箱是“中性边界 + 可替换后端”，契约只写能力需求，新平台的后端必须过同一套攻击基准，不改房间契约。基座不认识房间、阶段、工作包、判定；它只认识声明（租约字段、画像、沙箱输入）。
-- 独立性是事实不是闸：同源与否由 `server/crew/independence.js` 算出，写进交付卡和摘要（独立复核 / 同源复核 / 你来确认），换身体和收尾都不因它拦。
-
-**房型是策略，不是第二套房间模型。** `Room` 记录是唯一实体；`room-types/*` 是描述符，`rooms/<mode>/kind.js` 只装配创建运行、只读投影和生命周期三组窄接口；新增模式 = 描述符 + kind + 视图 + 自己的动作入口，不改 `Room`、另一间房或共享房间协议。运行期不切换房型；底层角色仍是规划师、执行官、验收员三类。
-
-**不可拆分标尺。** 一个模式的创建记录、等待信号和只读投影能独立测试、独立变化，所以各自成模块；房间身份、消息和交接必须一起保持一致，所以留在房间本体。
-
-**五层与门禁。** 内核 → 业务 → 驱动/端口 → 传输 → 界面。`server/api-contract.js` 是显式协议：每个接口的方法、路径、回应形状和鉴权口径；路由表就是它本身，少处理函数或写下表外接口，启动即失败。依赖方向由 dependency-cruiser 拒绝：`no-circular`、`ui-not-to-server`、`server-not-to-ui`、`shared-not-to-node`、`crew-not-to-transport`、`kernel-not-to-room-engines`、`chat-not-to-studio` 等。`shared/` 不 import `node:`；`electron/` 不 import `server/` 或 `ui/`。
-
-**状态图。**
-
-```text
-房间  idle / active / paused / stopped / archived
-  └─ 轮次  planning → active → completed / rejected / failed / superseded / stopped
-       ├─ 工作室  阶段 pending → active → passed；交接只记 sent / submitted / closed 事实
-       └─ 聊天室  discussing → summarizing → concluded → discussing
-```
-
-- 房间与轮次是两层事实；交接没有状态机，`work-state.js` 只回答“这一刻谁在动、在等谁、算不算卡住”。`stopOf` 是“停没停”的唯一事实，`needsYou` 只是它的投影。
-- 轮次终态不回退；退回是重新打开阶段或新建交接，不改终态记录。开始、完成、停止、退回、失败、作废在同一个事务里改轮次、房间指针和事件。
-- 建房把项目、房间和第一轮当成一次提交写；任何一张表失败都一起回滚，不留下半间房。组队的计划落库是提交点：成员先开出来，计划写不进去就把新成员撤回，对齐继续等下一版；房间在等用户回答问题时，方案不落地，不替人清掉问题。
-- 建房接口直接带方案也过同一套契约校验：边界、非目标、每条要求的验收方式、可见要求的例子和 clause id 都要成立，不能从 API 绕开规划师的规则。首轮派发失败时，方案已经落库的房间标成 `setup` 停因；用户说一句就把同一阶段重新派发，不是一间看起来在跑、其实没人动的房。
-
-**链路归属（状态只从这里写）。**
-
-| 链路 | 唯一入口 | 谁拥有状态 |
-| --- | --- | --- |
-| 派发 | `rooms/studio/command.js` → `effects/queue.js` → `runtime.handleWork`/`runDispatch` | 效果队列；不直接叫成员 |
-| 转移门 | `rooms/studio/round-gate.js` + `shared/studio-commands.js` | 动作 × 状态表 |
-| 阶段转移 | `shared/stage-transitions.js`（`rooms/studio/plan/stage-transitions.js` 只是 facade） | 阶段状态 |
-| 结果与证据 | `runtime/worker-result.js` + `runtime/result.js` | 证据、候选和写边界 |
-| 复核 | `runtime/review/session.js`（检查点）+ `request/verdict/settle` | 复核轮次 |
-| 规划决定 | `plan/planner-decision.js`（判定）+ `runtime/planner-routing.js`（落决定、交接） | `lastPlannerDecision` |
-| 补交 | `runtime/review/supplement.js` | 一次性补交事实 |
-| 停因 | `rooms/studio/block.js` + `blocked.js`（文案） | `room.blocked` |
-| 暂停/恢复 | `pause.js` | `state`、`pauseReason`、`idle`、`noProgress`；用户、额度、监督面、成员异常、审批、换身体、复核放行只在各自出口留事件 |
-| 等待 | `waits.js` | `workRound.waits` |
-| 证据窗口 | `rooms/studio/acceptance/evidence-window.js` | 最后一次重做之后交回的证据；认领对账和检查收集读同一份 |
-| 等人回答 | `rooms/studio/runtime/plan-wait.js` | `openQuestion`、`planBlock`、`lastPlanBlock`；方案没过、缺事实、预算到线都写同一份等待，已有卡时不叠第二张 |
-| 续接 | `runtime/resume.js` + `plan/resume-decision.js` | 重启后的同一份交接 |
-| 交接与合并 | `delivery/handoff.js` + `delivery/integration.js` | assignment 与集成结果 |
-
-`round-gate-coverage.test.js` 锁住入口清单和这些写路径：新链路自己写 `blocked`/`supplement`/`openQuestion`/`planBlock`、绕过队列或另开阶段状态表都会红；`pause.test.js` 锁住暂停/恢复只有一个写形状。
-- 终态轮拒绝写入；`shared/work-round.js` 是轮次字段的唯一清单，`shared/states.js` 是状态与转移的唯一清单。
-- 轮次写入只走命令层：`applyRoundEvents({ store, roomId, events })` 用纯 reducer 把语义事件算成状态，快照和事件同事务；事件带 `applied_seq`，阶段状态由 `shared/stage-transitions.js` 校验。旧的 `*.applied` / `round.patched` 补丁只在重放旧日志时认。
-- 工作室的四类入口（HTTP 动作、gate 工具、持久队列、回合捕获/规划师回合）共用 `shared/studio-commands.js` 的“动作 × 状态”表和 `rooms/studio/round-gate.js` 的适配：允许、拒绝（带原因）、或者现在不行等人（`wait`）。
-- 聊天室得出结论后在同一间房进入执行（`chat → studio`），不是另开一间房：讨论期的成员身体和群先从 live 摘下，工作室存好、接上后才退役，平台生成的讨论临时目录同时收掉；人选的非 git 文件夹是用户数据，不删。工作室没建起来就把聊天室原样接回，讨论不丢。进入执行和界面建房同一条规则：合同先由人看过（`approval: 'human'`），交接简报里的分歧由人在结论卡上确认后再开工。
-
-**数据与队列。**
-
-- `room` 存房间；`work_round` 存一轮的目标、计划、阶段、门、决策、费用、预算和交付；`messages` 存时间线并带 `work_round_id`；`room_event` 存结构化事件；`assignment` 存交接事实；`work_item` 是唯一持久队列；`project` 只做轮次分组；`profile` 存当前用户；`frame_claim` 记“这一份已经落过”；`message_fts` 是本房间的历史索引。
-- 房间级消息 `work_round_id=NULL`；工作室消息归当前轮，轮次结束后到达的归最后一轮；聊天室保持房间级连续。证据和结论都是消息。
-- `work_item` 先落库再执行：定时、审批、重试、聊天轮次和启动回收都进它，带租约、退避、`dedupe_key` 和死信；每房单活，房间之间并发。`dedupeKey` 只在 pending / leased / done 时挡重复，failed 时清掉，让同一意图能重试。
-- `transcript.jsonl` 先追加并 fsync，再写 SQLite；轮次级目标、结论和证据文件可重建。启动时只补“日志已写、库没写”的消息。
-- 基座按 `(group, sendId)` 落 `send_receipts`；同一 `sendId` 在 running / completed 时重投返回原受理，不另起回合。
-
-**恢复与排查。**
-
-- 重建一间房：`npm run data:rebuild -- --room <id> [--round <id>]`。只读重放：`npm run replay:round -- --room <id>`、`npm run replay:chat -- --room <id>`；只报差异，不改状态、不补造内容。
-- 回合和帧的采集有账本：`frame_claim(room_id, key)` 让基座重放、重连、重启后再送一次也只落一次；SSE 游标在 `.data/base-cursor`，只用于续接，不作业务真相。
-- 重启路径要真的杀进程再拉起：attach 失败只在启动日志里出现一行，单测抓不到这类状态错层。
-
-
-**工作区与身体。** 产品规则见 [Lodge.md 的「工作区与身体」](../Lodge.md#工作区与身体)；这里只写实现。git 仓库用独立 worktree，普通目录原地修改；原地目录没有独立复核副本，验收员在同一个目录只读，不写结果。依赖默认复制到每个成员；`.env` 只给执行官，规划师和验收员的只读副本会删掉它。并行执行官各在自己的 worktree 里做，结束后由系统集成，冲突停下交给人。验收员在自己的只读副本里跑检查；副本的探活、刷新、重建只有一个拥有者（`workspace/copies.js`）。电脑是一种工作区：选“在这台电脑上干活”就是同意，提供方是外部 MCP，必须配置本机回环的 `LODGE_DESKTOP_MCP_URL`（约定 `http://127.0.0.1:8897/mcp`），没配或不是回环就拒绝建房。聊天室没有工作区，永远不碰用户的电脑。
-
-**已知迁移与缺口。**
-
-- 外部动作的事实归基座仍在迁移：基座 `BOUNDARY_CROSSING` 决定是否越界，产品 `EXTERNAL_RULES` 只决定“要不要问人、卡上怎么写”；目标形态是基座把结构化 `boundary` 带回来，产品只消费。
-- “跑一条命令”仍有两套实现：判定工具自己 `spawnSync`，平台的证明/反例走基座 `/api/sandbox/run`；目标形态是判定工具只提交结构化结果，命令统一由执行端口跑。
-- 没做：引擎不持凭据（模型流量由基座代理注入 key）；所有离开盒子的效果走平台出口；claude 的原生审批卡；codex 的沙箱校验；探索型步骤的“可复核来源”形态。
-- Windows 沙箱后端已写、未真机验证，装好前 `box` 报 `off`；Linux 没有后端，不假装有。
-
 ## 运行与恢复
 
 **开发。**
@@ -978,7 +964,7 @@ npm run desktop      # 构建后启动 Electron
 
 **验证入口。** 真实环境只读冒烟 `npm run smoke:real`；Lodge 浸泡 `npm run lodge:soak`（默认 20 分钟）；长聊天压测 `npm run soak -- --minutes 30`；基座成绩单 `npm run base:rs:scorecard`。它们不调模型或只在明确需要时调，不放进 `check:done`。
 
-**桌面与发布。** Electron 壳只做三件事：启动 Lodge 服务、把同源 UI 装进窗口、寻找或启动基座。`npm run package:mac` 构建 macOS zip，ad-hoc 签名，不公证、无自动更新；首次打开需在「隐私与安全性」点「仍要打开」。只发 macOS；Windows/Linux 不发布，基座和沙箱在那边没有验证过。
+**桌面与发布。** Electron 壳只做三件事：启动 Lodge 服务、把同源 UI 装进窗口、寻找或启动基座。`npm run package:mac` 构建 macOS zip，ad-hoc 签名，不公证、无自动更新；首次打开需在「隐私与安全性」点「仍要打开」。`npm run package:win` 在 Windows 本机构建 x64 NSIS 安装包（`electron-builder.yml` 的 `win` / `nsis`），未签名，首次运行会被 SmartScreen 拦一次；`.github/workflows/windows.yml` 是手动触发，只出 artifact，暂不进发版。server 在 asar 外运行、以 `resources/app` 为根：`prepare:server-deps` 从源码的静态导入推出它的运行时依赖（目前只有 nodemailer）复制到 `resources/app/node_modules`；`platform/` 和 `skills/role-packs/` 也随包带在同一个根下。否则装到 `/Applications` 或 `Program Files` 时 Node 解析不到 asar 里的依赖、import 不到 `platform/paths.js`，服务直接起不来；缺 `skills` 则建房时装不上角色技能。web 形态的系统选择器在 macOS（osascript）和 Windows（PowerShell 的 WinForms 对话框）有实现，其它平台如实提示粘贴路径（`server/system-dialog.js` 的 `supportsPicker`）。Windows 沙箱后端还没有真机验收，Linux 不打包。
 
 **外部入口。**
 
@@ -1053,6 +1039,141 @@ npm run desktop      # 构建后启动 Electron
 
 **验证。** `npm test`、`npm run build`、`npm run test:ui`；Playwright + axe 覆盖首屏、结果卡、目标面板、窄屏暗色、灵动岛视觉基线，检查明暗主题、窄窗口、键盘焦点和减少动态效果。
 
+## 验证义务与三链联动
+
+（2026-12-10 起分批落地；详细工作稿在本地 `plans/`。）
+
+**目标**：规划师、执行官、验收员读同一张要求状态表；验收员只处理它真正能判的东西；三个角色都快、准、负责。
+
+**义务**：每条契约 outcome 一条验证义务：
+
+- `verification`：`machine`（平台跑检查/证明+变异）、`semantic`（验收员判例子/语义）、`visual`（客观检查+人）。
+- `owner`：`platform` / `verifier` / `human`。
+- `state`：`open → verified | rejected | waived`；`rejected` 按 `route` 回执行官或规划师；`waived` 是人放行这一步后的事实。
+- `evidenceRefs`：收据 id、判定、预览 id；平台校验引用真实存在，不校验观点。
+
+**已实现（代码/测试）**（`acceptance/verification-obligations.js`，纯派生，不建表；规则见 `Lodge.md` 六条第 3 条，这里只写实现和证据）：
+
+1. **派生视图**：用契约 outcome、`check.receipt`、`verdict`、`preview` 推出每条要求的状态；打开的工作室房间在 `view.verification` 暴露 `{obligations, counts}`。没有契约的老房按阶段交付物退化成一条语义义务。判定和收据都绑定交付与**这一步自己的**契约版本（契约只改部分阶段时，未受影响的阶段保持原版本）：契约改版后，旧票不计入新义务；新收据带执行时的 `contractRevision`，重新复核产生的新收据算数，旧收据不跟过来。
+2. **机器门**：契约里能机器判的要求在验收员回合前结清。有红收据、弱收据（变异没杀掉/空白通过）或根本没有机器检查时，平台落一张判定、记 `review.short_circuit`（`reason: 'machine-gate'` 或 `'red-check'`），直接退回执行官，不起验收员回合。
+3. **按义务返工**：返工包只带还开着的要求——机器收据红了/没绑住、语义判定不过的那些条款；NCR 的 `clauseIds` 和交接的 `context.clauseIds` 用同一份，提示词里写明“这次只退回这些要求”。验收员已经逐条判过 pass 的条款留在外面，不陪绑重做。推不出条款（老房没有契约）时退回整步派发。
+4. **完成门**：`decideComplete` 读完阶段判定再读同一张账本。有复核证据（判定或收据）的步骤，每条非人义务都必须终态：语义要求没判、机器要求没有一条收据绑住、判过没过，都停在原地，用界面词说清差哪条；只有人判的视觉要求不在这里挡。人放行一步时，这一步的义务记 `waived`（`human_release` 消息是事实），按人的决定收口。没有复核证据的老交付（或手动通过的步骤）仍按阶段判定收口，账本不替它断言“没人验过”。
+5. **`uncertain` 的出口**：`judgments[].decision` 增加 `uncertain`（也认“不确定/拿不准”），通过时 pass 之外只能是 uncertain。一票 PASS 带 uncertain 时不落 `review.passed`，记 `review.uncertain_routed`，交给规划师改验收方式（`amendAcceptancePrompt` 的 uncertainties 段，先对齐规划师副本）；交付本身被判 fail 时仍先回执行官返工，契约问题等下一轮复核。同一阶段计入契约预算（和覆盖缺口、契约矛盾共用 3 次上限，到线停下问人）。
+6. **契约质量门**：`plan/contract-approval.js` 机械判高风险——会改受保护文件（依赖/锁文件/CI/环境配置），或有要求只能由人判断。命中时合同停在 `contractApproval: 'pending'`，`approval: auto` 的房间也不自动开工；`approve-contract` 只认“合同在等你批准”这一个事实。脚本/评测房由 harness 代批一次并记账（`rescues.contract`），合同本身仍过 `crew-proposal` 的逐条可验证校验。
+7. **同源要诚实**：跨厂商才算独立复核。高风险又只有同一个程序能验收时，计划落一条“不算独立复核、交付后请你抽查”；交付清单的 `review.humanSampleRequired` 为 true，不把同源记成独立。
+8. **小任务快路**：`review/fast-path.js` 在每条要求都是 evidence、平台检查全绿且绑住改动、没碰受保护文件和既有测试、改动都在计划写过的文件里、且不是高风险时，平台直接落一条 pass 判定并推进，不起整轮验收员；事实记 `review.fast_path`。任何一条不满足就照常复核。
+9. **只判语义残差、引用真实证据**：复核提示只把需要验收员亲手核对的要求列成清单（平台判不了的和契约给了例子的；视觉人判项除外），其余要求以平台检查结果一段带过。`judgments[].evidenceRefs` 只认这一拍真实存在的 `file:` / `check:` / `preview:` id；判通过时没有有效引用会被催一次，再犯这一拍作废。引用 id 清单直接写在复核提示里，不让模型自己猜。
+10. **契约依赖与就绪度**：可观察结果可以写 `dependsOn`（最多 4 条契约 id）。平台只接受指向**更早步骤**的依赖：同一步、更晚步骤或不存在的 id 在提案校验时退回；依赖随任务包和 gate-context 交给执行官，作为“这一棒接在哪”的上下文。验证账给每条义务派生 `ready`（这一步已 active/passed，且依赖的步骤都已 passed）；阶段顺序就是调度器，调度器层不另造——依赖不允许跨越尚未通过的步骤，例外的状态会在账本里显形。
+
+**已验证（真实房）**：旧基线（2026-12-04 之前）10 间真实房 9/10、p50 149 秒、rework 2；验证的是旧代码。2026-12-11 落地的规则——高风险合同人批、小任务快路、同源抽样、`uncertain` 出口、风险深度——只有代码和单测，真实房一次没跑；在跑出完成率、返工、停住、成本和验证可信度之前，它们只算假设。
+
+每条规则要看的指标：高风险合同人批只在真高风险（受保护文件/只能人判断）的房子里停下，低风险房不被误拦；小任务快路不降低被跳过步骤的完成率、不升返工；高风险同源房确实出现人工抽查，不把同源记成独立；`uncertain` 都到规划师，不被当成通过或退回；高风险条款都由验收员或人看过，低风险条款能由绑定收据结清。
+
+**未实现**：
+
+- 验收员的复核副本仍包含整份交付（判 judgment 要求要读代码）；尚未按残差裁剪输入文件。
+- 可验证性门仍是 `shared/crew-proposal.js` 和 `shared/contract.js` 的现有校验，没有独立入口。
+- 义务 id 持久化：派生视图的稳定身份是 `(stage, clauseId)`，不新增表。
+
+**已经成立、不再单列**：并发复核快照（所有验收员的副本都用同一个 `reviewRef`，副本不同、快照相同）；一问一答澄清（轮次只有一个 `openQuestion`，回答清掉后直接送回规划师）；按义务就绪度调度（见第 10 条，依赖只指向更早步骤，阶段顺序即调度）。
+
+**不做**：第二套任务系统或第二张义务表；让规划师写验收命令；让验收员改文件或派活；默认双验收员；把形式化方法/保障案例做成全局默认。
+
+## 协作边界：同一产物、一个下一步、预算出口（2026-12-11）
+
+**问题不是模型不会协作，是平台的边界没闭合。** 2026-12-11 的真实对照里，两次失败是同一形态：验收员已经 PASS，平台把“这一步改了原有测试”交给规划师；规划师在自己的副本里跑 `git status` / `npm test`，看到的是开工前的旧代码，于是判“交接与实际不符”并退回，房间随后既没有在跑的回合，也没有等待或卡片。另一次是执行官返工后自己停下，房间静默到超时。
+
+### 借鉴什么，不借鉴什么
+
+| 先进做法 | 代表 | Lodge 借鉴 | 不借鉴 |
+| --- | --- | --- | --- |
+| 不可变产物、按 ref 审 | CI、SWE-bench、GitOps、Bazel | 复核、改判、完成都指向同一份 candidate ref / hash；角色自己的副本只能是基线，并明确标注 | 不引入内容寻址存储或新表 |
+| 总状态 + 对账循环 | Temporal、Step Functions、Kubernetes controller | 一个活动回合恰好一个下一步：在跑的回合、带主和期限的等待、要人拍的卡、或队列里的命令；对账循环补下一步 | 不引入工作流引擎 |
+| 显式交接契约 | Anthropic orchestrator-worker、OpenAI Agents SDK handoff | 任务包 + NCR + 义务账本 + 产物引用 + 预算，随交接走 | 不靠聊天记录重建上下文 |
+| 监督是控制面 | K8s controller、durable execution | 借的是“监督只做控制面”的分工，不是 K8s 的结论；Lodge 的规则只有一条：监督决定继续、重试还是停，不改写业务结论 | 不加第四个监督角色 |
+| 结构化澄清 | HITL 状态机 | 一问一答落库，卡上只留一个决定 | 不做自由聊天澄清 |
+| 依赖先于调度 | 黑板架构、工作图 | 先让契约写出 `dependsOn`（只指向更早步骤），阶段顺序就是调度器，账本派生 `ready`；不引入工作图 | 不引入调度器层 |
+
+链的产品判断和六件事（一份真相、一份产物、一张验证账、一个下一步、一笔可算的账、一个 30 秒的界面）见 `Lodge.md` 的「目标形态：六件事，不再漂移」；这里只写落地约束。
+
+### 四条硬约束
+
+1. **判断看同一份产物**（规则见 `Lodge.md` 六条第 2 条）：复核、改判、完成都针对同一份 candidate ref（`review.js` 的复核副本已经是这一份）；规划师做测试改动 / 契约决定时，要么拿到同一份候选的只读副本，要么在提示里明确“你的副本是基线，判断只看这份 ref 和 diff”。
+2. **一个活动回合只有一个下一步**（规则见 `Lodge.md` 六条第 4 条）：在跑的回合、带 owner 和期限的等待（`waits.js`）、要人拍的卡、队列里的命令由 `runtime/next-action.js` 派生；四者都没有由对账补，不让“安静”被当成“在跑”。
+3. **预算要有出口**（规则见 `Lodge.md` 六条第 5 条）：8 分钟慢线先让执行官交回（`interruptBot` 带 `outcome: "incomplete"`，补交提醒接在原 `nudge` 路径上）；20 分钟 `STAGE_BUDGET_MS` 到线时落一张卡（继续等 / 换做法 / 停）。不能只留一条“比预期慢”的提示让房间静默超时；暂停/停下的房间不再计时。
+4. **covers 结构化**（规则见 `Lodge.md` 六条第 3 条）：平台从目标里抽出候选句子并给 id，规划师只选 id；不让弱模型逐字抄目标原句、再被校验退三次。
+
+**落地（2026-12-11）**：1）`runtime/member-copy.js` 在规划师做测试改动、契约缺口和退回决定前，把它的副本对齐到这一拍候选；找不到副本时留 `decision.copy_*` 事实，不静默跳过。2）`runtime/next-action.js` 把四个来源（在跑的回合、带主和期限的等待、要人拍的卡、队列命令）派生在同一处，调度器的 `checkSlow` 据此补一次 `resume`；“全部步骤已过、轮次还活着”也算缺口，交给 `resume` 收口。对账跑过仍没有下一步时记 `room.next_action_unrepaired`，不再把它当处理完静默吞掉。要人拍的卡包括合同批准、开放问题、停因、决策、签收和引擎审批。房间视图带 `nextAction`（在跑/等待合并成一棒，人卡和队列各算一类），界面只认这一份派生；两类独立下一步同时出现记 `room.next_action_conflict`，平台不猜哪一个对。3）`STAGE_BUDGET_MS` 20 分钟，到线用现有的超时卡停下，不再等外部超时。4）`covers` 接受 `g1`、`g2` 这类句子 id；规划提示在原句前标 `[g1]`，`normalizeCrewProposal` 和建房入口在归一化时还原成原句。回归见 `member-copy`/`next-action`/`slow-stage`/`crew-proposal` 的测试；真实对照待模型余额恢复后重跑。
+
+**一笔可算的账（2026-12-11）**：每个回合落一条 `turn.accounted`（`server/crew/accounting.js`）：engine、vendor（这个仓库里厂商就是引擎）、引擎自报的 model、input/output tokens、`tokensStatus`、`costMicroUsd` 和 `costStatus`。引擎没报用量或费用就是 `unknown`，不拿 0 冒充免费；没报模型就不写，不拿成员声明冒充实际。被停下/暂停的回合由基座按流式帧累计已发生的用量（digest 带 `usageReported`），不再记成 0；从没报过的回合记 `unknown`。交付清单的 `accounting` 汇总本次交付的引擎/模型/token/费用，混合时是 `partial`。评测 `evals/rooms` 报 p50/p95、费用、返工和停住。
+
+**风险分级到每条义务（2026-12-11）**：验证账的每条义务带 `risk`（`high` / `normal` / `low`）和 `depth`（`machine` / `review` / `human`）。高风险 = 这一步会写受保护文件、结果是视觉、或要求只能由人判断；有绑定收据的条款是低风险；其余是常规。验证深度跟着风险走：高风险永远要验收员判或人看，低风险可以由平台收据结清（有例子的语义要求也一样），常规风险交验收员。小任务快路只接“全部义务都是 machine 且已 verified”的步骤；交付清单的 `review.highRiskObligations` 报这份交付有几条高风险要求。能力/成本路由仍只在评测对照里手动开（`--executor-engine`），没有按账本自动开。
+
+### 顺序与验收
+
+这四条是 `Lodge.md` 六件事里第 2、3、4 件的切片；实现顺序是同一产物、一个下一步先行，预算出口和 covers 跟上。总顺序以 `Lodge.md` 的「施工顺序只有一条线」为准。验收用文本题（`report-numbers`、`verify-catch`）确认“判定通过后静默停住”归零、规划师不再报“副本与交接不符”。`bird-polish` 的输入带图，视觉能力会强制执行官用能看图的引擎，不能作为“便宜执行”的对照。
+
+**不做**：为了协作再加一个编排 Agent、把阶段屏障换成并发调度、或把模型路由写成规则分类器；这三件事都越过“语义归模型、机制归平台”的边界。
+
+## 控制面：转移门 + 全量 reducer（2026-12-04 决定，12-09 落地）
+
+**结果**：2026-12-04 先做转移门；2026-12-09 按域完成全量 reducer——命令层只发语义事件，`reduceRound` 是唯一转移函数，`applyRoundChange` 已删除，`updateRound` 只作为命令层写快照的底层入口，生命周期仍由 store 事务写。golden replay 用真实 SQLite 对账（`replay-golden.test.js`）。
+
+**为什么**：最近一周在同一个生命周期里修了 7–8 个“动作错位/没人接手”的问题（覆盖口径、弱证明签收死路、复核迟到判定被吞、旧返工动作绕过房间状态、409 推迟、空转记账、规划师空转、评测 stall）。每个都是真 bug、都带回归测试；但它们集中指向同一个缺失抽象——**控制面没有一张“现在允许发生什么”的单一状态表**，每条入口各自检查一小部分。控制面是照入口长的，不是照状态长的。
+
+**转移门（已落地）**
+
+- 一个 `roundGateOf({ room, action, ... })`：动作是封闭集合（开轮、派发、复核、签收、退回、重问、重排、回答、暂停/停止/继续、拒绝、失败、换目标、合并、完成），每个动作声明所需状态（轮次 active、阶段 active、轮次 id 对得上、没有未答决策/开放问题、不在暂停、没有在跑的一轮），返回允许 / 拒绝原因 / 需要等待。
+- 轮次生命周期的状态条件不另列：门直接查 `ROUND_TRANSITIONS`（`roundTransitionOf`），和 `transitionRound` 共用同一张表；门里只写事件名（stop/reject/fail/supersede/resume）。
+- 动作名也是命令行的一部分（每行 `actions`）；`COMMAND_ACTIONS` 由 `STUDIO_COMMANDS` 派生，不再维护第二份 action map。覆盖测试检查每个命令至少有一个动作名、动作名不重复。
+- 四类入口的状态检查都读同一张表：HTTP 动作、gate 工具调用被捕获时的回合采集、持久队列 `handleWork` 与内联执行、规划师回合与重启续接。MCP 工具本身在沙箱里，只做形状校验；真正的房间状态在回合捕获时判，不把过期状态塞进沙箱。命令目录仍是 `shared/studio-commands.js`，入口适配在 `rooms/studio/round-gate.js`；旧的 `work-guard.js` 已收进同一张表。
+- `roundGateOf` 只判**前置条件**，不执行转移；效果仍在入口，投影仍在读模型。随机序列测试有自己的阶段模拟器，不在命令表里，也不能当成“门后状态已经被保证”。
+- `queueGateOf` 返回允许 / 拒绝 / 现在不行等人（`wait`）；队列据此丢弃过期动作或推迟。内联执行也必须过同一个 `queueGateOf`，不能只让调度器过门。入口覆盖由 `round-gate-coverage.test.js` 锁定，新增入口要登记；结构检查之外，每个入口还要有“拒绝时不写”的语义用例。
+- 平台效果也过门：建房后的首次派发、验收通过后的自动下一步走 `dispatch`；归档前停轮走 `round.stop`。这些不是新的外部入口，但同样不能绕过表。
+- **影子对比**：新入口先照旧判断，门只把不一致写成 `gate.disagreement`，不改行为；差异清零后再把入口判断换成门。当前没有命令停留在影子阶段；新增入口仍按这个顺序接入。
+- **接受等人**：契约本身有歧义、需要人拍板时，房间停在决策卡上等人——这是产品选择，不是缺陷；评测按 `needsYou` 记 `humanStops`，和静默停住分开统计。只有不可逆的卡会一直等；可逆的卡到期按推荐项继续，不把房间晾在一个人事后能改的问题上。
+- 测试：把四个已修 bug 各写成一条用例，再加一条“回放真实房事件，每一步都过同一个门”。验收标准：每个入口在门拒绝时不写库、不派活；影子差异清零后才逐命令收口。
+
+**全量 reducer（2026-12-09 已按域落地）**
+
+- 2026-12-06 时的现状：轮次控制状态约 35 个字段，散在 `work_round.payload`；轮次写入统一走 mutator（当时统计 54 处，跨 25 个文件）；合同/义务/NCR/基线已走事件 + 投影，`rounds/replay.js`、`rebuild.js` 已有对账和重建雏形。
+- 四刀：
+  1. 事件模型定稿：补全轮次生命周期事件（round/plan/stage/dispatch/review/question/decision/merge/budget/idle），只写“发生了什么”。
+  2. 纯 reducer + 选择器：`reduceRound(state, event)` 零 IO；复核会话的 stale、计时器全部变成派生状态；UI 字段不变。
+     - 快照（`work_round`）要带 `applied_seq` 和事件 schema 版本：读取 = 快照 + 后续事件，全量重算只留给恢复和测试。今天 `room_event` 有 `seq`/`v`，`work_round` 只有行 `version`，没有已应用的 seq；上 reducer 前先补这一列，并用 `version` 做乐观锁。
+  3. 命令层唯一入口：`applyCommand → { events, effects }`，所有入口只发命令；副作用（发送、截图、沙箱）在事务后幂等执行。
+  4. 按域五批删掉这些 `updateRound` 写入：计划/阶段 → 复核 → 交付完成 → 排队派发 → 终止/暂停。2026-12-09 已完成命令层迁移；`updateRound` 只作为命令层写快照的底层入口，生命周期仍由 store 事务写，投影和重建是登记过的 privileged writer。
+- 迁移：旧事件不含控制事件，旧房不承诺从空状态完整重放；按「旧房从快照起步，新轮次必须能从 `round.started` 长回」处理，不删 `.data/`，也不写旧 API 兼容 shim。golden replay 录 5–10 间真实房；新轮次删掉 `work_round` 后必须能从事件长回同一视图。
+- 风险：事件设计错要版本化；reducer 里禁止时间/随机/IO；投影性能靠快照 + 增量。
+- 验收：这些直接写路径清零；四个旧 bug 的重放测试通过且对应场景在转移表里是非法命令。
+
+**第一刀 + 全量收口（2026-12-05）**：`work_round` 加 `applied_seq`（老库补列，快照视为当前真相、水位回填到已有事件；新轮次从 0 开始，事务里随最后一条事件推进）。新增纯 `shared/round-reducer.js` 与 `rounds/command.js`：
+
+- 等待事实完全由语义事件驱动（open / close / overdue）；复核会话由 `review.synced` 检查点驱动，重启后从投影恢复。
+- 其余所有轮次写入（计划/阶段、交付、队列、暂停、用量、预览等）曾统一走 `applyRoundChange`；2026-12-09 起已按域迁移为语义事件，mutator 入口删除。当时的形状：命令层把 mutator 的变化算成结构化变化集，事件按写入的域命名（`plan.applied` / `stage.applied` / `delivery.applied` / `review.applied` / `turn.applied` / `usage.applied` / `pause.applied` / `round.applied`），payload 是 `{ changes: [{ field, from, to } | { field, from, removed: true }], stages?: [{ stage, from, to }] }`；阶段只改状态时写逐阶段迁移，不重写整份数组。域从这次写入的域事件前缀或变化的字段推断，也可以用 `{ domain }` 显式指定；调用方只看见同一个入口，不再直接碰 `updateRound`。旧日志里的 `round.patched` 和 `{ fields, removed }` 形状仍由 reducer 认。
+- 直接写快照由 `server/crew/rounds/round-command.test.js` 扫描源码拒绝：除命令层和 store 定义外，`store.updateRound(`、`writeWorkRound`、`applyRoundPatch` 和 raw `UPDATE work_round` 都只能出现在登记过的写入器里。动作层不再注入 `updateRound`。
+- 阶段状态再加一道规则：`shared/states.js` 的 `STAGE_TRANSITIONS` 由 reducer 校验；旧的 `stage.applied` 补丁仍校验 from/to。语义事件按域迁移后，阶段转移统一走 `shared/stage-transitions.js`。
+
+**Batch 0：事件目录与字段所有权（2026-12-09）**：`shared/round-events.js` 是轮次事件的唯一目录，登记类型、版本、四类归属（改状态 / 只记录 / 投影 / 房间级）和“字段 → 事件”所有权矩阵；`FACT_TYPES` 并入这一份，`PROJECTED_FACT_TYPES` 从它派生。`ROUND_FIELDS` 仍是 room/round 的持久化边界，另设 `ROUND_STATE_FIELDS` 给重放完整性用，不把 `status` 塞进 `ROUND_FIELDS`。`reduceRound` 改由注册表驱动，严格模式下未知类型/版本、以及已登记但还没有 reducer 的事件都会报错；生产路径仍按非严格模式读取旧日志。过渡期的 `applyRoundChange` 曾检查变化的轮次字段有没有被本次事件声明（该入口已删）；现在 `applyRoundEvents` 直接要求字段所有者事件在场。`*.applied` / `round.patched` 只留给旧日志，语义事件不复用这个名字。
+
+同时修掉一处轮次事实漏水：`sessionEpoch`、`scopeGrants`、`boundaryRetries`、`selfCheckRetries`、`reviewRetried`、`supplement` 以前落在房间 payload，退回阶段不会换会话，新一轮还会继承旧授权和旧计数。现在六者都是 `ROUND_FIELDS`，新轮次由 `buildRound`/`buildRoundFromRoom` 清零；`applyRoundEvents` 的重放规则是“快照 + `applied_seq` 之后、同一 `round_id`、截到第一条终态事件”。真实 SQLite 的重放基线在 `server/crew/rounds/replay-golden.test.js`：水位后的事件先被重放看见、应用后快照追上、终态后迟到的事件不进窗口。
+
+**Batch 1：自包含写入口（2026-12-09）**：等待、决策、规划师决定、合同批准、输入组和单步停因改成语义事件：`question.asked/answered`、`decision.asked/answered`、`planner.decided`、`contract.approved`、`round.inputs`、`stage.blocked`。`plan-wait.js` 只发事件，不再传 mutator；规划师的两处 `lastPlannerDecision` 和决策卡也走同一入口。`applyRoundEvents` 遇到“纯状态事件但没有改变任何字段”会回滚，不留下重复的问题卡；只记录/投影的事件仍然落日志。边界加网站（egress）仍写房间字段并带无轮次回退，留到后续批次。
+
+**Batch 2：计划提交与契约改版（2026-12-09）**：`plan.committed` 一次带上计划、阶段、边界、合同批准、编排和等待卡清空；`plan.rejected` 记退回次数，`plan.high_risk` 记风险等级；`contract.amended` 一次带上改版后的合同、受影响阶段、检查水位和认领计数重置，并用读到的合同 revision 做乐观并发，版本已变就回滚。`apply-plan.js` 和 `turns.js` 的这三处不再传 mutator；合同改版的历史仍留在事件 payload 的 `changes` 里。
+
+**Batch 3：阶段（2026-12-09）**：阶段转移规则移到 `shared/stage-transitions.js`，运行时和 reducer 读同一份；`stage.passed/activated/rewind/rework`、`stage.scope_granted`、`stage.base`、`stage.repaired`、`stage.updated`、`stage.boundary_retry`、`stage.self_check`、`stage.verification_only`、`merge.conflict/resolved`、`stage.unblocked`、`round.idle_surfaced`、`usage.recorded` 都有 reducer。停因写入收进 `rooms/studio/runtime/blocked-write.js`，`markBlocked` 负责构造形状、保留更具体的原因并落事件。剩 22 处 `applyRoundChange` 在复核补交、交付合并、聊天用量和房间字段（`turnCount`/`noProgress`），留到 Batch 4/5。
+
+**Batch 4：复核 / 交付 / 用量（2026-12-09）**：补交一次性事实改走 `supplement.requested/consumed`；认领提醒和复核重试改走 `review.claims_missing`、`review.retried`（同时固定本轮验收员和证据 id）；人工解决合并走 `merge.resolved` 并记 `resolvedAt`；预览改走 `preview.captured`；聊天用量走 `usage.recorded`。`previews.js` 生产路径改成 `savePreviews` 端口，测试仍可用 `updateRound`。剩 `applyRoundChange` 只在房间字段（`turnCount`/`noProgress`）、动作层端口和下一批的生命周期写入里。
+
+**Batch 5：生命周期与重放基线（2026-12-09）**：`round.started` 升到 v2，载荷带完整初始快照；`startWorkRound` 和建房两条路（`rooms/create/create.js`、`service.js`）在同一个事务里写它，并把 `applied_seq` 推进到它的 seq。`round.stopped/rejected/failed/superseded/reopened/resumed/completed` 都有 reducer；终态事件带 `at`，重放能落下完成时间。启动时的 `applied_seq` 回填只对“刚补列”的老库做一次，不再把新轮次的 0 水位误标成已应用完。真实 SQLite 重放基线新增“新轮次从空状态 + `round.started` 长回同一阶段状态”。全量收口（2026-12-09）：`applyRoundChange` mutator 已删除，动作层不再注入 `updateRound`。房间进度（`turnCount`/`noProgress`）改走 `updateRoom`，暂停时用 `question.cleared` 清轮次字段；预算恢复拆成 `budget.raised` + 房间写；退回次数归零走 `plan.retried`，边界加网站走 `boundary.amended`（房间字段仍写房间）。`updateWorkRound` 和 `previews.js` 的 `updateRound` 回退已删除；终态只读由 `finishWorkRound` 的终态检查覆盖。
+
+**P0 收口（2026-12-09）**：`boundary.amended` 补上 reducer，活动轮次的边界卡会真的加上网站；生命周期事件标成 `storeOnly`，`applyRoundEvents` 直接拒绝，避免 `status` 被半应用；`finishWorkRound` 把 `stopReason/completedAt/completedCommit/completion` 等业务字段一起放进终态事件，重放能落下完成提交和交付快照。`shared/round-events.js` 移除没有生产者的幽灵事件，`turn.*`/`handoff.*`/`verifier.*`/`delivery.*`/`approval.*` 等历史事件登记为 ignored，严格重放不再被真实日志打断；新增门禁“每个 reduced 事件都有 reducer 或显式 storeOnly”。投影写 `work_round` 时也推进 `applied_seq`，水位不再落后于已投影的事实。`plan-wait` 和 `blocked-write` 已移进 `runtime/`，纯层不再写库。
+
+**P1 收尾（2026-12-09）**：`shared/stage-transitions.js` 不再认识 studio 的 `FINAL_TITLE`；收尾阶段的合并由 server 的 facade 传入 `mergeTrailing/finalTitle`，事件带着这两个标记，reducer 按标记走同一份规则。`rounds/replay.js` 的阶段转移改为调用 shared 的 `activateStage/passStage/rewindTo`，不再自己改 `stage.state`。写路径门禁扩到 `writeWorkRound`、`applyRoundPatch` 和 raw `UPDATE work_round`，每类只允许登记过的 store/projection 写入器；`updateRound` 现在会拒绝任何非 `ROUND_FIELDS` 的房间字段变化，`updateRoom` 继续拒绝轮次字段。证据窗口仍是两个口径：复核结果用 `max(reworkFloor, turnFloor)`，认领和检查用 `reworkFloor`——这是两种语义，不是重复，后续若要合并先改语义。
+
+# 第三部分：状态（现在到哪、哪些已验证，按日期读）
+
 ## 验收与真实运行
 
 **怎么跑。**
@@ -1091,83 +1212,13 @@ npm run eval:ablation    # 验收提示词盲测（预注册规则见 evals/room
 | 界面首屏、窄屏、无障碍和预算 | `e2e/product.spec.mjs`、`e2e/budget.spec.mjs`、`e2e/visual.spec.mjs` |
 | 沙箱与基座契约 | `base-rs/sandbox-run.test.mjs`、`base-rs/pi-driver.test.mjs` |
 
-**没在自动覆盖里的。** 真实模型完成一整间房（靠人工 dogfood）；真实 `git push`、远端分支和 PR（需要外部仓库和凭据）；macOS 打包、ad-hoc 签名和桌面壳（手工 smoke）；常驻承诺的真实一期和真实 SMTP；成员 shell 的 OS 级包边界（macOS 已有 Seatbelt，包级文件边界仍在回合后对账）。没做的隔离、没看见的图、没验证的能力，都说出来，不做假覆盖。
+**没在自动覆盖里的。** 真实模型完成一整间房（靠人工 dogfood）；真实 `git push`、远端分支和 PR（需要外部仓库和凭据）；macOS 打包、ad-hoc 签名和桌面壳（手工 smoke）；Windows 安装包与 Windows 系统选择器（需要一台 Windows 真机）；常驻承诺的真实一期和真实 SMTP；成员 shell 的 OS 级包边界（macOS 已有 Seatbelt，包级文件边界仍在回合后对账）。没做的隔离、没看见的图、没验证的能力，都说出来，不做假覆盖。
 
 **最近真实运行（2026-12-05）。** `hello-proof` 房 `room-68e2d1b1`：PASS、delivered、verdict pass、rework 0、wait=null、108.7 秒、无人工救、无空转；验证据说重跑了 `hello.txt` 与 `tools/check.mjs` 的正反例。真实引擎可用：pi / codex / claude；本次成本记账未知，按未知计，不用 0 冒充。
 
 **加一条能力时。** 先写能复现用户路径的自动用例，放在最靠近业务的那一层；在覆盖表加一行，写清需要真实模型、真实基座还是外部服务；房间动作只改 `server/route-table.js` 的动作清单，`route-sweep` 会检查处理器和 HTTP 路由；跑 `npm run check:acceptance`，确认表里引用的用例都还在。
 
-## 验证义务与三链联动
-
-（2026-12-10 起分批落地；详细工作稿在本地 `plans/`。）
-
-**目标**：规划师、执行官、验收员读同一张要求状态表；验收员只处理它真正能判的东西；三个角色都快、准、负责。
-
-**义务**：每条契约 outcome 一条验证义务：
-
-- `verification`：`machine`（平台跑检查/证明+变异）、`semantic`（验收员判例子/语义）、`visual`（客观检查+人）。
-- `owner`：`platform` / `verifier` / `human`。
-- `state`：`open → verified | rejected | waived`；`rejected` 按 `route` 回执行官或规划师；`waived` 是人放行这一步后的事实。
-- `evidenceRefs`：收据 id、判定、预览 id；平台校验引用真实存在，不校验观点。
-
-**已实现**（`acceptance/verification-obligations.js`，纯派生，不建表）：
-
-1. **派生视图**：用契约 outcome、`check.receipt`、`verdict`、`preview` 推出每条要求的状态；打开的工作室房间在 `view.verification` 暴露 `{obligations, counts}`。没有契约的老房按阶段交付物退化成一条语义义务。判定和收据都绑定交付与**这一步自己的**契约版本（契约只改部分阶段时，未受影响的阶段保持原版本）：契约改版后，旧票不计入新义务；新收据带执行时的 `contractRevision`，重新复核产生的新收据算数，旧收据不跟过来。
-2. **机器门**：契约里能机器判的要求在验收员回合前结清。有红收据、弱收据（变异没杀掉/空白通过）或根本没有机器检查时，平台落一张判定、记 `review.short_circuit`（`reason: 'machine-gate'` 或 `'red-check'`），直接退回执行官，不起验收员回合。
-3. **按义务返工**：返工包只带还开着的要求——机器收据红了/没绑住、语义判定不过的那些条款；NCR 的 `clauseIds` 和交接的 `context.clauseIds` 用同一份，提示词里写明“这次只退回这些要求”。验收员已经逐条判过 pass 的条款留在外面，不陪绑重做。推不出条款（老房没有契约）时退回整步派发。
-4. **完成门**：`decideComplete` 读完阶段判定再读同一张账本。有复核证据（判定或收据）的步骤，每条非人义务都必须终态：语义要求没判、机器要求没有一条收据绑住、判过没过，都停在原地，用界面词说清差哪条；只有人判的视觉要求不在这里挡。人放行一步时，这一步的义务记 `waived`（`human_release` 消息是事实），按人的决定收口。没有复核证据的老交付（或手动通过的步骤）仍按阶段判定收口，账本不替它断言“没人验过”。
-5. **`uncertain` 的出口**：`judgments[].decision` 增加 `uncertain`（也认“不确定/拿不准”），通过时 pass 之外只能是 uncertain。一票 PASS 带 uncertain 时不落 `review.passed`，记 `review.uncertain_routed`，交给规划师改验收方式（`amendAcceptancePrompt` 的 uncertainties 段，先对齐规划师副本）；交付本身被判 fail 时仍先回执行官返工，契约问题等下一轮复核。同一阶段计入契约预算（和覆盖缺口、契约矛盾共用 3 次上限，到线停下问人）。
-6. **契约质量门**：`plan/contract-approval.js` 机械判高风险——会改受保护文件（依赖/锁文件/CI/环境配置），或有要求只能由人判断。命中时合同停在 `contractApproval: 'pending'`，`approval: auto` 的房间也不自动开工；`approve-contract` 只认“合同在等你批准”这一个事实。脚本/评测房由 harness 代批一次并记账（`rescues.contract`），合同本身仍过 `crew-proposal` 的逐条可验证校验。
-7. **同源要诚实**：跨厂商才算独立复核。高风险又只有同一个程序能验收时，计划落一条“不算独立复核、交付后请你抽查”；交付清单的 `review.humanSampleRequired` 为 true，不把同源记成独立。
-8. **小任务快路**：`review/fast-path.js` 在每条要求都是 evidence、平台检查全绿且绑住改动、没碰受保护文件和既有测试、改动都在计划写过的文件里、且不是高风险时，平台直接落一条 pass 判定并推进，不起整轮验收员；事实记 `review.fast_path`。任何一条不满足就照常复核。
-9. **只判语义残差、引用真实证据**：复核提示只把需要验收员亲手核对的要求列成清单（平台判不了的和契约给了例子的；视觉人判项除外），其余要求以平台检查结果一段带过。`judgments[].evidenceRefs` 只认这一拍真实存在的 `file:` / `check:` / `preview:` id；判通过时没有有效引用会被催一次，再犯这一拍作废。引用 id 清单直接写在复核提示里，不让模型自己猜。
-
-**未实现**：
-
-- 验收员的复核副本仍包含整份交付（判 judgment 要求要读代码）；尚未按残差裁剪输入文件。
-- 可验证性门仍是 `shared/crew-proposal.js` 和 `shared/contract.js` 的现有校验，没有独立入口。
-- 按义务就绪度调度、并发复核快照、一问一答澄清。
-- 义务 id 持久化：派生视图的稳定身份是 `(stage, clauseId)`，不新增表。
-
-**不做**：第二套任务系统或第二张义务表；让规划师写验收命令；让验收员改文件或派活；默认双验收员；把形式化方法/保障案例做成全局默认。
-
-## 协作边界：同一产物、一个下一步、预算出口（2026-12-11）
-
-**问题不是模型不会协作，是平台的边界没闭合。** 2026-12-11 的真实对照里，两次失败是同一形态：验收员已经 PASS，平台把“这一步改了原有测试”交给规划师；规划师在自己的副本里跑 `git status` / `npm test`，看到的是开工前的旧代码，于是判“交接与实际不符”并退回，房间随后既没有在跑的回合，也没有等待或卡片。另一次是执行官返工后自己停下，房间静默到超时。
-
-### 借鉴什么，不借鉴什么
-
-| 先进做法 | 代表 | Lodge 借鉴 | 不借鉴 |
-| --- | --- | --- | --- |
-| 不可变产物、按 ref 审 | CI、SWE-bench、GitOps、Bazel | 复核、改判、完成都指向同一份 candidate ref / hash；角色自己的副本只能是基线，并明确标注 | 不引入内容寻址存储或新表 |
-| 总状态 + 对账循环 | Temporal、Step Functions、Kubernetes controller | 一个活动回合恰好一个下一步：在跑的回合、带主和期限的等待、要人拍的卡、或队列里的命令；对账循环补下一步 | 不引入工作流引擎 |
-| 显式交接契约 | Anthropic orchestrator-worker、OpenAI Agents SDK handoff | 任务包 + NCR + 义务账本 + 产物引用 + 预算，随交接走 | 不靠聊天记录重建上下文 |
-| 监督是控制面 | K8s controller、durable execution | 监督只决定继续、重试还是停；不改写业务结论 | 不加第四个监督角色 |
-| 结构化澄清 | HITL 状态机 | 一问一答落库，卡上只留一个决定 | 不做自由聊天澄清 |
-| 就绪度调度 | 黑板架构、工作图 | 按义务就绪度调度（后续） | 不先做并发复核 |
-
-链的产品判断和六件事（一份真相、一份产物、一张验证账、一个下一步、一笔可算的账、一个 30 秒的界面）见 `Lodge.md` 的「目标形态：六件事，不再漂移」；这里只写落地约束。
-
-### 四条硬约束
-
-1. **判断看同一份产物。** 复核、改判、完成都针对同一份 candidate ref（`review.js` 的复核副本已经是这一份）；规划师做测试改动 / 契约决定时，要么拿到同一份候选的只读副本，要么在提示里明确“你的副本是基线，判断只看这份 ref 和 diff”。角色不得拿自己的旧副本当交付证据。
-2. **一个活动回合只有一个下一步。** 四者必须有且只有一个：在跑的回合、带 owner 和期限的等待（`waits.js`）、要人拍的卡、队列里的命令。四者都没有是平台 bug，由对账循环补下一步，不让“安静”被当成“在跑”。
-3. **预算要有出口。** 回合/复核的墙钟和 token 预算到线时，落一张卡（继续等 / 换做法 / 停），不能只留一条“比预期慢”的提示让房间静默超时。
-4. **covers 结构化。** 平台从目标里抽出候选句子并给 id，规划师只选 id；不让弱模型逐字抄目标原句、再被校验退三次。这是帮模型把事做成，不是放松验收。
-
-**落地（2026-12-11）**：1）`runtime/member-copy.js` 在规划师做测试改动、契约缺口和退回决定前，把它的副本对齐到这一拍候选；找不到副本时留 `decision.copy_*` 事实，不静默跳过。2）`runtime/next-action.js` 把四个来源（在跑的回合、带主和期限的等待、要人拍的卡、队列命令）派生在同一处，调度器的 `checkSlow` 据此补一次 `resume`；“全部步骤已过、轮次还活着”也算缺口，交给 `resume` 收口。对账跑过仍没有下一步时记 `room.next_action_unrepaired`，不再把它当处理完静默吞掉。要人拍的卡包括合同批准、开放问题、停因、决策、签收和引擎审批。房间视图带 `nextAction`（在跑/等待合并成一棒，人卡和队列各算一类），界面只认这一份派生；两类独立下一步同时出现记 `room.next_action_conflict`，平台不猜哪一个对。3）`STAGE_BUDGET_MS` 20 分钟，到线用现有的超时卡停下，不再等外部超时。4）`covers` 接受 `g1`、`g2` 这类句子 id；规划提示在原句前标 `[g1]`，`normalizeCrewProposal` 和建房入口在归一化时还原成原句。回归见 `member-copy`/`next-action`/`slow-stage`/`crew-proposal` 的测试；真实对照待模型余额恢复后重跑。
-
-**一笔可算的账（2026-12-11）**：每个回合落一条 `turn.accounted`（`server/crew/accounting.js`）：engine、vendor（这个仓库里厂商就是引擎）、引擎自报的 model、input/output tokens、`costMicroUsd` 和 `costStatus`。引擎没报费用就是 `unknown`，不拿 0 冒充免费；没报模型就不写，不拿成员声明冒充实际。交付清单的 `accounting` 汇总本次交付的引擎/模型/token/费用，混合时是 `partial`。评测 `evals/rooms` 报 p50/p95、费用、返工和停住。
-
-**风险分级到每条义务（2026-12-11）**：验证账的每条义务带 `risk`（`high` / `normal` / `low`）和 `depth`（`machine` / `review` / `human`）。高风险 = 这一步会写受保护文件、结果是视觉、或要求只能由人判断；有绑定收据的条款是低风险；其余是常规。验证深度跟着风险走：高风险永远要验收员判或人看，低风险可以由平台收据结清（有例子的语义要求也一样），常规风险交验收员。小任务快路只接“全部义务都是 machine 且已 verified”的步骤；交付清单的 `review.highRiskObligations` 报这份交付有几条高风险要求。能力/成本路由仍只在评测对照里手动开（`--executor-engine`），没有按账本自动开。
-
-### 顺序与验收
-
-这四条是 `Lodge.md` 六件事里第 2、3、4 件的切片；实现顺序是同一产物、一个下一步先行，预算出口和 covers 跟上。总顺序以 `Lodge.md` 的「施工顺序只有一条线」为准。验收用文本题（`report-numbers`、`verify-catch`）确认“判定通过后静默停住”归零、规划师不再报“副本与交接不符”。`bird-polish` 的输入带图，视觉能力会强制执行官用能看图的引擎，不能作为“便宜执行”的对照。
-
-**不做**：为了协作再加一个编排 Agent、把阶段屏障换成并发调度、或把模型路由写成规则分类器；这三件事都越过“语义归模型、机制归平台”的边界。
-
-## 现在的对照
+## 状态：现在的对照（历史，按日期读，不属于结构地图）
 
 | 原则 | 落在哪 | 成立 |
 | --- | --- | --- |
@@ -1179,17 +1230,7 @@ npm run eval:ablation    # 验收提示词盲测（预注册规则见 evals/room
 | 不对身体下判断 | 身体只带 engine；模型由引擎画像决定；同源只写进交付卡 | 是 |
 | 不占用户的时间 | 一屏一个决定、能默认就默认、过程收进详情、卡只在挡住时出现 | 是 |
 
-## 给后续 agent 功能的七条规则
-
-1. 新能力先问：它约束的是副作用还是能力？能落在副作用上，就别砍能力。
-2. 新状态必须有一处推导，不许每个模块各写一个“停没停”。
-3. 新证据必须有运行事实（谁跑的命令、输出、退出码），不许只信自述。
-4. 新交接的身份必须包含所有影响语义的输入；去重必须留痕。
-5. 新拒绝必须可执行，并发生在动作前——隔一个回合才出现的拒绝是愿望。
-6. 新预算或限制迟到点要停、交回人，并写明理由——限制是保险丝，不是判断。
-7. 新控制先问：它在限制边界，还是在替 agent 踩节拍？后者放回运行面；房间不得拥有回合 API 或存活时钟。
-
-## G+：房间没有运行时（阶段 1、2 已实现，剩余项见下）
+## 状态（计划）：G+，房间没有运行时（阶段 1、2 已实现，剩余项见下）
 
 > 阶段 1、2 已落地（2026-12-03）：监督面接管存活判断，房间时钟、lease、重派和时间窗归属已删；工作室的命令判定移入 `plan/`，执行留在 `runtime/`，由门禁保证纯度；聊天调度去掉了 idle/busy 等待。仍未完成的是目标态里的几处事件化，以及「门禁」第 1、5 条（`run-facts` 仍未独立、评测指标仍只做诊断）；第 2–4 条已满足或覆盖，逐条写在「目标态」「门禁」两节。
 
@@ -1394,7 +1435,7 @@ assignment 表现在是**事实行**，不是状态机：`sentAt / submittedAt /
 
 G+ 之后的工作是工程和合同，不是继续找更自由的架构。最难的部分剩下“什么算做到”：合同写不好，再聪明的 agent 也协调不好——这是产品内容，不是架构。自由不是去掉边界，是边界之内不再有人替你踩刹车。
 
-## 未来形态：发动机，不是仪表盘（方向）
+## 方向（非现状）：发动机，不是仪表盘
 
 > 方向判断，不是排期。G+ 是它的工程路径；这一节回答工作室最终该长什么样。聊天室仍然只有规则，不套这一层。
 
@@ -1415,7 +1456,7 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 
 判断标准只有一句：**agent 强十倍，这个功能还成立吗？** 成立的留下；不成立的，都是发动机，不该上仪表盘。多 agent 是发动机，不是仪表盘；房间越薄，产品越像产品，越不像控制台。
 
-## 路线图（2026-12-04）
+## 状态（计划）：路线图（2026-12-04）
 
 **当前位置**：合同优先的轮次基底已落地（只追加事实、合同版本、义务、持久队列、交付追溯），真实房的 rewind 义务链已验证。2026-12-04 修复后的 10 间真实交付基线 **9/10**（rescues 0、空转 0、p50 149 秒、rework 2），本窗退出条件达到；唯一失败是验收员抓到外部尺子覆盖不到的契约缺口后，房间正确地停下等人拍板。产品面收口也已走到可检验的一步：侧栏每行一个可见状态词、交付岛带主产物、一屏只推一张决定卡、归档默认折叠；产品负责人只看首屏 30 秒，能说清房间在做什么、要不要他、交付了什么（记录见本文「验收与真实运行」）。下一阶段进入 7–12 周的合同深化：同类任务第二次做时合同和检查可复用、返工次数下降、合同改版带影响面。合同复用已有完整对照：5 个 case 各自在同一仓库跑两遍，第二遍从已批准记忆里沿用上一版合同（自检恢复、slice-sheet、verify-catch 的大部分条款逐字一致），10 次运行全部交付、0 返工；返工下降在这组题上测不到（两遍都没有返工）。已补两道会返工的题：`unicode-slug` 校准触发过一次验收退回（兼容字符被转写而不是删掉），`report-numbers` 用退款负数、重复 id 和精确金额设陷阱；但三组两遍对照的第一遍仍是 0 返工，下降还缺“第一遍已经返工”的样本。合同改版的影响面（改了几处、影响第几步、几条旧检查作废）已经上交付卡。实验还暴露并修掉四处会让房间停住的问题：覆盖口径矛盾、弱证明签收死路、复核迟到判定被吞掉（验收员第一回合没跑完、平台重发后，新判定被当成旧回合的迟到回复），以及旧返工动作在决策卡打开后仍被派发（队列到点前现在重新核对轮次与阶段状态）。方案三次不过时，房间现在出「方案没通过」卡：原因用普通人的话说，主动作按谁能改来定。记录见本文「验收与真实运行」。
 
@@ -1433,62 +1474,58 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 
 判断优秀：真实房首次交付率 ≥ 8/10；交付能沿“合同 → 证据 → 判定”读完；人只做开头那个决定；同类任务第二次更快、更便宜；换引擎、换房型、下个任务不需要再讲一遍规则。
 
-## 控制面：转移门 + 全量 reducer（2026-12-04 决定，12-09 落地）
+## 基座当前的能力与缺口（2026-12-02）
 
-**结果**：2026-12-04 先做转移门；2026-12-09 按域完成全量 reducer——命令层只发语义事件，`reduceRound` 是唯一转移函数，`applyRoundChange` 已删除，`updateRound` 只作为命令层写快照的底层入口，生命周期仍由 store 事务写。golden replay 用真实 SQLite 对账（`replay-golden.test.js`）。
+这一节是盘点，不是原则；原则在上面「基座在守什么」。
 
-**为什么**：最近一周在同一个生命周期里修了 7–8 个“动作错位/没人接手”的问题（覆盖口径、弱证明签收死路、复核迟到判定被吞、旧返工动作绕过房间状态、409 推迟、空转记账、规划师空转、评测 stall）。每个都是真 bug、都带回归测试；但它们集中指向同一个缺失抽象——**控制面没有一张“现在允许发生什么”的单一状态表**，每条入口各自检查一小部分。控制面是照入口长的，不是照状态长的。
+### 现在有的
 
-**转移门（已落地）**
+| 能力 | 入口 / 事实 |
+| --- | --- |
+| 执行边界 | 沙箱、写边界、出口代理；受控执行 `POST /api/sandbox/run`、`/git`、`/capture`；回合租约 |
+| 审批通道 | `POST /api/approvals`；外部动作先问人，答不上就拒绝 |
+| 回合事实与回执 | digest（终态、工具数、用量、出网账）、outputTail、沙箱拒绝、`turn.started/completed` |
+| 回合活体事实 | `turn.heartbeat`（每 5 秒）：模型请求、工具、最后输出、预算剩余 |
+| 结构化停因 | digest 的 `stopDetail`（现在只有 wall 与 `maxMs`；idle/tool 判停已删） |
+| 监督面 | worker 自己的事件循环；nudge 接回同一会话，pause 停下当前回合并开人卡；基座不再用 idle/tool 判停 |
+| 引擎接入 | discovery、registration、profiles、引擎自检、lastTurn |
+| 稳定契约 | 一条 SSE、持久游标、类型化帧（message / runtime / group）、帧校验 |
+| 配额 | 进程树、内存、磁盘、单文件；超限整组停并写进回执 |
+| 会话与历史 | sessions、groups / messages、cards、attachments、skills、MCP servers |
+| 平台执行者 | 受控 git、截图渲染、证明/反例执行；只接受声明根 |
+| 专业渲染 | `lodge-render`（resvg）：SVG → PNG，尺寸 / 倍率 / 背景 / 裁剪；HTML 走截图入口（基座内联本地 CSS/图片/字体、可截页底）；成员工具 `render_image` / `compare_images`；路径随健康检查声明，产品写进成员环境 |
 
-- 一个 `roundGateOf({ room, action, ... })`：动作是封闭集合（开轮、派发、复核、签收、退回、重问、重排、回答、暂停/停止/继续、拒绝、失败、换目标、合并、完成），每个动作声明所需状态（轮次 active、阶段 active、轮次 id 对得上、没有未答决策/开放问题、不在暂停、没有在跑的一轮），返回允许 / 拒绝原因 / 需要等待。
-- 轮次生命周期的状态条件不另列：门直接查 `ROUND_TRANSITIONS`（`roundTransitionOf`），和 `transitionRound` 共用同一张表；门里只写事件名（stop/reject/fail/supersede/resume）。
-- 动作名也是命令行的一部分（每行 `actions`）；`COMMAND_ACTIONS` 由 `STUDIO_COMMANDS` 派生，不再维护第二份 action map。覆盖测试检查每个命令至少有一个动作名、动作名不重复。
-- 四类入口的状态检查都读同一张表：HTTP 动作、gate 工具调用被捕获时的回合采集、持久队列 `handleWork` 与内联执行、规划师回合与重启续接。MCP 工具本身在沙箱里，只做形状校验；真正的房间状态在回合捕获时判，不把过期状态塞进沙箱。命令目录仍是 `shared/studio-commands.js`，入口适配在 `rooms/studio/round-gate.js`；旧的 `work-guard.js` 已收进同一张表。
-- `roundGateOf` 只判**前置条件**，不执行转移；效果仍在入口，投影仍在读模型。随机序列测试有自己的阶段模拟器，不在命令表里，也不能当成“门后状态已经被保证”。
-- `queueGateOf` 返回允许 / 拒绝 / 现在不行等人（`wait`）；队列据此丢弃过期动作或推迟。内联执行也必须过同一个 `queueGateOf`，不能只让调度器过门。入口覆盖由 `round-gate-coverage.test.js` 锁定，新增入口要登记；结构检查之外，每个入口还要有“拒绝时不写”的语义用例。
-- 平台效果也过门：建房后的首次派发、验收通过后的自动下一步走 `dispatch`；归档前停轮走 `round.stop`。这些不是新的外部入口，但同样不能绕过表。
-- **影子对比**：新入口先照旧判断，门只把不一致写成 `gate.disagreement`，不改行为；差异清零后再把入口判断换成门。当前没有命令停留在影子阶段；新增入口仍按这个顺序接入。
-- **接受等人**：契约本身有歧义、需要人拍板时，房间停在决策卡上等人——这是产品选择，不是缺陷；评测按 `needsYou` 记 `humanStops`，和静默停住分开统计。只有不可逆的卡会一直等；可逆的卡到期按推荐项继续，不把房间晾在一个人事后能改的问题上。
-- 测试：把四个已修 bug 各写成一条用例，再加一条“回放真实房事件，每一步都过同一个门”。验收标准：每个入口在门拒绝时不写库、不派活；影子差异清零后才逐命令收口。
+### 需要加的（base-rs）
 
-**全量 reducer（2026-12-09 已按域落地）**
+无。
 
-- 2026-12-06 时的现状：轮次控制状态约 35 个字段，散在 `work_round.payload`；轮次写入统一走 mutator（当时统计 54 处，跨 25 个文件）；合同/义务/NCR/基线已走事件 + 投影，`rounds/replay.js`、`rebuild.js` 已有对账和重建雏形。
-- 四刀：
-  1. 事件模型定稿：补全轮次生命周期事件（round/plan/stage/dispatch/review/question/decision/merge/budget/idle），只写“发生了什么”。
-  2. 纯 reducer + 选择器：`reduceRound(state, event)` 零 IO；复核会话的 stale、计时器全部变成派生状态；UI 字段不变。
-     - 快照（`work_round`）要带 `applied_seq` 和事件 schema 版本：读取 = 快照 + 后续事件，全量重算只留给恢复和测试。今天 `room_event` 有 `seq`/`v`，`work_round` 只有行 `version`，没有已应用的 seq；上 reducer 前先补这一列，并用 `version` 做乐观锁。
-  3. 命令层唯一入口：`applyCommand → { events, effects }`，所有入口只发命令；副作用（发送、截图、沙箱）在事务后幂等执行。
-  4. 按域五批删掉这些 `updateRound` 写入：计划/阶段 → 复核 → 交付完成 → 排队派发 → 终止/暂停。2026-12-09 已完成命令层迁移；`updateRound` 只作为命令层写快照的底层入口，生命周期仍由 store 事务写，投影和重建是登记过的 privileged writer。
-- 迁移：旧事件不含控制事件，旧房不承诺从空状态完整重放；按「旧房从快照起步，新轮次必须能从 `round.started` 长回」处理，不删 `.data/`，也不写旧 API 兼容 shim。golden replay 录 5–10 间真实房；新轮次删掉 `work_round` 后必须能从事件长回同一视图。
-- 风险：事件设计错要版本化；reducer 里禁止时间/随机/IO；投影性能靠快照 + 增量。
-- 验收：这些直接写路径清零；四个旧 bug 的重放测试通过且对应场景在转移表里是非法命令。
+队列长度属于房间自己的投影，不进基座心跳：基座不拥有待派发消息。产品侧的独立监督面与被停先 resume 已落地，见文末「G+」。
 
-**第一刀 + 全量收口（2026-12-05）**：`work_round` 加 `applied_seq`（老库补列，快照视为当前真相、水位回填到已有事件；新轮次从 0 开始，事务里随最后一条事件推进）。新增纯 `shared/round-reducer.js` 与 `rounds/command.js`：
+### 已删除（2026-12-02）
 
-- 等待事实完全由语义事件驱动（open / close / overdue）；复核会话由 `review.synced` 检查点驱动，重启后从投影恢复。
-- 其余所有轮次写入（计划/阶段、交付、队列、暂停、用量、预览等）曾统一走 `applyRoundChange`；2026-12-09 起已按域迁移为语义事件，mutator 入口删除。当时的形状：命令层把 mutator 的变化算成结构化变化集，事件按写入的域命名（`plan.applied` / `stage.applied` / `delivery.applied` / `review.applied` / `turn.applied` / `usage.applied` / `pause.applied` / `round.applied`），payload 是 `{ changes: [{ field, from, to } | { field, from, removed: true }], stages?: [{ stage, from, to }] }`；阶段只改状态时写逐阶段迁移，不重写整份数组。域从这次写入的域事件前缀或变化的字段推断，也可以用 `{ domain }` 显式指定；调用方只看见同一个入口，不再直接碰 `updateRound`。旧日志里的 `round.patched` 和 `{ fields, removed }` 形状仍由 reducer 认。
-- 直接写快照由 `server/crew/rounds/round-command.test.js` 扫描源码拒绝：除命令层和 store 定义外，`store.updateRound(`、`writeWorkRound`、`applyRoundPatch` 和 raw `UPDATE work_round` 都只能出现在登记过的写入器里。动作层不再注入 `updateRound`。
-- 阶段状态再加一道规则：`shared/states.js` 的 `STAGE_TRANSITIONS` 由 reducer 校验；旧的 `stage.applied` 补丁仍校验 from/to。语义事件按域迁移后，阶段转移统一走 `shared/stage-transitions.js`。
+`work_watch`（目录监听，产品从未消费）、`usage` 表（只写不读）、`meta` 表（无人读写）、`leases` 存储（父租约删掉后只写不读）、父租约 `parentId/covers`、旧入口 `settings.engine`、`Lease` 的范围字段（驱动只用 id）。
 
-**Batch 0：事件目录与字段所有权（2026-12-09）**：`shared/round-events.js` 是轮次事件的唯一目录，登记类型、版本、四类归属（改状态 / 只记录 / 投影 / 房间级）和“字段 → 事件”所有权矩阵；`FACT_TYPES` 并入这一份，`PROJECTED_FACT_TYPES` 从它派生。`ROUND_FIELDS` 仍是 room/round 的持久化边界，另设 `ROUND_STATE_FIELDS` 给重放完整性用，不把 `status` 塞进 `ROUND_FIELDS`。`reduceRound` 改由注册表驱动，严格模式下未知类型/版本、以及已登记但还没有 reducer 的事件都会报错；生产路径仍按非严格模式读取旧日志。过渡期的 `applyRoundChange` 曾检查变化的轮次字段有没有被本次事件声明（该入口已删）；现在 `applyRoundEvents` 直接要求字段所有者事件在场。`*.applied` / `round.patched` 只留给旧日志，语义事件不复用这个名字。
+### 不属于基座
 
-同时修掉一处轮次事实漏水：`sessionEpoch`、`scopeGrants`、`boundaryRetries`、`selfCheckRetries`、`reviewRetried`、`supplement` 以前落在房间 payload，退回阶段不会换会话，新一轮还会继承旧授权和旧计数。现在六者都是 `ROUND_FIELDS`，新轮次由 `buildRound`/`buildRoundFromRoom` 清零；`applyRoundEvents` 的重放规则是“快照 + `applied_seq` 之后、同一 `round_id`、截到第一条终态事件”。真实 SQLite 的重放基线在 `server/crew/rounds/replay-golden.test.js`：水位后的事件先被重放看见、应用后快照追上、终态后迟到的事件不进窗口。
+房间、阶段、角色、验收、派发、证据判定——这些是产品的事。基座只回答“发生了什么、能不能做、预算还剩多少”。
 
-**Batch 1：自包含写入口（2026-12-09）**：等待、决策、规划师决定、合同批准、输入组和单步停因改成语义事件：`question.asked/answered`、`decision.asked/answered`、`planner.decided`、`contract.approved`、`round.inputs`、`stage.blocked`。`plan-wait.js` 只发事件，不再传 mutator；规划师的两处 `lastPlannerDecision` 和决策卡也走同一入口。`applyRoundEvents` 遇到“纯状态事件但没有改变任何字段”会回滚，不留下重复的问题卡；只记录/投影的事件仍然落日志。边界加网站（egress）仍写房间字段并带无轮次回退，留到后续批次。
+### 语言边界与迁移（2026-12-02）
 
-**Batch 2：计划提交与契约改版（2026-12-09）**：`plan.committed` 一次带上计划、阶段、边界、合同批准、编排和等待卡清空；`plan.rejected` 记退回次数，`plan.high_risk` 记风险等级；`contract.amended` 一次带上改版后的合同、受影响阶段、检查水位和认领计数重置，并用读到的合同 revision 做乐观并发，版本已变就回滚。`apply-plan.js` 和 `turns.js` 的这三处不再传 mutator；合同改版的历史仍留在事件 payload 的 `changes` 里。
+三处都换 Rust 技术上可行，但不建议现在一起换；它们不是同一层。
 
-**Batch 3：阶段（2026-12-09）**：阶段转移规则移到 `shared/stage-transitions.js`，运行时和 reducer 读同一份；`stage.passed/activated/rewind/rework`、`stage.scope_granted`、`stage.base`、`stage.repaired`、`stage.updated`、`stage.boundary_retry`、`stage.self_check`、`stage.verification_only`、`merge.conflict/resolved`、`stage.unblocked`、`round.idle_surfaced`、`usage.recorded` 都有 reducer。停因写入收进 `rooms/studio/runtime/blocked-write.js`，`markBlocked` 负责构造形状、保留更具体的原因并落事件。剩 22 处 `applyRoundChange` 在复核补交、交付合并、聊天用量和房间字段（`turnCount`/`noProgress`），留到 Batch 4/5。
+| 部分 | 现在 | 全 Rust 可行 | 决定 |
+| --- | --- | --- | --- |
+| 发现 / 基座事实 | Rust | 已经是 | 留在 `base-rs` |
+| 准入规则（谁能进、什么角色、`unknown` 怎么处理） | JS | 可行 | 留在 `shared` / `server/crew` |
+| G+ 运行时 | JS 已落地（阶段 1、2），`run-facts` 尚未抽出 | 可行 | 继续 JS dogfood；稳定后只抽纯 reducer / run-facts |
 
-**Batch 4：复核 / 交付 / 用量（2026-12-09）**：补交一次性事实改走 `supplement.requested/consumed`；认领提醒和复核重试改走 `review.claims_missing`、`review.retried`（同时固定本轮验收员和证据 id）；人工解决合并走 `merge.resolved` 并记 `resolvedAt`；预览改走 `preview.captured`；聊天用量走 `usage.recorded`。`previews.js` 生产路径改成 `savePreviews` 端口，测试仍可用 `updateRound`。剩 `applyRoundChange` 只在房间字段（`turnCount`/`noProgress`）、动作层端口和下一批的生命周期写入里。
+- **基座只报事实**：发现、定位、版本/参数、指纹、注册冒烟/ACP、登录探测、控制面声明、事实存储。它不知道房间、角色和“该不该列”。
+- **准入规则是产品策略**：放 `shared` / `server/crew`，不塞进 `base-rs`；否则薄基座会开始知道房间。
+- **G+ 的 JS 形态已落地（阶段 1、2）**：先继续在真实房间 dogfood；契约稳定、瓶颈实测成立后再 port。
+- **性能不是理由**：房间慢在模型回合，不在 Node；Rust 不会缩短一次模型调用。
+- **真要全 Rust**：只在“单一二进制 / 团队 Rust-first / G+ 设计已冻结 / 实测 reducer、run-facts 是瓶颈”同时成立时做；分阶段先抽纯状态机，房间规则、提示词、验收和 UI 契约留在产品层。
 
-**Batch 5：生命周期与重放基线（2026-12-09）**：`round.started` 升到 v2，载荷带完整初始快照；`startWorkRound` 和建房两条路（`rooms/create/create.js`、`service.js`）在同一个事务里写它，并把 `applied_seq` 推进到它的 seq。`round.stopped/rejected/failed/superseded/reopened/resumed/completed` 都有 reducer；终态事件带 `at`，重放能落下完成时间。启动时的 `applied_seq` 回填只对“刚补列”的老库做一次，不再把新轮次的 0 水位误标成已应用完。真实 SQLite 重放基线新增“新轮次从空状态 + `round.started` 长回同一阶段状态”。全量收口（2026-12-09）：`applyRoundChange` mutator 已删除，动作层不再注入 `updateRound`。房间进度（`turnCount`/`noProgress`）改走 `updateRoom`，暂停时用 `question.cleared` 清轮次字段；预算恢复拆成 `budget.raised` + 房间写；退回次数归零走 `plan.retried`，边界加网站走 `boundary.amended`（房间字段仍写房间）。`updateWorkRound` 和 `previews.js` 的 `updateRound` 回退已删除；终态只读由 `finishWorkRound` 的终态检查覆盖。
-
-**P0 收口（2026-12-09）**：`boundary.amended` 补上 reducer，活动轮次的边界卡会真的加上网站；生命周期事件标成 `storeOnly`，`applyRoundEvents` 直接拒绝，避免 `status` 被半应用；`finishWorkRound` 把 `stopReason/completedAt/completedCommit/completion` 等业务字段一起放进终态事件，重放能落下完成提交和交付快照。`shared/round-events.js` 移除没有生产者的幽灵事件，`turn.*`/`handoff.*`/`verifier.*`/`delivery.*`/`approval.*` 等历史事件登记为 ignored，严格重放不再被真实日志打断；新增门禁“每个 reduced 事件都有 reducer 或显式 storeOnly”。投影写 `work_round` 时也推进 `applied_seq`，水位不再落后于已投影的事实。`plan-wait` 和 `blocked-write` 已移进 `runtime/`，纯层不再写库。
-
-**P1 收尾（2026-12-09）**：`shared/stage-transitions.js` 不再认识 studio 的 `FINAL_TITLE`；收尾阶段的合并由 server 的 facade 传入 `mergeTrailing/finalTitle`，事件带着这两个标记，reducer 按标记走同一份规则。`rounds/replay.js` 的阶段转移改为调用 shared 的 `activateStage/passStage/rewindTo`，不再自己改 `stage.state`。写路径门禁扩到 `writeWorkRound`、`applyRoundPatch` 和 raw `UPDATE work_round`，每类只允许登记过的 store/projection 写入器；`updateRound` 现在会拒绝任何非 `ROUND_FIELDS` 的房间字段变化，`updateRoom` 继续拒绝轮次字段。证据窗口仍是两个口径：复核结果用 `max(reworkFloor, turnFloor)`，认领和检查用 `reworkFloor`——这是两种语义，不是重复，后续若要合并先改语义。
+一句话：**基座留 Rust，准入规则留产品层，G+ 先用 JS 跑实；稳定后只把纯 reducer / run-facts 抽 Rust。**
 
 ## 已知的补丁与根修（2026-12-05）
 
@@ -1574,19 +1611,3 @@ G+ 之后的工作是工程和合同，不是继续找更自由的架构。最�
 `--parallel` 从 8/10 掉到 7/10、出现静默停住后，我们把并行降成冒烟、基线保持串行。这是把产品问题变成了测量约束：两间房同时跑就出现的 409，正是用户会遇到的。#1/#2 修完后，并行重新成为正式测量，quiet 只做兜底。
 
 **不是补丁的地方**：房间作为唯一真相、事件日志与投影、一引擎一画像、协议驱动、沙箱契约、转移门本身——这些是刻意的结构。它们周围的写入、投递和回合采收集已按 #1/#2/#3/#8/#9 收口；剩下只有 3b 的自动补跑，按上面的触发条件再做。
-
-## 文档地图
-
-- `docs/bots.md`（本文）：agent 平台的目标、必须原则、设计思想、实现结构、运行、界面和验收，以及任务包和事实投影。
-- `Lodge.md`：产品规则、房间细节、通用原则与判断内核。
-- `CLAUDE.md`：协作契约。
-
-计划文档完成即删：稳定下来的规则并进这两份，不再保留 `docs/plans/`。没有新判断不新增文档。
-
-## 阅读顺序
-
-`shared/role-definitions.js` → `server/crew/tool-scope.js` → `turn-lease.js` → `shared/turn-budget.js` → `rooms/studio/runtime/turn-capture.js` → `kernel/live/*` → `stop.js` → `shared/gate.js` → `gate/mcp-server.js` → `acceptance/*`。
-
-G+ 当前：`supervisor.js` → 房间 reducer。出现第二个心跳读者时，再把 `run-facts.js` 抽成独立端口。
-
-产品与角色细节在 `Lodge.md`；实现、运行、界面与验收都在这份里。
