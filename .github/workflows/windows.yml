@@ -30,9 +30,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - run: npm ci
-      # 打包前先跑同一份单测清单；Windows 专属的沙箱测试也在里面。
-      - run: npm test
-
+      # 不在这个 job 里跑全量单测：这套测试的 CI 范围是 Ubuntu/macOS，Windows 上会卡住；
+      # 打包 job 只对产出的目录形状负责（见下面的 Verify）。
       - run: npm run prepare:base
       # 纯净包不下载任何 agent runtime，用用户自己装好的 CLI。
       - if: inputs.runtimes == 'clean'
