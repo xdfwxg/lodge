@@ -106,6 +106,7 @@ export const taskPackageOf = ({
         statement: outcome?.statement ?? '',
         observable: outcome?.observable ?? '',
         ...(Array.isArray(outcome?.covers) && outcome.covers.length > 0 ? { covers: outcome.covers } : {}),
+        ...(Array.isArray(outcome?.dependsOn) && outcome.dependsOn.length > 0 ? { dependsOn: outcome.dependsOn } : {}),
         acceptance: outcome?.acceptance ?? null,
         ...(measured.length === 0 ? {} : { lastChecks: measured }),
       }

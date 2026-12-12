@@ -110,6 +110,31 @@ test('writing a protected file makes every clause of that stage high risk', () =
   assert.equal(o1.depth, 'review')
 })
 
+test('an obligation is ready only when its earlier dependency steps are passed', () => {
+  const room = {
+    plan: {
+      contract: {
+        revision: 1,
+        outcomes: [
+          { id: 'o1', statement: 'a', observable: 'a', acceptance: { kind: 'evidence' } },
+          { id: 'o2', statement: 'b', observable: 'b', dependsOn: ['o1'], acceptance: { kind: 'evidence' } },
+        ],
+      },
+    },
+    stages: [
+      { title: '一', kind: 'deliverable', state: 'active', clauseIds: ['o1'], contractRevision: 1 },
+      { title: '二', kind: 'deliverable', state: 'active', clauseIds: ['o2'], contractRevision: 1 },
+    ],
+    members: [],
+  }
+  const waiting = verificationObligationsOf({ room, messages: [], events: [] })
+  assert.equal(waiting.obligations.find(item => item.clauseId === 'o2').ready, false)
+  room.stages[0].state = 'passed'
+  const ready = verificationObligationsOf({ room, messages: [], events: [] })
+  assert.equal(ready.obligations.find(item => item.clauseId === 'o2').ready, true)
+  assert.equal(ready.counts.ready, 2)
+})
+
 test('a machine clause is verified by its receipt, a semantic clause by the verdict', () => {
   const report = verificationObligationsOf({
     room: roomOf(),

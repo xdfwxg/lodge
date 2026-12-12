@@ -443,7 +443,7 @@ export const GATE_TOOLS = Object.freeze([
   },
   {
     name: 'submit_plan',
-    description: `提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（每位只写 engine；name 可以留空，默认用角色名“执行官”；模型由引擎自己决定，不要写）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 covers（填目标句子 id，如 g1、g2，或原句）：${CONTRACT_COVERS_RULE}一个 cover 只填连续的一段；跨过中间内容就拆成多条。目标里每一句都要有着落：被某条要求的 covers 引用，或写进 nonGoals 并说明这次不做。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界。input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判。每条 acceptance 再写 visual：这个结果本身是一张图、或必须在渲染结果上判断时写 true，文字或检查就够时写 false。视觉分工写死：图的客观事实（渲染成立、非空白、尺寸/格式）用 {kind:"evidence", visual:true}，平台做客观检查，验收员按例子核对交付的实际输出；画面内容或美感（完整、像不像、风格）必须用 {kind:"judgment", visual:true, why}，交付后由人看，验收员不替你签这个字。只读输入里需要看图的，写进 plan.visualInputs，并且必须同时写进 plan.inputs。这里只处理图片/渲染图，不处理视频。${CONTRACT_EXAMPLE_RULE}检查命令由执行官在 lodge_gate_submit_work 的 proof 字段交回时给；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。证明不写进工作包，也不是工作区文件；执行官交回时通过 proof 字段提交。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。`,
+    description: `提交这一轮的目标契约、方案和队伍：契约写清可观察结果、边界、非目标和假设；每个阶段写清交付物、工作包和执行官（每位只写 engine；name 可以留空，默认用角色名“执行官”；模型由引擎自己决定，不要写）。每个工作包写清它负责的 clauseIds，阶段里的每条契约要求都要落到一个包。每条可观察结果写 covers（填目标句子 id，如 g1、g2，或原句）：${CONTRACT_COVERS_RULE}一个 cover 只填连续的一段；跨过中间内容就拆成多条。有先后依赖的要求写 dependsOn（只填更早步骤的契约 id）；依赖是给下一棒的上下文，平台按步骤顺序执行，不会因此多开一层调度。目标里每一句都要有着落：被某条要求的 covers 引用，或写进 nonGoals 并说明这次不做。每条可观察结果写 acceptance：能亲眼看到的用 {kind:"evidence", examples:[{input, expect}, …]}——1 到 4 条：一条正常路径、其余挑边界。input 写用户会做的操作或在哪看，expect 写应当看到的结果；例子是期望不是命令，平台不执行它，验收员对照执行官交回的实际输出判。每条 acceptance 再写 visual：这个结果本身是一张图、或必须在渲染结果上判断时写 true，文字或检查就够时写 false。视觉分工写死：图的客观事实（渲染成立、非空白、尺寸/格式）用 {kind:"evidence", visual:true}，平台做客观检查，验收员按例子核对交付的实际输出；画面内容或美感（完整、像不像、风格）必须用 {kind:"judgment", visual:true, why}，交付后由人看，验收员不替你签这个字。只读输入里需要看图的，写进 plan.visualInputs，并且必须同时写进 plan.inputs。这里只处理图片/渲染图，不处理视频。${CONTRACT_EXAMPLE_RULE}检查命令由执行官在 lodge_gate_submit_work 的 proof 字段交回时给；只能人判断的用 {kind:"judgment", why}。你不用猜代码里的命令。工作包只写这一步产出的文件；只读的文件写进 plan.inputs，别把输入当成要交付的文件。证明不写进工作包，也不是工作区文件；执行官交回时通过 proof 字段提交。验收员不用写：平台按阶段结构开（普通一位，并行或受保护文件两位，优先不同厂商）。调用后不用再把 JSON 写进回复；平台会校验并开通成员。`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -469,6 +469,13 @@ export const GATE_TOOLS = Object.freeze([
                     maxItems: 3,
                     items: { type: 'string', minLength: 1, maxLength: 300 },
                     description: '目标句子的 id（g1、g2，推荐）或目标里对应的一到三句原话；填 id 时平台会还原成原句。',
+                  },
+                  dependsOn: {
+                    type: 'array',
+                    minItems: 1,
+                    maxItems: 4,
+                    items: { type: 'string', maxLength: 40 },
+                    description: '这条要求依赖哪些更早步骤的契约 id；只能填更早步骤的要求。',
                   },
                   acceptance: {
                     type: 'object',

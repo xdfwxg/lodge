@@ -205,6 +205,26 @@ export const normalizeCrewProposal = (input, { goal = '' } = {}) => {
   if (unknown.length > 0) return { error: `阶段引用了契约里没有的要求：${unknown.join('、')}` }
   const missing = [...clauseIds].filter(id => !assigned.has(id))
   if (missing.length > 0) return { error: `契约要求没有分配到任何阶段：${missing.join('、')}` }
+  // 依赖只能指向更早步骤的要求：阶段顺序就是执行顺序；同一步或更晚的依赖没有可执行的调度，
+  // 先当契约错误退回，不让它变成一条没人执行的“等前一步”。
+  const ownerStagesOf = clauseId => stages
+    .map((stage, index) => (stage.clauseIds.includes(clauseId) ? index : null))
+    .filter(index => index !== null)
+  for (const outcome of contract.outcomes) {
+    const dependsOn = Array.isArray(outcome.dependsOn) ? outcome.dependsOn : []
+    if (dependsOn.length === 0) continue
+    const myStages = ownerStagesOf(outcome.id)
+    const myStage = myStages.length === 0 ? null : Math.min(...myStages)
+    for (const dep of dependsOn) {
+      if (!clauseIds.has(dep)) {
+        return { error: `契约要求「${outcome.id}」依赖了不存在的要求「${dep}」` }
+      }
+      const depStages = ownerStagesOf(dep)
+      if (myStage !== null && Math.max(...depStages) >= myStage) {
+        return { error: `契约要求「${outcome.id}」在第 ${myStage + 1} 步，依赖的「${dep}」在第 ${Math.max(...depStages) + 1} 步；依赖只能指向更早的步骤` }
+      }
+    }
+  }
   // done 是契约的投影，不再接受第二份 done 输入。
   const done = contract.outcomes.map(item => item.statement).slice(0, 6)
   // 读的文件由规划师点名，平台不去猜：目标里提到、又不在工作包里的路径，

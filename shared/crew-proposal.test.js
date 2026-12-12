@@ -37,6 +37,39 @@ test('a plan whose example cannot tell “remove” from “replace with -” is
   assert.match(result.error, /标点不紧挨空格/)
 })
 
+test('a dependency may only point at an earlier step', () => {
+  const outcomes = [
+    { ...contract.outcomes[0], id: 'a', statement: 'a', observable: 'a' },
+    { ...contract.outcomes[0], id: 'b', statement: 'b', observable: 'b', dependsOn: ['a'] },
+  ]
+  const stages = [
+    { title: '一', deliverable: 'a', clauseIds: ['a'], packages: [{ title: 'a', files: ['src/a.js'], clauseIds: ['a'] }] },
+    { title: '二', deliverable: 'b', clauseIds: ['b'], packages: [{ title: 'b', files: ['src/b.js'], clauseIds: ['b'] }] },
+  ]
+  const ok = normalizeCrewProposal(proposal({ contract: { ...contract, outcomes }, plan: { stages } }))
+  assert.equal(ok.error, undefined)
+  assert.deepEqual(ok.proposal.contract.outcomes[1].dependsOn, ['a'])
+
+  const sameStage = normalizeCrewProposal(proposal({
+    contract: { ...contract, outcomes },
+    plan: {
+      stages: [{
+        title: '一步做完',
+        deliverable: 'a b',
+        clauseIds: ['a', 'b'],
+        packages: [{ title: 'ab', files: ['src/a.js'], clauseIds: ['a', 'b'] }],
+      }],
+    },
+  }))
+  assert.match(sameStage.error, /依赖只能指向更早的步骤/)
+
+  const unknown = normalizeCrewProposal(proposal({
+    contract: { ...contract, outcomes: [outcomes[0], { ...outcomes[1], dependsOn: ['nope'] }] },
+    plan: { stages },
+  }))
+  assert.match(unknown.error, /依赖了不存在的要求/)
+})
+
 test('a plan with an over-long example is refused with the fix', () => {
   const long = `node -e "${'x'.repeat(600)}"`
   const result = normalizeCrewProposal(proposal({

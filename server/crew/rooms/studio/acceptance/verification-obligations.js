@@ -145,6 +145,13 @@ export const verificationObligationsOf = ({ room = null, messages = [], events =
   const contract = room?.plan?.contract ?? null
   const outcomes = Array.isArray(contract?.outcomes) ? contract.outcomes : []
   const stages = workStagesOf(room)
+  // 要求归属哪一步：依赖只能指向更早步骤，这个映射也是就绪度的唯一来源。
+  const ownerStageOf = new Map()
+  for (const { stage, index } of stages) {
+    for (const id of (Array.isArray(stage?.clauseIds) ? stage.clauseIds : [])) {
+      if (!ownerStageOf.has(id)) ownerStageOf.set(id, index)
+    }
+  }
   const obligations = []
   for (const { stage, index } of stages) {
     const result = resultEvidenceFor(room, null, messages, index)
@@ -210,6 +217,14 @@ export const verificationObligationsOf = ({ room = null, messages = [], events =
         : verification === 'visual'
           ? 'human'
           : settledByReceipt ? 'machine' : 'review'
+      // 就绪：这一步已经开跑（active/passed），并且它依赖的更早步骤都已经通过。
+      // 依赖只允许指向更早步骤，所以正常情况下阶段顺序就是调度器；这里把例外显形。
+      const stageReady = stage?.state === STAGE_STATE.active || stage?.state === STAGE_STATE.passed
+      const depsReady = (Array.isArray(item.outcome?.dependsOn) ? item.outcome.dependsOn : [])
+        .every(dep => {
+          const ownerIndex = ownerStageOf.get(dep)
+          return ownerIndex === undefined ? false : stages[ownerIndex]?.stage?.state === STAGE_STATE.passed
+        })
       obligations.push({
         stage: index,
         clauseId: item.clauseId,
@@ -218,6 +233,7 @@ export const verificationObligationsOf = ({ room = null, messages = [], events =
         owner,
         risk,
         depth,
+        ready: stageReady && depsReady,
         state,
         route,
         // 有可识别的复核证据（判定或平台收据）时，完成门可以只读这张账；
@@ -238,7 +254,8 @@ export const verificationObligationsOf = ({ room = null, messages = [], events =
     out[item.state] = (out[item.state] ?? 0) + 1
     if (item.owner === 'human') out.human += 1
     if (item.risk === 'high') out.highRisk += 1
+    if (item.ready === true) out.ready += 1
     return out
-  }, { total: 0, open: 0, verified: 0, rejected: 0, waived: 0, human: 0, highRisk: 0 })
+  }, { total: 0, open: 0, verified: 0, rejected: 0, waived: 0, human: 0, highRisk: 0, ready: 0 })
   return { obligations, counts }
 }

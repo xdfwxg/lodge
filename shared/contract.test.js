@@ -52,6 +52,18 @@ test('a contract keeps observable outcomes and stable ids', () => {
   assert.deepEqual(contract.boundaries, ['只改导出'])
 })
 
+test('dependsOn keeps only other clause ids and drops self', () => {
+  const contract = normalizeContract({
+    outcomes: [
+      { id: 'a', statement: 'a', observable: 'a' },
+      { id: 'b', statement: 'b', observable: 'b', dependsOn: ['A', 'b', 'c', ''] },
+    ],
+    boundaries: ['只改这一处'],
+    nonGoals: ['不做别的'],
+  })
+  assert.deepEqual(contract.outcomes[1].dependsOn, ['a', 'c'])
+})
+
 test('target quotes are kept verbatim and checked against the goal', () => {
   const contract = normalizeContract({
     outcomes: [{

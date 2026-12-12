@@ -72,6 +72,9 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
         return {
           id: outcome.id,
           statement: sanitizeUntrusted(outcome.statement ?? '', 300),
+          ...(Array.isArray(outcome.dependsOn) && outcome.dependsOn.length > 0
+            ? { dependsOn: outcome.dependsOn.map(id => sanitizeUntrusted(String(id), 40)).filter(Boolean) }
+            : {}),
           ...(humanVisualIds.has(outcome.id)
             ? { needsYou: false }
             : results.length === 0 ? {} : { needsYou: needsVerifierOf(byId.get(outcome.id)) }),

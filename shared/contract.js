@@ -83,6 +83,16 @@ export const goalWithSentenceIdsOf = goal => {
   return out
 }
 
+export const MAX_DEPENDS_ON = 4
+
+// 要求之间的先后依赖：只存契约 id；指向自己、指向不存在的、跨到更晚步骤的，
+// 在提案校验里拒绝。依赖不是调度器：它先是一条可核对的事实。
+const dependsOnOf = value => [...new Set(
+  (Array.isArray(value) ? value : [])
+    .map(clauseIdOf)
+    .filter(id => id !== ''),
+)].slice(0, MAX_DEPENDS_ON)
+
 const coversOf = value => (Array.isArray(value) ? value : [])
   .map(item => text(item, MAX_COVER_CHARS))
   .filter(item => item !== '')
@@ -287,11 +297,13 @@ export const normalizeContract = value => {
     used.add(id)
     const acceptance = acceptanceOf(item.acceptance)
     const covers = coversOf(item.covers)
+    const dependsOn = dependsOnOf(item.dependsOn).filter(dep => dep !== id)
     outcomes.push({
       id,
       statement,
       observable,
       ...(covers.length === 0 ? {} : { covers }),
+      ...(dependsOn.length === 0 ? {} : { dependsOn }),
       ...(acceptance === null ? {} : { acceptance }),
     })
     if (outcomes.length >= 6) break
