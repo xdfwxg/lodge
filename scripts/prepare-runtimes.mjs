@@ -16,11 +16,14 @@ const RUNTIMES = [
   {
     id: 'pi',
     name: 'Pi',
-    version: '1.6.1',
+    // 1.10.0 用真实回合验过：普通回复、严格档 shell、用量回执都成立；判定工具那步的冒烟
+    // 在本机和 1.6.1 一样超时（环境问题），不是版本差异。
+    version: '1.10.0',
     release: 'https://github.com/earendil-works/pi/releases/download/v{version}',
     checksums: 'SHA256SUMS',
     asset: 'pi-{platform}-{arch}.{ext}',
-    archiveRoot: 'pi',
+    // macOS/Linux 的包把二进制放在 pi/ 下；Windows 的 zip 直接以 pi.exe 为根。
+    archiveRoot: PLATFORM === 'win32' ? '' : 'pi',
     binary: PLATFORM === 'win32' ? 'pi.exe' : 'pi',
     license: 'third_party/pi-LICENSE.txt',
   },
@@ -63,7 +66,8 @@ for (const runtime of RUNTIMES) {
     continue
   }
 
-  const cacheDir = join(cacheRoot, runtime.id)
+  // 缓存按版本分开：同名资产在不同版本里内容不同，混用会拿旧文件去对新的 SHA256SUMS。
+  const cacheDir = join(cacheRoot, runtime.id, version)
   const asset = expand(runtime.asset, runtime, version)
   const baseUrl = expand(runtime.release, runtime, version)
   const assetPath = join(cacheDir, asset)
