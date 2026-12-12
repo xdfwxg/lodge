@@ -124,12 +124,14 @@ test('a typed command name is not mistaken for a path', () => {
   assert.equal(looksLikePathOf('./bin/codex'), true)
 })
 
-test('the settings list offers 接入 for an undriven agent and a picker for anything else', () => {
+test('the settings list offers one entry: type a name or paste a path', () => {
   const html = renderToStaticMarkup(h(EngineSettings, { open: false, engines: [
     { id: 'gemini', name: 'Gemini CLI', state: 'unsupported', available: false },
   ] }))
   assert.match(html, /接入/)
-  assert.match(html, /接入其他程序…/)
+  assert.match(html, /命令名或程序路径/)
+  // 不再有第二个“接入其他程序…”入口和它抢同一个动作。
+  assert.doesNotMatch(html, /接入其他程序/)
 })
 
 test('a usable agent gets no 接入 action', () => {

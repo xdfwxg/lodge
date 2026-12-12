@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkEngines, chooseFile, registerEngine } from './system.js'
+import { checkEngines, registerEngine } from './system.js'
 
 test('the desktop bridge carries the check, so the action token stays in the main process', async () => {
   const calls = []
@@ -66,12 +66,3 @@ test('a program that cannot be driven keeps the reason the base gave', async () 
   }
 })
 
-test('the file picker prefers the desktop bridge', async () => {
-  const previous = globalThis.lodge
-  globalThis.lodge = { chooseFile: async () => '/opt/agent/bin/tool' }
-  try {
-    assert.equal(await chooseFile(), '/opt/agent/bin/tool')
-  } finally {
-    globalThis.lodge = previous
-  }
-})

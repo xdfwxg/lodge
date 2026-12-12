@@ -10,18 +10,6 @@ export const chooseDirectory = async () => {
   return typeof data.path === 'string' && data.path.trim() !== '' ? data.path : null
 }
 
-export const chooseFile = async () => {
-  const picker = globalThis.lodge?.chooseFile
-  if (typeof picker === 'function') {
-    const picked = await picker()
-    return typeof picked === 'string' && picked.trim() !== '' ? picked : null
-  }
-  const response = await fetch('/api/system/choose-file', { method: 'POST' })
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(data.error ?? '程序没能选上')
-  return typeof data.path === 'string' && data.path.trim() !== '' ? data.path : null
-}
-
 // 接入一台没接的引擎：跑一次冒烟、把画像写进用户目录。只由用户主动触发。
 export const registerEngine = async ({ id = '', path = '' } = {}) => {
   const target = '/api/engines/register'

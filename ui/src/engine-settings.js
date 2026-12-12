@@ -1,6 +1,6 @@
 import { createElement as h, useEffect, useRef, useState } from 'react'
 import { engineBlockLabel, engineBlockReason } from '../../shared/engine-readiness.js'
-import { checkEngines, chooseFile, registerEngine } from './system.js'
+import { checkEngines, registerEngine } from './system.js'
 import { useEngineLogin } from './engine-login.js'
 
 // 一台 Agent 在人眼里只有三种状态：能用、不能用、还没检查过。
@@ -130,20 +130,6 @@ export function EngineSettings({ open = false, engines = [], issue = '', onRefre
     if (ok) setPastedPath('')
   }
 
-  const chooseAndRegister = async () => {
-    if (registering !== '') return
-    setRegisterError('')
-    let picked = null
-    try {
-      picked = await chooseFile()
-    } catch (error) {
-      setRegisterError(String(error?.message ?? error))
-      return
-    }
-    if (picked === null) return
-    await register({ path: picked })
-  }
-
   const runCheck = async kinds => {
     const wanted = kinds.filter(kind => typeof kind === 'string' && kind !== '')
     if (wanted.length === 0) return
@@ -223,15 +209,8 @@ export function EngineSettings({ open = false, engines = [], issue = '', onRefre
                 }, '登录')
                 : null)
             : null))),
-    // 名单之外的程序也能接：用户不必等我们发一份画像。
-    h('div', { className: 'crew-agent-actions' },
-      h('button', {
-        type: 'button',
-        className: 'crew-agent-action',
-        disabled: registering !== '',
-        onClick: () => void chooseAndRegister(),
-      }, registering === 'file' ? '正在接入…' : '接入其他程序…')),
     // 没找到的引擎不静默：说清少了谁，并给出一个可以再扫一次或直接指路的入口。
+    // 一个入口就够：命令名让基座再扫，完整路径直接接入；不再另放一个选择器按钮。
     missing.length === 0 ? null : h('p', { className: 'crew-field-hint' },
       `没找到：${missing.join('、')}。可以输入命令名让它再扫一次，或把程序路径粘贴到下面接入。`),
     h('div', { className: 'crew-agent-path' },
