@@ -15,7 +15,12 @@ export const ALLOWED = Object.freeze({
   'server/crew/rooms/studio/runtime/runtime.js': '工作室执行器：sendMember / startStage / handleWork 接线',
   'server/crew/rooms/studio/runtime/stage.js': 'studio.dispatch 效果的实际执行器',
   'server/crew/rooms/studio/runtime/review/request.js': 'studio.review 的实际派发器',
-  'server/crew/rooms/studio/runtime/review/settle.js': 'queueWork 不可用时的测试替身 fallback；生产走队列',
+  'server/crew/rooms/studio/runtime/review/outcomes/standard-edit.js': '复核分路：测试改动交给规划师',
+  'server/crew/rooms/studio/runtime/review/outcomes/uncertain.js': '复核分路：判不了的条款交给规划师补验收方式',
+  'server/crew/rooms/studio/runtime/review/outcomes/pass.js': '复核分路：通过后推进阶段或交给规划师收尾',
+  'server/crew/rooms/studio/runtime/review/outcomes/contract.js': '复核分路：契约缺口/矛盾交给规划师',
+  'server/crew/rooms/studio/runtime/review/outcomes/rework.js': '复核分路：退回执行官；queueWork 不可用时的测试替身 fallback',
+  'server/crew/rooms/studio/runtime/review/outcomes/planner-decides.js': '复核分路：退回决定交给规划师',
   'server/crew/rooms/studio/runtime/review.js': '复核协调器的接线',
   'server/crew/rooms/studio/runtime/resume.js': '恢复时重发同一条交接，不新开一拍',
   'server/crew/rooms/studio/runtime/planner-turn.js': '规划师旁白/催问的投递',
@@ -64,7 +69,7 @@ export const wiringFailures = ({ rootDir = root } = {}) => {
   }
   assertHas('server/crew/rooms/studio/runtime/apply-plan.js', 'queueStudioEffect(', '自动开工必须走 outbox')
   assertHas('server/crew/actions/room/round.js', 'queueStudioEffect(', '人批准合同后的第一步必须走 outbox')
-  assertHas('server/crew/rooms/studio/runtime/review/settle.js', 'queueWork', '返工必须走持久队列')
+  assertHas('server/crew/rooms/studio/runtime/review/outcomes/rework.js', 'queueWork', '返工必须走持久队列')
   assertHas('server/crew/rooms/studio/runtime/runtime.js', 'handleWork', '工作室必须处理 studio.* 效果')
   return failures
 }

@@ -138,7 +138,7 @@ Agent 平台的目标只有三条：
 
 **二、给事实**
 
-- 结构化交回（`shared/gate.js`、`gate/mcp-server.js`）：只认 `submit_work` 的摘要、文件、认领项和证明；文字不是结果。证明随 `proof` 字段提交，平台在**这份交付**的干净副本上跑支持的类型，红就当场退回。
+- 结构化交回（`shared/gate.js`、`gate/mcp-server.js`、`gate/tool-registry.js`）：只认 `submit_work` 的摘要、文件、认领项和证明；文字不是结果。工具面（`GATE_TOOLS`）与执行器（`gate/tools/`）分表，名字由测试固定；证明随 `proof` 字段提交，平台在**这份交付**的干净副本上跑支持的类型，红就当场退回。
 - 契约例子写进上下文（`runtime/gate-context.js`）：派发时把要求与例子写进副本；交回时回显期望、实际、命令，不拦交回。例子是期望，平台不执行它；验收员对照执行官交回的实际输出判。
 - 证据与回执（`runtime/turn-capture.js`）：谁、跑了什么、退出码、改了哪些文件。判定时平台结论留在判定上，不要求交付自证。
 - 越界可见：包外改动退回并写进时间线；回合中改到包外已跟踪文件即停（`runtime/boundary-watch.js`），要改先申请（`request_scope`），放行只记一处。提交时才发现、已经提交的包外改动先交回执行官退回，不进复核；同一阶段第二次仍越界就停成越界停因，不让人等一张没有动作的签收卡。交付自身的 blocker（包外改动、证明无效）在收口时落成可处理的停因；返工在跑时规划师不交方案、不开卡，缺口等重做回来再补。
@@ -178,7 +178,7 @@ Agent 平台的目标只有三条：
 | 8 | 执行边界 | `boundary-watch.js`、`write-boundary.js`、`egress`、审批、基座沙箱 | 基座守工作副本根与出网；产品守回合中/回合后的包边界；外部动作先问人 | 按文件在 OS 层收窄写权限；会挡住回合中扩包，暂不做（2026-12-08 决定） |
 | 9 | 采集与收据 | `turn-capture.js`、`result.js`、`check-receipts.js` | 回合只采一次；工具调用结构化；回执补全被截断的入参，工具事件丢了也能补回 | **有**：回执兜底；见「给事实」 |
 | 10 | 监督与恢复 | `supervisor-runner.js`、`rooms/live/liveness.js`、`resume.js`、`waits.js`、`dead-letter.js` | 存活只看 heartbeat；等待有 TTL；重启续接 | **有**：进程 SIGKILL 后持久化恢复演练 + 状态重放用例 |
-| 11 | 复核与验收 | `acceptance/acceptance.js`、`review/settle.js`、`proof-runner.js` | 平台亲手跑证明和契约检查；例子由验收员对照实际输出；判定规则一份；失败按主人表分路 | 高风险房加独立目标复核；探针红了再上 |
+| 11 | 复核与验收 | `acceptance/acceptance.js`、`review/settlement-routes.js`、`review/outcomes/`、`proof-runner.js` | `settle.js` 只做共享收口；路线表首命中，失败按主人表分路 | 高风险房加独立目标复核；探针红了再上 |
 | 12 | 收口与交付 | `complete.js`、`delivery.js`、`auto-accept.js` | 验收通过即完成；收不了口落停因；人只事后否决 | **没有更好**：完成 = 验收通过是产品规则 |
 | 13 | 人的决定 | `stop.js`、`items.js`、决策卡 | 一屏一个决定；同时只开一张卡；常见细节默认 | 决定卡形状门；卡数上升再加 |
 | 14 | 历史与续轮 | `history-contract.js`、`memory.js`、`rounds/start.js`、`rooms/live/retire.js` | 每回合历史合同；已批准记忆；上一轮交付；归档回收 | 语义检索；当前体量不划算 |

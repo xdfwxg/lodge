@@ -16,6 +16,10 @@ const PURE_COPY_FILES = new Set([
   'surfaces/base.js',
 ])
 
+// 工具回执是给引擎看的，不是写进房间的用户消息；它们有自己的措辞边界。
+// gate/ 下只有这些回执字段叫 text，不套主界面的内部词表。
+const modelFacing = file => relative(process.cwd(), file).replaceAll('\\', '/').startsWith('server/crew/gate/tools/')
+
 const walk = directory => {
   const files = []
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -30,6 +34,7 @@ test('messages written into a room avoid internal words', () => {
   const root = join(process.cwd(), 'server/crew')
   const issues = []
   for (const file of walk(root)) {
+    if (modelFacing(file)) continue
     const source = readFileSync(file, 'utf8')
     const pure = PURE_COPY_FILES.has(relative(root, file))
     const items = pure
