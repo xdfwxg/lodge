@@ -122,8 +122,9 @@ export const createChatScheduler = ({
       return hit
     }
     if (timeout === null) return waiter.promise
+    // 这个定时器是 await 的唯一唤醒源，必须保持引用：unref 后事件循环会先空掉，
+    // 进程（或测试运行器）直接退出，等待器永远不会醒。
     const timer = setTimeout(() => waiter.cancel(), timeout)
-    timer.unref?.()
     try {
       return await waiter.promise
     } finally {

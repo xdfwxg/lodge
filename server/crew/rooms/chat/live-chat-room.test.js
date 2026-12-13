@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 import { chatTurnLimitFor, turnLimitOf as chatTurnLimitOf } from '../../room-types/chat.js'
 import { createChatScheduler, pickChatSpeaker } from './scheduler.js'
@@ -214,6 +215,79 @@ test('a pending chat turn with no reply is skipped, not sent twice', async () =>
     event.payload.memberId === 'a' &&
     event.payload.found === false
   )))
+})
+
+test('an awaited reply timeout keeps the process alive', () => {
+  // 回归：等待回复的超时定时器一旦 unref，事件循环里只剩这次 await 时进程会直接退出，
+  // 等待器永远不会醒。测试运行器自己持有句柄，会盖住这个问题，所以用独立进程验证。
+  const schedulerUrl = new URL('./scheduler.js', import.meta.url).href
+  const room = {
+    id: 'room-chat',
+    kind: 'room',
+    name: '聊天室',
+    goal: '讨论状态提示',
+    state: 'active',
+    roomType: 'chat',
+    chat: {
+      round: 1,
+      phase: 'discussing',
+      turns: 0,
+      turnLimit: 1,
+      conclusionId: null,
+      running: true,
+      speaker: '',
+      note: '',
+      pending: { turn: 1, memberId: 'a', beforeIds: [], sentAt: Date.now() - 1_000 },
+    },
+    members: [{
+      id: 'a',
+      name: '甲',
+      personality: 'calm',
+      body: { kind: 'base', ref: 'A', name: 'A' },
+    }],
+    chatHost: { memberRef: 'H', name: 'LodgeHost', displayName: 'Lodge 主持' },
+    chatRoom: { id: 'chat', sessionRef: 'thread' },
+  }
+  const script = [
+    `import { createChatScheduler } from ${JSON.stringify(schedulerUrl)}`,
+    `let current = ${JSON.stringify(room)}`,
+    'const messages = []',
+    `const store = {
+  readRoom: () => current,
+  readMessages: () => messages,
+  updateRoom: (id, mutate) => {
+    const next = structuredClone(current)
+    const result = mutate(next)
+    if (result === null) return null
+    current = next
+    return current
+  },
+  appendMessage: (id, message) => {
+    const stored = { id: 'm' + (messages.length + 1), seq: messages.length + 1, ...message }
+    messages.push(stored)
+    return stored
+  },
+}`,
+    `const scheduler = createChatScheduler({
+  store,
+  transport: {
+    ready: () => true,
+    messageIds: async () => new Set(),
+    findReply: async memberId => (memberId === 'host' ? { text: '共识：先这样。' } : null),
+  },
+  sendToMember: async () => ({ messageId: 'sent' }),
+  roomId: 'room-chat',
+  waitMs: 200,
+})`,
+    `const result = await scheduler.start(current, { resume: true })`,
+    `console.log('resolved', result.started, result.fallback)`,
+  ].join('\n')
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+    timeout: 15_000,
+  })
+  assert.equal(run.status, 0, run.stderr)
+  assert.match(run.stdout, /resolved true false/)
 })
 
 test('a question asked while the host is busy gets a readable reply instead of a wait', async () => {
