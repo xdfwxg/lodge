@@ -133,8 +133,8 @@ test('proof supplements have one owner and one write path', () => {
   const nudgeFiles = files
     .filter(file => /已让.*执行官补交/.test(readFileSync(join(root, 'server/crew', file), 'utf8')))
     .sort()
-  assert.deepEqual(nudgeFiles, ['rooms/studio/runtime/review/request.js'])
-  const request = readFileSync(join(root, 'server/crew/rooms/studio/runtime/review/request.js'), 'utf8')
+  assert.deepEqual(nudgeFiles, ['rooms/studio/runtime/review/request/round.js'])
+  const request = readFileSync(join(root, 'server/crew/rooms/studio/runtime/review/request/round.js'), 'utf8')
   assert.ok(request.includes('requestProofSupplement('), 'the nudge must go through requestProofSupplement')
 })
 

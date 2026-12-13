@@ -24,7 +24,7 @@ const SPEND = new Map([
   ['server/crew/actions/room/run.js', { boundary: false, reason: '确认、回答卡片是接回已经计费的回合；复核是收尾' }],
   ['server/crew/rooms/studio/delivery/handoff.js', { boundary: false, reason: '派活、返工、修复都在一步之内' }],
   ['server/crew/rooms/studio/runtime/review.js', { boundary: false, reason: '叫验收员是收尾' }],
-  ['server/crew/rooms/studio/runtime/review/request.js', { boundary: false, reason: '复核退回时叫执行官修' }],
+  ['server/crew/rooms/studio/runtime/review/request/round.js', { boundary: false, reason: '复核退回时叫执行官修' }],
   ['server/crew/rooms/studio/runtime/planner-turn.js', { boundary: false, reason: '对规划师的提醒' }],
   ['server/crew/rooms/studio/runtime/planner-routing.js', { boundary: false, reason: '把决定交给规划师' }],
   ['server/crew/rooms/studio/runtime/decision-default.js', { boundary: false, reason: '决策卡到期按推荐项继续：接回已经停着的同一拍，额度在开轮时拦过' }],
