@@ -118,7 +118,8 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       : '没连上后台服务；先确认它在运行，再建房间')
   }
   // 工作室的边界靠沙箱；后台明确关掉时，不假装有边界。
-  if (roomType.id === 'studio' && readiness?.sandbox === 'off') {
+  // Windows 默认不启用沙箱（没有管理员安装时可用的沙箱组件）；macOS 仍要求沙箱开着。
+  if (roomType.id === 'studio' && readiness?.sandbox === 'off' && process.platform !== 'win32') {
     return fail('conflict', '后台服务的沙箱没有打开；工作室的边界靠它，先在服务设置里打开沙箱再建房间')
   }
   if (wantsSkills) {

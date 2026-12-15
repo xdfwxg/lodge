@@ -54,6 +54,24 @@ test('without a report the dialog says so instead of pretending', () => {
   assert.equal(copyIssueOf(text), null)
 })
 
+test('the checker reads the platform default profile reported by the base', () => {
+  const runtime = {
+    ok: true,
+    sandboxBackend: 'windows',
+    sandboxProfile: 'standard',
+    capabilities: {
+      backend: 'windows',
+      profiles: {
+        standard: { capabilities: { 'write-boundary': { label: '只能写工作副本', state: 'granted' } }, gaps: [] },
+        strict: { capabilities: {}, gaps: [] },
+      },
+    },
+  }
+  const check = sandboxCheckOf(runtime)
+  assert.equal(check.checked, true)
+  assert.deepEqual(check.rows, [{ id: 'write-boundary', label: '只能写工作副本', state: 'granted' }])
+})
+
 test('the checker reads only the strict profile and keeps unknown states honest', () => {
   const check = sandboxCheckOf(runtimeOf({ 'write-boundary': { label: '只能写工作副本', state: 'weird' } }))
   assert.equal(check.checked, true)

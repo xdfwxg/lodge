@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { plainRuntimeError } from './base-error.js'
+import { isBusyRefusal, plainRuntimeError } from './base-error.js'
 
 test('base errors become plain Chinese reasons', () => {
   assert.equal(
@@ -28,4 +28,12 @@ test('base errors become plain Chinese reasons', () => {
 
 test('unknown errors keep their own message', () => {
   assert.equal(plainRuntimeError(new Error('磁盘满了')), '磁盘满了')
+})
+
+test('only a running turn counts as busy; other 409 conflicts keep their real reason', () => {
+  assert.equal(isBusyRefusal(Object.assign(new Error('base 409 /api/groups/x: {"error":"这一轮还在跑；先等它结束"}'), { status: 409 })), true)
+  assert.equal(isBusyRefusal(Object.assign(new Error('base 409 /api/groups/x: busy'), { status: 409 })), true)
+  assert.equal(isBusyRefusal(Object.assign(new Error('base 409 /api/groups/x: {"error":"基座自检没通过：找不到 pi 可执行文件；先修好再开回合"}'), { status: 409 })), false)
+  assert.equal(isBusyRefusal(Object.assign(new Error('base 409 /api/groups/x: {"error":"这个成员被叫停了；先继续，再派任务"}'), { status: 409 })), false)
+  assert.equal(isBusyRefusal(new Error('这一轮还在跑')), false)
 })

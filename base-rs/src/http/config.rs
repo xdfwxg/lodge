@@ -21,6 +21,8 @@ pub async fn health(State(app): State<Arc<App>>) -> Json<Value> {
         "egress": if app.egress.is_some() { "proxy" } else { "off" },
         // 沙箱能力三态：由基准算出、落盘；没有报告（或报告来自别的后端）就是 null，不猜。
         "sandbox_backend": crate::sandbox::backend(),
+        // 这台平台默认的沙箱档位（macOS strict，Windows standard）：租约不写 profile 时按它走。
+        "sandbox_profile": crate::sandbox::default_profile(),
         "sandbox_capabilities": crate::sandbox::capability::load(),
         // 自检结果：ok=false 时新回合会被拒绝，原因在 problems 里。
         "self_check": app.self_check.to_json(),

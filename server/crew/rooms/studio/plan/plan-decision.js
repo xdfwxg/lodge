@@ -55,7 +55,8 @@ export const decidePlan = ({
   })
   const blockedBy = unsupportedGapsOf(boundary)
   if (blockedBy.length > 0) return { ok: false, action: 'stop-gaps', gaps: blockedBy }
-  if (boundary?.checked !== true) return { ok: false, action: 'stop-unchecked' }
+  // Windows 还没有能力基准：没有报告也开工，不当成“没检查过”拦下来。macOS 仍要求检查过。
+  if (boundary?.checked !== true && boundary?.backend !== 'windows') return { ok: false, action: 'stop-unchecked' }
 
   if (missingInputs.length > 0) {
     const goalNamed = missingInputs.filter(path => goalPathsOf(room.goal).includes(path))

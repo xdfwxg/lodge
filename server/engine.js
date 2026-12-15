@@ -283,6 +283,8 @@ export const createEngine = ({ client = createBaseClient(), cursor = null, insta
       ? base.sandbox_capabilities
       : null,
     sandboxBackend: typeof base?.sandbox_backend === 'string' ? base.sandbox_backend : null,
+    // 这台平台默认的沙箱档位：旧基座没有这一项，按严格档读（旧基座只在 macOS 用过）。
+    sandboxProfile: typeof base?.sandbox_profile === 'string' ? base.sandbox_profile : null,
   })
 
   // 就绪事实只有这一份：和后台握手一次（配置 + 受控 git 端点），缓存成三态。
@@ -327,6 +329,7 @@ export const createEngine = ({ client = createBaseClient(), cursor = null, insta
       sandbox: facts.sandbox,
       capabilities: facts.capabilities,
       sandboxBackend: facts.sandboxBackend,
+      sandboxProfile: facts.sandboxProfile,
     }
     return readinessCache
   }

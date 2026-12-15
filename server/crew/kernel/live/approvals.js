@@ -21,12 +21,22 @@ const APPROVAL_TIMEOUT = 10 * 60 * 1000
 const APPROVAL_EXPIRY_GRACE = 30 * 60 * 1000
 const PENDING_LIMIT = 50
 
+// 外部动作要不要先问人。macOS 按房间策略（判断/放手）；Windows 默认放行所有外部动作，
+// 但删除永远要人确认——不管房间设的是标准还是放手。
+export const approvalNeededFor = (policy, external, platform = process.platform) => {
+  if (external === null || external === undefined) return false
+  if (policy?.files === 'confirm') return true
+  if (platform === 'win32') return external.kind === 'delete'
+  return policy?.external === 'ask'
+}
+
 export const createLiveApprovals = ({
   store,
   engine,
   emit,
   approvalTimeoutMs = APPROVAL_TIMEOUT,
   readOnlyFor = () => false,
+  platform = process.platform,
 }) => {
   const setApprovalState = (roomId, approvalId, state, extra = {}) => store.updateRoom(roomId, current => {
     const approval = current.approvals?.find(item => item?.id === approvalId && item.state === APPROVAL_STATE.pending)
@@ -283,9 +293,10 @@ export const createLiveApprovals = ({
     const cardSession = sessionRef ?? entry.members.get(memberId)?.sessionRef
     // 外部动作要停的时候先说清它是什么（推送/安装/删除），不要伪装成普通改动。
     // 房间选了“外部动作先问”，或者选了“每一步都问”，都按外部动作的标签停。
-    if (allowed && !research && external !== null && (policy.external === 'ask' || policy.files === 'confirm')) {
+    if (allowed && !research && approvalNeededFor(policy, external, platform)) {
       const shapeStage = shapeStageOf(room)
-      if (policy.external === 'ask' && shapeAllows(room, shapeStage, external.kind)) {
+      const deleteOnWindows = platform === 'win32' && external.kind === 'delete'
+      if (policy.external === 'ask' && !deleteOnWindows && shapeAllows(room, shapeStage, external.kind)) {
         const allowedByShape = await allowByShape({ entry, card, external, memberId, stage: shapeStage, sessionRef: cardSession, refresh })
         if (allowedByShape) return
       }

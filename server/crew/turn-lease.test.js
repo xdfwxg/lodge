@@ -25,8 +25,8 @@ test('an executor lease is one object with tools, copy, mcp, budget and sandbox'
   assert.deepEqual(lease.mcp.servers, ['desktop', 'github', 'lodge_gate'])
   assert.deepEqual(lease.mcp.auto, ['desktop'], '工作区已同意的提供方不再逐条问')
   assert.equal(lease.approval, 'auto')
-  // 执行官也走严格档：自己的副本可写，副本之外读不到。没有按引擎的例外。
-  assert.equal(lease.profile, 'strict')
+  // 档位不写死：交给基座按平台默认（macOS 严格档，Windows 标准档）。
+  assert.equal(lease.profile, undefined)
   assert.equal(lease.network, 'proxy')
   assert.ok(lease.budget.toolCalls > 0)
   assert.ok(lease.limits.processes > 0)
@@ -34,9 +34,9 @@ test('an executor lease is one object with tools, copy, mcp, budget and sandbox'
   assert.equal(lease.denials, true)
 })
 
-test('codex is strict too: its config lives in CODEX_HOME and the key comes from the base', () => {
+test('codex uses the same platform default profile as every other engine', () => {
   const lease = turnLeaseFor({ member: executor, engine: 'codex', grants: [], roomTools: [], contractTools: [] })
-  assert.equal(lease.profile, 'strict')
+  assert.equal(lease.profile, undefined)
 })
 
 test('a planner lease is read-only and cannot submit verdicts', () => {
@@ -85,11 +85,11 @@ test('tool scoping reads the base-declared scope, not the engine name', () => {
   assert.equal(supportsToolScoping(undefined), false)
 })
 
-test('a host seat has no tools, a read-only copy and the strict profile', () => {
+test('a host seat has no tools, a read-only copy and the platform default profile', () => {
   const lease = hostLease({ approval: 'ask' })
   assert.deepEqual(lease.tools.native, [])
   assert.equal(lease.work.copy, 'read-only')
-  assert.equal(lease.profile, 'strict')
+  assert.equal(lease.profile, undefined)
   assert.equal(lease.network, 'proxy')
   assert.equal(lease.denials, undefined, '聊天室主持人席位不产出交付，不捕获越界')
 })
@@ -150,6 +150,7 @@ test('a misspelled lease is refused at construction, not silently weakened', () 
   assert.throws(() => assertLease({ ...base, work: { copy: 'read-writ' } }), /work\.copy/)
   assert.throws(() => assertLease({ ...base, approval: 'never' }), /approval/)
   assert.throws(() => assertLease({ ...base, profile: 'loose' }), /profile/)
+  assert.equal(assertLease({ ...base, profile: 'standard' }).profile, 'standard', '显式写档位仍然有效')
   assert.throws(() => assertLease({ ...base, network: 'open' }), /network/)
   assert.throws(() => assertLease({ ...base, denials: 'yes' }), /denials/)
   assert.throws(() => assertLease({ ...base, closure: { mode: 'required', tools: ['submit_other'] } }), /闭环工具/)

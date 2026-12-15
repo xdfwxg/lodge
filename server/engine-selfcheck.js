@@ -22,7 +22,7 @@ const minimalLease = instance => ({
   mcp: { servers: [], auto: [] },
   approval: 'auto',
   budget: { ...TURN_BUDGET, toolCalls: 2, maxMs: TIMEOUT_MS },
-  profile: 'strict',
+  // 不写 profile：基座按平台默认档（macOS 严格档，Windows 标准档），和真实回合同一份规则。
   limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
   network: 'proxy',
   // 引擎启动自己的控制面（codex 的 chatgpt.com）要在清单里，否则自检和真房一样起不来。

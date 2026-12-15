@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { roomNeedsYou } from '../../attention.js'
 import { createCrewPorts } from '../../crew-ports.js'
-import { createLiveApprovals } from './approvals.js'
+import { approvalNeededFor, createLiveApprovals } from './approvals.js'
 import { createLiveRooms } from '../../rooms/live/live.js'
 import { createStore } from '../../store.js'
 
@@ -581,4 +581,22 @@ test('an approval timeout expires only its own card', async () => {
   await live.expireApprovals(entry, 'room-1', '确认超时', { approvalId: 'a1' })
   assert.equal(room.approvals.find(item => item.id === 'a1').state, 'expired')
   assert.equal(room.approvals.find(item => item.id === 'a2').state, 'pending')
+})
+
+test('on Windows everything is allowed except deletion, which always needs confirmation', () => {
+  const standard = { files: 'direct', network: 'proxy', external: 'ask' }
+  const free = { files: 'direct', network: 'proxy', external: 'auto' }
+  const careful = { files: 'confirm', network: 'model', external: 'ask' }
+  const deleteAction = { kind: 'delete' }
+  const pushAction = { kind: 'push' }
+  const networkAction = { kind: 'network' }
+  assert.equal(approvalNeededFor(standard, pushAction, 'win32'), false)
+  assert.equal(approvalNeededFor(standard, networkAction, 'win32'), false)
+  assert.equal(approvalNeededFor(standard, deleteAction, 'win32'), true)
+  assert.equal(approvalNeededFor(free, pushAction, 'win32'), false)
+  assert.equal(approvalNeededFor(free, deleteAction, 'win32'), true)
+  assert.equal(approvalNeededFor(careful, pushAction, 'win32'), true, '每一步都问仍然问')
+  // macOS 保持原来的房间策略。
+  assert.equal(approvalNeededFor(standard, pushAction, 'darwin'), true)
+  assert.equal(approvalNeededFor(free, deleteAction, 'darwin'), false)
 })

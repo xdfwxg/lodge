@@ -85,7 +85,8 @@ export const workCopyFor = member => {
   return permissions.write === true || permissions.exec === true ? 'read-write' : 'read-only'
 }
 
-// 严格档没有例外：每个成员都在一次性 HOME、读白名单里跑。
+// 档位由平台决定：macOS 的严格档没有例外，每个成员都在一次性 HOME、读白名单里跑；
+// Windows 只有标准档，租约不写 profile 时基座按平台默认走（见 sandbox::default_profile）。
 // pi / claude / codex 都在真实回合里验过：codex 的配置从 CODEX_HOME 读，凭据由基座注入环境，
 // 不碰真实 ~/.codex；`/etc` 与 `/private/etc` 两种写法都放行（见 sandbox/plan.rs 的 codex 回归）。
-// 要放开某位成员只能在租约里显式写 `profile: "standard"`，不在这里开口子。
+// 要显式降档只能在租约里写 `profile: "standard"`，不在这里开口子。

@@ -67,6 +67,27 @@ fn sandbox_exit(result: Result<String, String>) -> ! {
     }
 }
 
+async fn bind_approval_listener() -> std::io::Result<tokio::net::TcpListener> {
+    #[cfg(windows)]
+    {
+        // Windows 的 WFP 只放行固定的本地端口区间；审批端口必须在区间里，
+        // 用系统随机端口会让每个走审批的回合都因端口不在区间里被拒。
+        for port in crate::sandbox::win_plan::local_service_ports() {
+            if let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+                return Ok(listener);
+            }
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::AddrInUse,
+            "审批端口在沙箱允许的区间内都被占用",
+        ))
+    }
+    #[cfg(not(windows))]
+    {
+        tokio::net::TcpListener::bind(("127.0.0.1", 0)).await
+    }
+}
+
 fn default_db() -> PathBuf {
     platform::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
@@ -143,7 +164,7 @@ async fn server(args: Vec<String>) {
         .map(|address| address.port())
         .unwrap_or(port);
     // 审批端点单独监听：沙箱只放行这一个端口，引擎碰不到产品 API（受限执行、文件、群）。
-    let approval_listener = match tokio::net::TcpListener::bind(("127.0.0.1", 0)).await {
+    let approval_listener = match bind_approval_listener().await {
         Ok(listener) => listener,
         Err(error) => {
             eprintln!("lodge-base-slice: 审批端口绑定失败: {error}");

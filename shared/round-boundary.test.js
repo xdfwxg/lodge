@@ -35,6 +35,15 @@ test('the report handed in is the base contract: present means checked', () => {
   assert.equal(sandboxFactsOf({ capabilities: report('mxc'), backend: 'seatbelt' }).checked, true)
 })
 
+test('the profile comes from the platform default, so a Windows report is read as standard', () => {
+  const facts = sandboxFactsOf({ capabilities: report('windows'), backend: 'windows', profile: 'standard' })
+  assert.equal(facts.profile, 'standard')
+  assert.deepEqual(facts.gaps, [])
+  const boundary = boundaryOf({ plan, room: {}, facts })
+  assert.equal(boundary.profile, 'standard')
+  assert.deepEqual(unsupportedGapsOf(boundary), [])
+})
+
 test('without a report the machine counts as unchecked, not as safe', () => {
   assert.deepEqual(sandboxFactsOf({ capabilities: null, backend: 'seatbelt' }), {
     checked: false, backend: 'seatbelt', profile: 'strict', gaps: [],

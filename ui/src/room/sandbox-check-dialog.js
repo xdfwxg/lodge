@@ -7,13 +7,14 @@ import { dateTimeOf } from '../view-format.js'
 const STATE_WORD = Object.freeze({ granted: '有', degraded: '有折扣', unsupported: '做不到' })
 const STATES = new Set(Object.keys(STATE_WORD))
 
-// 报告形状：{ at, profiles: { strict: { capabilities: { [id]: { label, state } } } } }
-// 工作室与主持人都跑严格档，界面只说这一档，不把平台差异推给用户。
+// 报告形状：{ at, profiles: { standard: …, strict: … } }
+// 读基座报的这台平台的默认档位（macOS 严格档，Windows 标准档），不把平台差异推给用户。
 export const sandboxCheckOf = runtime => {
   const report = runtime?.capabilities !== null && typeof runtime?.capabilities === 'object'
     ? runtime.capabilities
     : null
-  const profile = report?.profiles?.strict
+  const profileName = runtime?.sandboxProfile === 'standard' ? 'standard' : 'strict'
+  const profile = report?.profiles?.[profileName]
   const capabilities = profile?.capabilities !== null && typeof profile?.capabilities === 'object'
     ? profile.capabilities
     : null

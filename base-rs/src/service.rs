@@ -59,9 +59,10 @@ pub enum StartError {
 }
 
 pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartError> {
-    // 边界立不起来就不开回合：宁可拒绝并说清，也不让成员带着全部工具裸奔。
-    if !app.self_check.ok() {
-        return Err(StartError::Conflict(app.self_check.refusal()));
+    // 全局前置条件（沙箱）立不起来就不开回合；引擎专属前置条件（Pi 的扩展入口）
+    // 等认出这一轮的引擎再挡，不能因为可选的 Pi 没装或坏了就挡住别的引擎。
+    if let Some(refusal) = app.self_check.global_refusal() {
+        return Err(StartError::Conflict(refusal));
     }
     if request.text.trim().is_empty() {
         return Err(StartError::BadRequest("消息不能为空".to_string()));
@@ -139,6 +140,11 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
         return Err(StartError::BadRequest(
             "这个成员不在这群成员里；先把他加进群，再派任务".to_string(),
         ));
+    }
+    // 引擎专属前置条件：Pi 必须在装好且认 -e 时才能开；别的引擎不受 Pi 缺失影响。
+    let kind = driver_kind_of(&bot);
+    if let Some(refusal) = app.self_check.refusal_for(matches!(kind, DriverKind::Pi)) {
+        return Err(StartError::Conflict(refusal));
     }
 
     // 叫停是投递边界：被 hold 的成员不能被一条消息重新叫起来。
@@ -379,7 +385,6 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
     }
     // 引擎自己有审批通道的（pi 的扩展、ACP 的权限请求），MCP 工具已经会先问；
     // 没有通道的，由基座网关在转发前问同一个端点——一视同仁，但不重复问两遍。
-    let kind = driver_kind_of(&bot);
     // 引擎控制面是启动条件，不是用户网站：不允许出网、或只允许模型出口时，
     // 不能悄悄起一个只会撞墙的进程。换引擎或放开网络，由产品决定。
     let model_only = matches!(&network, Network::Proxy { port } if app.egress_model.as_ref().is_some_and(|proxy| proxy.port == *port));

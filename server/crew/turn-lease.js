@@ -52,7 +52,7 @@ export const assertLease = lease => {
   stringList(lease.mcp?.auto, 'mcp.auto')
   if (!ENUMS.copy.has(lease.work?.copy)) throw new Error(`租约的 work.copy 只能是 read-write / read-only，收到 ${lease.work?.copy}`)
   if (!ENUMS.approval.has(lease.approval)) throw new Error(`租约的 approval 只能是 ask / auto，收到 ${lease.approval}`)
-  if (!ENUMS.profile.has(lease.profile)) throw new Error(`租约的 profile 只能是 standard / strict，收到 ${lease.profile}`)
+  if (lease.profile !== undefined && !ENUMS.profile.has(lease.profile)) throw new Error(`租约的 profile 只能是 standard / strict，收到 ${lease.profile}`)
   if (!ENUMS.network.has(lease.network)) throw new Error(`租约的 network 只能是 proxy / model / none，收到 ${lease.network}`)
   if (lease.denials !== undefined && typeof lease.denials !== 'boolean') throw new Error('租约的 denials 只能是 true / false')
   const closure = lease.closure
@@ -129,8 +129,8 @@ export const turnLeaseFor = ({
     ? (member?.approval ?? 'ask')
     : (supportsToolScoping(scope) ? approvalOf(policy) : 'ask'),
   budget: budgetFor(member),
-  // 每个引擎都走严格档；要放开某位成员只能在租约里显式写 standard。
-  profile: 'strict',
+  // 档位不写死：不写 profile 时基座按平台默认（macOS 严格档，Windows 标准档）。
+  // 要显式降档只能在这里写 profile: 'standard'，不能按平台悄悄发明第三种档位。
   limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
   network: policy === null ? 'proxy' : networkModeOf(policy),
   // 允许的网站：平台按房间等级给出，再加上这间房显式加过的网站；
@@ -149,7 +149,6 @@ export const hostLease = ({ approval = 'ask', grants = [], roomTools = [] } = {}
   mcp: { servers: serversOf(grants, roomTools), auto: [] },
   approval,
   budget: TURN_BUDGET,
-  profile: 'strict',
   limits: { fileBytes: TURN_BUDGET.fileBytes, processes: TURN_BUDGET.processes },
   network: 'proxy',
   // 主持人自己不需要额外网站：只连模型和已声明的本机端口。

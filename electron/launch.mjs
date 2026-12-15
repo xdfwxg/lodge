@@ -5,6 +5,13 @@ import { runtimeBinary } from './policy.mjs'
 
 export const RUNTIME_ID = /^[\w-]{1,64}$/
 
+// 沙箱默认值：macOS 用系统自带的 Seatbelt；Windows 的沙箱组件要一次管理员权限安装、
+// 还没真机验收，不能让它挡住普通用户开箱即用。显式设 LODGE_SANDBOX 时永远听用户的。
+export const sandboxModeOf = ({ platform = process.platform, env = process.env } = {}) => {
+  if (typeof env.LODGE_SANDBOX === 'string' && env.LODGE_SANDBOX !== '') return env.LODGE_SANDBOX
+  return platform === 'win32' ? 'off' : 'on'
+}
+
 // 从外面连一次端口：`open` 在接、`refused` 端口后面真的没了、`busy` 连得上但没响应（循环忙）。
 // 判定必须发生在被监督的进程之外——服务自己的自检会在故障时给出相反的答案。
 export const probePort = (port, { host = '127.0.0.1', timeoutMs = 1_500 } = {}) => new Promise(resolve => {

@@ -93,13 +93,13 @@ pub fn lease_profile(settings: &Value) -> Option<&str> {
     lease_of(settings).get("profile").and_then(Value::as_str)
 }
 
-/// 没声明时默认走严格档（读只给白名单）；显式写 standard 才放开。
-/// Windows 还没有严格档后端，那里没声明就仍旧走标准档，不把回合打挂。
+/// 没声明时走这台平台的默认档（macOS 严格档，Windows 标准档）；显式写 standard 才放开。
+/// 平台默认与健康检查报的是同一份 `sandbox::default_profile()`，不各写一套。
 pub fn lease_strict(settings: &Value) -> bool {
     match lease_profile(settings) {
         Some("standard") => false,
         Some("strict") => true,
-        _ => cfg!(target_os = "macos"),
+        _ => crate::sandbox::default_profile() == "strict",
     }
 }
 

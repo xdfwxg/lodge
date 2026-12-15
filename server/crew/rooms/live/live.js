@@ -28,6 +28,7 @@ import { createStudioRuntime } from '../studio/runtime/runtime.js'
 import { applyDecisionDefault } from '../studio/runtime/decision-default.js'
 import { retireRoomResources } from './retire.js'
 import { inputGroupsOf } from '../../inputs.js'
+import { isBusyRefusal } from '../../base-error.js'
 import { applyRoundEvents } from '../../rounds/command.js'
 import { handleMemberDelivery } from '../../system-delivery.js'
 
@@ -426,7 +427,7 @@ export const createLiveRooms = ({
       return await entry.strategy.sendToMember(entry, room, memberId, text, { ...options, sendId })
     } catch (error) {
       // 人说的话不能因为成员正忙（基座 409）就丢：先落成待发，等它空出来再原样投一次。
-      if (error?.status !== 409 || options.from !== 'you') throw error
+      if (!isBusyRefusal(error) || options.from !== 'you') throw error
       echoHumanMessage({
         store,
         roomId,
@@ -619,7 +620,7 @@ export const createLiveRooms = ({
         ...(inputGroups.length === 0 ? {} : { inputGroups }),
       })
     } catch (error) {
-      if (error?.status === 409) defer(1500, '成员还在跑')
+      if (isBusyRefusal(error)) defer(1500, '成员还在跑')
       throw error
     }
     // 发出去了：这条消息变回普通的人话；基座回显会按 sendId 再对一次。
@@ -655,7 +656,7 @@ export const createLiveRooms = ({
     try {
       await entry.strategy.sendToMember(entry, room, pending.memberId, pending.text, { ...pending.options, sendId })
     } catch (error) {
-      if (error?.status === 409) defer(1500, '成员还在跑')
+      if (isBusyRefusal(error)) defer(1500, '成员还在跑')
       throw error
     }
     const { pendingSend: _pending, pending: _flag, ...rest } = message.meta ?? {}

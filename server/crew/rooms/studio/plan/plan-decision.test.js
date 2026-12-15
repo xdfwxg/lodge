@@ -219,4 +219,11 @@ test('decidePlan turns unchecked or impossible sandbox facts into stop actions',
     instances: [instance('claude')],
     boundary: { checked: true, gaps: [{ id: 'net', label: '出网', hard: true, state: 'unsupported' }] },
   }).action, 'stop-gaps')
+  // Windows 还没有能力基准：没有报告也照常开工，不当成没检查过拦下来。
+  assert.notEqual(decidePlan({
+    room: room(),
+    proposal: proposal(),
+    instances: [instance('claude')],
+    boundary: { checked: false, gaps: [], backend: 'windows', profile: 'standard' },
+  }).action, 'stop-unchecked')
 })

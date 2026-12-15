@@ -12,6 +12,7 @@ import { digestText, hostPrompt, speakerPrompt, stripRoundLead, wantsStructuredS
 import { systemNotice } from '../../notices.js'
 import { CHAT_PHASE, ROOM_STATE } from '../../../../shared/states.js'
 import { createTurnSignals } from './signals.js'
+import { isBusyRefusal } from '../../base-error.js'
 
 // 交互式提问（人对主持人）的等待上限；排到谁发言的等待不设时限，由监督面判活。
 const DEFAULT_WAIT_MS = 120_000
@@ -565,7 +566,8 @@ export const createChatScheduler = ({
         sent = await sendToMember('host', prompt)
       } catch (error) {
         // 基座说它还在跑上一轮：不按时间原地等，直接把可读的话交回人。
-        if (error?.status === 409) return { busy: true }
+        // 其它 409（自检/边界/叫停）不是忙碌，原样抛出去让真实原因可见。
+        if (isBusyRefusal(error)) return { busy: true }
         throw error
       }
       hidePrompt(sent?.messageId)

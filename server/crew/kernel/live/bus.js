@@ -9,6 +9,7 @@ import { supportsRuntime } from '../../runtime-port.js'
 import { toBaseMentions, toDisplayMentions, toDisplayText, toIdMentions, unknownMentionsOf } from '../../members/labels.js'
 import { systemNotice } from '../../notices.js'
 import { inputGroupsOf } from '../../inputs.js'
+import { isBusyRefusal } from '../../base-error.js'
 
 // 隐藏主持与当前发言人由房型的 presentation 提供；总线不认识任何具体房型。
 const FINAL_IDS_KEEP = 500
@@ -535,7 +536,7 @@ export const createRoomChat = ({ store, engine, projector, refresh, emit = () =>
       })
     } catch (error) {
       // 成员正忙（基座 409）：这句话不丢，先落成“待发”，交给持久队列等它空出来重投。
-      if (error?.status !== 409) throw error
+      if (!isBusyRefusal(error)) throw error
       echoHumanMessage({
         store,
         roomId: room.id,

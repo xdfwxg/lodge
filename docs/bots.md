@@ -132,7 +132,7 @@ Agent 平台的目标只有三条：
 
 - 一回合一份租约（`server/crew/turn-lease.js`）：工具面、工作副本读写、MCP、预算、网络、审批、沙箱档位合成一个对象，构造时校验，拼错即失败。
 - 沙箱只约束副作用（`base-rs/src/sandbox/`）：写只允许自己的副本与临时目录，别人的副本、基座数据、凭据连读都拒绝，出网只走声明出口；立不起来就拒绝这一回合。被挡住的动作是事实，不是沉默：这一回合的拒绝规则带标签，基座读本机沙箱日志，把文件、网络、执行上的越界写成一条带回合身份的消息（`sandbox/denial.rs`）；引擎启动时的系统探测不算越界，不进时间线。开工前还有一张边界卡：方案落地时从计划推出能写哪些文件、能去哪些网站，和这台机器的保护检查一起存进轮次；报告说硬保证做不到，方案就不落地，房间停在可读的原因上等人修（`shared/round-boundary.js`、`runtime/apply-plan.js`）。
-- 外部动作不禁止、先问人（`kernel/live/approvals.js`）：推送、安装、删除、发送走审批卡，规则只看副作用。**问人不挑引擎**：pi / ACP 走引擎自己的通道；没有原生通道的（claude / codex）由基座 MCP 网关在转发外部工具前走同一个审批端点；拒绝、问不通或超时都不执行。出网不在运行中问人：能去哪些网站由房间等级在开工前物化成清单，随租约走，代理按清单放行、清单外当场拒绝并记成事实（`shared/egress-scope.js`、`base-rs/src/egress.rs`）。引擎自己的控制面（画像里的 `controlHosts`，如 codex 的 `chatgpt.com`）按同一等级放行：最稳不放，标准和放手放行并在边界卡上单列「程序自己的网络」，不混进开发网站（`shared/engine-fit.js`）。
+- 外部动作不禁止、先问人（`kernel/live/approvals.js`）：推送、安装、删除、发送走审批卡，规则只看副作用。**问人不挑引擎**：pi / ACP 走引擎自己的通道；没有原生通道的（claude / codex）由基座 MCP 网关在转发外部工具前走同一个审批端点；拒绝、问不通或超时都不执行。Windows 上默认放行除删除外的外部动作，删除不管房间等级一律要人确认（`approvalNeededFor`）；macOS 按房间策略走。出网不在运行中问人：能去哪些网站由房间等级在开工前物化成清单，随租约走，代理按清单放行、清单外当场拒绝并记成事实（`shared/egress-scope.js`、`base-rs/src/egress.rs`）。引擎自己的控制面（画像里的 `controlHosts`，如 codex 的 `chatgpt.com`）按同一等级放行：最稳不放，标准和放手放行并在边界卡上单列「程序自己的网络」，不混进开发网站（`shared/engine-fit.js`）。
 - 按步的形状批一次（`server/crew/approval-shape.js`）：批准一次，这一步同类动作放行并记账；换一类、换一步重问。卡片在按下前说清覆盖范围。
 - 角色决定“不做什么”，不决定“只能做什么”（`shared/role-definitions.js`、`tool-scope.js`）：规划师只读、执行官写、验收员只判——分工，不是能力裁剪。
 
@@ -287,7 +287,7 @@ Agent 平台的目标只有三条：
 - 外部动作的事实归基座仍在迁移：基座 `BOUNDARY_CROSSING` 决定是否越界，产品 `EXTERNAL_RULES` 只决定“要不要问人、卡上怎么写”；目标形态是基座把结构化 `boundary` 带回来，产品只消费。
 - “跑一条命令”仍有两套实现：判定工具自己 `spawnSync`，平台的证明/反例走基座 `/api/sandbox/run`；目标形态是判定工具只提交结构化结果，命令统一由执行端口跑。
 - 没做：引擎不持凭据（模型流量由基座代理注入 key）；所有离开盒子的效果走平台出口；claude 的原生审批卡；codex 的沙箱校验；探索型步骤的“可复核来源”形态。
-- Windows 沙箱后端已写、未真机验证，装好前 `box` 报 `off`；Linux 没有后端，不假装有。
+- Windows 沙箱后端已写、尚未真机验收；Windows 桌面版默认 `LODGE_SANDBOX=off`（不要求管理员安装，开箱即用），显式设 `on` 且已用 `--sandbox-install` 装好时才启用标准档。Linux 没有后端，不假装有。
 
 ## 给后续 agent 功能的七条规则
 
@@ -934,7 +934,7 @@ G+ 当前：`supervisor.js` → 房间 reducer。出现第二个心跳读者时�
 
 - **契约是我们的租约**（`TurnInputs` / `TurnSandbox`），不是任何厂商的 JSON policy。厂商策略只是后端的缓存；换后端，契约不动。
 - **探针是门禁**。38 条攻击基准定义“能力”（沙箱关的负对照 34 条、严格档 35 条）；`granted / degraded / unsupported` 挂在能力上，不挂在后端上。安装、升级或切换后端时跑一遍并把结果落盘，运行时只读这份事实；房间依赖的硬保证遇到 `unsupported` 就失败关闭，`degraded` 必须写清弱在哪一条。打包版由启动器在首次启动时跑；dev 由 `scripts/dev.mjs` 在缺 `.data/sandbox-capability.json` 时补跑一次 `npm run sandbox:capabilities`，否则清过数据的工作室会一直停在“保护还没检查过”。
-- **后端可替换**。`apply(Command)` 是唯一接缝：macOS 默认用 Seatbelt（规则见 `sandbox/seatbelt.rs`）；Windows 用预建的 AppContainer 槽位 + ACL + WFP + Job Object（`sandbox/windows.rs`、边界由 `sandbox/win_plan.rs` 算）。安装时一次管理员权限建好固定数量的槽位；运行时按回合借一个槽位，并发回合各用一个身份，超过槽位数 fail closed，不会退化成共享身份。可写授权按回合收回，WFP 只放行回环代理端口。真机尚未验证，装好前 `box` 报 `off`。MXC 的 ProcessContainer 只作为这套身份模型的设计来源，不是运行依赖；沙箱只有 macOS 和 Windows 两个后端，别的平台是 `none`。Windows 目标在 macOS 上至少做编译校验：`cargo check --target x86_64-pc-windows-gnu`。
+- **后端可替换**。`apply(Command)` 是唯一接缝：macOS 默认用 Seatbelt（规则见 `sandbox/seatbelt.rs`）；Windows 用预建的 AppContainer 槽位 + ACL + WFP + Job Object（`sandbox/windows.rs`、边界由 `sandbox/win_plan.rs` 算）。安装时一次管理员权限建好固定数量的槽位；Windows 桌面版默认不启用沙箱（`LODGE_SANDBOX=off`），显式打开才用；运行时按回合借一个槽位，并发回合各用一个身份，超过槽位数 fail closed，不会退化成共享身份。可写授权按回合收回，WFP 只放行回环代理端口。真机尚未验收；能力基准目前只在 macOS 跑，Windows 没有能力报告时工作室会停在“保护还没检查过”。沙箱档位由平台决定：租约不写 `profile` 时基座按 `sandbox::default_profile()` 走（macOS 严格档，Windows 标准档），健康检查把 `sandbox_profile` 交给产品，界面和边界卡读同一份。MXC 的 ProcessContainer 只作为这套身份模型的设计来源，不是运行依赖；沙箱只有 macOS 和 Windows 两个后端，别的平台是 `none`。Windows 目标在 macOS 上至少做编译校验：`cargo check --target x86_64-pc-windows-gnu`。
 - **复现包**随交付带上：canonical policy hash、厂商 schema 版本、探针套件版本与结果、backend、os_build、输出哈希、出网账（声明的网站清单与实际连接并排），以及 rerun 命令。
 
 ## 运行与恢复
@@ -964,7 +964,7 @@ npm run desktop      # 构建后启动 Electron
 
 **验证入口。** 真实环境只读冒烟 `npm run smoke:real`；Lodge 浸泡 `npm run lodge:soak`（默认 20 分钟）；长聊天压测 `npm run soak -- --minutes 30`；基座成绩单 `npm run base:rs:scorecard`。它们不调模型或只在明确需要时调，不放进 `check:done`。
 
-**桌面与发布。** Electron 壳只做三件事：启动 Lodge 服务、把同源 UI 装进窗口、寻找或启动基座。`npm run package:mac` 构建 macOS zip，ad-hoc 签名，不公证、无自动更新；首次打开需在「隐私与安全性」点「仍要打开」。`npm run package:win` 在 Windows 本机构建 x64 NSIS 安装包（`electron-builder.yml` 的 `win` / `nsis`），未签名，首次运行会被 SmartScreen 拦一次；`.github/workflows/windows.yml` 是手动触发，只出 artifact，暂不进发版（默认 `runtimes=clean`：不带 Pi，用用户自己装好的 CLI；`bundled` 才随包带 Pi 1.10.0）。`package:mac:clean` / `package:win:clean` 是同样的纯净包，跳过 `prepare:runtimes`，包体小 100–200MB、构建也少一步下载解压。server 在 asar 外运行、以 `resources/app` 为根：`prepare:server-deps` 从源码的静态导入推出它的运行时依赖（目前只有 nodemailer）复制到 `resources/app/node_modules`；`platform/` 和 `skills/role-packs/` 也随包带在同一个根下。否则装到 `/Applications` 或 `Program Files` 时 Node 解析不到 asar 里的依赖、import 不到 `platform/paths.js`，服务直接起不来；缺 `skills` 则建房时装不上角色技能。web 形态的系统选择器在 macOS（osascript）和 Windows（PowerShell 的 WinForms 对话框）有实现，其它平台如实提示粘贴路径（`server/system-dialog.js` 的 `supportsPicker`）。Windows 沙箱后端还没有真机验收，Linux 不打包。
+**桌面与发布。** Electron 壳只做三件事：启动 Lodge 服务、把同源 UI 装进窗口、寻找或启动基座。`npm run package:mac` 构建 macOS zip，ad-hoc 签名，不公证、无自动更新；首次打开需在「隐私与安全性」点「仍要打开」。`npm run package:win` 在 Windows 本机构建 x64 NSIS 安装包（`electron-builder.yml` 的 `win` / `nsis`），未签名，首次运行会被 SmartScreen 拦一次；`.github/workflows/windows.yml` 是手动触发，只出 artifact，暂不进发版（默认 `runtimes=clean`：不带 Pi，用用户自己装好的 CLI；`bundled` 才随包带 Pi 1.10.0）。`package:mac:clean` / `package:win:clean` 是同样的纯净包，跳过 `prepare:runtimes`，包体小 100–200MB、构建也少一步下载解压。server 在 asar 外运行、以 `resources/app` 为根：`prepare:server-deps` 从源码的静态导入推出它的运行时依赖（目前只有 nodemailer）复制到 `resources/app/node_modules`；`platform/` 和 `skills/role-packs/` 也随包带在同一个根下。否则装到 `/Applications` 或 `Program Files` 时 Node 解析不到 asar 里的依赖、import 不到 `platform/paths.js`，服务直接起不来；缺 `skills` 则建房时装不上角色技能。web 形态的系统选择器在 macOS（osascript）和 Windows（PowerShell 的 WinForms 对话框）有实现，其它平台如实提示粘贴路径（`server/system-dialog.js` 的 `supportsPicker`）。Windows 沙箱后端还没有真机验收：桌面版默认不启用沙箱（`LODGE_SANDBOX=off`），工作室不检查能力基准（Windows 上跳过 `stop-unchecked`）；显式打开沙箱时仍是标准档。Linux 不打包。
 
 **外部入口。**
 

@@ -51,7 +51,7 @@ impl App {
         crate::sandbox::clean_stale_scratch();
         sweep_engine_homes(&store);
         if !self_check.ok() {
-            eprintln!("lodge-base-slice: 自检没通过：{}", self_check.problems.join("；"));
+            eprintln!("lodge-base-slice: 自检没通过：{}", self_check.all_problems().join("；"));
         }
         Arc::new(Self {
             store,

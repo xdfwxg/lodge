@@ -1,6 +1,13 @@
 import * as log from './log.js'
 import { redactSecrets } from '../../shared/secrets.js'
 
+// 基座把好几种“开不了回合”都回成 409：回合还在跑、成员被叫停、自检或边界拒绝。
+// 只有“这一轮还在跑”是暂时忙碌，可以等它空出来；其余的要把真实原因抛回给用户。
+export const isBusyRefusal = error => (
+  Number(error?.status) === 409 &&
+  /这一轮还在跑|\bbusy\b|this channel is working|waiting on you|finish that turn first|stop that turn first/i.test(String(error?.message ?? error ?? ''))
+)
+
 // 服务把原因写在 {"error": "…"} 里：这是它最具体的一句话，比状态码更值得信。
 const reasonOf = raw => {
   const start = raw.indexOf('{')

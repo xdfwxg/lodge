@@ -213,6 +213,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
   const facts = sandboxFactsOf({
     capabilities: sandboxReady?.capabilities ?? null,
     backend: sandboxReady?.sandboxBackend ?? null,
+    profile: sandboxReady?.sandboxProfile ?? 'strict',
   })
   const boundary = boundaryOf({ plan: proposal.plan, room, facts })
   // 目标点名的文件必须有一个归属：要么是这一步的产出（在工作包里），要么是输入（写进 plan.inputs）。

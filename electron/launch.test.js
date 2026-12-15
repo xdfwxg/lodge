@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import {
-  findBundledRuntimes, findPort, isBaseUp, readRuntime, runtimeRoots, waitForHealth,
+  findBundledRuntimes, findPort, isBaseUp, readRuntime, runtimeRoots, sandboxModeOf, waitForHealth,
 } from './launch.mjs'
 
 const temp = () => mkdtempSync(join(tmpdir(), 'lodge-electron-launch-'))
@@ -115,4 +115,11 @@ test('the supervisor judges liveness from outside: open port vs refused port', a
   } finally {
     if (server.listening) await new Promise(resolve => server.close(resolve))
   }
+})
+
+test('Windows starts without the uninstalled sandbox; explicit LODGE_SANDBOX always wins', () => {
+  assert.equal(sandboxModeOf({ platform: 'win32', env: {} }), 'off')
+  assert.equal(sandboxModeOf({ platform: 'darwin', env: {} }), 'on')
+  assert.equal(sandboxModeOf({ platform: 'win32', env: { LODGE_SANDBOX: 'on' } }), 'on')
+  assert.equal(sandboxModeOf({ platform: 'darwin', env: { LODGE_SANDBOX: 'off' } }), 'off')
 })

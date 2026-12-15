@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import {
-  findBundledRuntimes, findPort, isBaseUp, probePort, runtimeRoots, waitForBase, waitForHealth,
+  findBundledRuntimes, findPort, isBaseUp, probePort, runtimeRoots, sandboxModeOf, waitForBase, waitForHealth,
 } from './launch.mjs'
 import { menuTemplate } from './menu.mjs'
 import { capabilityCheckDue } from './capability-check.mjs'
@@ -173,7 +173,7 @@ const startRustBase = async () => {
       ...process.env,
       // 受限执行只接受声明过的工作根；没设就用基座与 Lodge 共同的那条默认（~/CrewWorkspaces）。
       ...(typeof roots === 'string' && roots !== '' ? { LODGE_WORK_ROOTS: roots } : {}),
-      LODGE_SANDBOX: process.env.LODGE_SANDBOX ?? 'on',
+      LODGE_SANDBOX: sandboxModeOf(),
       // 能力报告由首次启动的基准写到 userData；没有或后端对不上时基座当作“没检查过”。
       LODGE_CAPABILITY_FILE: capabilityReportFile(),
     },

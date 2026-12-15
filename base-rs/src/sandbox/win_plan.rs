@@ -22,6 +22,13 @@ pub const PROXY_PORTS: (u16, u16) = (8898, 8899);
 /// 允许的本机服务端口区间：出口代理、电脑操作桥这类提供方都落在这里。
 pub const LOCAL_PORTS: (u16, u16) = (8890, 8899);
 
+/// 审批端点在这台机器上可用的端口：必须落在本地服务端口区间内，并避开出口代理端口。
+/// 系统随机端口落在区间外时，Windows 边界会拒绝开回合，所以必须从这里挑。
+pub fn local_service_ports() -> impl Iterator<Item = u16> {
+    (LOCAL_PORTS.0..=LOCAL_PORTS.1)
+        .filter(|port| !(PROXY_PORTS.0..=PROXY_PORTS.1).contains(port))
+}
+
 /// 槽位名只有这一处解析：装和跑必须用同一个名字。
 pub fn slot_name(index: usize) -> String {
     format!("{SLOT_PREFIX}{index}")
@@ -191,5 +198,15 @@ mod tests {
     fn slots_have_one_name_source() {
         assert_eq!(slot_name(0), "LodgeSandboxSlot0");
         assert_eq!(slot_name(SLOT_COUNT - 1), "LodgeSandboxSlot7");
+    }
+
+    #[test]
+    fn approval_ports_stay_inside_the_windows_allowed_range() {
+        let ports: Vec<u16> = local_service_ports().collect();
+        assert_eq!(ports, vec![8890, 8891, 8892, 8893, 8894, 8895, 8896, 8897]);
+        for port in ports {
+            assert!(port >= LOCAL_PORTS.0 && port <= LOCAL_PORTS.1);
+            assert!(port < PROXY_PORTS.0 || port > PROXY_PORTS.1, "不要和出口代理端口撞");
+        }
     }
 }

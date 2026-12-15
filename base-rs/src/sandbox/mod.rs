@@ -132,6 +132,16 @@ pub fn backend() -> &'static str {
     }
 }
 
+/// 这台平台默认的沙箱档位：macOS 有 Seatbelt，默认严格档；Windows 只有标准档。
+/// 租约不写 profile 时按它走，健康检查也把这一项交给产品，双方只认这一份。
+pub fn default_profile() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "strict"
+    } else {
+        "standard"
+    }
+}
+
 /// 沙箱开着时，回合必须真的落在边界里；关着是显式选择，健康检查会如实说。
 pub(crate) fn enabled() -> bool {
     state() == "on"
