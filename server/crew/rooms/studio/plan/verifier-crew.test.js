@@ -31,9 +31,10 @@ test('a pinned verifier names an engine; the engine decides its model', () => {
   assert.equal(low.verifiers[0].model, undefined)
 })
 
-test('a normal step needs one verifier; parallel or protected files need two', () => {
+test('a normal or parallel step needs one verifier; protected files need two', () => {
   assert.equal(verifierSlotsOf(stages(['src/a.js'])), 1)
-  assert.equal(verifierSlotsOf([{ packages: [{ files: ['src/a.js'] }, { files: ['src/b.js'] }] }]), 2)
+  // 并行本身不翻倍验收员：质量靠独立复核和平台检查，不靠人多。
+  assert.equal(verifierSlotsOf([{ packages: [{ files: ['src/a.js'] }, { files: ['src/b.js'] }] }]), 1)
   assert.equal(verifierSlotsOf(stages(['package.json'])), 2)
   assert.equal(verifierSlotsOf(stages(['.env'])), 2)
 })
@@ -69,8 +70,7 @@ test('one vendor only: the verifier is the same vendor and is labelled self-revi
   assert.equal(crew.selfReview, true)
 })
 
-test('an engine that needs its own control plane cannot verify', () => {
-  // 验收员只连模型；启动要连自家服务的引擎在这里开不了，哪怕它别的能力都齐。
+test('an engine with its own control plane can verify', () => {
   const crew = planVerifierCrew({
     stages: stages(['src/a.js']),
     executors: [{ engine: 'pi' }],
@@ -82,10 +82,10 @@ test('an engine that needs its own control plane cannot verify', () => {
       },
     ],
   })
-  assert.deepEqual(crew.verifiers.map(item => item.engine), ['pi'])
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['codex'])
 })
 
-test('an engine with an undeclared control plane cannot verify either', () => {
+test('an engine with an undeclared control plane can still verify', () => {
   const crew = planVerifierCrew({
     stages: stages(['src/a.js']),
     executors: [{ engine: 'pi' }],
@@ -97,7 +97,7 @@ test('an engine with an undeclared control plane cannot verify either', () => {
       },
     ],
   })
-  assert.deepEqual(crew.verifiers.map(item => item.engine), ['pi'])
+  assert.deepEqual(crew.verifiers.map(item => item.engine), ['unknown'])
 })
 
 test('no usable engine means no verifier', () => {

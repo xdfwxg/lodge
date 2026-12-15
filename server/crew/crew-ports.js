@@ -15,7 +15,6 @@ export const createCrewPorts = ({
   browserMcp = null,
   desktopMcp = null,
   attachments = null,
-  roleSkills = { ready: () => true },
   runSandboxed = null,
   runGitSync = null,
   capture = null,
@@ -39,7 +38,6 @@ export const createCrewPorts = ({
   browserMcp,
   desktopMcp,
   attachments,
-  roleSkills,
   // 基座地址：判定工具把它放进 MCP 进程环境，不信任成员可写的 .lodge/env。
   baseUrl,
   // 建房时把渲染能力记成房间事实；成员环境和任务包读同一份声明。

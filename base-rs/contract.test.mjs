@@ -226,10 +226,10 @@ try {
     'mentioned member answers',
   )
 
-  // 没接入的驱动诚实失败，不静默换模型。claude 与 codex 已接入，这里用仍未接入的 gemini。
+  // 没接入的驱动诚实失败，不静默换模型。主流引擎都有画像了，这里用一个没有画像的名字。
   const unsupported = (await client.createBot({
     name: '未接入',
-    engine: 'gemini',
+    engine: 'not-installed',
     settings: { lease: { tools: { deny: [] } } },
   })).bot
   await client.patchGroup(group.id, { memberIds: [bot.id, second.id, unsupported.id] })

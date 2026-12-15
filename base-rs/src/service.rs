@@ -59,11 +59,6 @@ pub enum StartError {
 }
 
 pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartError> {
-    // 全局前置条件（沙箱）立不起来就不开回合；引擎专属前置条件（Pi 的扩展入口）
-    // 等认出这一轮的引擎再挡，不能因为可选的 Pi 没装或坏了就挡住别的引擎。
-    if let Some(refusal) = app.self_check.global_refusal() {
-        return Err(StartError::Conflict(refusal));
-    }
     if request.text.trim().is_empty() {
         return Err(StartError::BadRequest("消息不能为空".to_string()));
     }
@@ -141,12 +136,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             "这个成员不在这群成员里；先把他加进群，再派任务".to_string(),
         ));
     }
-    // 引擎专属前置条件：Pi 必须在装好且认 -e 时才能开；别的引擎不受 Pi 缺失影响。
     let kind = driver_kind_of(&bot);
-    if let Some(refusal) = app.self_check.refusal_for(matches!(kind, DriverKind::Pi)) {
-        return Err(StartError::Conflict(refusal));
-    }
-
     // 叫停是投递边界：被 hold 的成员不能被一条消息重新叫起来。
     let held = group
         .get("holds")
@@ -468,6 +458,13 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             .and_then(crate::drivers::profile_binary),
         _ => crate::discovery::pi_binary(),
     };
+    // 严格档 HOME 是一次性目录：画像声明要带进去的引擎登录/配置路径。
+    let seed_paths: Vec<String> = match kind {
+        DriverKind::ExecJson(id) | DriverKind::Acp(id) => crate::drivers::profiles::find(id)
+            .map(|profile| profile.seed_paths.iter().map(|path| path.to_string()).collect())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
     // 引擎自己的控制面（Codex 的 chatgpt.com / ab.chatgpt.com）是它能启动的条件，
     // 不是用户声明的网站；只在有出口代理时并入，network=none 时仍然整轮不出网。
     // 实际落下去的清单记进回合边界，复现包据此对账“声明 vs 实际”。
@@ -505,6 +502,7 @@ pub fn start_turn(app: &Arc<App>, request: StartTurn) -> Result<Started, StartEr
             // 它在基座数据目录里；沙箱只放开这一份，其余仍读不到。
             session_home: Some(app.store.dir().join("engines").join(&bot_id)),
             input_roots,
+            seed_paths,
         }) {
             Ok(mut sandbox) => {
                 if crate::model::lease_denials(&settings) && cfg!(target_os = "macos") {

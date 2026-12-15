@@ -8,18 +8,6 @@
       "claude"
     ]
   },
-  "helpArgs": [
-    "--help"
-  ],
-  "requiredFlags": [
-    "--output-format",
-    "--tools",
-    "--append-system-prompt",
-    "--mcp-config",
-    "--strict-mcp-config",
-    "--allowedTools",
-    "--permission-mode"
-  ],
   "models": {
     "default": "",
     "source": "cli"
@@ -85,5 +73,11 @@
   "system": "append-flag",
   "credentials": [],
   "failurePrefix": "claude 报告失败",
-  "resume": "--resume"
+  "resume": "--resume",
+  "aliases": [
+    "claude-cli"
+  ],
+  "searchDirs": [
+    ".claude/local"
+  ]
 }

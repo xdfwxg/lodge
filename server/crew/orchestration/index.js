@@ -1,3 +1,4 @@
+import { packageExecutorsOf } from '../../../shared/crew-proposal.js'
 import * as critique from './critique.js'
 import * as pipeline from './pipeline.js'
 import * as parallel from './parallel.js'
@@ -16,7 +17,10 @@ export const resolveOrchestration = value => {
 // 编排层对外只暴露两个决定：这一阶段怎么派、验收要补什么要求。
 export const planDispatch = ({ room, stage, index, workers }) => {
   const strategy = resolveOrchestration(room?.orchestration) ?? resolveOrchestration()
-  const plan = strategy.planStage({ room, stage, index, workers })
+  // 工作包显式写了 executor 时，它就是这个阶段的执行者名单，不只依赖调用方另传 assignees。
+  const explicit = packageExecutorsOf(stage)
+  const target = explicit.length > 0 ? { ...stage, assignees: explicit } : stage
+  const plan = strategy.planStage({ room, stage: target, index, workers })
   const assignees = plan.assignees.filter(worker => workers.includes(worker))
   const parallel = plan.parallel === true
   if (!parallel && assignees.length > 1) {

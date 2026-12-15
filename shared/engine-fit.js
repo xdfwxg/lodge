@@ -9,26 +9,22 @@ export const controlHostsOf = engine => [...new Set(
   list(engine?.capabilities?.controlHosts).map(clean).filter(host => host !== ''),
 )]
 
-// 一位成员能不能用这台引擎：验收员只连模型；其余位置按房间等级放行引擎自己的控制面。
+// 一位成员能不能用这台引擎：按房间等级放行引擎自己的控制面；验收员同样能用。
 // 返回空字符串表示能用；否则是一句能直接给用户看的原因。
-export const engineFitReason = (engine, policy, { role = '' } = {}) => {
+export const engineFitReason = (engine, policy) => {
   if (engine === null || engine === undefined) return '这台引擎现在不可用'
   const name = String(engine.name ?? engine.id ?? '').trim() || '这台引擎'
   // 没声明控制面是 unknown，不是“没有”：边界上不能当成放行。
   if (engine?.capabilities?.controlHostsDeclared === false) {
-    if (role === 'verifier') return `验收员只连模型，${name} 没有声明自己的控制面，不能确认它起得来`
     if (networkModeOf(policy) === 'model') return `这间房只连模型，${name} 没有声明自己的控制面，不能确认它起得来`
     return ''
   }
   const hosts = controlHostsOf(engine)
   if (hosts.length === 0) return ''
-  if (role === 'verifier') {
-    return `验收员只连模型，${name} 启动要连自己的服务（${hosts.join('、')}）`
-  }
   if (networkModeOf(policy) === 'model') {
     return `这间房只连模型，${name} 启动要连自己的服务（${hosts.join('、')}）`
   }
   return ''
 }
 
-export const engineFitsRoom = (engine, policy, options = {}) => engineFitReason(engine, policy, options) === ''
+export const engineFitsRoom = (engine, policy) => engineFitReason(engine, policy) === ''

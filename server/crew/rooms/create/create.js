@@ -11,7 +11,7 @@ import { ROOM_STATE, ROUND_STATUS } from '../../../../shared/states.js'
 import { prepareWorkspace, resolveWorkspaceProvider } from './workspace.js'
 import { roomModeForType } from '../kinds.js'
 import { resolveOrchestration } from '../../orchestration/index.js'
-import { executorsNeeded } from '../../../../shared/crew-proposal.js'
+import { needsParallelOrchestration } from '../../../../shared/crew-proposal.js'
 import { gateRecordOf } from '../../gate/index.js'
 import { transferOf } from '../../../../shared/transfer.js'
 import { grantBrowserToAll, needsBrowser, stripBrowser } from '../../room-access.js'
@@ -93,20 +93,12 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     ? visionRequirementOf({ goal, plan })
     : { workerInput: false }
   // 建房时直接带方案：并行与否由工作包决定，和规划师走 submit_plan 的规则一致。
-  const roomOrchestration = resolvedPlan !== null && executorsNeeded(resolvedPlan.stages) > 1
+  const roomOrchestration = resolvedPlan !== null && needsParallelOrchestration(resolvedPlan.stages)
     ? resolveOrchestration('parallel')
     : orchestration
   for (const member of roster) {
     if (member.mcp.length > 0 && capabilities.mcp !== true) {
       return fail('conflict', '当前版本还不支持外部工具')
-    }
-  }
-  const wantsSkills = roster.some(member => (member.skills ?? []).length > 0)
-  if (wantsSkills) {
-    // 技能库可能刚刚才连上基座；这次建房先重试一次，而不是要求用户重启 Lodge。
-    const ready = await ports.roleSkills?.ready?.()
-    if (ready === false) {
-      return fail('conflict', '角色技能还没有准备好；先检查 Lodge 服务的技能库，或稍后重启 Lodge')
     }
   }
   // 建房之前先看同一份就绪事实：后台旧了、没连上都当场说清，不让房间跑起来再空等。
@@ -116,19 +108,6 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     return fail('conflict', readiness.state === 'outdated'
       ? '后台服务比应用旧，缺这次要用的能力；更新并重启后台服务后再建房间'
       : '没连上后台服务；先确认它在运行，再建房间')
-  }
-  // 工作室的边界靠沙箱；后台明确关掉时，不假装有边界。
-  // Windows 默认不启用沙箱（没有管理员安装时可用的沙箱组件）；macOS 仍要求沙箱开着。
-  if (roomType.id === 'studio' && readiness?.sandbox === 'off' && process.platform !== 'win32') {
-    return fail('conflict', '后台服务的沙箱没有打开；工作室的边界靠它，先在服务设置里打开沙箱再建房间')
-  }
-  if (wantsSkills) {
-    const skillsReady = readiness !== null
-      ? readiness.skillsLibrary === true
-      : (typeof engine.features === 'function' ? (await engine.features())?.skillsLibrary === true : null)
-    if (skillsReady === false) {
-      return fail('conflict', 'Lodge 服务的技能库还没打开；先打开技能库，或去掉成员技能')
-    }
   }
 
   // 进入执行时沿用聊天室的真实文件夹；聊天室自己的临时目录不搬过去，执行换一份干净的工作区。
@@ -302,12 +281,6 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
         await discard()
         return fail('invalid', '这个基座还不支持“只连模型”；先升级基座。')
       }
-      // 基座能不能按成员收窄边界，由它声明的 scope 说；不按引擎名字猜。
-      const unscoped = members.filter(member => member.body?.capabilities?.scope !== 'exact')
-      if (unscoped.length > 0) {
-        await discard()
-        return fail('invalid', `这些成员用的模型不支持“只连模型”：${unscoped.map(member => member.name).join('、')}。`)
-      }
     }
     const builtStages = roomType.buildStages({ title: deliveryTitle, plan: resolvedPlan, align: initialAlign, bootstrap })
     room = buildRoomRecord({
@@ -444,7 +417,7 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
     // 规划师只选引擎：把这台机器上、这间房等级里能开工的引擎列给它，模型由每台引擎自己决定。
     // 只连模型的房间不列需要自己控制面的引擎：列出来它也会选，平台再换一次只是白绕一圈。
     const engines = (typeof engine.instances === 'function' ? await engine.instances() : [])
-      .filter(item => engineFitsRoom(item, policy, { role: 'worker' }))
+      .filter(item => engineFitsRoom(item, policy))
     room = await mode.start({
       engines,
       store,

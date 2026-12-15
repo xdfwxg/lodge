@@ -70,12 +70,16 @@ test('executors get the proof submission shape in the file they are told to read
   const context = gateContextOf({
     room,
     stageIndex: 0,
-    claim: { files: ['a.txt'], dispatchId: 'a-1' },
+    claim: { files: ['a.txt'], dispatchId: 'a-1', outcomes: ['c1'] },
   })
   assert.equal(context.proof.kind, 'command')
   assert.equal(context.proof.entry, '一条能重跑的命令')
   assert.deepEqual(context.proof.steps, [{ run: '另一条能重跑的命令', outcomes: ['c1'] }])
   assert.match(context.proof.note, /只能读交付仓库里的文件/)
+  // 工作包要求跟着认领一起进上下文；acceptanceKind 让 submit_work 当场检查认领和证明。
+  assert.deepEqual(context.claim.outcomes, ['c1'])
+  assert.equal(context.requirements.find(item => item.id === 'c1').acceptanceKind, 'evidence')
+  assert.equal(context.requirements.find(item => item.id === 'c2').acceptanceKind, 'judgment')
 })
 
 test('the written gate context carries the proof contract into the work copy', () => {

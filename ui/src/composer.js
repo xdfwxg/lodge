@@ -33,6 +33,8 @@ function Composer({
   const input = useRef(null)
   const fileInput = useRef(null)
   const pickedMentions = useRef([])
+  const draftKeyRef = useRef(draftKey)
+  draftKeyRef.current = draftKey
   const listId = useId()
 
   // 每个房间留着自己的草稿，切走再切回来还在。
@@ -139,7 +141,18 @@ function Composer({
       .map(item => item.id)
     const files = attached
     const previousMentions = pickedMentions.current
-    // 先别清空：服务端拒绝或断网时，用户写的内容要还在。
+    const previousDraft = draft
+    const previousAttached = attached
+    const keyAtSend = draftKey
+    // 立刻清空：聊天室要等主持人回话，输入框不能一直留着已经发出去的字；
+    // 服务端拒绝或断网时再把原话放回去，不让人白打一遍。
+    setDraft('')
+    writeDraft(draftKey, '')
+    pickedMentions.current = []
+    setMention(null)
+    setPicked(0)
+    setAttached([])
+    setNote('')
     void Promise.resolve()
       .then(() => onSend(text, { mentions, ...(files.length === 0 ? {} : { attachments: files }) }))
       .then(result => {
@@ -147,19 +160,17 @@ function Composer({
         if (result === null || result?.ok === false) {
           throw new Error(result?.error ?? '没发出去')
         }
-        setDraft('')
-        writeDraft(draftKey, '')
-        pickedMentions.current = []
-        setMention(null)
-        setPicked(0)
-        setAttached([])
-        setNote('')
         onSent?.()
         setTimeout(() => onSent?.(), 400)
       })
       .catch(error => {
+        writeDraft(keyAtSend, previousDraft)
+        if (draftKeyRef.current !== keyAtSend) return
+        setDraft(previousDraft)
         pickedMentions.current = previousMentions
-        setNote(`没发出去，内容还在：${String(error?.message ?? error).slice(0, 120)}`)
+        setAttached(previousAttached)
+        const detail = String(error?.message ?? error).trim().slice(0, 120)
+        setNote(detail === '' || detail === '没发出去' ? '没发出去，内容还在' : `没发出去，内容还在：${detail}`)
       })
   }
 

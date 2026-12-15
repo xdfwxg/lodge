@@ -1,5 +1,6 @@
 import { asksBeforeExternalAction, engineReady } from '../../../../shared/engine-readiness.js'
 import { engineFitsRoom } from '../../../../shared/engine-fit.js'
+import { engineLabelOf, findEngine } from '../../../../shared/engine-id.js'
 import { ROOM_CHAT_BULLETIN, roomChatName } from '../../room-chat.js'
 import { createBodyFactory } from '../../body.js'
 import { instancesAtNeed } from '../../instances.js'
@@ -12,10 +13,10 @@ import { desktopGrant } from '../../../desktop-mcp.js'
 import { probeVisionForTask } from '../../vision.js'
 
 // 验收员只判文字、检查和客观事实：先要能和执行官不同程序，不按能不能看图挑人。
-// 只有能动手、交得回、且确认只连模型的引擎才进候选；装了但没登录/没模型的不算。
+// 只有能动手、交得回、符合房间网络等级的引擎才进候选；装了但没登录/没模型的不算。
 const availableVerifiersOf = (instances, policy = null) => (instances ?? []).filter(item => item?.available === true
   && engineReady(item, { requireActing: true })
-  && engineFitsRoom(item, policy, { role: 'verifier' }))
+  && engineFitsRoom(item, policy))
 
 export const pickVerifierEngine = (instances, workerKinds, policy = null) => {
   const available = availableVerifiersOf(instances, policy)
@@ -61,20 +62,32 @@ export const createProvisioner = ({ engine }) => {
     // 输入有图时，默认执行官先选能看图的；点名了的引擎仍然照点名的来，下面照实提示。
     const readyWorkers = instances.filter(item => (
       engineReady(item, { requireActing: true }) &&
-      engineFitsRoom(item, policy, { role: 'worker' })
+      engineFitsRoom(item, policy)
     ))
     const defaultEngine = (requirement.workerInput
       ? readyWorkers.find(item => item?.capabilities?.images === true)
       : null) ?? readyWorkers[0]
-    const defaultOf = id => instances.find(item => item.id === id)
+    // 默认引擎按房间等级选能开工的；角色不按引擎的工具面收窄方式挑，边界由沙箱副本和门禁兜底。
+    const compatibleEngines = () => instances.filter(item => (
+      item?.available === true &&
+      engineReady(item, { requireActing: true }) &&
+      engineFitsRoom(item, policy)
+    ))
     for (const member of ordered) {
-      let requestedEngine = member.engineExplicit === true ? member.engine : (defaultEngine?.id ?? member.engine)
-      if (kindOf(member) === 'verifier' && member.engineExplicit !== true) {
+      let requestedEngine = member.engineExplicit === true ? member.engine : null
+      if (requestedEngine === null && kindOf(member) === 'verifier') {
         const workerKinds = new Set(created
           .filter(({ member: item }) => kindOf(item) === 'executor')
           .map(({ body }) => engineKind(body.engine)))
         const candidateId = pickVerifierEngine(instances, workerKinds, policy)
         if (candidateId !== null) requestedEngine = candidateId
+      }
+      if (requestedEngine === null) {
+        const compatible = compatibleEngines()
+        const preferred = requirement.workerInput
+          ? compatible.find(item => item?.capabilities?.images === true)
+          : null
+        requestedEngine = preferred?.id ?? compatible[0]?.id ?? defaultEngine?.id ?? member.engine
       }
       // 模型是引擎自己的事：成员只声明引擎，模型取这台引擎自己的默认值。
       const mcp = [...(Array.isArray(member.mcp) ? member.mcp : [])]
@@ -110,6 +123,7 @@ export const createProvisioner = ({ engine }) => {
         ? incarnation.body
         : {
           ...incarnation.body,
+          ...(typeof instance.name === 'string' && instance.name !== '' ? { engineName: instance.name } : {}),
           capabilities: {
             images: instance.capabilities?.images === true,
             imagesChecked: instance.capabilities?.imagesChecked === true,
@@ -126,11 +140,18 @@ export const createProvisioner = ({ engine }) => {
     // 身体体检：只读基座表示的可用性，建房前就把没装好或没登录的身体拦下来。
     const bodyIssues = created.map(({ member, body }) => ({
       member,
-      issue: bodies.healthOf(body.engine, instances, member),
+      issue: bodies.healthOf(body.engine, instances),
     }))
+    const engineNameOf = id => findEngine(instances, id)?.name ?? engineLabelOf(id)
     const engineFallbacks = Object.fromEntries(created
       .filter(({ memberRef }) => memberRef.fallback === true)
-      .map(({ member, memberRef }) => [member.id, { requested: memberRef.requestedEngine, actual: memberRef.engine, reason: memberRef.reason }]))
+      .map(({ member, memberRef }) => [member.id, {
+        requested: memberRef.requestedEngine,
+        requestedName: engineNameOf(memberRef.requestedEngine),
+        actual: memberRef.engine,
+        actualName: engineNameOf(memberRef.engine),
+        reason: memberRef.reason,
+      }]))
     const leadMember = created.find(({ member }) => kindOf(member) === 'planner') ?? created[0]
     const extra = await mode.provisionExtra?.({ host: bodies, short, workspaces, leadMember }) ?? null
     cleanupExtra = extra?.cleanup ?? null

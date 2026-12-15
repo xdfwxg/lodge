@@ -96,16 +96,15 @@ const run = (store, body, engine = fakeEngine(), workspace = null, parentRoom = 
   intoRoom,
 })
 
-test('a studio room is refused when the base sandbox is off', async () => {
-  // 工作室的边界靠沙箱；后台明确关掉时，建房这一步就说清，不假装有边界。
+test('a studio room still builds when the base sandbox is off', async () => {
+  // 沙箱是平台自己的隔离层，不能挡住产品使用；关掉时照常建房，引擎跑自己的边界。
   const store = createStore({ dataDir: temp('lodge-sandbox-off-data-') })
   const engine = {
     ...fakeEngine(),
-    readiness: async () => ({ state: 'ok', sandbox: 'off', skillsLibrary: false }),
+    readiness: async () => ({ state: 'ok', sandbox: 'off', skillsLibrary: true }),
   }
   const result = await run(store, { goal: '做事', roomType: 'studio', verify: 'manual' }, engine)
-  assert.equal(result.ok, false)
-  assert.match(result.error, /沙箱没有打开/)
+  assert.equal(result.ok, true, result.error)
 })
 
 test('a machine visual plan builds a room with a verifier that cannot see images', async () => {
@@ -350,7 +349,7 @@ test('every seat declares whether its work copy is writable', async () => {
   assert.equal(seat('验收').lease.work.copy, 'read-write')
 })
 
-test('model-only is refused when a member engine cannot enforce it', async () => {
+test('model-only is allowed regardless of an engine tool-scope claim', async () => {
   const { store } = completedRoom(temp('lodge-policy-model-data-'))
   const engine = fakeEngine()
   const result = await run(store, {
@@ -359,8 +358,7 @@ test('model-only is refused when a member engine cannot enforce it', async () =>
     members: [{ role: 'lead', name: '规划', engine: 'claude' }],
     policy: { files: 'direct', network: 'model', external: 'ask' },
   }, engine)
-  assert.equal(result.ok, false)
-  assert.match(result.error, /不支持/)
+  assert.equal(result.ok, true)
 })
 
 test('a member engine without tool scoping keeps asking', async () => {
@@ -423,7 +421,7 @@ test('declared member skills are assigned to the created base member', async () 
   )
 })
 
-test('member skills fail before creating anything when the base library is off', async () => {
+test('member skills do not block room creation when the base library is off', async () => {
   const { store } = completedRoom(temp('lodge-skill-off-data-'))
   const engine = { ...fakeEngine(), features: async () => ({ skillsLibrary: false }) }
   const result = await run(store, {
@@ -435,26 +433,8 @@ test('member skills fail before creating anything when the base library is off',
       { role: 'verifier', name: '验收', skills: ['evidence-review'] },
     ],
   }, engine)
-  assert.equal(result.ok, false)
-  assert.equal(result.reason, 'conflict')
-  assert.match(result.error, /技能库/)
-  assert.deepEqual(engine.seatNames, [])
-})
-
-test('role skills fail before creating anything when the packs are not ready', async () => {
-  const { store } = completedRoom(temp('lodge-role-pack-off-data-'))
-  const engine = fakeEngine()
-  const result = await run(store, {
-    goal: '角色技能包没准备好',
-    verify: 'manual',
-  }, engine, null, null, {
-    ...createCrewPorts(),
-    roleSkills: { ready: async () => false },
-  })
-  assert.equal(result.ok, false)
-  assert.equal(result.reason, 'conflict')
-  assert.match(result.error, /角色技能/)
-  assert.deepEqual(engine.seatNames, [])
+  assert.equal(result.ok, true)
+  assert.ok(engine.seatNames.length > 0)
 })
 
 test('a room name longer than 60 characters is rejected', async () => {

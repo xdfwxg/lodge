@@ -48,6 +48,9 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
     ...(claim === null ? {} : {
       claim: {
         files: Array.isArray(claim.files) ? claim.files : [],
+        ...(Array.isArray(claim.outcomes)
+          ? { outcomes: claim.outcomes.map(id => sanitizeUntrusted(String(id ?? ''), 40).trim()).filter(Boolean) }
+          : {}),
         ...(typeof claim.dispatchId === 'string' && claim.dispatchId !== '' ? { dispatchId: claim.dispatchId } : {}),
       },
     }),
@@ -78,6 +81,9 @@ export const gateContextOf = ({ room, stageIndex, acceptance = [], claim = null,
           ...(humanVisualIds.has(outcome.id)
             ? { needsYou: false }
             : results.length === 0 ? {} : { needsYou: needsVerifierOf(byId.get(outcome.id)) }),
+          ...(typeof outcome.acceptance?.kind === 'string' && outcome.acceptance.kind !== ''
+            ? { acceptanceKind: outcome.acceptance.kind }
+            : {}),
           ...(examples.length === 0 ? {} : { examples }),
         }
       }),

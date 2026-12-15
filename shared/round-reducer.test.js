@@ -250,17 +250,22 @@ test('rewind clears later bases, conflict and the session boundary', () => {
   assert.equal(next.sessionEpoch, 3)
 })
 
-test('rework clears the old decision, conflict and repair count', () => {
+test('rework clears the old decision, conflict, repair count and stop reason', () => {
   const state = {
     stages: [{ state: 'active' }],
     stageRepairs: { 0: { attempts: 1 } },
     mergeConflict: { stage: 0 },
     lastPlannerDecision: { stage: 0 },
+    blocked: { stage: 0, reason: 'timeout' },
   }
   const next = reduceRound(state, { type: 'stage.rework', payload: { stage: 0 } })
   assert.equal(next.lastPlannerDecision, null)
   assert.equal(next.mergeConflict, null)
   assert.deepEqual(next.stageRepairs, {})
+  assert.equal(next.blocked, null)
+  // 别的步骤的停因不归这一步管。
+  const other = reduceRound({ ...state, blocked: { stage: 1, reason: 'timeout' } }, { type: 'stage.rework', payload: { stage: 0 } })
+  assert.deepEqual(other.blocked, { stage: 1, reason: 'timeout' })
 })
 
 test('stage scope, base, updated and merge events write one shape each', () => {

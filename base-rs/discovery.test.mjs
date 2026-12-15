@@ -30,7 +30,7 @@ const aiderRan = join(dataDir, 'aider-ran')
 writeFileSync(join(binDir, 'aider'), `#!/bin/sh\ntouch "${aiderRan}"\nexit 1\n`)
 chmodSync(join(binDir, 'aider'), 0o755)
 
-// 一个“老版本”的 pi：版本能报，缺 --extension。探针必须如实说驱动不了。
+// 一个“老版本”的 pi：版本能报。探针不按帮助里的旗标拒绝引擎，真跑不通时由回合说。
 const oldPi = join(dataDir, 'old-pi')
 writeFileSync(oldPi, [
   '#!/bin/sh',
@@ -142,9 +142,8 @@ try {
       body: JSON.stringify({ kinds: ['pi'] }),
     }).then(response => response.json())
     const old = probedOld.instances.find(item => item.instanceId === 'pi')
-    assert.equal(old.snapshot.state, 'unavailable', '缺参数的版本驱动不了')
-    assert.match(old.snapshot.reason, /缺 --/, '说清缺的是哪个参数')
-    assert.deepEqual(old.capabilities, {}, '不可用就不声明能力')
+    assert.equal(old.snapshot.state, 'available', '命令能起就列为可用，不靠帮助文本提前判死')
+    assert.equal(old.version, 'old-pi 0.0.1')
   } finally {
     oldChild.kill('SIGKILL')
   }

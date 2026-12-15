@@ -167,11 +167,11 @@ test('a plan opens the crew, the delivery is reviewed and completed, and the bri
           title: '写导出',
           deliverable: '导出可用',
           clauseIds: ['c1', 'c2'],
-          packages: [{ title: '导出', files: ['src/a.js'], clauseIds: ['c1', 'c2'] }],
+          packages: [{ title: '导出', files: ['src/a.js'], clauseIds: ['c1', 'c2'], executor: 'main' }],
         }],
       },
       crew: {
-        executors: [{ engine: 'claude', model: 'x', name: '执行官' }],
+        executors: [{ id: 'main', engine: 'claude', model: 'x', name: '执行官' }],
         verifiers: [{ engine: 'pi', model: 'y', name: '验收员' }],
       },
     },

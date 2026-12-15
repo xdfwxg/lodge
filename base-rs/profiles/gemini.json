@@ -1,0 +1,42 @@
+{
+  "id": "gemini",
+  "schemaVersion": 1,
+  "display": "Gemini CLI",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_GEMINI_BIN",
+    "names": [
+      "gemini"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "cloudcode-pa.googleapis.com",
+      "oauth2.googleapis.com",
+      "accounts.google.com",
+      "www.googleapis.com"
+    ]
+  },
+  "args": [
+    "--acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".gemini"
+  ],
+  "aliases": [
+    "gemini-cli"
+  ],
+  "searchDirs": []
+}

@@ -99,6 +99,8 @@ pub struct TurnInputs {
     pub session_home: Option<PathBuf>,
     /// 这次回合的输入组根：只读；在基座数据目录里时排在 deny 之后重新放开。
     pub input_roots: Vec<PathBuf>,
+    /// 严格档假 HOME 要带进来的引擎配置相对路径（来自画像）；空就是只带 Pi/Claude 的老配置。
+    pub seed_paths: Vec<String>,
 }
 
 /// 这一回合需要的系统服务类别：规则按类别生成，不按引擎名字枚举。
@@ -204,6 +206,7 @@ impl TurnSandbox {
             local_ports: Vec::new(),
             session_home: None,
             input_roots: Vec::new(),
+            seed_paths: Vec::new(),
         })?;
         for root in roots {
             // 原样和真实路径都要：Seatbelt 按打开时的路径匹配（`/tmp` 与 `/private/tmp`）。
@@ -308,7 +311,11 @@ impl TurnSandbox {
             .unwrap_or(DEFAULT_PROCESSES)
             .clamp(MIN_PROCESSES, MAX_PROCESSES);
         let engine_home = if super::enabled() {
-            Some(crate::sandbox::engine_home::prepare_engine_home(&scratch.path().join("home"), inputs.home.as_deref())?)
+            Some(crate::sandbox::engine_home::prepare_engine_home(
+                &scratch.path().join("home"),
+                inputs.home.as_deref(),
+                &inputs.seed_paths,
+            )?)
         } else {
             None
         };
@@ -346,6 +353,8 @@ impl TurnSandbox {
             if let Some(home) = &inputs.home {
                 roots.extend(path_forms(&home.join("Library").join("Keychains")));
                 roots.extend(path_forms(&home.join(".pi").join("agent").join("bin")));
+                // Pi 1.10 起由托管目录启动：bin/pi 是启动脚本，真正的代码在 install/releases 下。
+                roots.extend(path_forms(&home.join(".pi").join("agent").join("install")));
             }
             if let Some(binary) = &inputs.engine_binary {
                 roots.extend(engine_read_roots(binary));
@@ -893,6 +902,7 @@ mod tests {
             local_ports: Vec::new(),
             session_home: None,
             input_roots: Vec::new(),
+            seed_paths: Vec::new(),
         })
         .unwrap();
         let base_real = std::fs::canonicalize(&base).unwrap();
@@ -920,7 +930,7 @@ mod tests {
         let home = root.join("home");
         std::fs::create_dir_all(home.join(".pi").join("agent").join("bin")).unwrap();
         std::fs::write(home.join(".pi").join("agent").join("auth.json"), "{}").unwrap();
-        let agent = crate::sandbox::engine_home::prepare_engine_home(&root.join("sandbox"), Some(&home)).unwrap();
+        let agent = crate::sandbox::engine_home::prepare_engine_home(&root.join("sandbox"), Some(&home), &[]).unwrap();
         assert!(agent.join("auth.json").is_file(), "auth is copied, not linked");
         assert!(agent.join("sessions").is_dir());
         assert!(agent.join("bin").exists(), "the engine bin is linked in");
@@ -937,10 +947,38 @@ mod tests {
         std::fs::write(home.join(".claude").join(".credentials.json"), "{}").unwrap();
         std::fs::write(home.join(".claude.json"), "{}").unwrap();
         let sandbox = root.join("sandbox");
-        crate::sandbox::engine_home::prepare_engine_home(&sandbox, Some(&home)).unwrap();
+        crate::sandbox::engine_home::prepare_engine_home(&sandbox, Some(&home), &[]).unwrap();
         assert!(sandbox.join(".claude").join("settings.json").is_file());
         assert!(sandbox.join(".claude").join(".credentials.json").is_file());
         assert!(sandbox.join(".claude.json").is_file(), "global config sits at HOME root");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn engine_home_carries_profile_seed_paths_and_refuses_escapes() {
+        // ACP 引擎按自己的目录找登录和设置；严格档要把画像声明的路径带进假 HOME。
+        let root = temp_root("engine-seed");
+        let home = root.join("home");
+        std::fs::create_dir_all(home.join(".gemini")).unwrap();
+        std::fs::write(home.join(".gemini").join("oauth_creds.json"), "{}").unwrap();
+        std::fs::create_dir_all(home.join(".config").join("opencode")).unwrap();
+        std::fs::write(home.join(".config").join("opencode").join("auth.json"), "{}").unwrap();
+        std::fs::write(root.join("secret.txt"), "outside").unwrap();
+        let sandbox = root.join("sandbox");
+        crate::sandbox::engine_home::prepare_engine_home(
+            &sandbox,
+            Some(&home),
+            &[
+                ".gemini".to_string(),
+                ".config/opencode".to_string(),
+                "../secret.txt".to_string(),
+                "/etc/hosts".to_string(),
+            ],
+        )
+        .unwrap();
+        assert!(sandbox.join(".gemini").join("oauth_creds.json").is_file());
+        assert!(sandbox.join(".config").join("opencode").join("auth.json").is_file());
+        assert!(!sandbox.join("secret.txt").exists(), "seed paths cannot escape HOME");
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -1030,6 +1068,7 @@ mod tests {
             local_ports: Vec::new(),
             session_home: None,
             input_roots: Vec::new(),
+            seed_paths: Vec::new(),
         })
         .unwrap();
         for relative in SECRET_PATHS {
@@ -1067,6 +1106,7 @@ mod tests {
             local_ports: Vec::new(),
             session_home: None,
             input_roots: vec![input.clone()],
+            seed_paths: Vec::new(),
         })
         .unwrap();
         let real = std::fs::canonicalize(&input).unwrap();
@@ -1103,6 +1143,7 @@ mod tests {
             local_ports: Vec::new(),
             session_home: Some(session.clone()),
             input_roots: Vec::new(),
+            seed_paths: Vec::new(),
         })
         .unwrap();
         assert!(session.is_dir(), "the session dir is created for the CLI");
@@ -1113,6 +1154,40 @@ mod tests {
         let base_real = std::fs::canonicalize(&base).unwrap();
         assert!(plan.read_deny().contains(&base_real));
         assert!(plan.late_allow().contains(&real));
+        drop(plan);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn pi_managed_install_is_readable_in_strict_mode() {
+        let root = temp_root("pi-install-read");
+        let work = root.join("work");
+        let home = root.join("home");
+        let install = home.join(".pi").join("agent").join("install");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::create_dir_all(home.join(".pi").join("agent").join("bin")).unwrap();
+        let plan = TurnSandbox::plan(TurnInputs {
+            turn_id: format!("pi-install-read-{}", std::process::id()),
+            work: work.display().to_string(),
+            other_worktrees: Vec::new(),
+            base_dir: String::new(),
+            home: Some(home.clone()),
+            network: Network::Open,
+            file_bytes: None,
+            processes: None,
+            strict: true,
+            allow_work_write: true,
+            engine_binary: None,
+            mcp_reads: Vec::new(),
+            local_ports: Vec::new(),
+            session_home: None,
+            input_roots: Vec::new(),
+            seed_paths: Vec::new(),
+        })
+        .unwrap();
+        let real = std::fs::canonicalize(&install).unwrap();
+        assert!(plan.read_allow().contains(&real), "托管安装的 Pi 代码在严格档里可读");
         drop(plan);
         std::fs::remove_dir_all(&root).ok();
     }
@@ -1142,6 +1217,7 @@ mod tests {
             local_ports: Vec::new(),
             session_home: None,
             input_roots: Vec::new(),
+            seed_paths: Vec::new(),
         };
         let strict = TurnSandbox::plan(inputs(true)).unwrap();
         let real = std::fs::canonicalize(&scripts).unwrap();
@@ -1176,6 +1252,7 @@ mod tests {
             local_ports: Vec::new(),
             session_home: None,
             input_roots: Vec::new(),
+            seed_paths: Vec::new(),
         };
         let proxied = TurnSandbox::plan(inputs(Network::Proxy { port: 8899 }, true)).unwrap();
         let same = TurnSandbox::plan(inputs(Network::Proxy { port: 8899 }, true)).unwrap();
@@ -1219,6 +1296,7 @@ mod tests {
             local_ports: vec![8799],
             session_home: None,
             input_roots: Vec::new(),
+            seed_paths: Vec::new(),
         })
         .unwrap();
         assert!(plan.local_ports().contains(&8799));
@@ -1266,6 +1344,7 @@ mod tests {
             local_ports: Vec::new(),
             session_home: None,
             input_roots: Vec::new(),
+            seed_paths: Vec::new(),
         })
         .unwrap();
         let scratch = plan.scratch().to_path_buf();
@@ -1319,6 +1398,7 @@ mod tests {
             local_ports: Vec::new(),
             session_home: None,
             input_roots: Vec::new(),
+            seed_paths: Vec::new(),
         })
         .unwrap();
         let profile = plan.scratch().join("sandbox.sb");
@@ -1435,6 +1515,7 @@ mod tests {
             local_ports: Vec::new(),
             session_home: None,
             input_roots: Vec::new(),
+            seed_paths: Vec::new(),
         })
         .unwrap();
         let profile = plan.scratch().join("sandbox.sb");
@@ -1557,6 +1638,7 @@ mod tests {
             local_ports: Vec::new(),
             session_home: None,
             input_roots: Vec::new(),
+            seed_paths: Vec::new(),
         })
         .unwrap();
         let profile = plan.scratch().join("sandbox.sb");

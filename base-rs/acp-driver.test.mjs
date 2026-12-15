@@ -23,8 +23,6 @@ writeFileSync(join(homeDir, '.lodge', 'agents', 'fake-acp.json'), JSON.stringify
   schemaVersion: 1,
   driver: 'acp',
   binary: { path: fakeAcp, names: ['fake-acp-agent.mjs'] },
-  helpArgs: ['--help'],
-  requiredFlags: [],
   models: { source: 'cli' },
   capabilities: { approvalReview: true, images: false, tools: true, contracts: true, scope: 'coarse' },
   args: [],

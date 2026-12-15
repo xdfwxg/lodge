@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { recordProofReceipts } from './proof-receipts.js'
+import { proofSummaryOf, recordProofReceipts } from './proof-receipts.js'
 
 test('a proof run writes one receipt for its entry and one for each step', () => {
   const events = []
@@ -76,4 +76,14 @@ test('a proof without task identity writes no receipts', () => {
   })
   assert.deepEqual(receipts, [])
   assert.equal(events.length, 0)
+})
+
+test('the proof summary keeps outcome checks as the single source for evidence checks', () => {
+  const summary = proofSummaryOf({
+    status: 'verified',
+    kind: 'command',
+    entries: [{ entry: 'true', status: 'verified', exit: 0 }],
+    outcomeChecks: [{ outcomeId: 'c1', command: 'node check.mjs', extra: 'drop' }],
+  })
+  assert.deepEqual(summary.outcomeChecks, [{ outcomeId: 'c1', command: 'node check.mjs' }])
 })

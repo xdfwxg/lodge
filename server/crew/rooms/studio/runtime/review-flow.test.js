@@ -1159,6 +1159,43 @@ test('new evidence restarts an in-flight review and ignores the stale verdict', 
   assert.equal(store.messages.some(message => message.kind === 'verdict' && message.meta.pass === true), true)
 })
 
+test('a fresh verifier turn after the review was dropped is accepted', async () => {
+  // 真房：复核被放下后重新请求同一位验收员，新回合因为上一拍的 stale 标记被当成迟到者吞掉。
+  const room = makeRoom({ verifiers: ['verifier'] })
+  const store = fakeStore(room)
+  store.appendMessage('room-1', {
+    kind: 'evidence',
+    meta: { stage: 0, kind: 'result', diff: 'same' },
+  })
+  const review = createReviewCoordinator({
+    runCommand: () => ({ status: 'passed' }),
+    store,
+    roomId: 'room-1',
+    emit: () => {},
+    sendToMember: async () => ({ messageId: 'm1' }),
+  })
+  await review.request(0)
+  assert.equal(review.isBusy(), true)
+  assert.equal(review.drop(), true)
+  assert.equal(review.isBusy(), false)
+  await review.request(0)
+  assert.equal(review.isBusy(), true)
+  const pass = [
+    'PASS new',
+    '```json',
+    '{"reason":"符合","outsideDiff":"无","coverage":[{"item":"ship it","evidence":"读了改动"}],"falsify":[{"command":"node --test"}]}',
+    '```',
+  ].join('\n')
+  assert.equal(await review.consume({
+    turn: { reply: pass, startedAt: Date.now() + 60_000 },
+    memberId: 'verifier',
+    turnId: 't-fresh',
+    room,
+    calls: [proofCall],
+  }), true)
+  assert.equal(store.messages.some(message => message.kind === 'verdict' && message.meta.pass === true), true)
+})
+
 test('a verifier reject keeps the stage open and hands it back to the executor', async () => {
   const room = makeRoom({
     verifiers: ['verifier'],
@@ -2003,7 +2040,7 @@ test('a red machine check is returned before the verifier turn', async () => {
       diff: '',
       changedFiles: [],
       claimedOutcomes: ['c1'],
-      checks: [{ outcomeId: 'c1', command: 'node check.mjs' }],
+      proof: { outcomeChecks: [{ outcomeId: 'c1', command: 'node check.mjs' }] },
     },
   })
   // 检查交过、但平台收据是红的：认领/补交都不会再拦，机器门应该在这里挡住。
@@ -2081,7 +2118,7 @@ test('a red contract check goes straight back to the executor without a verifier
       diff: '',
       changedFiles: [],
       claimedOutcomes: ['c1'],
-      checks: [{ outcomeId: 'c1', command: 'node check.mjs' }],
+      proof: { outcomeChecks: [{ outcomeId: 'c1', command: 'node check.mjs' }] },
     },
   })
   const sent = []
@@ -2179,7 +2216,7 @@ test('a small machine-only step skips the verifier and advances on a platform pa
       diff: '',
       changedFiles: ['src/a.js'],
       claimedOutcomes: ['c1'],
-      checks: [{ outcomeId: 'c1', command: 'node check.mjs' }],
+      proof: { outcomeChecks: [{ outcomeId: 'c1', command: 'node check.mjs' }] },
     },
   })
   const sent = []
@@ -2255,7 +2292,7 @@ test('a normal PASS verdict references the check receipt instead of copying its 
       diff: '',
       changedFiles: ['src/a.js'],
       claimedOutcomes: ['c1'],
-      checks: [{ outcomeId: 'c1', command: 'node check.mjs' }],
+      proof: { outcomeChecks: [{ outcomeId: 'c1', command: 'node check.mjs' }] },
     },
   })
   const review = createReviewCoordinator({
@@ -2338,7 +2375,7 @@ test('a contract that changed only its examples is reviewed again, not reused', 
       diff: '',
       changedFiles: [],
       claimedOutcomes: ['c1'],
-      checks: [{ outcomeId: 'c1', command: 'node slug.mjs' }],
+      proof: { outcomeChecks: [{ outcomeId: 'c1', command: 'node slug.mjs' }] },
     },
   })
   store.appendMessage('room-1', {
@@ -2580,7 +2617,7 @@ test('a verdict records the stage contract revision, not the plan revision', asy
       diff: '',
       changedFiles: ['src/a.js'],
       claimedOutcomes: ['c1'],
-      checks: [{ outcomeId: 'c1', command: 'node check.mjs' }],
+      proof: { outcomeChecks: [{ outcomeId: 'c1', command: 'node check.mjs' }] },
     },
   })
   const review = createReviewCoordinator({

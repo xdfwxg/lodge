@@ -88,8 +88,7 @@ export const assertLease = lease => {
 const sitesFor = (member, policy, room, engineSites = []) => {
   const role = member?.roleKind ?? member?.role
   const base = sitesOf(policy, { role })
-  if (role === 'verifier') return base
-  const extra = room === null || room === undefined ? [] : normalizeSites(room.egressSites)
+  const extra = role === 'verifier' || room === null || room === undefined ? [] : normalizeSites(room.egressSites)
   // 引擎自己的控制面：房间等级允许上网才带上；只连模型时装了它也起不来，选择引擎时就排除了。
   const own = networkModeOf(policy) === 'model' ? [] : normalizeSites(engineSites)
   return normalizeSites([...base, ...extra, ...own])

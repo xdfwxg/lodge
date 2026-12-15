@@ -79,7 +79,7 @@ export const createBodySwap = ({ store, engine, emit }) => {
     instances = ready.instances
     instance = ready.instance
     const policy = room.policy === undefined ? null : roomPolicyOf(room)
-    const fitIssue = engineFitReason(instance, policy, { role: member.role === 'verifier' ? 'verifier' : '' })
+    const fitIssue = engineFitReason(instance, policy)
     if (fitIssue !== '') return fail('invalid', fitIssue)
     const requiresGate = resolveRoomType(room.roomType)?.readOnly !== true && member.permissions?.exec === true
     const issue = engineBlockReason(instance, { requireActing: requiresGate })
@@ -92,7 +92,11 @@ export const createBodySwap = ({ store, engine, emit }) => {
 
     const oldBody = { ...member.body }
     // 换身体只换引擎：模型是引擎自己的身体，产品不知道也不记录。
-    const nextBody = { ...oldBody, engine: instance.id }
+    const nextBody = {
+      ...oldBody,
+      engine: instance.id,
+      ...(typeof instance.name === 'string' && instance.name !== '' ? { engineName: instance.name } : {}),
+    }
     // 换身体是成员自己的事：平台不拿“换完还独不独立”拦住它。
     // 独不独立是复核那一刻要记录的事实，写进交付卡；它不决定能不能换。
     const nextMembers = (room.members ?? []).map(item => item.id === memberId

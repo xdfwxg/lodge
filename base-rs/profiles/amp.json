@@ -1,0 +1,39 @@
+{
+  "id": "amp",
+  "schemaVersion": 1,
+  "display": "Amp",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_AMP_BIN",
+    "names": [
+      "amp-acp"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "ampcode.com",
+      "sourcegraph.com"
+    ]
+  },
+  "args": [],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".config/amp",
+    ".amp"
+  ],
+  "aliases": [
+    "amp-acp"
+  ],
+  "searchDirs": []
+}

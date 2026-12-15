@@ -78,11 +78,12 @@ export const chatView = {
   // 谁在发言由身体状态行说；这里只补主持人的“正在看”和“正在总结”。
   typing: ({ room, locked }) => {
     const status = chatStatusOf(room)
+    const host = hostLabelOf(room) || 'Lodge 主持'
     if (status === 'thinking') {
-      return h(TypingLine, { label: `${hostLabelOf(room)} 正在看` })
+      return h(TypingLine, { label: `${host} 正在看` })
     }
     return !locked && status === 'summarizing'
-      ? h(TypingLine, { label: `${hostLabelOf(room)} 正在总结` })
+      ? h(TypingLine, { label: `${host} 正在总结` })
       : null
   },
 }

@@ -1,11 +1,11 @@
 import { engineReady } from '../../../../../shared/engine-readiness.js'
-import { executorsNeeded, pathsOf, writesPath } from '../../../../../shared/crew-proposal.js'
+import { engineIdOf } from '../../../../../shared/engine-id.js'
+import { needsParallelOrchestration, pathsOf, writesPath } from '../../../../../shared/crew-proposal.js'
 import { isProofPath } from '../../../../../shared/proof.js'
 import { planVerifierCrew } from './verifier-crew.js'
 import { controlHostsOf, engineFitReason, engineFitsRoom } from '../../../../../shared/engine-fit.js'
 import { normalizeSites } from '../../../../../shared/egress-scope.js'
 import { roomPolicyOf } from '../../../../../shared/room-policy.js'
-import { unsupportedGapsOf } from '../../../../../shared/round-boundary.js'
 import { COMMAND_BY, commandRefusal } from '../../../../../shared/studio-commands.js'
 import { visionGapOf, visionRequirementOf } from '../../../vision.js'
 
@@ -14,16 +14,7 @@ import { visionGapOf, visionRequirementOf } from '../../../vision.js'
 const goalFileOf = value => String(value).trim().replace(/^\.\//, '').replace(/[.,。；;]+$/u, '')
 export const goalPathsOf = goal => pathsOf(goal)
 
-const canonicalEngineOf = (name, instances) => {
-  const text = String(name ?? '').trim()
-  const byId = new Map(instances.map(item => [item.id, item]))
-  if (text === '' || byId.has(text)) return text
-  const hits = instances.filter(item => {
-    const id = String(item?.id ?? '')
-    return id !== '' && (text.startsWith(`${id}-`) || text.startsWith(`${id}_`) || id.startsWith(`${text}-`))
-  })
-  return hits.length === 1 ? hits[0].id : text
-}
+const canonicalEngineOf = (name, instances) => engineIdOf(instances, name)
 
 // 先把规划师写的引擎名归一化；需要登记的引擎交给 runtime 去 ensure，再来做最终判断。
 export const preparePlan = ({ proposal, instances = [] }) => {
@@ -43,7 +34,6 @@ export const decidePlan = ({
   room,
   proposal,
   instances = [],
-  boundary,
   missingInputs = [],
   workspaceCapabilities = null,
   visionRequirement = null,
@@ -53,11 +43,6 @@ export const decidePlan = ({
     goal: room?.goal ?? '',
     plan: proposal.plan,
   })
-  const blockedBy = unsupportedGapsOf(boundary)
-  if (blockedBy.length > 0) return { ok: false, action: 'stop-gaps', gaps: blockedBy }
-  // Windows 还没有能力基准：没有报告也开工，不当成“没检查过”拦下来。macOS 仍要求检查过。
-  if (boundary?.checked !== true && boundary?.backend !== 'windows') return { ok: false, action: 'stop-unchecked' }
-
   if (missingInputs.length > 0) {
     const goalNamed = missingInputs.filter(path => goalPathsOf(room.goal).includes(path))
     return {
@@ -94,7 +79,7 @@ export const decidePlan = ({
   }
   const policy = roomPolicyOf(room)
   const swaps = []
-  const fits = instance => engineFitsRoom(instance, policy, { role: 'worker' })
+  const fits = instance => engineFitsRoom(instance, policy)
   for (const member of proposal.crew.executors) {
     if (!workable(member)) {
       return {
@@ -110,12 +95,12 @@ export const decidePlan = ({
     if (replacement === undefined) {
       return {
         ok: false,
-        text: `${engineFitReason(chosen, policy, { role: 'worker' })}；这台机器上没有能在这一档开工的引擎。把房间等级改成标准，或换一台不需要自己控制面的引擎。`,
+        text: `${engineFitReason(chosen, policy)}；这台机器上没有能在这一档开工的 Agent。把房间等级改成标准，或换一台不需要自己控制面的 Agent。`,
         plain: '这台机器的保护档位开不了方案里的成员；把房间改成标准档，或换一台能用的机器。',
         fix: 'machine',
       }
     }
-    swaps.push({ from: chosen.name ?? chosen.id, to: replacement.name ?? replacement.id, reason: engineFitReason(chosen, policy, { role: 'worker' }) })
+    swaps.push({ from: chosen.name ?? chosen.id, to: replacement.name ?? replacement.id, reason: engineFitReason(chosen, policy) })
     member.engine = replacement.id
   }
 
@@ -123,33 +108,13 @@ export const decidePlan = ({
     .filter(item => item?.available === true && !ready.includes(item))
     .map(item => item.name ?? item.id)
   const idleText = idleNames.length === 0 ? '' : `${idleNames.join('、')} 已装好，但现在还不能在工作室干活。`
-  const needed = executorsNeeded(proposal.plan.stages)
+  const parallelStages = needsParallelOrchestration(proposal.plan.stages)
   const merge = workspaceCapabilities?.merge === true
   if (merge !== true && proposal.crew.executors.length > 1) {
     return {
       ok: false,
-      text: '这个工作文件夹是普通目录：一步只能有一位执行官；把工作包并成一位能做的一步',
-      plain: '这个工作文件夹不能合并改动：一步只能有一位成员来做。',
-      fix: 'planner',
-    }
-  }
-  if (proposal.crew.executors.length !== needed) {
-    return {
-      ok: false,
-      text: needed === 1
-        ? '这一版只有一块独立工作包，只留一位执行官。'
-        : `方案里有 ${needed} 块互不重叠的工作包，需要 ${needed} 位执行官。`,
-      plain: needed === 1
-        ? '这一版只有一块独立的工作，一位成员就够。'
-        : `方案里有 ${needed} 块互不重叠的工作，需要 ${needed} 位成员一起做。`,
-      fix: 'planner',
-    }
-  }
-  if (needed > 1 && merge !== true) {
-    return {
-      ok: false,
-      text: '这个工作文件夹不能合并改动；把工作包并成一位执行官能做的一步。',
-      plain: '这个工作文件夹不能合并改动：一步只能有一位成员来做。',
+      text: '这个工作文件夹是普通目录：一轮只能开一位执行官；把工作包交给同一位执行官，或换一个能合并改动的工作文件夹',
+      plain: '这个工作文件夹不能合并改动：一轮只能有一位成员来做。',
       fix: 'planner',
     }
   }
@@ -159,6 +124,7 @@ export const decidePlan = ({
     executors: proposal.crew.executors,
     instances,
     prefer: room.verifierPreference ?? null,
+    policy,
   })
   if (verifierPlan.error !== undefined) {
     return { ok: false, text: verifierPlan.error, plain: '验收员没能按这台机器组起来。', fix: 'planner' }
@@ -209,7 +175,7 @@ export const decidePlan = ({
     ok: true,
     action: 'apply',
     proposal,
-    needed,
+    parallelStages,
     swaps,
     notices,
     verifiers: verifierCrew,

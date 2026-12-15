@@ -59,7 +59,7 @@ test('a chat participant gets the same robot picker', () => {
   assert.doesNotMatch(html, /执行者|规划师|验收员/)
 })
 
-test('a verifier sees why Codex cannot take that seat', () => {
+test('a verifier can pick Codex even though it has its own control plane', () => {
   const verifier = { ...member, role: 'verifier', roleKind: 'verifier', body: { engine: 'claude', model: 'x' } }
   const codex = {
     id: 'codex',
@@ -70,6 +70,6 @@ test('a verifier sees why Codex cannot take that seat', () => {
     capabilities: { tools: true, contracts: true, controlHosts: ['chatgpt.com', 'ab.chatgpt.com'] },
   }
   const html = render({ member: verifier, engines: [codex] })
-  assert.match(html, /Codex CLI · 验收员只连模型/)
-  assert.match(html, /chatgpt\.com/)
+  assert.match(html, /<option value="codex">Codex CLI<\/option>/)
+  assert.doesNotMatch(html, /验收员只连模型/)
 })

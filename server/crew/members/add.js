@@ -69,7 +69,7 @@ export const createMemberAdd = ({ store, engine, emit, attachMember, workspace, 
     instance = ready.instance
     // 角色边界和房间等级先于工具面：验收员只连模型，只连模型的房间不放控制面。
     const policy = roomPolicyOf(room)
-    const fitIssue = engineFitReason(instance, policy, { role: role === 'verifier' ? 'verifier' : '' })
+    const fitIssue = engineFitReason(instance, policy)
     if (fitIssue !== '') return fail('invalid', fitIssue)
     // 没有工具面的引擎（claude / codex v1）根本做不了工作室的活：这一条先于审批讲。
     const issue = engineBlockReason(instance, { requireActing: true })

@@ -91,6 +91,12 @@ export const createReviewSession = ({ store, roomId, deliver, initial = null }) 
       for (const memberId of round.requests.keys()) stale.delete(memberId)
       sync()
     },
+    // 新一拍的请求是在 begin 之后逐人准备好的：先放进这一拍，等真正开始的新回合判定到达时，
+    // 由 takeStale 按回合开始时间判断它是不是旧拍的迟到者。
+    attach: (memberId, request) => {
+      if (round === null) return
+      round.requests.set(memberId, request)
+    },
     end: () => {
       round = null
       sync()
@@ -111,11 +117,16 @@ export const createReviewSession = ({ store, roomId, deliver, initial = null }) 
       round = null
       sync()
     },
-    takeStale: memberId => {
+    takeStale: (memberId, { startedAt = null } = {}) => {
       if (!stale.has(memberId)) return false
+      const request = round?.requests.get(memberId)
+      const requestedAt = Number(request?.requestedAt)
+      // 新一拍的回合在新请求之后开始，就不是旧拍的迟到者：判定照常算数。
+      // 旧回合即使在新请求发出后才回来，开始时间也早于请求时刻，仍然被忽略。
+      const fresh = Number.isFinite(startedAt) && Number.isFinite(requestedAt) && startedAt >= requestedAt
       stale.delete(memberId)
       sync()
-      return true
+      return !fresh
     },
   }
 }

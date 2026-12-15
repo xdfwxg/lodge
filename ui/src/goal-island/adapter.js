@@ -75,6 +75,9 @@ const toIslandRoom = room => ({
 // items 里有 plan、work、review；executor 正在跑时还没有 work item，
 // 只看 items 会把岛停在“规划师在排期”。实时回合优先读 workState / 活动。
 export const islandLiveOf = room => {
+  // 聊天室只有一个说话人身份：主持人。正在看/正在总结由房间时间线说，岛用聊天自己的状态词，
+  // 不借用工作室的成员实时行（聊天室没有工作室成员时会兜底成“规划师”）。
+  if (kindOfRoom(room) === 'chat') return null
   const work = studioLiveLine(room, room?.members ?? [])
   if (work !== '') return { text: work, mode: 'work', action: 'view-progress' }
   return liveOf(room?.items)

@@ -360,6 +360,43 @@ test('a malformed host answer can still recover a round', async () => {
   assert.match(prompts[1], /"action":"round"/)
 })
 
+test('the main Lodge host gets this machine’s engines as room-member facts', async () => {
+  const ctx = setup()
+  ctx.room().lodge = true
+  ctx.room().members = []
+  const prompts = []
+  const scheduler = createChatScheduler({
+    store: ctx.store,
+    transport: transportFor(ctx),
+    sendToMember: async (member, text) => {
+      prompts.push(text)
+      const id = `u${ctx.history.length + 1}`
+      ctx.history.push({ id, role: 'user', kind: 'text', text, authorRef: null, at: Date.now() })
+      ctx.history.push({
+        id: `a${ctx.history.length + 1}`,
+        role: 'agent',
+        kind: 'text',
+        text: '{"action":"reply","reply":"我开一间房来做。"}',
+        authorRef: 'H',
+        at: Date.now(),
+      })
+      return { messageId: id }
+    },
+    roomId: 'room-chat',
+    engines: async () => [
+      { id: 'claude', name: 'Claude Code', available: true },
+      { id: 'pi', name: 'Pi', available: true },
+      { id: 'codex', name: 'Codex CLI', available: false },
+    ],
+    waitMs: 100,
+    pollMs: 1,
+  })
+  const intent = await scheduler.hostIntent(ctx.room(), '我想做一个用引擎一起玩狼人杀的游戏')
+  assert.equal(intent.action, 'reply')
+  assert.match(prompts[0], /Claude Code、Pi/)
+  assert.doesNotMatch(prompts[0], /Codex CLI/)
+})
+
 test('a chat round gives everyone a turn, then two follow-ups, then the host summarizes', async () => {
   const ctx = setup({ count: 4 })
   const scheduler = createChatScheduler({

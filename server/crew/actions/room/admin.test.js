@@ -248,15 +248,14 @@ test('an engine that cannot scope tools keeps asking even when the room says dir
   assert.equal(pi.patches[0].input.lease.approval, 'auto')
 })
 
-test('model-only is refused when a member engine cannot scope the network', async () => {
+test('model-only is allowed even when a member engine reports a coarse scope', async () => {
   const ctx = setup({ members: [memberOf('claude')] })
   const result = await ctx.actions.permissions({
     room: ctx.room(),
     readBody: async () => ({ policy: { network: 'model' } }),
   })
-  assert.equal(result.ok, false)
-  assert.match(result.error, /不支持/)
-  assert.deepEqual(ctx.patches, [])
+  assert.equal(result.ok, true)
+  assert.equal(ctx.room().policy.network, 'model')
 })
 
 test('a member that cannot be patched leaves the old policy in place', async () => {

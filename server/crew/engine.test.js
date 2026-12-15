@@ -346,12 +346,12 @@ test('a member engine binds to an available runtime instance', async () => {
   assert.equal(client.captured.bot.engine, 'codex')
 })
 
-test('pi-cli binds to a piAgent instance', async () => {
+test('pi-cli binds to a pi instance', async () => {
   const client = fakeClient()
   client.instances = async () => ({
     instances: [{
       instanceId: 'pi',
-      driverKind: 'piAgent',
+      driverKind: 'pi',
       displayName: 'Pi',
       snapshot: { state: 'available' },
       models: { default: 'deepseekAnthropic/deepseek-v4-pro', options: [{ id: 'deepseekAnthropic/deepseek-flash', label: 'Flash' }] },
@@ -363,6 +363,35 @@ test('pi-cli binds to a piAgent instance', async () => {
   assert.equal(member.engine, 'pi')
   assert.equal(member.fallback, false)
   assert.equal(client.captured.bot.engine, 'pi')
+})
+
+test('mainstream agent names bind through the instance aliases', async () => {
+  for (const [requested, id, aliases] of [
+    ['gemini-cli', 'gemini', ['gemini-cli']],
+    ['cursor-agent', 'cursor', ['cursor-cli', 'cursor-agent']],
+    ['github-copilot-cli', 'copilot', ['copilot-cli', 'github-copilot', 'github-copilot-cli']],
+    ['qwen-code', 'qwen', ['qwen-cli', 'qwen-code']],
+    ['kimi-code', 'kimi', ['kimi-cli', 'kimi-code']],
+    ['deepseek-harness', 'dsh', ['deepseek-cli', 'deepseek-harness', 'deepseek']],
+    ['augment-cli', 'auggie', ['augment-cli', 'augment']],
+    ['mistral-vibe', 'vibe', ['mistral-vibe', 'vibe-acp']],
+  ]) {
+    const client = fakeClient()
+    client.instances = async () => ({
+      instances: [{
+        instanceId: id,
+        driverKind: id,
+        displayName: id,
+        aliases,
+        snapshot: { state: 'available' },
+        capabilities: { tools: true, contracts: true, scope: 'coarse' },
+      }],
+    })
+    const engine = createEngine({ client })
+    const member = await engine.createMemberBot({ name: 'Executor', engine: requested })
+    assert.equal(member.engine, id, requested)
+    assert.equal(client.captured.bot.engine, id, requested)
+  }
 })
 
 test('a CLI engine with no model list uses its own configured default', async () => {

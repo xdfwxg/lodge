@@ -100,7 +100,9 @@ export default function registerBaseExtension(pi) {
     const config = JSON.parse(readFileSync(path, 'utf8'))
     for (const [name, server] of Object.entries(config.mcpServers ?? {})) {
       if (server === null || typeof server !== 'object' || server.enabled === false) continue
-      pi.registerMcpServer(name, server)
+      // pi 1.10 起 MCP 工具默认走 codemode，不直接声明给模型；别的驱动和房间授权/收口都按
+      // `mcp__<server>__<tool>` 直调，所以这里默认直出，配置里显式写过的 exposure 仍优先。
+      pi.registerMcpServer(name, { exposure: 'direct', ...server })
     }
   }
 

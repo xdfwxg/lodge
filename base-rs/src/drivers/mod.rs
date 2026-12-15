@@ -181,10 +181,8 @@ pub struct DriverSpec {
     /// 注册时写下的显式入口；空就按环境变量和 PATH 找。
     pub binary_path: &'static str,
     pub binaries: &'static [&'static str],
-    /// 查参数时先跑哪个帮助：子命令形态（codex exec）与顶层不同。
-    pub help_args: &'static [&'static str],
-    /// 驱动真的依赖的长参数；缺一个就说明这个版本驱动不了。
-    pub required_flags: &'static [&'static str],
+    pub aliases: &'static [&'static str],
+    pub search_dirs: &'static [&'static str],
     pub capabilities: Capabilities,
 }
 

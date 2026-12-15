@@ -35,14 +35,13 @@ export function BodySwapDialog({
   const [confirming, setConfirming] = useState(false)
   const { busyId: loginBusyId, note: loginNote, login, clearNote } = useEngineLogin(onRefresh)
   const engine = available.find(item => item.id === engineId)
-  const role = member.role === 'verifier' ? 'verifier' : ''
-  const fits = item => item !== undefined && engineFitReason(item, null, { role }) === ''
+  const fits = item => item !== undefined && engineFitReason(item, null) === ''
   const selectable = item => engineSelectable(item, { requireActing: requiresGate }) && fits(item)
   // 只换执行者：模型由引擎自己决定，界面不选、不填。
   const blockedReason = engine === undefined
     ? '这个程序现在不可用'
     : engineBlockReason(engine, { requireActing: requiresGate })
-  const fitReason = engine === undefined ? '' : engineFitReason(engine, null, { role })
+  const fitReason = engine === undefined ? '' : engineFitReason(engine, null)
   const blocked = engine === undefined || !selectable(engine)
   const unchanged = engineId === currentEngine
   const title = member.name
@@ -78,7 +77,7 @@ export function BodySwapDialog({
         engineId === '' ? h('option', { value: '' }, '选一个') : null,
         available.map(item => {
           const reason = engineBlockReason(item, { requireActing: requiresGate })
-          const fit = engineFitReason(item, null, { role })
+          const fit = engineFitReason(item, null)
           const usable = selectable(item)
           const why = usable ? '' : (reason === '' ? fit : engineBlockLabel(reason))
           return h('option', {

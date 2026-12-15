@@ -211,7 +211,6 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
     browserMcp: { ensure: () => ensureBrowserMcp(engine) },
     desktopMcp: { ensure: () => ensureDesktopMcp(engine) },
     attachments: baseForAttachments,
-    roleSkills: { ready: ensureSkillPacks },
     // 证明/反例由基座在边界里跑；Lodge 自己不再 spawn agent 命令。
     runSandboxed: payload => baseForAttachments.runSandboxed(payload),
     // 工作副本的 git 也走基座：目录和参数由产品给，限制和进程树在基座。

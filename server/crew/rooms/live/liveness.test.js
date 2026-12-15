@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { heartbeatOwnerOf, turnStartedAtOf } from './liveness.js'
+import { heartbeatOwnerOf } from './liveness.js'
+import { turnStartedAtOf } from '../../../../shared/turn-time.js'
 
 const room = {
   members: [{ id: 'worker', body: { ref: 'bot-worker' } }],

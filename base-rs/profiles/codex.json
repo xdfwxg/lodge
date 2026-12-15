@@ -8,15 +8,6 @@
       "codex"
     ]
   },
-  "helpArgs": [
-    "exec",
-    "--help"
-  ],
-  "requiredFlags": [
-    "--json",
-    "--skip-git-repo-check",
-    "--sandbox"
-  ],
   "models": {
     "default": "deepseek-chat",
     "label": "DeepSeek Chat"
@@ -28,7 +19,10 @@
     "tools": true,
     "contracts": true,
     "scope": "coarse",
-    "controlHosts": ["chatgpt.com", "ab.chatgpt.com"]
+    "controlHosts": [
+      "chatgpt.com",
+      "ab.chatgpt.com"
+    ]
   },
   "dialect": "codex-exec-json",
   "mcp": "codex-config",
@@ -99,5 +93,9 @@
     "empty": "",
     "map": {},
     "permissionMode": ""
-  }
+  },
+  "aliases": [
+    "codex-cli"
+  ],
+  "searchDirs": []
 }

@@ -13,8 +13,8 @@ test('a cut tool preview is replaced by the full submission the gate stored', ()
       nonGoals: ['不改结构'],
       assumptions: [],
     },
-    plan: { stages: [{ title: '改字号', deliverable: '标题 28px', clauseIds: ['title-size-28'], packages: [{ title: '改 CSS', files: ['draft/report.html'], clauseIds: ['title-size-28'] }] }] },
-    crew: { executors: [{ engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
+    plan: { stages: [{ title: '改字号', deliverable: '标题 28px', clauseIds: ['title-size-28'], packages: [{ title: '改 CSS', files: ['draft/report.html'], clauseIds: ['title-size-28'], executor: 'main' }] }] },
+    crew: { executors: [{ id: 'main', engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
   }
   const submissionId = 'sub-1'
   const turns = state()
@@ -46,8 +46,8 @@ test('a completed tool call replaces the started preview for the same item', () 
       nonGoals: ['不改结构'],
       assumptions: [],
     },
-    plan: { stages: [{ title: '改字号', deliverable: '标题 28px', clauseIds: ['title-size-28'], packages: [{ title: '改 CSS', files: ['draft/report.html'], clauseIds: ['title-size-28'] }] }] },
-    crew: { executors: [{ engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
+    plan: { stages: [{ title: '改字号', deliverable: '标题 28px', clauseIds: ['title-size-28'], packages: [{ title: '改 CSS', files: ['draft/report.html'], clauseIds: ['title-size-28'], executor: 'main' }] }] },
+    crew: { executors: [{ id: 'main', engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
   }
   const submissionId = 'sub-1'
   const turns = state()
@@ -123,10 +123,10 @@ const planInput = JSON.stringify({
       title: '实现',
       deliverable: '能跑',
       clauseIds: ['c1'],
-      packages: [{ title: '包', files: ['src/a.js'], clauseIds: ['c1'] }],
+      packages: [{ title: '包', files: ['src/a.js'], clauseIds: ['c1'], executor: 'main' }],
     }],
   },
-  crew: { executors: [{ engine: 'claude' }] },
+  crew: { executors: [{ id: 'main', engine: 'claude' }] },
 })
 
 test('a lost tool event is recovered from the receipt', () => {
@@ -140,6 +140,17 @@ test('a lost tool event is recovered from the receipt', () => {
   assert.equal(calls[0].fromReceipt, true)
   assert.equal(calls[0].ok, true)
   assert.equal(submitPlanOf(calls).error, undefined)
+})
+
+test('a refused submit_plan call is not taken as a submitted plan', () => {
+  const turns = state()
+  turns.trackTool({
+    kind: 'activity',
+    turnId: 'turn-refused-plan',
+    ok: false,
+    tool: { name: 'mcp__lodge_gate__submit_plan', input: planInput },
+  })
+  assert.equal(submitPlanOf(turns.turns.get('turn-refused-plan')), null)
 })
 
 test('a refused tool is not recovered from the receipt', () => {

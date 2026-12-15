@@ -37,6 +37,30 @@ export const submitWork = ({ args, env }) => {
       return { ok: false, text: `submit_work 要带上这一次派发的 claimId：${dispatchId}` }
     }
   }
+  // 认领和检查的结构规则在交回这一秒就判：缺哪条要求、缺哪条证明，当场告诉执行官，
+  // 让它在自己的回合里补齐，不再等平台合并或复核时另起一轮补交。
+  const packageOutcomes = Array.isArray(context?.claim?.outcomes)
+    ? context.claim.outcomes.map(id => String(id ?? '').trim()).filter(Boolean)
+    : []
+  if (packageOutcomes.length > 0) {
+    const claimedSet = new Set(claimed.map(id => id.trim()))
+    const missingClaims = packageOutcomes.filter(id => !claimedSet.has(id))
+    if (missingClaims.length > 0) {
+      return { ok: false, text: `这个工作包要求认领：${missingClaims.join('、')}。在 submit_work 的 outcomes 里写上这些契约 id；确实没做到不要硬认领，在回复里说明卡在哪。` }
+    }
+    const evidenceIds = (Array.isArray(context?.requirements) ? context.requirements : [])
+      .filter(item => packageOutcomes.includes(item?.id) && item?.acceptanceKind === 'evidence')
+      .map(item => item.id)
+    if (evidenceIds.length > 0) {
+      const covered = new Set((proof?.steps ?? []).flatMap(step => (
+        Array.isArray(step?.outcomes) ? step.outcomes.map(id => String(id ?? '').trim()) : []
+      )))
+      const missingChecks = evidenceIds.filter(id => !covered.has(id))
+      if (missingChecks.length > 0) {
+        return { ok: false, text: `这几条要求还没有平台能跑的检查：${missingChecks.join('、')}。在 proof.steps 里每条写 run，并用 outcomes 标出它证明的契约 id；平台会在交付副本里跑。` }
+      }
+    }
+  }
   const offline = env.offlineVisualIssues(files)
   if (offline.length > 0) {
     return {

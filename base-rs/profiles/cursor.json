@@ -1,0 +1,41 @@
+{
+  "id": "cursor",
+  "schemaVersion": 1,
+  "display": "Cursor Agent",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_CURSOR_BIN",
+    "names": [
+      "cursor-agent"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "cursor.sh",
+      "cursor.com"
+    ]
+  },
+  "args": [
+    "acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".cursor"
+  ],
+  "aliases": [
+    "cursor-cli",
+    "cursor-agent"
+  ],
+  "searchDirs": []
+}

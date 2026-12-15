@@ -73,8 +73,8 @@ test('the handoffBrief is part of the bulletin and the opening prompt', () => {
   // 对齐回合提交方案和队伍，不再手写一份计划再 @ 下一位。
   assert.match(aligned, /lodge_gate_submit_plan/)
   assert.match(aligned, /工作包/)
-  assert.match(aligned, /你只写执行官（engine 从上面选，不写模型）/)
-  assert.match(aligned, /验收员由平台按风险开/)
+  assert.match(aligned, /crew\.executors 写执行官（id、engine，从上面选 engine，不写模型）/)
+  assert.match(aligned, /验收员平台按风险开/)
   assert.match(aligned, /不要 @ 任何人/)
   assert.match(aligned, /平台会校验/)
   assert.match(aligned, /例子必须能从要求原话直接推出/)
@@ -157,6 +157,6 @@ test('the engine line lists engines only, never models', () => {
 
 test('the team rule tells the planner to fix its own plan instead of asking the user', () => {
   const prompt = alignmentPrompt(alignmentTask('ship it'))
-  assert.match(prompt, /同文件或互相依赖并成一个包/)
+  assert.match(prompt, /同文件或依赖并包/)
   assert.match(prompt, /不要问用户/)
 })

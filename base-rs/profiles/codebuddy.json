@@ -1,0 +1,43 @@
+{
+  "id": "codebuddy",
+  "schemaVersion": 1,
+  "display": "CodeBuddy Code",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_CODEBUDDY_BIN",
+    "names": [
+      "codebuddy",
+      "cbc"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "codebuddy.ai",
+      "codebuddy.cn",
+      "copilot.tencent.com"
+    ]
+  },
+  "args": [
+    "--acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".codebuddy",
+    ".config/codebuddy"
+  ],
+  "aliases": [
+    "codebuddy-code"
+  ],
+  "searchDirs": []
+}

@@ -1,8 +1,8 @@
 import { createBaseClient } from './base.js'
-import { runSandboxSelfCheck } from './engine-selfcheck.js'
 import { traceRetire } from './crew/retire-trace.js'
 import { RUNTIME_EVENT } from './crew/runtime-port.js'
 import { actionForTool } from '../shared/tool-action.js'
+import { findEngine } from '../shared/engine-id.js'
 import { frameThread } from '../shared/base-contract.js'
 import { limitCopyOf } from '../shared/limit-copy.js'
 
@@ -396,26 +396,12 @@ export const createEngine = ({ client = createBaseClient(), cursor = null, insta
     throw new Error('还没有可用的 Agent；先安装或登录一个。')
   }
 
-  const ENGINE_ALIASES = {
-    'claude-cli': 'claude',
-    claude: 'claude',
-    'codex-cli': 'codex',
-    codex: 'codex',
-    'grok-cli': 'grokAgent',
-    grok: 'grokAgent',
-    'kimi-cli': 'kimiAgent',
-    'qwen-cli': 'qwenAgent',
-    'deepseek-cli': 'deepseekAgent',
-    'pi-cli': 'piAgent',
-    pi: 'piAgent',
-    'gemini-cli': 'antigravityAgent',
-  }
-
   // 基座的一份实例记录映射成 Lodge 的形状；列表和检查共用这一份。
   const toInstance = item => ({
     id: item.instanceId,
     engine: item.driverKind,
     name: item.displayName ?? item.instanceId,
+    aliases: Array.isArray(item.aliases) ? item.aliases : [],
     available: item.snapshot?.state === 'available',
     // unknown：找到了命令但还没检查过。列表不替用户执行程序，也不把没验过的东西说成可用。
     state: item.snapshot?.state ?? 'unknown',
@@ -472,9 +458,8 @@ export const createEngine = ({ client = createBaseClient(), cursor = null, insta
   // 发现即可登记：第一次真的要用一台还没接的引擎时，跑一次注册冒烟。
   // 列表本身不执行程序；只有这台被点名/选中时才做。
   const ensureEngine = async requested => {
-    const wanted = ENGINE_ALIASES[requested] ?? requested
     const list = await instances().catch(() => [])
-    const found = list.find(item => item.id === requested || item.engine === wanted)
+    const found = findEngine(list, requested)
     if (found === undefined) return { error: `${requested} 不在本机` }
     if (found.state === 'available') return { instance: found }
     if (found.state === 'unknown') {
@@ -502,23 +487,20 @@ export const createEngine = ({ client = createBaseClient(), cursor = null, insta
   const resolveMemberEngine = async requested => {
     if (typeof requested !== 'string' || requested === '') {
       const selection = await defaultEngineSelection()
-      return { selection, engine: selection.instanceId, requested: '', fallback: false, reason: '' }
+      return { selection, engine: selection.instanceId, name: selection.instanceId, requested: '', fallback: false, reason: '' }
     }
-    const wanted = ENGINE_ALIASES[requested] ?? requested
     let list = []
     try {
-      list = (await client.instances())?.instances ?? []
+      list = ((await client.instances())?.instances ?? []).map(toInstance)
     } catch {
       list = []
     }
-    const instance = list.find(item => (
-      item?.snapshot?.state === 'available' &&
-      (item.instanceId === requested || item.driverKind === wanted)
-    ))
+    const instance = findEngine(list.filter(item => item?.state === 'available'), requested)
     if (instance !== undefined) {
       return {
-        selection: { instanceId: instance.instanceId },
-        engine: instance.instanceId,
+        selection: { instanceId: instance.id },
+        engine: instance.id,
+        name: instance.name,
         requested,
         fallback: false,
         reason: '',
@@ -526,13 +508,14 @@ export const createEngine = ({ client = createBaseClient(), cursor = null, insta
       }
     }
     // 点名的引擎还没接：第一次真的要用时自动登记，再绑定；不拿别的引擎顶上。
-    const unavailable = list.find(item => item.instanceId === requested || item.driverKind === wanted)
+    const unavailable = findEngine(list, requested)
     if (unavailable !== undefined) {
-      const ensured = await ensureEngine(unavailable.instanceId)
+      const ensured = await ensureEngine(unavailable.id)
       if (ensured.error === undefined) {
         return {
           selection: { instanceId: ensured.instance.instanceId },
           engine: ensured.instance.instanceId,
+          name: ensured.instance.name,
           requested,
           fallback: false,
           reason: '',
@@ -576,6 +559,7 @@ export const createEngine = ({ client = createBaseClient(), cursor = null, insta
       name: bot.name,
       threadId: typeof bot.threadId === 'string' ? bot.threadId : null,
       engine: selection.instanceId,
+      engineName: resolved.name ?? selection.instanceId,
       requestedEngine: resolved.requested,
       fallback: resolved.fallback,
       reason: resolved.reason,
@@ -862,12 +846,6 @@ export const createEngine = ({ client = createBaseClient(), cursor = null, insta
     probeVision,
     // 发现即可登记：第一次真的要用时，没接的引擎先登记；业务只问结果。
     ensureEngine,
-    // 在真实边界里跑一个最小回合：起不来就不该占席位。由适配层提供，
-    // 业务只问结果；测试里的假引擎没有这一项，自然不会触发。
-    selfCheck: instance => runSandboxSelfCheck({
-      engine: { createMemberBot, createRoom, sendTurn, history, deleteRoom, deleteMemberBot },
-      instance,
-    }),
     register,
     sendTurn,
     steerRoomQueue,

@@ -1,0 +1,43 @@
+{
+  "id": "grok",
+  "schemaVersion": 1,
+  "display": "Grok Build",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_GROK_BIN",
+    "names": [
+      "grok"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "x.ai",
+      "grok.com"
+    ]
+  },
+  "args": [
+    "agent",
+    "stdio"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".grok",
+    ".config/grok"
+  ],
+  "aliases": [
+    "grok-cli",
+    "grok-build"
+  ],
+  "searchDirs": []
+}

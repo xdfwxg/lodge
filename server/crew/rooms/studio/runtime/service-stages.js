@@ -18,6 +18,7 @@ import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
 import { applyRoundEvents } from '../../../rounds/command.js'
 import { COMMAND_BY } from '../../../../../shared/studio-commands.js'
 import { roundGateOf } from '../round-gate.js'
+import { WAIT_KIND, closeWaitsOfKind } from '../../../waits.js'
 
 export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles, workspace = null }) => {
   const { readMessages, readEvidence, appendMessage } = store
@@ -26,6 +27,18 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
   const expireCards = (roomId, reason) => {
     const task = live?.expireApprovals?.(roomId, reason)
     if (task !== undefined && task !== null && typeof task.catch === 'function') task.catch(() => {})
+  }
+
+  // 重做/退回会让这一步已有的复核与等待全部作废：先放下正在看的那一拍，
+  // 再把旧的派发/复核等待收口，否则房间会一边卡住旧判定、一边报“还在看”。
+  const clearStageWaiting = (room, stages, reason) => {
+    if (room.live === true && typeof live.dropReview === 'function') {
+      try { live.dropReview(room.id) } catch {}
+    }
+    for (const stage of stages) {
+      closeWaitsOfKind({ store, roomId: room.id, kind: WAIT_KIND.dispatch, stage, reason })
+      closeWaitsOfKind({ store, roomId: room.id, kind: WAIT_KIND.review, stage, reason })
+    }
   }
 
   // 退回/重做会作废从某一步起的整段义务：不只收口有 assignment 的那几条，
@@ -273,14 +286,18 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
   }
 
   const rework = (room, body) => {
-    const reviewBusy = room.live === true && typeof live.busyReview === 'function'
+    const index = Number(body?.stage)
+    // 这一步已经停下（如时间预算用完）：旧复核随重做一起作废，不再挡住人点“再试一次”。
+    const stopped = room.blocked?.stage === index
+    const rawReviewBusy = room.live === true && typeof live.busyReview === 'function'
       ? live.busyReview(room.id) === true
       : false
-    const decision = decideRework({ room, body, reviewBusy, at: Date.now() })
+    const decision = decideRework({ room, body, reviewBusy: stopped ? false : rawReviewBusy, at: Date.now() })
     if (decision.ok !== true) return fail(decision.code, decision.text)
-    const { index, note } = decision
+    const { note } = decision
     const message = appendMessage(room.id, decision.message)
     appendHumanContext({ store, roomId: room.id, ...decision.context })
+    clearStageWaiting(room, [index], 'reworked')
     const updated = applyRoundEvents({
       store,
       roomId: room.id,
@@ -332,12 +349,14 @@ export const createServiceStages = ({ store, live, emit, completeRoom, roomFiles
   // 人工关口的“补一句再跑”也走这里——目标是当前步骤时，效果就是带上下文重跑一次。
   const rewind = async (room, body, { allowBusy = false } = {}) => {
     const index = Number(body?.stage)
-    const reviewBusy = room.live === true && typeof live.busyReview === 'function'
+    const stopped = room.blocked?.stage === index
+    const rawReviewBusy = room.live === true && typeof live.busyReview === 'function'
       ? live.busyReview(room.id) === true
       : false
-    const decision = decideRewind({ room, body, allowBusy, reviewBusy, at: Date.now() })
+    const decision = decideRewind({ room, body, allowBusy, reviewBusy: stopped ? false : rawReviewBusy, at: Date.now() })
     if (decision.ok !== true) return fail(decision.code, decision.text)
     const { note, wasDelivered } = decision
+    clearStageWaiting(room, Array.from({ length: Math.max(0, (room.stages?.length ?? 0) - index) }, (_, at) => index + at), 'rewound')
     // 已交付的房间被退回：先把这一轮重开（终态轮次只有这一条主动重开的路），
     // 完成时间和完成快照一起撤掉；交付记录照常留着，再按普通退回走同一套阶段转移。
     if (wasDelivered && typeof store.reopenWorkRound === 'function' && typeof room.workRound?.id === 'string') {

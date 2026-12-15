@@ -22,10 +22,9 @@ export function SideMembers({ room, engines = [], onHold = null, onSwapBody = nu
   const held = new Set(Array.isArray(room.heldMembers) ? room.heldMembers : [])
   const available = engineReadiness(engines, { requireActing: false }).found
   const policy = roomPolicyOf(room)
-  const roleOf = item => members.find(member => member.id === item.memberId)?.role ?? ''
   const selectable = (item, entry) => entry !== undefined
     && engineSelectable(entry, { requireActing: false })
-    && engineFitReason(entry, policy, { role: roleOf(item) === 'verifier' ? 'verifier' : '' }) === ''
+    && engineFitReason(entry, policy) === ''
   const engineOf = item => drafts[item.memberId] ?? item.engine
   const changed = statuses.filter(item => engineOf(item) !== item.engine)
   // 只要有一处改成了跑不起来的选项，就在保存前拦住，不把半截改动送出去。
@@ -80,7 +79,7 @@ export function SideMembers({ room, engines = [], onHold = null, onSwapBody = nu
     engineId === '' ? h('option', { value: '' }, '选一个') : null,
     available.map(entry => {
       const reason = engineBlockReason(entry, { requireActing: false })
-      const fits = engineFitReason(entry, policy, { role: roleOf(item) === 'verifier' ? 'verifier' : '' })
+      const fits = engineFitReason(entry, policy)
       const usable = selectable(item, entry)
       const label = entry.state === 'unsupported'
         ? '还没接入'

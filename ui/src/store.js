@@ -418,6 +418,7 @@ export function createStore() {
         ...(Array.isArray(options.mentions) && options.mentions.length > 0 ? { mentions: options.mentions } : {}),
         ...(Array.isArray(options.attachments) && options.attachments.length > 0 ? { attachments: options.attachments } : {}),
       })
+      if (data === null) return { ok: false, error: failureText('没发出去') }
       if (data?.createdRoom?.id !== undefined && data.createdRoom.id !== null) {
         await load()
         rememberRoom(data.createdRoom.id)

@@ -80,6 +80,7 @@ export const createChatScheduler = ({
   transport,
   sendToMember,
   roomId,
+  engines = null,
   emit = () => {},
   refresh = () => {},
   random = Math.random,
@@ -559,6 +560,20 @@ export const createChatScheduler = ({
     const room = store.readRoom(roomId) ?? inputRoom
     if (transport.ready() !== true) return { action: 'reply', reply: '聊天室还没准备好。', speakers: [] }
     const speakers = (room.members ?? []).map(member => member.id)
+    const allowOpen = room.lodge === true && speakers.length === 0
+    let availableEngines = []
+    if (allowOpen && typeof engines === 'function') {
+      try {
+        const listed = await engines()
+        availableEngines = (Array.isArray(listed) ? listed : [])
+          .filter(item => item?.available === true)
+          .map(item => item?.name ?? item?.id ?? '')
+          .map(name => String(name).trim())
+          .filter(name => name !== '')
+      } catch {
+        availableEngines = []
+      }
+    }
     const ask = async prompt => {
       const before = await transport.messageIds()
       let sent
@@ -575,7 +590,6 @@ export const createChatScheduler = ({
       const reply = await waitForReply('host', before, { cancelled: false }, waitMs)
       return reply === null ? null : String(reply.text ?? reply.turn?.reply ?? '')
     }
-    const allowOpen = room.lodge === true && speakers.length === 0
     // 幕僚长只在主房间出现：看的是全部房间，不是“从这里开出去的子房”。
     const chiefRooms = allowOpen ? chiefBriefsFor({ store, room }) : []
     const focusRoomIds = chiefRooms.map(item => item.id)
@@ -586,6 +600,7 @@ export const createChatScheduler = ({
       phase: room.chat?.phase ?? '',
       linkedRooms: allowOpen ? [] : linkedRoomBriefs({ store, room }),
       chiefRooms,
+      engines: availableEngines,
       exchanges: exchangesSinceRoom(store.readMessages(roomId)),
     })
     const first = await ask(prompt)

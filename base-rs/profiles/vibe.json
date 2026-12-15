@@ -1,0 +1,39 @@
+{
+  "id": "vibe",
+  "schemaVersion": 1,
+  "display": "Mistral Vibe",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_VIBE_BIN",
+    "names": [
+      "vibe-acp"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "mistral.ai"
+    ]
+  },
+  "args": [],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".config/vibe",
+    ".vibe"
+  ],
+  "aliases": [
+    "mistral-vibe",
+    "vibe-acp"
+  ],
+  "searchDirs": []
+}

@@ -1,0 +1,42 @@
+{
+  "id": "auggie",
+  "schemaVersion": 1,
+  "display": "Augment CLI",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_AUGGIE_BIN",
+    "names": [
+      "auggie"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "augmentcode.com"
+    ]
+  },
+  "args": [
+    "--acp"
+  ],
+  "env": {
+    "AUGMENT_DISABLE_AUTO_UPDATE": "1"
+  },
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".augment"
+  ],
+  "aliases": [
+    "augment-cli",
+    "augment"
+  ],
+  "searchDirs": []
+}

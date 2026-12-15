@@ -1,0 +1,44 @@
+{
+  "id": "kilo",
+  "schemaVersion": 1,
+  "display": "Kilo Code",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_KILO_BIN",
+    "names": [
+      "kilo",
+      "kilocode"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "kilocode.ai",
+      "kilo.ai"
+    ]
+  },
+  "args": [
+    "acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".kilo",
+    ".config/kilo",
+    ".local/share/kilo"
+  ],
+  "aliases": [
+    "kilo-code",
+    "kilocode"
+  ],
+  "searchDirs": []
+}

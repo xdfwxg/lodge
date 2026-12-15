@@ -1,5 +1,5 @@
 //! 启动自检：边界成立的前提要能被证实，而不是希望它成立。
-//! 自检不过时基座照常启动（健康检查要能回答），但拒绝开新回合，并说清缺什么。
+//! 结果只做健康检查和诊断报告，不再作为开回合的闸门；真实回合失败会如实留下事实。
 
 use std::path::Path;
 use std::process::Stdio;
@@ -26,32 +26,6 @@ impl SelfCheck {
             .chain(self.pi_problems.iter())
             .cloned()
             .collect()
-    }
-
-    fn refusal_of(problems: &[String]) -> String {
-        format!("基座自检没通过：{}；先修好再开回合", problems.join("；"))
-    }
-
-    /// 全局前置条件不过：所有真实回合都不能开。
-    pub fn global_refusal(&self) -> Option<String> {
-        if self.problems.is_empty() {
-            None
-        } else {
-            Some(Self::refusal_of(&self.problems))
-        }
-    }
-
-    /// 这一回合的引擎能不能开：全局问题挡所有；Pi 专属问题只挡 Pi。
-    pub fn refusal_for(&self, pi: bool) -> Option<String> {
-        let mut problems = self.problems.clone();
-        if pi {
-            problems.extend(self.pi_problems.iter().cloned());
-        }
-        if problems.is_empty() {
-            None
-        } else {
-            Some(Self::refusal_of(&problems))
-        }
     }
 
     pub fn to_json(&self) -> Value {
@@ -161,31 +135,16 @@ mod tests {
         assert!(pi_problems_of(None).await.is_empty());
         let check = SelfCheck::default();
         assert!(check.ok());
-        assert!(check.refusal_for(true).is_none());
-        assert!(check.refusal_for(false).is_none());
+        assert!(check.all_problems().is_empty());
     }
 
     #[test]
-    fn a_pi_problem_only_blocks_pi_turns() {
-        let check = SelfCheck {
-            problems: Vec::new(),
-            pi_problems: vec!["pi 不认 -e".to_string()],
-        };
-        assert!(check.refusal_for(false).is_none());
-        assert!(check.refusal_for(true).is_some());
-        assert!(check.global_refusal().is_none());
-        assert!(!check.ok());
-    }
-
-    #[test]
-    fn a_global_problem_blocks_every_turn() {
+    fn problems_are_reported_without_becoming_turn_gates() {
         let check = SelfCheck {
             problems: vec!["沙箱立不起来".to_string()],
-            pi_problems: Vec::new(),
+            pi_problems: vec!["pi 不认 -e".to_string()],
         };
-        assert!(check.global_refusal().is_some());
-        assert!(check.refusal_for(false).is_some());
-        assert!(check.refusal_for(true).is_some());
         assert!(!check.ok());
+        assert_eq!(check.all_problems().len(), 2);
     }
 }

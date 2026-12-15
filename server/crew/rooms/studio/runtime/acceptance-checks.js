@@ -30,7 +30,7 @@ export const evidenceChecksOf = ({ messages, room, stageIndex = 0 }) => {
   const seen = new Set()
   const checks = []
   for (const message of evidenceWindowOf({ messages, stageIndex })) {
-    for (const item of Array.isArray(message.meta?.checks) ? message.meta.checks : []) {
+    for (const item of Array.isArray(message.meta?.proof?.outcomeChecks) ? message.meta.proof.outcomeChecks : []) {
       const id = typeof item?.outcomeId === 'string' ? item.outcomeId.trim() : ''
       const command = typeof item?.command === 'string' ? item.command.trim() : ''
       if (id === '' || command === '') continue

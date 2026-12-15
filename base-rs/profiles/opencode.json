@@ -1,0 +1,43 @@
+{
+  "id": "opencode",
+  "schemaVersion": 1,
+  "display": "OpenCode",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_OPENCODE_BIN",
+    "names": [
+      "opencode"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "opencode.ai",
+      "models.dev"
+    ]
+  },
+  "args": [
+    "acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".config/opencode",
+    ".local/share/opencode"
+  ],
+  "aliases": [
+    "opencode-cli"
+  ],
+  "searchDirs": [
+    ".opencode/bin"
+  ]
+}

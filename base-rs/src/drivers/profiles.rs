@@ -73,8 +73,10 @@ pub struct Profile {
     /// 显式入口（注册时写下的绝对路径）；空就按 PATH 找。
     pub binary_path: &'static str,
     pub binaries: &'static [&'static str],
-    pub help_args: &'static [&'static str],
-    pub required_flags: &'static [&'static str],
+    /// 引擎自己的别名（规划师/旧配置里常见的写法）；产品不再维护第二张别名表。
+    pub aliases: &'static [&'static str],
+    /// 引擎自己的安装目录（相对用户 HOME）；只服务发现，目录不存在就跳过。
+    pub search_dirs: &'static [&'static str],
     pub default_model: &'static str,
     /// 模型从哪来：`cli`（CLI 自己的配置）、`pi-settings`（pi 的 settings.json）、空（画像的 default）。
     pub model_source: &'static str,
@@ -96,6 +98,9 @@ pub struct Profile {
     /// 参数模板；`{model}` `{sandbox}` `{scratch}` 逐项替换，`{prompt}` 传提示词，
     /// `{mcp}` 展开成 0..n 个参数（不同引擎的 MCP 形状不同）。
     pub args: &'static [&'static str],
+    /// 严格档的假 HOME 里要带进来的引擎配置路径（相对用户 HOME，例如 `.gemini`、`.config/opencode`）。
+    /// 只拷登录和设置；不存在就跳过。留在真 HOME 里的文件仍然读不到。
+    pub seed_paths: &'static [&'static str],
     /// 额外环境变量；值支持同样的占位符。
     pub env: &'static [(&'static str, &'static str)],
     /// 凭据：从文件读一行注入环境变量（codex 的 DeepSeek key）。文件不存在就照常起进程。
@@ -119,11 +124,10 @@ impl Profile {
 
 static PROFILES: OnceLock<std::sync::RwLock<Vec<&'static Profile>>> = OnceLock::new();
 
-const BUILTIN: &[&str] = &[
-    include_str!("../../profiles/pi.json"),
-    include_str!("../../profiles/codex.json"),
-    include_str!("../../profiles/claude.json"),
-];
+// 构建脚本按 `profiles/*.json` 生成清单：新增引擎只加一份画像，不在代码里再列文件名。
+mod builtin {
+    include!(concat!(env!("OUT_DIR"), "/builtin_profiles.rs"));
+}
 
 /// 用户级画像目录：这台机器的用户自己加的引擎，不经过我们发版。
 fn user_profile_dir() -> PathBuf {
@@ -137,9 +141,11 @@ fn registry() -> &'static std::sync::RwLock<Vec<&'static Profile>> {
 
 fn load() -> Vec<&'static Profile> {
     let mut profiles: Vec<&'static Profile> = Vec::new();
-        for text in BUILTIN {
+        for (name, text) in builtin::BUILTIN_PROFILES {
             if let Some(profile) = parse(text) {
                 profiles.push(profile);
+            } else {
+                eprintln!("lodge-base-slice: 内置画像读不了：{name}");
             }
         }
         // 用户画像同名覆盖内置：这台机器自己的事实优先。
@@ -449,8 +455,8 @@ fn parse(text: &str) -> Option<&'static Profile> {
                 .to_string(),
         ),
         binaries: leak_list(strings(binary.get("names"))),
-        help_args: leak_list(strings(value.get("helpArgs"))),
-        required_flags: leak_list(strings(value.get("requiredFlags"))),
+        aliases: leak_list(strings(value.get("aliases"))),
+        search_dirs: leak_list(strings(value.get("searchDirs"))),
         default_model: leak(
             models
                 .and_then(|models| models.get("default"))
@@ -501,6 +507,7 @@ fn parse(text: &str) -> Option<&'static Profile> {
                 .to_string(),
         ),
         args: leak_list(strings(value.get("args"))),
+        seed_paths: leak_list(strings(value.get("seedPaths"))),
         env: leak_list_pairs(env),
         credentials: leak_credentials(credentials),
         failure_prefix: leak(
@@ -560,6 +567,78 @@ mod control_plane_tests {
         // 旧画像没有这个字段：读成 0，加载时按“过旧”跳过，不按默认值猜能力。
         let old = parse(r#"{"id":"x","display":"X","binary":{"names":["x"]},"args":[]}"#).expect("最小画像");
         assert_eq!(old.schema_version, 0);
+    }
+
+    #[test]
+    fn mainstream_acp_agents_ship_as_builtin_profiles() {
+        use super::{all, ProfileDriver};
+        // 主流 Agent 内置画像：发现即探测，不需要先跑注册冒烟；工具、MCP、权限和判定收口都由 ACP 驱动。
+        let profiles = all();
+        let mut ids = std::collections::HashSet::new();
+        for profile in &profiles {
+            assert!(
+                ids.insert(profile.id),
+                "duplicate profile id: {}",
+                profile.id
+            );
+            assert_eq!(
+                profile.schema_version,
+                super::PROFILE_SCHEMA_VERSION,
+                "{} profile schema",
+                profile.id
+            );
+            if profile.driver == ProfileDriver::Acp {
+                assert!(
+                    !profile.args.is_empty() || profile.binaries.contains(&"amp-acp") || profile.binaries.contains(&"vibe-acp"),
+                    "{} needs explicit ACP launch args",
+                    profile.id
+                );
+                assert!(profile.capabilities.tools, "{} tools", profile.id);
+                assert!(profile.capabilities.contracts, "{} contracts", profile.id);
+                assert!(profile.capabilities.mcp_approval, "{} mcpApproval", profile.id);
+                assert!(profile.capabilities.approval_review, "{} approvalReview", profile.id);
+                assert!(!profile.seed_paths.is_empty(), "{} seedPaths", profile.id);
+            }
+        }
+        for id in [
+            "gemini",
+            "antigravity",
+            "cursor",
+            "copilot",
+            "opencode",
+            "qwen",
+            "kimi",
+            "grok",
+            "droid",
+            "dsh",
+            "cline",
+            "goose",
+            "kiro",
+            "qoder",
+            "auggie",
+            "amp",
+            "openhands",
+            "vibe",
+            "codebuddy",
+            "junie",
+            "kilo",
+        ] {
+            let profile = profiles
+                .iter()
+                .find(|profile| profile.id == id)
+                .unwrap_or_else(|| panic!("missing built-in profile: {id}"));
+            assert_eq!(profile.driver, ProfileDriver::Acp, "{id} driver");
+            assert!(!profile.binary_env.is_empty(), "{id} binary env");
+            assert!(!profile.binaries.is_empty(), "{id} binaries");
+        }
+        assert!(profiles.len() >= 24, "built-in profiles are discovered from the directory");
+        let opencode = find("opencode").expect("opencode profile");
+        assert_eq!(opencode.search_dirs, &[".opencode/bin"]);
+        assert!(opencode.aliases.contains(&"opencode-cli"));
+        let claude = find("claude").expect("claude profile");
+        assert!(claude.aliases.contains(&"claude-cli"));
+        let copilot = find("copilot").expect("copilot profile");
+        assert!(copilot.aliases.contains(&"github-copilot-cli"));
     }
 
     #[test]

@@ -142,7 +142,7 @@ test('a role closes with its own tools, not any submission', () => {
     policy: policyOfLevel('standard'),
     engineSites: ['chatgpt.com'],
   })
-  assert.deepEqual(verifierPlane.sites, [])
+  assert.deepEqual(verifierPlane.sites, ['chatgpt.com'], '验收员也能用带自己控制面的引擎，只不额外给房间网站')
 })
 
 test('a misspelled lease is refused at construction, not silently weakened', () => {

@@ -596,7 +596,10 @@ test('on Windows everything is allowed except deletion, which always needs confi
   assert.equal(approvalNeededFor(free, pushAction, 'win32'), false)
   assert.equal(approvalNeededFor(free, deleteAction, 'win32'), true)
   assert.equal(approvalNeededFor(careful, pushAction, 'win32'), true, '每一步都问仍然问')
-  // macOS 保持原来的房间策略。
-  assert.equal(approvalNeededFor(standard, pushAction, 'darwin'), true)
+  // macOS 默认只问不可逆/对外的五类；访问公开网页不占卡；放手全放行。
+  for (const kind of ['delete', 'push', 'message', 'install', 'privilege']) {
+    assert.equal(approvalNeededFor(standard, { kind }, 'darwin'), true, kind)
+  }
+  assert.equal(approvalNeededFor(standard, networkAction, 'darwin'), false)
   assert.equal(approvalNeededFor(free, deleteAction, 'darwin'), false)
 })

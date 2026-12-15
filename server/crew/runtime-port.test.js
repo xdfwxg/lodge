@@ -8,7 +8,6 @@ import { waitFor } from '../test-wait.js'
 import {
   RUNTIME_EVENT,
   RUNTIME_METHODS,
-  RUNTIME_OPTIONAL_METHODS,
   RUNTIME_NAMESPACES,
   LIVE_METHODS,
   assertLivePort,
@@ -65,7 +64,7 @@ test('the runtime port validates methods, namespaces and capabilities', () => {
 })
 
 test('every runtime method used by crew is declared in the port', () => {
-  const declared = new Set([...RUNTIME_METHODS, ...RUNTIME_OPTIONAL_METHODS, ...Object.keys(RUNTIME_NAMESPACES)])
+  const declared = new Set([...RUNTIME_METHODS, ...Object.keys(RUNTIME_NAMESPACES)])
   const used = new Map()
   for (const file of walk('.')) {
     if (!file.endsWith('.js') || file.endsWith('.test.js')) continue

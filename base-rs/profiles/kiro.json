@@ -1,0 +1,43 @@
+{
+  "id": "kiro",
+  "schemaVersion": 1,
+  "display": "Kiro CLI",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_KIRO_BIN",
+    "names": [
+      "kiro-cli"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "kiro.dev",
+      "codewhisperer.us-east-1.amazonaws.com",
+      "q.us-east-1.amazonaws.com",
+      "oidc.us-east-1.amazonaws.com"
+    ]
+  },
+  "args": [
+    "acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".kiro",
+    ".config/kiro"
+  ],
+  "aliases": [
+    "kiro-cli"
+  ],
+  "searchDirs": []
+}

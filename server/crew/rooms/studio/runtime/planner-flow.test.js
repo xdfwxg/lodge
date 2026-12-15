@@ -324,10 +324,10 @@ test('a lead plan call hands the proposal to the platform without an @', async (
             title: '实现',
             deliverable: 'tests pass',
             clauseIds: ['run'],
-            packages: [{ title: '实现', files: ['src/index.js'], clauseIds: ['run'] }],
+            packages: [{ title: '实现', files: ['src/index.js'], clauseIds: ['run'], executor: 'main' }],
           }],
         },
-        crew: { executors: [{ engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
+        crew: { executors: [{ id: 'main', engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
       }),
     },
   })

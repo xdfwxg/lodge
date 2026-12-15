@@ -1,0 +1,45 @@
+{
+  "id": "droid",
+  "schemaVersion": 1,
+  "display": "Factory Droid",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_DROID_BIN",
+    "names": [
+      "droid"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "factory.ai"
+    ]
+  },
+  "args": [
+    "exec",
+    "-o",
+    "acp"
+  ],
+  "env": {
+    "DROID_DISABLE_AUTO_UPDATE": "true",
+    "FACTORY_DROID_AUTO_UPDATE_ENABLED": "false"
+  },
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".factory"
+  ],
+  "aliases": [
+    "factory-droid",
+    "factory"
+  ],
+  "searchDirs": []
+}

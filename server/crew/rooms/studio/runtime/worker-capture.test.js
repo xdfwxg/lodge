@@ -46,8 +46,8 @@ test('a plan that never lands leaves the room waiting visibly, not "running"', a
           outcomes: [{ id: 'run', statement: '能跑', observable: '测试退出码为 0' }],
           boundaries: [], nonGoals: [],
         },
-        plan: { stages: [{ title: '实现', deliverable: 'tests pass', clauseIds: ['run'], packages: [{ title: '实现', files: ['src/index.js'], clauseIds: ['run'] }] }] },
-        crew: { executors: [{ engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
+        plan: { stages: [{ title: '实现', deliverable: 'tests pass', clauseIds: ['run'], packages: [{ title: '实现', files: ['src/index.js'], clauseIds: ['run'], executor: 'main' }] }] },
+        crew: { executors: [{ id: 'main', engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
       }),
     },
   })
@@ -98,8 +98,8 @@ test('a plan that fails after the round ended does not take the service down', a
           outcomes: [{ id: 'run', statement: '能跑', observable: '测试退出码为 0' }],
           boundaries: [], nonGoals: [],
         },
-        plan: { stages: [{ title: '实现', deliverable: 'tests pass', clauseIds: ['run'], packages: [{ title: '实现', files: ['src/index.js'], clauseIds: ['run'] }] }] },
-        crew: { executors: [{ engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
+        plan: { stages: [{ title: '实现', deliverable: 'tests pass', clauseIds: ['run'], packages: [{ title: '实现', files: ['src/index.js'], clauseIds: ['run'], executor: 'main' }] }] },
+        crew: { executors: [{ id: 'main', engine: 'claude', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
       }),
     },
   })

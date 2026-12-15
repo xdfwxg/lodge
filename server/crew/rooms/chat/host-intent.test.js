@@ -72,6 +72,17 @@ test('the host soul caps reply length', () => {
   assert.match(LODGE_HOST_SOUL, /reply 不超过 200 字/)
 })
 
+test('the Lodge prompt names the machine engines as room members, not models', () => {
+  const prompt = hostIntentPrompt({
+    room: { lodge: true, members: [] },
+    text: '用引擎做一个狼人杀',
+    turnLimit: 6,
+    engines: [{ id: 'claude', name: 'Claude Code' }, { id: 'pi', name: 'Pi' }, { id: 'codex', name: 'Codex CLI' }],
+  })
+  assert.match(prompt, /这台机器上可用的引擎（房间成员由这些 Agent 充当，不是模型）：Claude Code、Pi、Codex CLI。/)
+  assert.equal(prompt.length <= 500, true, `host prompt is ${prompt.length} chars`)
+})
+
 test('Lodge decides to open a room in the same turn', () => {
   assert.deepEqual(
     parseHostIntent('{"action":"open","room":"chat","goal":"一起评价短篇《开锁》","reply":"我开一间让大伙看看。"}', { allowOpen: true }),
@@ -99,6 +110,18 @@ test('the Lodge prompt carries linked room status and conclusions', () => {
   assert.match(prompt, /从这里开出去的房/)
   assert.match(prompt, /评价故事：已有结论；最后结论：开头好，结尾太急。/)
   assert.match(LODGE_HOST_SOUL, /直接接着结论说/)
+})
+
+test('the Lodge prompt states when no other rooms exist', () => {
+  const none = hostIntentPrompt({ room: { lodge: true, members: [] }, text: '开哪里了', turnLimit: 6 })
+  assert.match(none, /现在还没有其他房间/)
+  const some = hostIntentPrompt({
+    room: { lodge: true, members: [] },
+    text: '开哪里了',
+    turnLimit: 6,
+    chiefRooms: [{ id: 'room-1', name: '工作室', roomType: 'studio', status: '进行中', need: '', conclusion: '' }],
+  })
+  assert.match(some, /room-1｜工作室｜工作室/)
 })
 
 test('the Lodge soul carries routing; the turn prompt only asks for the room decision', () => {

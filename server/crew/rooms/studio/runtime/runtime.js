@@ -11,9 +11,10 @@ import { queueStudioEffect } from '../effects/queue.js'
 import { COMMAND_SOURCE, dispatchCommandOf } from '../command.js'
 import { busyBaseDeferral } from '../../../base-busy.js'
 import { applyRoundEvents } from '../../../rounds/command.js'
+import { WAIT_KIND, closeWaitsOfKind } from '../../../waits.js'
 import { refreshRenderCapability } from '../../render-capability.js'
 import { syncMemberVision } from '../../../vision.js'
-import { slowStageCandidateOf, slowStageOf, slowStageTextOf, slowSteeredTextOf, stageBudgetExceededOf } from './slow-stage.js'
+import { SLOW_STALE_MS, slowStageCandidateOf, slowStageOf, slowStageTextOf, slowSteeredTextOf, slowProgressingTextOf, stageBudgetExceededOf } from './slow-stage.js'
 import { NEXT_ACTION_MS, nextActionMissingOf, nextActionOf } from './next-action.js'
 import { markBlocked } from './blocked-write.js'
 import { deliverableStageIndex } from './turn-utils.js'
@@ -21,6 +22,19 @@ import { activeDispatchAssignments } from '../../../assignments.js'
 import { ROOM_STATE } from '../../../../../shared/states.js'
 
 export { busyBaseDeferral } from '../../../base-busy.js'
+
+// 成员最近一次工具/证据消息的时间：用来区分“还在推进”和“真的停住”。
+const lastProgressByMember = messages => {
+  const latest = new Map()
+  for (const message of Array.isArray(messages) ? messages : []) {
+    if (typeof message?.authorId !== 'string') continue
+    if (message.kind !== 'activity' && message.kind !== 'evidence') continue
+    const ts = Number(message.ts)
+    if (!Number.isFinite(ts)) continue
+    latest.set(message.authorId, Math.max(latest.get(message.authorId) ?? 0, ts))
+  }
+  return latest
+}
 
 // 正在跑的执行官：这一步有交接、又被基座标成 working 的那几位；验收员不在其中。
 const runningExecutorsOf = (store, room, stageIndex) => {
@@ -275,6 +289,7 @@ export const createStudioRuntime = ({
       return entry.turns.captureTurn(message.turn, message.authorRef)
     },
     busyReview: entry => entry.turns.busyReview(),
+    dropReview: entry => entry.turns.dropReview(),
     acceptsDelta: false,
 
     // 群里每出现一次工具调用就查一次路径：读到别人的工作副本，当场停住这一轮并叫停这位成员。
@@ -359,6 +374,16 @@ export const createStudioRuntime = ({
           text: `这一步已经用了 ${Math.max(1, Math.round(budget.elapsedMs / 60_000))} 分钟，超过这一步的时间预算；先停下。`,
           preserve: ['timeout'],
         })
+        // 停下就是真的停：复核那一拍和等待一起作废，仍在跑的回合收口，
+        // 否则人点“再试一次”会被一句“验收员还在看”挡住。
+        if (typeof entry?.turns?.dropReview === 'function') entry.turns.dropReview()
+        closeWaitsOfKind({ store, roomId: current.id, kind: WAIT_KIND.dispatch, stage: budget.index, reason: 'timeout' })
+        closeWaitsOfKind({ store, roomId: current.id, kind: WAIT_KIND.review, stage: budget.index, reason: 'timeout' })
+        for (const memberId of Array.isArray(current.busyMembers) ? current.busyMembers : []) {
+          const ref = (current.members ?? []).find(member => member.id === memberId)?.body?.ref
+          if (typeof ref !== 'string' || ref === '' || typeof engine?.interruptBot !== 'function') continue
+          void engine.interruptBot(ref, {}).catch(() => {})
+        }
         store.appendEvent?.(current.id, 'stage.budget_exceeded', { stage: budget.index, elapsedMs: budget.elapsedMs })
         return true
       }
@@ -372,27 +397,39 @@ export const createStudioRuntime = ({
         })
         if (slow !== null) {
           const steering = runningExecutorsOf(store, current, slow.index)
-          for (const memberId of steering) {
+          const messages = typeof store.readMessages === 'function' ? store.readMessages(current.id) : []
+          const latest = lastProgressByMember(messages)
+          const progressing = steering.filter(memberId => {
+            const at = latest.get(memberId)
+            return Number.isFinite(at) && now - at < SLOW_STALE_MS
+          })
+          const stalled = steering.filter(memberId => !progressing.includes(memberId))
+          for (const memberId of stalled) {
             const ref = (current.members ?? []).find(member => member.id === memberId)?.body?.ref
             if (typeof ref !== 'string' || ref === '') continue
             if (typeof engine?.interruptBot !== 'function') continue
             // 收成“没交回”，不是“失败”：下一回合只补交，交回之后照常验收。
             void engine.interruptBot(ref, { outcome: 'incomplete' }).catch(() => {})
           }
+          const text = steering.length === 0
+            ? slowStageTextOf(slow.elapsedMs)
+            : stalled.length > 0 ? slowSteeredTextOf(slow.elapsedMs) : slowProgressingTextOf(slow.elapsedMs)
           systemNotice({
             store,
             roomId: current.id,
-            text: steering.length > 0 ? slowSteeredTextOf(slow.elapsedMs) : slowStageTextOf(slow.elapsedMs),
+            text,
             meta: {
               slowStage: slow.index,
               slowFrom: slow.startedAt,
-              ...(steering.length === 0 ? {} : { steer: steering }),
+              ...(stalled.length === 0 ? {} : { steer: stalled }),
+              ...(progressing.length === 0 ? {} : { progressing }),
             },
           })
           store.appendEvent?.(current.id, 'stage.slow', {
             stage: slow.index,
             elapsedMs: slow.elapsedMs,
-            ...(steering.length === 0 ? {} : { steer: steering }),
+            ...(stalled.length === 0 ? {} : { steer: stalled }),
+            ...(progressing.length === 0 ? {} : { progressing }),
           })
         }
       }

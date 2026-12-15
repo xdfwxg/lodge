@@ -1,0 +1,44 @@
+{
+  "id": "qwen",
+  "schemaVersion": 1,
+  "display": "Qwen Code",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_QWEN_BIN",
+    "names": [
+      "qwen",
+      "qwen-code"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "dashscope.aliyuncs.com",
+      "dashscope-intl.aliyuncs.com",
+      "portal.qwen.ai",
+      "qwen.ai"
+    ]
+  },
+  "args": [
+    "--acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".qwen"
+  ],
+  "aliases": [
+    "qwen-cli",
+    "qwen-code"
+  ],
+  "searchDirs": []
+}

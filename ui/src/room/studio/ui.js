@@ -1,8 +1,7 @@
-import { createElement as h } from 'react'
 import { roomTypeMeta } from '../../../../shared/room-types.js'
 import { PauseIcon, TargetIcon } from '../../icons.js'
 import { StudioIcon } from '../type-icons.js'
-import { buildStudioRequest, DEFAULT_STUDIO_MEMBERS, StudioPrimaryFields } from './create.js'
+import { buildStudioRequest, DEFAULT_STUDIO_MEMBERS } from './create.js'
 
 // 工作室在界面壳里的全部差异：图标和建房字段。
 export const studioUi = {
@@ -35,8 +34,8 @@ export const studioUi = {
   missingVerifier: () => false,
   readOnly: roomTypeMeta('studio').readOnly,
   // 成员、模型、验收方式都由规划师在 submit_plan 里决定，建房不再问。
-  // 边界也只在开房时问一次：最稳 / 标准 / 放手，默认标准。
-  primaryFields: props => h(StudioPrimaryFields, props),
+  // 权限默认标准；需要特殊网络限制的去房间菜单里的「权限…」改。
+  primaryFields: () => null,
   setupFields: () => null,
   buildRequest: buildStudioRequest,
 }

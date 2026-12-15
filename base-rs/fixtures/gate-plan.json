@@ -17,9 +17,9 @@
         "title": "实现",
         "deliverable": "src/run.js 能跑",
         "clauseIds": ["run"],
-        "packages": [{ "title": "实现", "files": ["src/run.js"], "clauseIds": ["run"] }]
+        "packages": [{ "title": "实现", "files": ["src/run.js"], "clauseIds": ["run"], "executor": "main" }]
       }
     ]
   },
-  "crew": { "executors": [{ "engine": "pi", "model": "x" }] }
+  "crew": { "executors": [{ "id": "main", "engine": "pi" }] }
 }

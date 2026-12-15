@@ -21,13 +21,18 @@ const APPROVAL_TIMEOUT = 10 * 60 * 1000
 const APPROVAL_EXPIRY_GRACE = 30 * 60 * 1000
 const PENDING_LIMIT = 50
 
-// 外部动作要不要先问人。macOS 按房间策略（判断/放手）；Windows 默认放行所有外部动作，
-// 但删除永远要人确认——不管房间设的是标准还是放手。
+// 真正不可逆或对外的动作才问人：删除、推送/发布、对外发送、安装、提权。
+// 访问公开网页、读网络资料默认直接放行，不占人一次确认。
+const APPROVAL_KINDS = Object.freeze(new Set(['delete', 'push', 'message', 'install', 'privilege']))
+
+// 外部动作要不要先问人。macOS 按房间策略：默认只问上面五类，放手全放行；
+// Windows 默认放行外部动作，但删除永远要人确认——不管房间设的是标准还是放手。
 export const approvalNeededFor = (policy, external, platform = process.platform) => {
   if (external === null || external === undefined) return false
   if (policy?.files === 'confirm') return true
   if (platform === 'win32') return external.kind === 'delete'
-  return policy?.external === 'ask'
+  if (policy?.external !== 'ask') return false
+  return APPROVAL_KINDS.has(external.kind)
 }
 
 export const createLiveApprovals = ({

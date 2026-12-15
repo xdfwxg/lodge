@@ -97,6 +97,7 @@ pub async fn run(
         // 平台自己跑检查，不带引擎会话或用户输入。
         session_home: None,
         input_roots: Vec::new(),
+        seed_paths: Vec::new(),
     })
     .map_err(|reason| {
         fail(

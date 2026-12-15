@@ -1,0 +1,34 @@
+{
+  "id": "goose",
+  "schemaVersion": 1,
+  "display": "Goose",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_GOOSE_BIN",
+    "names": [
+      "goose"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse"
+  },
+  "args": [
+    "acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".config/goose"
+  ],
+  "aliases": [],
+  "searchDirs": []
+}

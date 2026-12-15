@@ -122,9 +122,12 @@ export function ProfileDialog({ open, profile, store = null, engines = [], engin
     setEmailNote('')
     const result = await store.testEmail({ to })
     setEmailBusy(false)
-    setTested(result.ok === true)
-    setEmailTone(result.ok === true ? 'ok' : 'error')
-    setEmailNote(result.ok === true ? `已发到 ${result.to}` : (result.error ?? '没发出去'))
+    const ok = result.ok === true
+    setTested(ok)
+    setEmailTone(ok ? 'ok' : 'error')
+    setEmailNote(ok ? `已发到 ${result.to}` : (result.error ?? '没发出去'))
+    // 测通就说明邮箱已经配好、能用：收起表单，留下状态行和结果，不让人再点一次收起。
+    if (ok) setEmailOpen(false)
   }
   const clearEmail = async () => {
     if (store === null) return
@@ -233,11 +236,6 @@ export function ProfileDialog({ open, profile, store = null, engines = [], engin
             preset?.hint === undefined
               ? null
               : h('p', { className: 'crew-field-hint' }, preset.hint),
-            emailNote === '' ? null : h('p', {
-              className: 'crew-email-status',
-              role: 'status',
-              'data-tone': emailTone === '' ? 'muted' : emailTone,
-            }, emailNote),
             h('div', { className: 'crew-settings-actions' },
               h('button', {
                 type: 'button',
@@ -250,6 +248,12 @@ export function ProfileDialog({ open, profile, store = null, engines = [], engin
                 ? h('button', { type: 'button', className: 'crew-link', disabled: emailBusy, onClick: () => void clearEmail() }, '断开')
                 : null))
           : null),
+        // 收起后也留着刚才的结果（例如“已发到 …”），不随表单一起消失。
+        emailNote === '' ? null : h('p', {
+          className: 'crew-email-status',
+          role: 'status',
+          'data-tone': emailTone === '' ? 'muted' : emailTone,
+        }, emailNote),
       // 本机的 Agent：只在这里看和修，不在设置里替房间挑人。
       h(EngineSettings, { open, engines, issue: enginesIssue, onRefresh }),
       note === '' ? null : h('p', { className: 'crew-field-hint', role: 'alert' }, note)),

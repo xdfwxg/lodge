@@ -120,6 +120,12 @@ export const createReviewCoordinator = ({
       session.expire(pending, reason === '' ? '复核回合没有跑完；这一轮仍未通过。' : reason, 'stopped')
       return true
     },
+    // 这一步被停下或重做：正在看的这一拍整体作废，迟到的判定按旧回合忽略。
+    drop: () => {
+      if (session.current() === null) return false
+      session.dropRound()
+      return true
+    },
     isBusy: () => session.isBusy(),
   }
 }

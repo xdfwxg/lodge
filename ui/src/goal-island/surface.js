@@ -287,8 +287,8 @@ const useNow = active => {
 export function GoalIsland({ room, goal, view, mode, signal, actions, pill, live = null, petState = 'rest', say = '' }) {
   const island = useRef(null)
   useNow(room.working === true)
-  // 岛的状态先读 items；没有 items 时才退回回合里的实时行。
-  const liveLine = live?.text || (room.working === true && !room.needsYou ? studioLiveLine(room, room.members ?? []) : '')
+  // 岛的状态先读 items；没有 items 时才退回工作室的回合实时行。聊天室不套用这条。
+  const liveLine = live?.text || (room.kind !== 'chat' && room.working === true && !room.needsYou ? studioLiveLine(room, room.members ?? []) : '')
   const open = mode === 'open'
   // 收成小药囊；鼠标停一下或键盘聚焦时展开，有事件时一直展开。
   const { peeking, onPointerEnter, onPointerLeave, onFocus, onBlur } = useHoverPeek()

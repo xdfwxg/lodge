@@ -230,6 +230,7 @@ pub fn fallback_search_dirs() -> Vec<PathBuf> {
                 let local = PathBuf::from(&local);
                 dirs.push(local.join("Microsoft").join("WindowsApps"));
                 dirs.push(local.join("Programs"));
+                dirs.push(local.join("pnpm"));
                 dirs.extend(codex_search_dirs(&local, &home));
             }
             if let Some(appdata) = std::env::var_os("APPDATA") {
@@ -249,6 +250,7 @@ pub fn fallback_search_dirs() -> Vec<PathBuf> {
             dirs.push(home.join(".npm-global/bin"));
             dirs.push(home.join(".bun/bin"));
             dirs.push(home.join(".cargo/bin"));
+            dirs.push(home.join("go/bin"));
         }
     }
     #[cfg(not(windows))]

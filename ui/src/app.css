@@ -151,10 +151,4 @@ details.room-review:not([open])>summary{margin-bottom:0}
 .crew-round-history-note{margin:14px 0 0;font-size:var(--bt-text-helper);line-height:var(--bt-leading-helper);color:var(--bt-ink-3)}
 .crew-round-history-transcript{margin-top:24px;padding:18px;border:1px solid var(--bt-line-2);border-radius:16px;background:var(--bt-card)}
 @media (max-width:760px){.crew-round-history-inner{padding:24px 18px 40px}.crew-round-history-title{font-size:24px}}
-
-.crew-project-next{display:flex;flex-direction:column;gap:8px;margin-top:16px;padding:16px;border:1px solid var(--bt-line-2);border-radius:16px;background:var(--bt-card)}
-.crew-project-next-label{font-size:var(--bt-text-label);font-weight:600;color:var(--bt-ink)}
-.crew-project-next-row{display:flex;align-items:center;gap:8px}
-.crew-project-next-row .crew-goal-input{flex:1 1 auto;min-width:0;background:var(--bt-field-bg);border-color:var(--bt-field-line);border-radius:10px}
-.crew-project-next-row .crew-accept{flex:none;height:36px;white-space:nowrap}
-@media (max-width:560px){.crew-project-next-row{align-items:stretch;flex-direction:column}.crew-project-next-row .crew-accept{width:100%}}
+@media (max-width:560px){}

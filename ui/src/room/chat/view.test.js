@@ -90,6 +90,28 @@ test('the chat header leaves the crew to the sidebar', () => {
   assert.doesNotMatch(html, /发言中/)
 })
 
+test('a chat host reading input keeps one identity on the island', () => {
+  // 真房：Lodge 正在看输入，岛上却显示工作室兜底出来的“规划师 · 正在处理”。
+  const html = renderToStaticMarkup(chatView.header({
+    room: {
+      id: 'room-lodge',
+      name: 'Lodge',
+      hostLabel: 'Lodge',
+      state: 'active',
+      roomType: 'chat',
+      modeCapabilities: { stages: false },
+      chat: { phase: 'discussing', hostThinking: true },
+      messages: [{ id: 'm1', kind: 'chat', authorId: 'you', text: '我说的是引擎', ts: Date.now() }],
+      members: [],
+    },
+    members: [],
+    actions,
+  }))
+  assert.match(html, /Lodge/)
+  assert.doesNotMatch(html, /规划师/)
+  assert.doesNotMatch(html, /正在处理/)
+})
+
 test('the island carries one pet, busy while working and settled when done', () => {
   const busy = renderToStaticMarkup(chatView.header({
     room: {

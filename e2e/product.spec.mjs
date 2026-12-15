@@ -22,11 +22,11 @@ test('new room dialog, sample chat and archive restore', async ({ page, request 
 
   await page.getByRole('button', { name: '新建房间' }).click()
   await expect(page.getByRole('heading', { name: '新房间' })).toBeVisible()
-  // 主路径只留目标和文件夹；房间名、权限和电脑工作区默认收进高级选项。
+  // 主路径只留目标和文件夹；房间名和电脑工作区默认收进高级选项。
   const advanced = page.locator('details.crew-advanced')
   await expect(advanced).toHaveCount(1)
   await expect(advanced).not.toHaveAttribute('open', '')
-  await expect(advanced.locator('summary')).toContainText('权限：标准')
+  await expect(advanced.locator('summary')).not.toContainText('权限')
   await advanced.locator('summary').click()
   await expect(page.getByLabel('房间名')).toBeVisible()
   await advanced.locator('summary').click()

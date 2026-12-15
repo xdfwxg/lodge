@@ -188,16 +188,19 @@ async fn turn(
     };
 
     // 3. 要一次回答：正文与工具通知都在读循环里。
-    let system = ctx.system.clone();
+    let catalog = crate::drivers::skill_catalog(&ctx.skills);
+    let system = if catalog.is_empty() {
+        ctx.system.clone()
+    } else if ctx.system.is_empty() {
+        catalog
+    } else {
+        format!("{}\n\n{}", ctx.system, catalog)
+    };
     let mut prompt = String::new();
     if !system.is_empty() {
         prompt.push_str("【你的角色】\n");
         prompt.push_str(&system);
         prompt.push('\n');
-        if !ctx.skills.is_empty() {
-            prompt.push_str(&crate::drivers::skill_catalog(&ctx.skills));
-            prompt.push('\n');
-        }
         prompt.push('\n');
     }
     let context = thread_context(app, &ctx.thread_id);

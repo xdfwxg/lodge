@@ -8,7 +8,7 @@ const instance = (id, engine, available = true, images = false) => ({
   engine,
   available,
   models: { default: `${id}-model`, options: [] },
-  capabilities: { images, approvalReview: true, tools: true, contracts: true },
+  capabilities: { images, approvalReview: true, tools: true, contracts: true, scope: 'exact' },
 })
 
 test('a visual task probes engines that have not declared vision', async () => {
@@ -105,13 +105,26 @@ test('an engine that cannot run tools or ask is never picked for review', () => 
   assert.equal(chosen, 'openai', 'the tool-less engine is skipped even though it has vision')
 })
 
-test('a verifier never gets an engine with its own or undeclared control plane', () => {
+test('a verifier can use an engine with its own control plane', () => {
   const chosen = pickVerifierEngine([
     { ...instance('codex', 'codex', true, true), capabilities: { tools: true, contracts: true, controlHosts: ['chatgpt.com'], controlHostsDeclared: true } },
     { ...instance('unknown', 'unknown', true, true), capabilities: { tools: true, contracts: true, controlHostsDeclared: false } },
     instance('pi', 'pi', true, false),
   ], new Set(['claude']))
-  assert.equal(chosen, 'pi')
+  assert.equal(chosen, 'codex')
+})
+
+test('a coarse-scope engine can still be picked for review', () => {
+  const coarse = {
+    ...instance('claude', 'claude', true, false),
+    capabilities: { images: false, approvalReview: true, tools: true, contracts: true, scope: 'coarse' },
+  }
+  const chosen = pickVerifierEngine([
+    coarse,
+    instance('pi', 'pi', true, false),
+  ], new Set(['pi']))
+  assert.equal(chosen, 'claude', '角色边界靠副本和门禁，不按工具面收窄方式排除引擎')
+  assert.equal(pickVerifierEngine([coarse], new Set()), 'claude')
 })
 
 test('a chat room keeps every member and its host in the base group, even while aligning', () => {

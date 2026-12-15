@@ -4,9 +4,8 @@ import { engineReady } from '../../../../../shared/engine-readiness.js'
 import { engineFitsRoom } from '../../../../../shared/engine-fit.js'
 import { isProtectedPath } from '../../../protected-files.js'
 
-// 高风险是机械可判的：同一阶段并行改文件，或改到依赖/锁文件/CI/.env。它决定开几位验收员。
+// 高风险只看机械可判的受保护文件：并行阶段本身不再翻倍验收员，一份独立复核就够。
 export const highRiskOf = stages => (Array.isArray(stages) ? stages : []).some(stage => (
-  (Array.isArray(stage?.packages) ? stage.packages.length : 0) >= 2 ||
   (Array.isArray(stage?.packages) ? stage.packages : []).some(item => (
     (Array.isArray(item?.files) ? item.files : []).some(isProtectedPath)
   ))
@@ -18,7 +17,7 @@ const vendorOf = item => item?.engine ?? item?.id ?? ''
 
 // 验收员只判文字、检查和客观事实；视觉质量不再进选人条件。
 // 这里只按结构挑人——开几位、优先不同程序、点名的优先；不按过往记录排序，也不因为“没测过”拒人。
-export const planVerifierCrew = ({ stages, executors = [], instances = [], prefer = null }) => {
+export const planVerifierCrew = ({ stages, executors = [], instances = [], prefer = null, policy = null }) => {
   const slots = highRiskOf(stages) ? 2 : 1
   const byId = new Map(instances.map(item => [item.id, item]))
   const executorVendors = new Set(executors.map(member => vendorOf(byId.get(member.engine) ?? member)))
@@ -26,8 +25,7 @@ export const planVerifierCrew = ({ stages, executors = [], instances = [], prefe
   const candidates = instances
     .filter(item => item?.available !== false && typeof item?.id === 'string' && item.id !== '')
     .filter(item => engineReady(item, { requireActing: true }))
-    // 验收员只连模型：自己的控制面放不进来、或没声明控制面的，都开不了这个位置。
-    .filter(item => engineFitsRoom(item, null, { role: 'verifier' }))
+    .filter(item => engineFitsRoom(item, policy))
     .map(item => ({ engine: item.id, vendor: vendorOf(item) }))
     .sort((left, right) => Number(independent(right)) - Number(independent(left)))
   if (candidates.length === 0) {

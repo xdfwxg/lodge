@@ -498,6 +498,7 @@ export const createLiveTurns = ({ store, engine = null, roomId, emit, sendToMemb
     resolveMerged: integrator.resolve,
     startStage: stageStarter.startStage,
     busyReview: review.isBusy,
+    dropReview: review.drop,
     dispose,
   }
 }

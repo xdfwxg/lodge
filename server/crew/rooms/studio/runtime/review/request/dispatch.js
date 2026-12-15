@@ -135,7 +135,7 @@ export const dispatchReview = async ({
       continue
     }
     const { verifierName, task, prompt, request, obligationId } = setup
-    nextRound.requests.set(verifier, request)
+    session.attach(verifier, request)
     const source = evidenceView(messages).forStage(stageIndex, { kind: 'turn' })?.authorId
     const parent = activeDispatchAssignments(store, roomId, stageIndex)
       .filter(item => item.toMemberId === (source ?? evidence.authorId))

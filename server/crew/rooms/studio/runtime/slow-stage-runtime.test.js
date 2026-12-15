@@ -76,6 +76,39 @@ test('a slow stage with a running executor asks it to submit first', async () =>
   assert.equal(interrupts.length, 1)
 })
 
+test('slow stage does not interrupt an executor that is still making progress', async () => {
+  const now = Date.now()
+  const room = {
+    id: 'room-progress',
+    state: 'active',
+    members: [{ id: 'worker', body: { ref: 'bot-worker' } }],
+    busyMembers: ['worker'],
+    stages: [{ title: '实现', kind: 'deliverable', state: 'active', activatedAt: now - 9 * 60_000 }],
+  }
+  const messages = [{ kind: 'activity', authorId: 'worker', ts: now - 10_000 }]
+  const store = {
+    readRoom: () => room,
+    readMessages: () => messages,
+    readAssignments: () => [{ toMemberId: 'worker', reason: 'dispatch' }],
+    appendMessage: (roomId, message) => { messages.push({ id: `m${messages.length + 1}`, ...message }); return messages.at(-1) },
+    appendEvent: () => {},
+  }
+  const interrupts = []
+  const runtime = createStudioRuntime({
+    store,
+    engine: { interruptBot: async (ref, body) => { interrupts.push({ ref, body }) } },
+    emit: () => {},
+    ports: {},
+    approvals: {},
+    refreshRoom: () => {},
+  })
+  assert.equal(await runtime.checkSlow({}, room), true)
+  assert.deepEqual(interrupts, [])
+  assert.match(messages.at(-1).text, /还在继续做/)
+  assert.deepEqual(messages.at(-1).meta.progressing, ['worker'])
+  assert.equal(messages.at(-1).meta.steer, undefined)
+})
+
 test('a paused room stops counting stage time', async () => {
   const room = {
     id: 'room-paused',
@@ -221,4 +254,62 @@ test('a reconciler that brings back a waiting fact is trusted', async () => {
   assert.equal(await runtime.checkSlow(entry, room), true)
   assert.ok(events.some(event => event.type === 'room.next_action_missing'))
   assert.equal(events.some(event => event.type === 'room.next_action_unrepaired'), false)
+})
+
+test('a stage that hits its time budget stops the review, waits and running member', async () => {
+  const now = Date.now()
+  const stages = [{ title: '实现', kind: 'deliverable', state: 'active', activatedAt: now - 21 * 60_000 }]
+  const waits = [
+    { key: 'dispatch:0:worker', kind: 'dispatch', stage: 0, owner: 'worker', since: now, deadline: now + 60_000 },
+    { key: 'review:0:verifier', kind: 'review', stage: 0, owner: 'verifier', since: now, deadline: now + 60_000 },
+  ]
+  const room = {
+    id: 'room-timeout',
+    roomType: 'studio',
+    state: 'active',
+    members: [
+      { id: 'worker', body: { ref: 'bot-worker' } },
+      { id: 'verifier', body: { ref: 'bot-verifier' } },
+    ],
+    busyMembers: ['worker'],
+    stages,
+    waits,
+    workRound: { id: 'round-1', status: 'active', stages, waits, updatedAt: now },
+  }
+  const messages = []
+  const events = []
+  const store = {
+    readRoom: () => room,
+    readMessages: () => messages,
+    appendMessage: (_roomId, message) => {
+      const saved = { id: `m${messages.length + 1}`, ...message, meta: { ...(message.meta ?? {}) } }
+      messages.push(saved)
+      return saved
+    },
+    appendEvent: (_roomId, type, payload) => { events.push({ type, payload }) },
+    updateRound: (_roomId, mutate) => {
+      const change = mutate(room)
+      if (change === null || change === undefined || change === false) return null
+      room.workRound = { ...room.workRound, stages: room.stages, waits: room.waits, blocked: room.blocked }
+      return room
+    },
+  }
+  const interrupts = []
+  const runtime = createStudioRuntime({
+    store,
+    engine: { interruptBot: async (ref, body) => { interrupts.push({ ref, body }) } },
+    emit: () => {},
+    ports: {},
+    approvals: {},
+    refreshRoom: () => {},
+  })
+  let dropped = 0
+  const entry = { turns: { dropReview: () => { dropped += 1; return true }, resume: async () => {} } }
+  assert.equal(await runtime.checkSlow(entry, room), true)
+  assert.equal(room.blocked?.reason, 'timeout')
+  assert.equal(dropped, 1)
+  assert.deepEqual(interrupts, [{ ref: 'bot-worker', body: {} }])
+  assert.deepEqual(room.waits, [])
+  assert.deepEqual(room.workRound.waits, [])
+  assert.equal(events.some(event => event.type === 'stage.budget_exceeded'), true)
 })

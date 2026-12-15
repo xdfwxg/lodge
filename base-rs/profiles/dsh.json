@@ -1,0 +1,42 @@
+{
+  "id": "dsh",
+  "schemaVersion": 1,
+  "display": "DeepSeek Harness",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_DSH_BIN",
+    "names": [
+      "dsh"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "deepseek.com"
+    ]
+  },
+  "args": [
+    "--profile",
+    "acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".dsh"
+  ],
+  "aliases": [
+    "deepseek-cli",
+    "deepseek-harness",
+    "deepseek"
+  ],
+  "searchDirs": []
+}

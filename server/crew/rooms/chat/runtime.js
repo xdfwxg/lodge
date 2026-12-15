@@ -46,6 +46,14 @@ export const createChatRuntime = ({ store, engine, emit, refreshRoom, onSendTurn
         signals: entry.chatSignals,
         sendToMember: (memberId, text, options = {}) => sendMember(entry.roomId, room, memberId, text, options),
         roomId: room.id,
+        engines: async () => {
+          if (typeof engine?.instances !== 'function') return []
+          try {
+            return await engine.instances()
+          } catch {
+            return []
+          }
+        },
         emit,
         refresh: () => refreshRoom(entry, { force: true }),
         syncChat: () => entry.chat?.sync?.() ?? Promise.resolve(),

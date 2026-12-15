@@ -99,6 +99,19 @@ test('mcp servers from the config are registered for this session', async () => 
   try {
     const { registrations } = await load({ LODGE_MCP_CONFIG: config })
     assert.deepEqual(registrations.map(item => item.name), ['gate'])
+    assert.equal(registrations[0].config.exposure, 'direct', 'MCP tools are declared to the model, not hidden behind codemode')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('an explicit MCP exposure in the config is kept', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-extension-'))
+  const config = join(dir, 'mcp.json')
+  writeFileSync(config, JSON.stringify({ mcpServers: { gate: { command: 'node', args: ['x.js'], exposure: 'deferred' } } }))
+  try {
+    const { registrations } = await load({ LODGE_MCP_CONFIG: config })
+    assert.equal(registrations[0].config.exposure, 'deferred')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

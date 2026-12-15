@@ -29,6 +29,17 @@ test('the gate server lists the judgment tools and the planner rewind tool', () 
 
 
 
+test('submit_plan describes explicit per-package executor references', () => {
+  const tool = GATE_TOOLS.find(item => item.name === 'submit_plan')
+  assert.match(tool.description, /crew\.executors 是本轮执行官名单/)
+  assert.match(tool.description, /每个工作包的 executor 填名单里某位执行官的 id/)
+  assert.match(tool.description, /顺序阶段可以复用同一位或换一位/)
+  const stage = tool.inputSchema.properties.plan.properties.stages.items
+  assert.ok(stage.properties.packages.items.required.includes('executor'))
+  const executor = tool.inputSchema.properties.crew.properties.executors.items
+  assert.deepEqual(executor.required, ['id', 'engine'])
+})
+
 test('checks are no longer submitted separately; they live in submit_work proof', () => {
   const response = handleMessage({
     jsonrpc: '2.0', id: 17, method: 'tools/call',
@@ -96,6 +107,48 @@ test('submit_work carries command proof and marks unsupported kinds', () => {
   assert.equal(visual.result.isError, undefined)
   assert.equal(visual.result.structuredContent.proofSupported, false)
   assert.match(visual.result.content[0].text, /验收员或人/)
+})
+
+test('submit_work checks package claims and proof coverage in the same turn', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lodge-gate-work-scope-'))
+  mkdirSync(join(dir, '.crew'), { recursive: true })
+  writeFileSync(join(dir, '.crew', 'gate-context.json'), JSON.stringify({
+    stage: 0,
+    claim: { files: ['a.txt'], dispatchId: 'as-1', outcomes: ['c1', 'c2'] },
+    requirements: [
+      { id: 'c1', statement: '导出能用', acceptanceKind: 'evidence' },
+      { id: 'c2', statement: '说明清楚', acceptanceKind: 'judgment' },
+    ],
+  }))
+  writeFileSync(join(dir, '.crew', 'claim.json'), JSON.stringify({ claimId: 'as-1', dispatchId: 'as-1', stage: 0, files: ['a.txt'] }))
+  const previous = process.cwd()
+  process.chdir(dir)
+  try {
+    const call = args => handleMessage({
+      jsonrpc: '2.0', id: 24, method: 'tools/call',
+      params: { name: 'submit_work', arguments: args },
+    })
+    const missingClaim = call({
+      summary: '交了', files: ['a.txt'], claimId: 'as-1', outcomes: ['c1'],
+      proof: { kind: 'command', entry: 'node check.mjs', steps: [{ run: 'node check.mjs', outcomes: ['c1'] }] },
+    })
+    assert.equal(missingClaim.result.isError, true)
+    assert.match(missingClaim.result.content[0].text, /要求认领：c2/)
+    const missingProof = call({
+      summary: '交了', files: ['a.txt'], claimId: 'as-1', outcomes: ['c1', 'c2'],
+      proof: { kind: 'command', entry: 'node check.mjs', steps: [] },
+    })
+    assert.equal(missingProof.result.isError, true)
+    assert.match(missingProof.result.content[0].text, /还没有平台能跑的检查：c1/)
+    const ok = call({
+      summary: '交了', files: ['a.txt'], claimId: 'as-1', outcomes: ['c1', 'c2'],
+      proof: { kind: 'command', entry: 'node check.mjs', steps: [{ run: 'node check.mjs', outcomes: ['c1'] }] },
+    })
+    assert.equal(ok.result.isError, undefined)
+  } finally {
+    process.chdir(previous)
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('a verdict call echoes a structured result', () => {
@@ -259,10 +312,10 @@ test('a plan needs a stage, an executor and a verifier', () => {
           title: '实现',
           deliverable: 'src/run.js 能跑',
           clauseIds: ['run'],
-          packages: [{ title: '实现', files: ['src/run.js'], clauseIds: ['run'] }],
+          packages: [{ title: '实现', files: ['src/run.js'], clauseIds: ['run'], executor: 'main' }],
         }],
       },
-      crew: { executors: [{ engine: 'claude-cli', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
+      crew: { executors: [{ id: 'main', engine: 'claude-cli', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
     } },
   })
   assert.equal(ok.result.isError, undefined)
@@ -272,6 +325,34 @@ test('a plan needs a stage, an executor and a verifier', () => {
     params: { name: 'submit_plan', arguments: { plan: { done: ['x'], stages: [{ title: 'a' }] }, crew: { executors: [] } } },
   })
   assert.equal(missing.result.isError, true)
+})
+
+test('submit_plan refuses missing, unknown, duplicated or unused executor references synchronously', () => {
+  const call = (packages, executors) => handleMessage({
+    jsonrpc: '2.0', id: 503, method: 'tools/call',
+    params: { name: 'submit_plan', arguments: {
+      contract: {
+        outcomes: [{ id: 'run', statement: '能跑', observable: '命令退出码为 0', acceptance: { kind: 'evidence', example: { input: 'a b', expect: 'a-b' } } }],
+        boundaries: ['只改 src/run.js'],
+        nonGoals: ['不做界面'],
+      },
+      plan: { stages: [{ title: '实现', deliverable: 'src/run.js 能跑', clauseIds: ['run'], packages }] },
+      crew: { executors },
+    } },
+  })
+  const packageOf = executor => ({
+    title: '实现', files: ['src/run.js'], clauseIds: ['run'], ...(executor === undefined ? {} : { executor }),
+  })
+  assert.match(JSON.stringify(call([packageOf()], [{ id: 'main', engine: 'claude' }]).result.content), /没有 executor/)
+  assert.match(JSON.stringify(call([packageOf('ghost')], [{ id: 'main', engine: 'claude' }]).result.content), /没有的执行官/)
+  const duplicated = call(
+    [packageOf('main'), { title: '另一个', files: ['src/b.js'], clauseIds: ['run'], executor: 'main' }],
+    [{ id: 'main', engine: 'claude' }, { id: 'extra', engine: 'pi' }],
+  )
+  assert.equal(duplicated.result.isError, true)
+  assert.match(JSON.stringify(duplicated.result.content), /同一阶段一位执行官只能做一个包/)
+  const unused = call([packageOf('main')], [{ id: 'main', engine: 'claude' }, { id: 'extra', engine: 'pi' }])
+  assert.match(JSON.stringify(unused.result.content), /没有分到任何工作包/)
 })
 
 test('a plan that leaves a contract clause uncovered is refused synchronously', () => {
@@ -291,10 +372,10 @@ test('a plan that leaves a contract clause uncovered is refused synchronously', 
           title: '实现',
           deliverable: 'src/run.js 能跑',
           clauseIds: ['run', 'docs'],
-          packages: [{ title: '实现', files: ['src/run.js'], clauseIds: ['run'] }],
+          packages: [{ title: '实现', files: ['src/run.js'], clauseIds: ['run'], executor: 'main' }],
         }],
       },
-      crew: { executors: [{ engine: 'claude-cli', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
+      crew: { executors: [{ id: 'main', engine: 'claude-cli', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
     } },
   })
   // 规划师在同一个回合里就能看到拒绝，不必等平台回头再说。
@@ -322,10 +403,11 @@ test('a successful plan keeps its full arguments even when the activity preview 
         title: '更新 report.html',
         files: ['draft/report.html'],
         clauseIds: ['title-size-28', 'figure-radius-8', 'others-unchanged'],
+        executor: 'main',
       }],
     }] },
     crew: {
-      executors: [{ engine: 'claude', model: 'claude-sonnet-5', name: '执行官' }],
+      executors: [{ id: 'main', engine: 'claude', model: 'claude-sonnet-5', name: '执行官' }],
       verifiers: [{ engine: 'pi', model: 'deepseek/deepseek-flash', name: '验收员' }],
     },
   }

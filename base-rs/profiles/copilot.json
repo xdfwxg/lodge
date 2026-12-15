@@ -1,0 +1,44 @@
+{
+  "id": "copilot",
+  "schemaVersion": 1,
+  "display": "GitHub Copilot CLI",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_COPILOT_BIN",
+    "names": [
+      "copilot"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "githubcopilot.com",
+      "githubusercontent.com",
+      "api.github.com"
+    ]
+  },
+  "args": [
+    "--acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".copilot",
+    ".config/github-copilot"
+  ],
+  "aliases": [
+    "copilot-cli",
+    "github-copilot",
+    "github-copilot-cli"
+  ],
+  "searchDirs": []
+}

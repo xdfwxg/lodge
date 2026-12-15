@@ -58,6 +58,22 @@ test('without a live turn the island still reads the latest item', () => {
   assert.match(live.text, /规划师在排期/)
 })
 
+test('a chat room does not borrow the studio live line for its host', () => {
+  // 真房：聊天室里主持人正在看输入，岛上却出现工作室兜底的“规划师 · 正在处理”。
+  const live = islandLiveOf({
+    id: 'room-lodge',
+    name: 'Lodge',
+    roomType: 'chat',
+    modeCapabilities: { stages: false },
+    state: 'active',
+    hostLabel: 'Lodge',
+    members: [],
+    messages: [{ id: 'm1', kind: 'chat', authorId: 'you', text: '在吗', ts: Date.now() }],
+    chat: { phase: 'discussing', hostThinking: true },
+  })
+  assert.equal(live, null)
+})
+
 test('the island carries no check mechanics or side detail', () => {
   const goal = toIslandGoal(room({
     messages: [{ id: 'e1', kind: 'evidence', meta: { kind: 'command', stage: 1, command: 'test -f hello.txt', exit: 0 } }],

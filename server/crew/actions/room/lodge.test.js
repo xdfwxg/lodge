@@ -66,7 +66,7 @@ test('prepared attachments reuse the message’s input group instead of material
   assert.match(ctx.created().goal, /<attached-image path="\/tmp\/a\.png"/)
 })
 
-test('a failed host open still leaves the host’s reply in the room', async () => {
+test('a failed host open records the real reason instead of an optimistic promise', async () => {
   const ctx = setup()
   ctx.deps.createRoom = async () => ({ ok: false, code: 'conflict', error: '后台没连上' })
   const result = await openRoomFromIntent({
@@ -76,8 +76,8 @@ test('a failed host open still leaves the host’s reply in the room', async () 
     decision: { action: 'open', room: 'chat', goal: '一起评这篇小说', reply: '好，我开一间。' },
   })
   assert.equal(result.ok, false)
-  // 房间没开成，主持说过的话也要留下：用户至少知道为什么没开成。
-  assert.equal(ctx.appended.at(-1).text, '好，我开一间。')
+  assert.equal(ctx.appended.at(-1).text, '房间没开成：后台没连上')
+  assert.doesNotMatch(ctx.appended.at(-1).text, /好，我开一间/)
 })
 
 test('an open intent without a goal falls back to the user text', async () => {

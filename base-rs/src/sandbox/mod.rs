@@ -253,6 +253,9 @@ impl TurnSandbox {
         for key in ["TMPDIR", "TMP", "TEMP"] {
             command.env(key, self.scratch());
         }
+        // Claude CLI 的嵌套调用（执行官脚本里再起 claude）会绕开 TMPDIR 去 /tmp；
+        // 把它也指到这一回合的临时目录，避免在被沙箱拦住的 /tmp 上白报 EPERM。
+        command.env("CLAUDE_CODE_TMPDIR", self.scratch());
         // 只改引擎目录，不动 HOME：登录的密钥在系统钥匙串里，跟着 HOME 走会找不到。
         // 严格档：HOME 换成回合里的一次性目录，工具缓存和配置都落在边界内。
         #[cfg(unix)]

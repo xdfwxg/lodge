@@ -14,7 +14,8 @@ import { PAUSE_REASON, ROOM_STATE } from '../../../../shared/states.js'
 import { memberDisplayName } from '../../members/labels.js'
 import { systemNotice } from '../../notices.js'
 import { chatPartyOfRef, leadMemberOf } from '../../room-members.js'
-import { heartbeatOwnerOf, turnStartedAtOf } from './liveness.js'
+import { heartbeatOwnerOf } from './liveness.js'
+import { turnStartedAtOf } from '../../../../shared/turn-time.js'
 import { createSurfaces } from '../../surface-delivery.js'
 import { resetWriteGuard } from '../../workspace/guard.js'
 import { roomModeOfRoom } from '../kinds.js'
@@ -800,6 +801,10 @@ export const createLiveRooms = ({
     busyReview: roomId => {
       const entry = entries.get(roomId)
       return entry === undefined ? false : entry.strategy.busyReview(entry)
+    },
+    dropReview: roomId => {
+      const entry = entries.get(roomId)
+      return entry === undefined ? false : entry.strategy.dropReview?.(entry) === true
     },
     isAttached: roomId => entries.has(roomId),
     startStage,

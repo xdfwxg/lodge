@@ -552,7 +552,8 @@ const boot = async () => {
         method: 'POST',
         headers,
         body: JSON.stringify(body ?? {}),
-        signal: AbortSignal.timeout(30_000),
+        // 聊天室发消息要等主持模型回话（服务端最多等 120 秒）再建房，不能比它先断。
+        signal: AbortSignal.timeout(180_000),
       })
       const text = await response.text()
       let data = {}

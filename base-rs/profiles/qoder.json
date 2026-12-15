@@ -1,0 +1,42 @@
+{
+  "id": "qoder",
+  "schemaVersion": 1,
+  "display": "Qoder CLI",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_QODER_BIN",
+    "names": [
+      "qoder",
+      "qodercli"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "qoder.com",
+      "qoder.ai"
+    ]
+  },
+  "args": [
+    "--acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".qoder",
+    ".config/qoder"
+  ],
+  "aliases": [
+    "qoder-cli"
+  ],
+  "searchDirs": []
+}

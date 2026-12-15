@@ -20,11 +20,9 @@ export const openRoomFromIntent = async ({ deps, room, decision, text = '', atta
     })
     : { attachments, inputs }
   if (prepared.error !== undefined) {
-    // 附件没准备好也不能吞掉主持的话：它至少说明了要开什么房。
-    if (decision.reply !== '') {
-      appendMessage(room.id, { kind: 'chat', authorId: 'lodge', text: decision.reply })
-      emit('room', readRoom(room.id) ?? room)
-    }
+    // 没开成就不留“开好了”的假话：把真实原因写进房间，后面的主持判断才不会被旧话带偏。
+    appendMessage(room.id, { kind: 'chat', authorId: 'lodge', text: `房间没开成：${prepared.error}` })
+    emit('room', readRoom(room.id) ?? room)
     return fail('upstream', prepared.error)
   }
   const created = await createRoom({
@@ -38,11 +36,9 @@ export const openRoomFromIntent = async ({ deps, room, decision, text = '', atta
     ...(decision.room === 'chat' ? { roomType: 'chat' } : {}),
   })
   if (created?.ok !== true) {
-    // 建房失败时主持说过的话不能丢：用户至少要知道它为什么没开成。
-    if (decision.reply !== '') {
-      appendMessage(room.id, { kind: 'chat', authorId: 'lodge', text: decision.reply })
-      emit('room', readRoom(room.id) ?? room)
-    }
+    const reason = String(created?.error ?? '').trim() || '房间没能建起来'
+    appendMessage(room.id, { kind: 'chat', authorId: 'lodge', text: `房间没开成：${reason}` })
+    emit('room', readRoom(room.id) ?? room)
     return created
   }
   const createdRoom = created.body?.room ?? null

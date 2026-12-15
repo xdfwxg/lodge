@@ -57,7 +57,7 @@ const stageOf = (raw, index) => {
     if (packageTitle === '') return null
     const files = list(item?.files, 12, file => text(file, 200)).filter(file => file !== '')
     const packageClauses = list(item?.clauseIds, 6, item => clauseIdOf(item)).filter(Boolean)
-    return { title: packageTitle, files, clauseIds: [...new Set(packageClauses)] }
+    return { title: packageTitle, files, clauseIds: [...new Set(packageClauses)], executor: text(item?.executor, 40) }
   })
   return {
     title,
@@ -69,11 +69,12 @@ const stageOf = (raw, index) => {
   }
 }
 
-// 成员只声明引擎：模型是引擎自己的身体，产品不选、不写、不验。
-const memberOf = raw => {
-  const engine = text(raw?.engine, 80)
-  if (engine === '') return null
-  return { engine, ...(text(raw?.name, 32) === '' ? {} : { name: text(raw?.name, 32) }) }
+// 执行官由 id 定位、engine 开工：模型是引擎自己的身体，产品不选、不写、不验。
+const executorOf = copy => {
+  const id = text(copy?.id, 40)
+  const engine = text(copy?.engine, 80)
+  const name = text(copy?.name, 32)
+  return { id, ...(name === '' ? {} : { name }), engine }
 }
 
 export const normalizeCrewProposal = (input, { goal = '' } = {}) => {
@@ -237,13 +238,51 @@ export const normalizeCrewProposal = (input, { goal = '' } = {}) => {
   if (visualInputsProblem !== '') return { error: visualInputsProblem }
   const rawExecutors = Array.isArray(input.crew?.executors) ? input.crew.executors : []
   if (rawExecutors.length > 3) return { error: '执行官最多 3 位' }
-  const executors = rawExecutors.map(memberOf)
-  if (executors.length === 0) return { error: '队伍里没有执行官' }
-  if (executors.some(member => member === null)) return { error: '执行官缺 engine（写这台机器上的引擎名）' }
+  if (rawExecutors.length === 0) return { error: '队伍里没有执行官' }
+  const executors = []
+  const executorById = new Map()
+  for (const raw of rawExecutors) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { error: '执行官格式不对：每项写 id 和 engine' }
+    }
+    const member = executorOf(raw)
+    if (member.id === '') return { error: '执行官缺 id：每位执行官要有唯一 id，工作包的 executor 引用它' }
+    if (member.engine === '') return { error: '执行官缺 engine（写这台机器上的引擎名）' }
+    const key = member.id.toLowerCase()
+    if (executorById.has(key)) return { error: `执行官 id 重复：${member.id}` }
+    executorById.set(key, member)
+    executors.push(member)
+  }
   // 验收员不在这里：开几位、开谁由平台按阶段结构派生——普通一位，高风险两位，
   // 优先和执行官不同厂商。规划师只决定谁干活，不替平台算检票规则。
   const names = executors.map(member => (member.name ?? '').toLowerCase()).filter(Boolean)
   if (new Set(names).size !== names.length) return { error: '成员名字不能重复' }
+  // 每个工作包必须明确写谁来做；引用必须落在名单里，同一阶段一位执行官只能做一个包。
+  const usedExecutors = new Set()
+  for (const [stageIndex, stage] of stages.entries()) {
+    const owners = new Map()
+    for (const [packageIndex, pkg] of stage.packages.entries()) {
+      const ref = text(pkg.executor, 40)
+      if (ref === '') {
+        return { error: `第 ${stageIndex + 1} 步第 ${packageIndex + 1} 个工作包没有 executor：写 crew.executors 里某位执行官的 id` }
+      }
+      const match = executorById.get(ref.toLowerCase())
+      if (match === undefined) {
+        return { error: `第 ${stageIndex + 1} 步第 ${packageIndex + 1} 个工作包引用了 crew.executors 里没有的执行官：${ref}` }
+      }
+      const key = match.id.toLowerCase()
+      if (owners.has(key)) {
+        return { error: `第 ${stageIndex + 1} 步有两个工作包都交给执行官 ${match.id}；同一阶段一位执行官只能做一个包` }
+      }
+      owners.set(key, match.id)
+      usedExecutors.add(key)
+      pkg.executor = match.id
+    }
+  }
+  const unused = executors.filter(member => !usedExecutors.has(member.id.toLowerCase()))
+  if (unused.length > 0) {
+    return { error: `执行官 ${unused.map(member => member.id).join('、')} 没有分到任何工作包：删掉它，或在某个工作包里把 executor 写成它的 id` }
+  }
   return {
     proposal: {
       why: text(input.why, 1000),
@@ -261,24 +300,13 @@ export const normalizeCrewProposal = (input, { goal = '' } = {}) => {
   }
 }
 
-const overlap = (a, b) => a.some(file => b.includes(file))
+// 阶段里显式写着的执行官（成员 id / 提案 id 都靠这三个字定位）。
+export const packageExecutorsOf = stage => [...new Set(
+  (Array.isArray(stage?.packages) ? stage.packages : [])
+    .map(item => (typeof item?.executor === 'string' ? item.executor.trim() : ''))
+    .filter(Boolean),
+)]
 
-// 同一阶段里，文件互不重叠、且都写了文件的包才能并行；其余一律按 1 个执行官。
-export const independentPackagesOf = stage => {
-  const packages = Array.isArray(stage?.packages) ? stage.packages : []
-  if (packages.length < 2) return packages.length
-  const withFiles = packages.filter(item => item.files.length > 0)
-  if (withFiles.length !== packages.length) return 1
-  // 包最多 3 个，直接枚举所有子集求最大独立集；贪心会漏掉“先选大的反而少”的情况。
-  let best = 0
-  for (let mask = 1; mask < (1 << withFiles.length); mask += 1) {
-    const chosen = withFiles.filter((_, index) => (mask & (1 << index)) !== 0)
-    const independent = chosen.every((item, index) => (
-      chosen.slice(index + 1).every(other => !overlap(other.files, item.files))
-    ))
-    if (independent) best = Math.max(best, chosen.length)
-  }
-  return best
-}
-
-export const executorsNeeded = stages => Math.max(1, ...(Array.isArray(stages) ? stages : []).map(independentPackagesOf))
+// 单个阶段有多个工作包时按并行派发；顺序阶段仍走同一位或不同的执行官。
+export const needsParallelOrchestration = stages => (Array.isArray(stages) ? stages : [])
+  .some(stage => (Array.isArray(stage?.packages) ? stage.packages.length : 0) > 1)

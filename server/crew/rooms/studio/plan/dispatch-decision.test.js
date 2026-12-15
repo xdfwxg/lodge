@@ -91,3 +91,30 @@ test('retrying one branch revives its cancelled siblings, and only then', () => 
 test('read-only comes through unchanged for the caller to use in prompts', () => {
   assert.equal(call({ readOnly: true }).readOnly, true)
 })
+
+test('explicit package executors choose the worker, even without stage assignees', () => {
+  const packages = [
+    { files: ['a.js'], clauseIds: ['c1'], executor: 'w2' },
+    { files: ['b.js'], clauseIds: ['c2'], executor: 'w1' },
+  ]
+  const decision = call({
+    room: room({ orchestration: 'parallel' }),
+    stage: stage({ packages, assignees: undefined }),
+    workspaceCaps: { merge: true },
+  })
+  assert.deepEqual(decision.assignees, ['w2', 'w1'])
+  assert.deepEqual(decision.targets.map(item => item.memberId), ['w2', 'w1'])
+  assert.deepEqual(decision.targets.map(item => item.workPackage.files), [['a.js'], ['b.js']])
+  assert.deepEqual(decision.targets.map(item => item.clauseIds), [['c1'], ['c2']])
+})
+
+test('pipeline follows the executor named on the package', () => {
+  const decision = call({
+    stage: stage({
+      packages: [{ files: ['a.js'], clauseIds: ['c1'], executor: 'w2' }],
+      assignees: undefined,
+    }),
+  })
+  assert.deepEqual(decision.assignees, ['w2'])
+  assert.equal(decision.targets[0].memberId, 'w2')
+})

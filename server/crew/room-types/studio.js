@@ -44,16 +44,25 @@ export const buildStages = ({ title, plan, align, bootstrap = false }) => {
   }
   const planned = Array.isArray(plan?.stages) ? plan.stages : []
   const work = planned.length > 0
-    ? planned.map((stage, index) => ({
-      title: stage.title,
-      kind: 'deliverable',
-      deliverable: stage.deliverable ?? '',
-      ...(Array.isArray(stage.clauseIds) && stage.clauseIds.length > 0 ? { clauseIds: stage.clauseIds } : {}),
-      ...(Array.isArray(stage.assignees) && stage.assignees.length > 0 ? { assignees: stage.assignees } : {}),
-      ...(Array.isArray(stage.packages) && stage.packages.length > 0 ? { packages: stage.packages } : {}),
-      behavior: stage.behavior === 'preserve' ? 'preserve' : 'change',
-      state: index === 0 ? 'active' : 'pending',
-    }))
+    ? planned.map((stage, index) => {
+      const packages = Array.isArray(stage.packages) && stage.packages.length > 0 ? stage.packages : null
+      const packageAssignees = packages === null
+        ? []
+        : [...new Set(packages.map(item => (typeof item?.executor === 'string' ? item.executor.trim() : '')).filter(Boolean))]
+      const assignees = packageAssignees.length > 0
+        ? packageAssignees
+        : (Array.isArray(stage.assignees) && stage.assignees.length > 0 ? stage.assignees : null)
+      return {
+        title: stage.title,
+        kind: 'deliverable',
+        deliverable: stage.deliverable ?? '',
+        ...(Array.isArray(stage.clauseIds) && stage.clauseIds.length > 0 ? { clauseIds: stage.clauseIds } : {}),
+        ...(assignees === null ? {} : { assignees }),
+        ...(packages === null ? {} : { packages }),
+        behavior: stage.behavior === 'preserve' ? 'preserve' : 'change',
+        state: index === 0 ? 'active' : 'pending',
+      }
+    })
     : [{ ...delivery, state: align && plan === null ? STAGE_STATE.pending : STAGE_STATE.active }]
   const stages = [
     ...(align ? [{ title: '目标对齐', kind: 'decision', spine: true, state: plan !== null ? STAGE_STATE.passed : STAGE_STATE.active }] : []),

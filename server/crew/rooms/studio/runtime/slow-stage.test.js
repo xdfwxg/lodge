@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { SLOW_STAGE_MS, STAGE_BUDGET_MS, slowStageOf, slowStageTextOf, slowSteeredTextOf, stageBudgetExceededOf } from './slow-stage.js'
+import { SLOW_STAGE_MS, STAGE_BUDGET_MS, slowStageOf, slowStageTextOf, slowSteeredTextOf, slowProgressingTextOf, stageBudgetExceededOf } from './slow-stage.js'
 
 const room = over => ({
   stages: [
@@ -19,6 +19,7 @@ test('a step is only slow after the threshold and only while it is active', () =
   assert.match(slowStageTextOf(slow.elapsedMs), /已经用了 8 分钟，比预期慢/)
   // 有人在跑时说的是“先交回”，不是“继续等”。
   assert.match(slowSteeredTextOf(slow.elapsedMs), /先把现在的产物交回/)
+  assert.match(slowProgressingTextOf(slow.elapsedMs), /还在继续做/)
   assert.doesNotMatch(slowSteeredTextOf(slow.elapsedMs), /可以继续等/)
   // 已经通过的一步不再报慢。
   assert.equal(slowStageOf({

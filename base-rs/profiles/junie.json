@@ -1,0 +1,41 @@
+{
+  "id": "junie",
+  "schemaVersion": 1,
+  "display": "Junie",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_JUNIE_BIN",
+    "names": [
+      "junie"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "jetbrains.ai",
+      "jetbrains.com",
+      "account.jetbrains.com"
+    ]
+  },
+  "args": [
+    "--acp=true"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".junie",
+    ".config/junie",
+    ".config/JetBrains"
+  ],
+  "aliases": [],
+  "searchDirs": []
+}

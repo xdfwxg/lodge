@@ -1,3 +1,5 @@
+import { engineLabelOf } from '../../../../../shared/engine-id.js'
+
 export const studioConstraints = ({ plan, verifiers, independence }) => [
   '交接由系统投递：只写下一步做什么，不写交给谁、不写 @',
   '验收由验收员按房间目标决定方法和证据，不依赖规划师预先写好的检查',
@@ -8,24 +10,10 @@ export const studioConstraints = ({ plan, verifiers, independence }) => [
       : '执行和复核用的是同一个程序：独立复核会打折']),
 ]
 
-const ENGINE_LABEL = {
-  'claude-cli': 'Claude',
-  'codex-cli': 'Codex',
-  'grok-cli': 'Grok',
-  'kimi-cli': 'Kimi',
-  'qwen-cli': '通义千问',
-  'deepseek-cli': 'DeepSeek',
-  'pi-cli': 'Pi',
-  'gemini-cli': 'Gemini',
-  claude: 'Claude',
-  codex: 'Codex',
-  grok: 'Grok',
-  kimi: 'Kimi',
-  qwen: '通义千问',
-  deepseek: 'DeepSeek',
-  pi: 'Pi',
-  gemini: 'Gemini',
-}
+// 显示名跟着成员身体里的实例名走；没有实例名时才退回 id 的可读写法。
+const engineLabel = (id, name) => (
+  typeof name === 'string' && name.trim() !== '' ? name.trim() : engineLabelOf(id)
+)
 
 // 驱动不支持权限复核时，外部动作不会停下来等人；在房间里把这件事说清楚。
 const approvalNotice = (room, approvalGates = {}) => {
@@ -35,9 +23,8 @@ const approvalNotice = (room, approvalGates = {}) => {
   if (rows.length === 0) return null
   const names = rows.map(member => member.name ?? member.role).join('、')
   const engines = [...new Set(rows
-    .map(member => member.body?.engine)
-    .filter(id => typeof id === 'string' && id !== '')
-    .map(id => ENGINE_LABEL[id] ?? id))]
+    .map(member => engineLabel(member.body?.engine, member.body?.engineName))
+    .filter(label => label !== ''))]
   const engineText = engines.length === 0 ? '当前模型' : engines.join('、')
   return `${names}用的 ${engineText} 不会先问你：联网、安装、推送这类对外操作会直接执行。`
 }
@@ -64,7 +51,7 @@ export const initialMessages = ({ room, workspaces, engineFallbacks, approvalGat
   if (envWarnings.length > 0) messages.push({ kind: 'system', text: `工作文件夹同步警告：${envWarnings.join('；')}` })
   if (Object.keys(engineFallbacks).length > 0) {
     const text = Object.entries(engineFallbacks)
-      .map(([member, item]) => `${label[member] ?? member} 没能用上 ${ENGINE_LABEL[item.requested] ?? item.requested}，实际跑的是 ${ENGINE_LABEL[item.actual] ?? item.actual}`)
+      .map(([member, item]) => `${label[member] ?? member} 没能用上 ${engineLabel(item.requested, item.requestedName)}，实际跑的是 ${engineLabel(item.actual, item.actualName)}`)
       .join('；')
     messages.push({
       kind: 'system',

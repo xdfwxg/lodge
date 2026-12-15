@@ -1,0 +1,46 @@
+{
+  "id": "kimi",
+  "schemaVersion": 1,
+  "display": "Kimi Code",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_KIMI_BIN",
+    "names": [
+      "kimi"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "moonshot.cn",
+      "moonshot.ai",
+      "kimi.com",
+      "kimi.ai"
+    ]
+  },
+  "args": [
+    "acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".kimi-code",
+    ".kimi"
+  ],
+  "aliases": [
+    "kimi-cli",
+    "kimi-code"
+  ],
+  "searchDirs": [
+    ".kimi-code/bin"
+  ]
+}

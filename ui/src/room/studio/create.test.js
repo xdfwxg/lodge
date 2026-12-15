@@ -27,10 +27,9 @@ test('a studio request carries the goal, the folder, the handoff brief and one b
   assert.equal('acceptance' in request, false)
   assert.equal('plan' in request, false)
   assert.equal('members' in request, false)
-  // 权限是一个等级，推导出一份策略；默认等级就是以前的默认。
+  // 建房默认标准策略；要改权限去房间菜单的高级设置。
   assert.deepEqual(request.policy, { files: 'direct', network: 'proxy', external: 'ask' })
-  assert.deepEqual(buildStudioRequest({ ...base, trust: 'careful' }).policy, { files: 'confirm', network: 'model', external: 'ask' })
-  assert.deepEqual(buildStudioRequest({ ...base, trust: 'free' }).policy, { files: 'direct', network: 'proxy', external: 'auto' })
+  assert.equal('trust' in request, false)
 })
 
 test('a studio started from chat carries where it came from', () => {

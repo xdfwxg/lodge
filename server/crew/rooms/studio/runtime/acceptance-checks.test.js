@@ -27,7 +27,7 @@ const evidence = (seq, checks, overrides = {}) => ({
   kind: 'evidence',
   seq,
   ts: 1000 + seq,
-  meta: { stage: 0, checks, ...overrides },
+  meta: { stage: 0, proof: { outcomeChecks: checks }, ...overrides },
 })
 
 test('checks come from what the executor handed in, for this step only', () => {

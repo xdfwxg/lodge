@@ -304,6 +304,8 @@ export const reduceRound = (state, event, { strict = false } = {}) => {
         lastPlannerDecision: null,
         mergeConflict: null,
         ...(stageRepairs === undefined ? {} : { stageRepairs }),
+        // 重做就是重新开始这一步：这一步的停因随之解除，不再挡住新回合。
+        ...(state?.blocked?.stage === payload.stage ? { blocked: null } : {}),
       }
     }
     case 'stage.base': {

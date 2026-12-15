@@ -377,6 +377,7 @@ export const createStageStarter = ({ store, roomId, emit, handoff = null, sendTo
       }
       const claim = {
         files: allowedFilesFor({ room, stage, memberId: worker, root: memberPath }) ?? [],
+        outcomes: focusFor(worker) ?? targetsByMember.get(worker)?.clauseIds ?? [],
         dispatchId: assignment.id,
       }
       const task = taskFor(worker)

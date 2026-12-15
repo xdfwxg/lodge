@@ -144,7 +144,7 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
     if (gate.ok !== true) return
     // 被写/读边界拦停的回合不算交付结果：平台没有接受它，也不能把它送去复核。
     if (room.blocked?.stage === stageIndex
-      && (room.blocked.reason === 'boundary' || room.blocked.reason === 'read-boundary')) return
+      && ['boundary', 'read-boundary', 'timeout'].includes(room.blocked.reason)) return
     const key = `${stageIndex}:${turnId}`
     if (seen.has(key)) return
     seen.add(key)
@@ -464,8 +464,6 @@ export const createResultMarker = ({ store, roomId, emit = null, review, markPro
         // 证据只留判定摘要；完整执行事实在 check.receipt。
         proof: proofSummaryOf(proofRun),
         ...(submission?.proof === undefined ? {} : { proofSubmission: submission.proof }),
-        // 检查来自执行官交回的 proof（平台跑），不是 proof 文件；复核与未覆盖判断都读这一份。
-        ...(Array.isArray(proofRun.outcomeChecks) && proofRun.outcomeChecks.length > 0 ? { checks: proofRun.outcomeChecks } : {}),
         ...(missingSubmittedFiles.length === 0 ? {} : { missingSubmittedFiles }),
         ...(outOfBounds === null && committedOutOfBounds === null
           ? {}

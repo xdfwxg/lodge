@@ -154,41 +154,6 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     await reject(gate.text)
     return
   }
-  // 这台机器明确做不到的硬保证，退回给规划师只会再撞一次：说清楚，停在这里等人修。
-  const stopForGaps = async gaps => {
-    const labels = gaps.map(gap => gap.label ?? gap.id).join('、')
-    systemNotice({
-      store,
-      roomId,
-      text: `这台机器缺少 ${gaps.length} 项硬保证：${labels}。工作室不能在没有这些保证的情况下开跑；这一轮先停在这里，修好沙箱后再继续。`,
-    })
-    const waiting = askPlanFix({
-      store,
-      roomId,
-      text: '这台机器的沙箱保护不完整：修好后再继续。',
-      plain: `这台机器缺少 ${gaps.length} 项硬保证：${labels}。修好后再继续。`,
-      fix: 'machine',
-      technical: gaps.map(gap => gap.label ?? gap.id).join('、'),
-    })
-    if (waiting !== null) emit?.('room', waiting)
-  }
-  // 没有报告（或报告来自别的后端）：不是“做不到”，但也不是“检查过”。先停，等机器检查完。
-  const stopForUnchecked = async () => {
-    systemNotice({
-      store,
-      roomId,
-      text: '这台机器的保护还没检查过：工作室不在没有检查的机器上开跑；这一轮先停在这里，检查完成后再继续。',
-    })
-    const waiting = askPlanFix({
-      store,
-      roomId,
-      text: '这台机器的保护还没检查过：检查完成后在这里回复继续。',
-      plain: '这台机器的保护还没检查过，工作室不会在没检查的机器上开跑。',
-      fix: 'machine',
-      technical: 'sandbox readiness unchecked',
-    })
-    if (waiting !== null) emit?.('room', waiting)
-  }
   // 执行官要读输入里的图：没有能看的人，先停，不让人开工后再猜。
   const stopForWorkerVision = async state => {
     const unknown = state === 'unknown'
@@ -255,20 +220,11 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     room,
     proposal,
     instances,
-    boundary,
     missingInputs,
     workspaceCapabilities: workspaceOf(room).capabilities(),
     visionRequirement,
   })
   if (decision.ok !== true) {
-    if (decision.action === 'stop-gaps') {
-      await stopForGaps(decision.gaps)
-      return
-    }
-    if (decision.action === 'stop-unchecked') {
-      await stopForUnchecked()
-      return
-    }
     if (decision.action === 'stop-worker-vision') {
       await stopForWorkerVision(decision.visionState)
       return
@@ -277,7 +233,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     return
   }
   proposal = decision.proposal
-  const { needed, swaps, notices, verifiers: verifierCrew, highRisk, engineSites } = decision
+  const { parallelStages, swaps, notices, verifiers: verifierCrew, highRisk, engineSites } = decision
   for (const text of notices) store.appendMessage(roomId, { kind: 'system', text })
 
   // 组队发生在规划师自己的回合里：它自己在跑不算“房间在忙”。
@@ -306,6 +262,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
     return name
   }
   const crew = []
+  const executorMemberIds = new Map()
   // 组队发生在规划师自己的回合里：它自己在跑不算“房间在忙”。
   for (const executor of proposal.crew.executors) {
     const addedResult = await memberAdd.add(store.readRoom(roomId), {
@@ -319,6 +276,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
       return
     }
     added.push(addedResult.body.memberId)
+    executorMemberIds.set(executor.id.toLowerCase(), addedResult.body.memberId)
     crew.push({ role: '执行官', ...executor, memberId: addedResult.body.memberId })
   }
   for (const verifier of verifierCrew) {
@@ -376,11 +334,16 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
         ...(Array.isArray(stage.clauseIds) ? { clauseIds: stage.clauseIds } : {}),
         ...(Array.isArray(stage.packages)
           ? {
-            packages: stage.packages.map(item => ({
-              title: item.title,
-              files: item.files ?? [],
-              clauseIds: [...new Set((Array.isArray(item.clauseIds) ? item.clauseIds : []).map(String).filter(Boolean))],
-            })),
+            packages: stage.packages.map(item => {
+              const executorId = item.executor ?? ''
+              const memberId = executorMemberIds.get(String(executorId).toLowerCase()) ?? executorId
+              return {
+                title: item.title,
+                files: item.files ?? [],
+                clauseIds: [...new Set((Array.isArray(item.clauseIds) ? item.clauseIds : []).map(String).filter(Boolean))],
+                ...(memberId === '' ? {} : { executor: memberId }),
+              }
+            }),
           }
           : {}),
       })),
@@ -423,7 +386,7 @@ export const createPlanApplier = ({ store, engine, live, emit, memberAdd, member
           // 引擎自己的控制面和开发网站分开写：它是引擎启动要连的，不是这轮干活要去的。
           boundary: { ...boundary, engineSites },
           // 有独立工作包时，这一轮按并行派发；单个包仍按流水线。编排和计划同一次提交。
-          ...(needed > 1 ? { orchestration: 'parallel' } : {}),
+          ...(parallelStages ? { orchestration: 'parallel' } : {}),
           members: crew.map(item => item.memberId),
           stageCount: committedStages.length,
         },

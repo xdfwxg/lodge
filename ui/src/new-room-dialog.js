@@ -4,7 +4,6 @@ import { ChevronDownIcon } from './goal-island/glyphs.js'
 import { checkEngines, chooseDirectory as pickProjectDirectory } from './system.js'
 import { useEngineLogin } from './engine-login.js'
 import { engineBlockReason, engineReadiness } from '../../shared/engine-readiness.js'
-import { DEFAULT_TRUST_LEVEL, trustLevelOf } from '../../shared/trust-level.js'
 import { seedGoalText } from './room-seeds.js'
 import { roomNameFromGoal } from './room/name-from-goal.js'
 import { gateCardState, HandoffBriefReview } from './room/handoff-brief-review.js'
@@ -45,8 +44,6 @@ function NewRoomDialog({
   const [nameDraft, setNameDraft] = useState('')
   const [repoPath, setRepoPath] = useState('')
   const [desktop, setDesktop] = useState(false)
-  // 开房的边界只问一次：权限等级决定这一轮的策略。
-  const [trust, setTrust] = useState(DEFAULT_TRUST_LEVEL)
   const [handoffBrief, setHandoffBrief] = useState(null)
   const [handoffBriefReviewed, setHandoffBriefReviewed] = useState(false)
   const [receipt, setReceipt] = useState(null)
@@ -90,7 +87,6 @@ function NewRoomDialog({
     setHandoffBriefReviewed(false)
     setReceipt(null)
     setDesktop(false)
-    setTrust(DEFAULT_TRUST_LEVEL)
   }, [open])
 
   useEffect(() => {
@@ -205,7 +201,6 @@ function NewRoomDialog({
         name: roomTitle,
         repoPath: desktop ? '' : repoPath.trim(),
         ...(desktop ? { workspaceProvider: 'desktop' } : {}),
-        trust,
         handoffBrief,
         handoffBriefReviewed,
         sourceRoomId: seed?.sourceRoomId,
@@ -226,16 +221,12 @@ function NewRoomDialog({
   // 建房页只提供登录和模型状态；成员、人数和发言上限都由房间自己决定。
   const setupProps = {
     engines,
-    trust,
-    onTrust: setTrust,
     onRefresh,
     loginBusyId,
     loginNote,
     onLogin: loginEngineFor,
     onInteraction: clearNote,
   }
-
-  const trustLevel = trustLevelOf(trust)
 
   // 一台都不能用时把原因说出来：探针给的理由（没找到、版本缺参数、登录失效）不该只沉在数据里。
   const engineProblems = (engines ?? [])
@@ -317,10 +308,10 @@ function NewRoomDialog({
       roomKind.workspace.hint === '' ? null : h('p', { className: 'crew-field-hint' }, roomKind.workspace.hint))
 
   const primaryFields = roomKind.primaryFields(setupProps)
-  // 房间名、权限和电脑工作区都有默认值；主路径只留目标和文件夹，要改再展开。
+  // 房间名和电脑工作区有默认值；主路径只留目标和文件夹，要改再展开。
   const advancedSummary = isChat
     ? '高级选项'
-    : `高级选项 · 权限：${trustLevel?.name ?? '标准'}${desktop ? ' · 在这台电脑上干活' : ''}`
+    : `高级选项${desktop ? ' · 在这台电脑上干活' : ''}`
   const advancedField = h('details', { className: 'crew-advanced' },
     h('summary', null,
       h('span', { className: 'crew-advanced-chevron', 'aria-hidden': 'true' }, h(ChevronDownIcon)),

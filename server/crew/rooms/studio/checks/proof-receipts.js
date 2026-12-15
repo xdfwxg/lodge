@@ -34,6 +34,10 @@ export const proofSummaryOf = proof => {
     error: proof.error ?? '',
     exit: Number.isInteger(proof.exit) ? proof.exit : null,
     entries,
+    // 检查是证明的投影：复核、未覆盖对账都从这一份派生，不再另存一份 checks。
+    ...(Array.isArray(proof.outcomeChecks) && proof.outcomeChecks.length > 0
+      ? { outcomeChecks: proof.outcomeChecks.map(item => ({ outcomeId: item.outcomeId, command: item.command })) }
+      : {}),
     failedOutput: proof.entries?.find?.(entry => entry?.status !== 'verified')?.output ?? proof.error ?? '',
   }
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { executorsNeeded, independentPackagesOf, normalizeCrewProposal, pathsOf } from './crew-proposal.js'
+import { needsParallelOrchestration, normalizeCrewProposal, pathsOf } from './crew-proposal.js'
 
 const contract = {
   outcomes: [{
@@ -17,9 +17,9 @@ const contract = {
 const proposal = over => ({
   contract,
   plan: {
-    stages: [{ title: '实现', deliverable: '导出按钮能用', clauseIds: ['export'], packages: [{ title: 'a', files: ['src/a.js'], clauseIds: ['export'] }] }],
+    stages: [{ title: '实现', deliverable: '导出按钮能用', clauseIds: ['export'], packages: [{ title: 'a', files: ['src/a.js'], clauseIds: ['export'], executor: 'main' }] }],
   },
-  crew: { executors: [{ engine: 'claude', model: 'x' }] },
+  crew: { executors: [{ id: 'main', engine: 'claude', model: 'x' }] },
   ...over,
 })
 
@@ -43,8 +43,8 @@ test('a dependency may only point at an earlier step', () => {
     { ...contract.outcomes[0], id: 'b', statement: 'b', observable: 'b', dependsOn: ['a'] },
   ]
   const stages = [
-    { title: '一', deliverable: 'a', clauseIds: ['a'], packages: [{ title: 'a', files: ['src/a.js'], clauseIds: ['a'] }] },
-    { title: '二', deliverable: 'b', clauseIds: ['b'], packages: [{ title: 'b', files: ['src/b.js'], clauseIds: ['b'] }] },
+    { title: '一', deliverable: 'a', clauseIds: ['a'], packages: [{ title: 'a', files: ['src/a.js'], clauseIds: ['a'], executor: 'main' }] },
+    { title: '二', deliverable: 'b', clauseIds: ['b'], packages: [{ title: 'b', files: ['src/b.js'], clauseIds: ['b'], executor: 'main' }] },
   ]
   const ok = normalizeCrewProposal(proposal({ contract: { ...contract, outcomes }, plan: { stages } }))
   assert.equal(ok.error, undefined)
@@ -57,7 +57,7 @@ test('a dependency may only point at an earlier step', () => {
         title: '一步做完',
         deliverable: 'a b',
         clauseIds: ['a', 'b'],
-        packages: [{ title: 'ab', files: ['src/a.js'], clauseIds: ['a', 'b'] }],
+        packages: [{ title: 'ab', files: ['src/a.js'], clauseIds: ['a', 'b'], executor: 'main' }],
       }],
     },
   }))
@@ -130,8 +130,8 @@ test('a plan and crew normalize into bounded fields', () => {
 test('contract outcomes and clause references match regardless of case', () => {
   const result = normalizeCrewProposal({
     contract: { ...contract, outcomes: [{ id: 'C1', statement: '导出能用', observable: '点导出会下载 CSV', acceptance: { kind: 'judgment', why: '点一次导出' } }] },
-    plan: { stages: [{ title: '实现', deliverable: '能导出', clauseIds: ['C1'], packages: [{ title: 'a', files: ['src/a.js'], clauseIds: ['c1'] }] }] },
-    crew: { executors: [{ engine: 'claude', model: 'x' }] },
+    plan: { stages: [{ title: '实现', deliverable: '能导出', clauseIds: ['C1'], packages: [{ title: 'a', files: ['src/a.js'], clauseIds: ['c1'], executor: 'main' }] }] },
+    crew: { executors: [{ id: 'main', engine: 'claude', model: 'x' }] },
   })
   assert.equal(result.error, undefined)
   assert.deepEqual(result.proposal.contract.outcomes.map(item => item.id), ['c1'])
@@ -239,7 +239,7 @@ test('a package that names an absolute file path is refused, not repaired', () =
         title: '实现',
         deliverable: '导出按钮能用',
         clauseIds: ['export'],
-        packages: [{ title: 'a', files: ['/Users/me/copy/src/a.js'], clauseIds: ['export'] }],
+        packages: [{ title: 'a', files: ['/Users/me/copy/src/a.js'], clauseIds: ['export'], executor: 'main' }],
       }],
     },
   }))
@@ -320,24 +320,24 @@ test('a proposal without a contract, stage, deliverable or executor fails closed
   assert.match(normalizeCrewProposal({
     contract,
     plan: proposal().plan,
-    crew: { executors: [{ engine: 'claude', model: 'x', name: '同名' }, { engine: 'pi', model: 'y', name: '同名' }] },
+    crew: { executors: [{ id: 'a', engine: 'claude', model: 'x', name: '同名' }, { id: 'b', engine: 'pi', model: 'y', name: '同名' }] },
   }).error, /重复/)
 })
 
 test('a malformed stage or executor is rejected, never silently dropped', () => {
-  const stage = { title: '实现', deliverable: '能用', clauseIds: ['export'], packages: [{ title: 'a', files: ['src/a.js'], clauseIds: ['export'] }] }
+  const stage = { title: '实现', deliverable: '能用', clauseIds: ['export'], packages: [{ title: 'a', files: ['src/a.js'], clauseIds: ['export'], executor: 'main' }] }
   const droppedStage = proposal()
-  droppedStage.plan.stages = [stage, { title: '收尾', clauseIds: ['export'], packages: [{ title: 'b', files: ['src/b.js'], clauseIds: ['export'] }] }]
+  droppedStage.plan.stages = [stage, { title: '收尾', clauseIds: ['export'], packages: [{ title: 'b', files: ['src/b.js'], clauseIds: ['export'], executor: 'main' }] }]
   assert.match(normalizeCrewProposal(droppedStage).error, /第 2 个阶段/)
   const droppedExecutor = proposal()
-  droppedExecutor.crew.executors.push({ engine: '', model: 'x' })
+  droppedExecutor.crew.executors.push({ id: 'next', engine: '', model: 'x' })
   assert.match(normalizeCrewProposal(droppedExecutor).error, /执行官缺 engine/)
 })
 
 test('the planner does not open verifiers; the normalized crew is executors only', () => {
   const result = normalizeCrewProposal({
     ...proposal(),
-    crew: { executors: [{ engine: 'claude', model: 'x' }] },
+    crew: { executors: [{ id: 'main', engine: 'claude', model: 'x' }] },
   })
   assert.equal(result.error, undefined)
   assert.deepEqual(Object.keys(result.proposal.crew), ['executors'])
@@ -346,37 +346,92 @@ test('the planner does not open verifiers; the normalized crew is executors only
 test('tests and the code they check cannot be split into two packages', () => {
   // 真房（真实评测 verify-catch）：规划师把「实现 slugify」和「补测试」拆成两个包并行，
   // 写测试的那位在自己的副本里没有实现，去读别人的工作副本，被写边界拦停。
-  const stage = packages => ({
+  const stage = (packages, executors = [{ id: 'a', engine: 'claude' }, { id: 'b', engine: 'claude', name: '乙' }]) => ({
     contract,
     plan: { stages: [{ title: '实现', deliverable: '导出按钮能用', clauseIds: ['export'], packages }] },
-    crew: { executors: [{ engine: 'claude', model: 'x' }, { engine: 'claude', model: 'y', name: '乙' }] },
+    crew: { executors },
   })
   assert.match(normalizeCrewProposal(stage([
-    { title: '实现', files: ['src/export.js'], clauseIds: ['export'] },
-    { title: '测试', files: ['test/export.test.js'], clauseIds: ['export'] },
+    { title: '实现', files: ['src/export.js'], clauseIds: ['export'], executor: 'a' },
+    { title: '测试', files: ['test/export.test.js'], clauseIds: ['export'], executor: 'b' },
   ])).error, /测试.*并进写实现的包/)
   // 同一个包写实现和测试是正常的：一个人写完再跑。
-  assert.equal(normalizeCrewProposal(stage([
-    { title: '实现和测试', files: ['src/export.js', 'test/export.test.js'], clauseIds: ['export'] },
-  ])).error, undefined)
+  const single = stage(
+    [{ title: '实现和测试', files: ['src/export.js', 'test/export.test.js'], clauseIds: ['export'], executor: 'a' }],
+    [{ id: 'a', engine: 'claude' }],
+  )
+  assert.equal(normalizeCrewProposal(single).error, undefined)
   // 两个都不含测试的包照旧可以并行。
   assert.equal(normalizeCrewProposal(stage([
-    { title: '甲', files: ['src/a.js'], clauseIds: ['export'] },
-    { title: '乙', files: ['src/b.js'], clauseIds: ['export'] },
+    { title: '甲', files: ['src/a.js'], clauseIds: ['export'], executor: 'a' },
+    { title: '乙', files: ['src/b.js'], clauseIds: ['export'], executor: 'b' },
   ])).error, undefined)
 })
 
-test('only disjoint file-bearing packages can run in parallel', () => {
-  assert.equal(independentPackagesOf({ packages: [{ files: ['a'] }, { files: ['b'] }] }), 2)
-  assert.equal(independentPackagesOf({ packages: [{ files: ['a'] }, { files: ['a'] }] }), 1)
-  assert.equal(independentPackagesOf({ packages: [{ files: [] }, { files: ['b'] }] }), 1)
-  assert.equal(independentPackagesOf({ packages: [{ files: ['a'] }] }), 1)
-  // 先取大包会只剩 1 个；最大独立集是 a-only 和 b-only 两个。
-  assert.equal(independentPackagesOf({ packages: [{ files: ['a', 'b'] }, { files: ['a'] }, { files: ['b'] }] }), 2)
-  assert.equal(executorsNeeded([
-    { packages: [{ files: ['a'] }, { files: ['b'] }] },
-    { packages: [{ files: ['c'] }] },
-  ]), 2)
+test('packages name their executor explicitly, and references are validated', () => {
+  const twoOutcomes = {
+    ...contract,
+    outcomes: [
+      contract.outcomes[0],
+      { ...contract.outcomes[0], id: 'docs', statement: '有一页说明', observable: 'README 能照着做', acceptance: { kind: 'judgment', why: '照着 README 做一遍' } },
+    ],
+  }
+  const result = normalizeCrewProposal(proposal({
+    contract: twoOutcomes,
+    plan: {
+      stages: [
+        { title: '一', deliverable: '导出', clauseIds: ['export'], packages: [{ title: '导出', files: ['src/a.js'], clauseIds: ['export'], executor: 'claude' }] },
+        { title: '二', deliverable: '说明', clauseIds: ['docs'], packages: [{ title: '说明', files: ['README.md'], clauseIds: ['docs'], executor: 'pi' }] },
+      ],
+    },
+    crew: { executors: [{ id: 'claude', engine: 'claude' }, { id: 'pi', engine: 'pi' }] },
+  }))
+  assert.equal(result.error, undefined)
+  assert.deepEqual(result.proposal.plan.stages.map(stage => stage.packages[0].executor), ['claude', 'pi'])
+  assert.deepEqual(result.proposal.crew.executors.map(item => item.id), ['claude', 'pi'])
+
+  const base = {
+    contract,
+    crew: { executors: [{ id: 'main', engine: 'claude' }] },
+  }
+  const packages = list => ({
+    ...base,
+    plan: { stages: [{ title: '实现', deliverable: '能用', clauseIds: ['export'], packages: list }] },
+  })
+  assert.match(normalizeCrewProposal(packages([
+    { title: 'a', files: ['src/a.js'], clauseIds: ['export'] },
+  ])).error, /没有 executor/)
+  assert.match(normalizeCrewProposal(packages([
+    { title: 'a', files: ['src/a.js'], clauseIds: ['export'], executor: 'ghost' },
+  ])).error, /没有的执行官：ghost/)
+  assert.match(normalizeCrewProposal(proposal({
+    crew: { executors: [{ id: 'a', engine: 'claude' }, { id: 'b', engine: 'pi' }] },
+    plan: { stages: [{ title: '实现', deliverable: '能用', clauseIds: ['export'], packages: [
+      { title: 'x', files: ['src/a.js'], clauseIds: ['export'], executor: 'a' },
+      { title: 'y', files: ['src/b.js'], clauseIds: ['export'], executor: 'a' },
+    ] }] },
+  })).error, /同一阶段一位执行官只能做一个包/)
+  assert.match(normalizeCrewProposal(proposal({
+    crew: { executors: [{ id: 'a', engine: 'claude' }, { id: 'b', engine: 'pi' }] },
+    plan: { stages: [{ title: '实现', deliverable: '能用', clauseIds: ['export'], packages: [{ title: 'x', files: ['src/a.js'], clauseIds: ['export'], executor: 'a' }] }] },
+  })).error, /没有分到任何工作包/)
+  assert.match(normalizeCrewProposal(proposal({
+    crew: { executors: [{ engine: 'claude' }] },
+  })).error, /缺 id/)
+  assert.match(normalizeCrewProposal(proposal({
+    crew: { executors: [{ id: 'main', engine: 'claude' }, { id: 'MAIN', engine: 'pi' }] },
+  })).error, /id 重复/)
+})
+
+test('parallel orchestration follows multiple packages in one stage', () => {
+  assert.equal(needsParallelOrchestration([
+    { packages: [{ executor: 'a' }, { executor: 'b' }] },
+    { packages: [{ executor: 'a' }] },
+  ]), true)
+  assert.equal(needsParallelOrchestration([
+    { packages: [{ executor: 'a' }] },
+    { packages: [{ executor: 'b' }] },
+  ]), false)
 })
 
 test('a clause that names a file proves it only after the stage that writes it', () => {
@@ -393,20 +448,20 @@ test('a clause that names a file proves it only after the stage that writes it',
       assumptions: ['仓库可写'],
     },
     plan: { stages: plan },
-    crew: { executors: [{ engine: 'pi', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
+    crew: { executors: [{ id: 'pi', engine: 'pi', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
   })
   const misplaced = normalizeCrewProposal(twoStages([
     {
       title: '落文件',
       deliverable: 'hello.txt',
       clauseIds: ['hello', 'report'],
-      packages: [{ title: 'a', files: ['hello.txt'], clauseIds: ['hello', 'report'] }],
+      packages: [{ title: 'a', files: ['hello.txt'], clauseIds: ['hello', 'report'], executor: 'pi' }],
     },
     {
       title: '报告',
       deliverable: 'report.md',
       clauseIds: ['report'],
-      packages: [{ title: 'b', files: ['report.md'], clauseIds: ['report'] }],
+      packages: [{ title: 'b', files: ['report.md'], clauseIds: ['report'], executor: 'pi' }],
     },
   ]))
   assert.match(misplaced.error, /第 1 步的契约要求「report」提到 report\.md/)
@@ -414,8 +469,8 @@ test('a clause that names a file proves it only after the stage that writes it',
 
   // 同一条要求放在写它的那一步就没事；提到别的目录里的文件也不算错。
   const placed = normalizeCrewProposal(twoStages([
-    { title: '落文件', deliverable: 'hello.txt', clauseIds: ['hello'], packages: [{ title: 'a', files: ['hello.txt'], clauseIds: ['hello'] }] },
-    { title: '报告', deliverable: 'report.md', clauseIds: ['report'], packages: [{ title: 'b', files: ['report.md'], clauseIds: ['report'] }] },
+    { title: '落文件', deliverable: 'hello.txt', clauseIds: ['hello'], packages: [{ title: 'a', files: ['hello.txt'], clauseIds: ['hello'], executor: 'pi' }] },
+    { title: '报告', deliverable: 'report.md', clauseIds: ['report'], packages: [{ title: 'b', files: ['report.md'], clauseIds: ['report'], executor: 'pi' }] },
   ]))
   assert.equal(placed.error, undefined)
 })
@@ -431,22 +486,22 @@ test('proof is submitted with the work, never a work package', () => {
       assumptions: ['仓库可写'],
     },
     plan: { stages: [{ title: '落文件', deliverable: 'hello.txt', clauseIds: ['hello'], packages }] },
-    crew: { executors: [{ engine: 'pi' }] },
+    crew: { executors: [{ id: 'pi', engine: 'pi' }] },
   })
   // 证明不能是工作包里的文件，更不能成为单独一步/单独执行官的全部理由。
   const onlyProof = normalizeCrewProposal(planWith([
-    { title: '证明', files: ['lodge-proof.json'], clauseIds: ['hello'] },
+    { title: '证明', files: ['lodge-proof.json'], clauseIds: ['hello'], executor: 'pi' },
   ]))
   assert.match(onlyProof.error, /证明/)
   assert.match(onlyProof.error, /lodge-proof\.json/)
   const shard = normalizeCrewProposal(planWith([
-    { title: 'hello', files: ['hello.txt'], clauseIds: ['hello'] },
-    { title: '补证明', files: ['lodge-proof/2.json'], clauseIds: ['hello'] },
+    { title: 'hello', files: ['hello.txt'], clauseIds: ['hello'], executor: 'pi' },
+    { title: '补证明', files: ['lodge-proof/2.json'], clauseIds: ['hello'], executor: 'pi' },
   ]))
   assert.match(shard.error, /证明/)
   // 要求里提到交付会带证明清单，并不要求把证明写进包；包只有真正要改的文件就通过。
   const real = normalizeCrewProposal(planWith([
-    { title: 'hello', files: ['hello.txt'], clauseIds: ['hello'] },
+    { title: 'hello', files: ['hello.txt'], clauseIds: ['hello'], executor: 'pi' },
   ]))
   assert.equal(real.error, undefined)
 })
@@ -481,9 +536,9 @@ test('a package may cover a directory, not just an exact path', () => {
       assumptions: ['仓库可写'],
     },
     plan: {
-      stages: [{ title: '实现', deliverable: '检查器', clauseIds: ['checker'], packages: [{ title: 'a', files: ['tools'], clauseIds: ['checker'] }] }],
+      stages: [{ title: '实现', deliverable: '检查器', clauseIds: ['checker'], packages: [{ title: 'a', files: ['tools'], clauseIds: ['checker'], executor: 'pi' }] }],
     },
-    crew: { executors: [{ engine: 'pi', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
+    crew: { executors: [{ id: 'pi', engine: 'pi', model: 'x' }], verifiers: [{ engine: 'pi', model: 'y' }] },
   })
   assert.equal(result.error, undefined)
 })

@@ -90,10 +90,10 @@ const proposal = (over = {}) => ({
     },
     plan: {
       done: ['能跑'],
-      stages: [{ title: '实现', deliverable: '导出按钮能用', clauseIds: ['out'], packages: [{ title: '导出', files: ['src/export.js'], clauseIds: ['out'] }] }],
+      stages: [{ title: '实现', deliverable: '导出按钮能用', clauseIds: ['out'], packages: [{ title: '导出', files: ['src/export.js'], clauseIds: ['out'], executor: 'main' }] }],
     },
     crew: {
-      executors: [{ engine: 'claude', model: 'x', name: '执行官甲' }],
+      executors: [{ id: 'main', engine: 'claude', model: 'x', name: '执行官甲' }],
     },
     ...over,
   },
@@ -152,7 +152,7 @@ test('the same rejection reason coming back is marked as repeated', async () => 
 test('a machine-level plan failure is classified for the user, not the planner', async () => {
   const ctx = setup()
   const broken = proposal({
-    crew: { executors: [{ engine: 'deepseek', model: 'x', name: '执行官' }], verifiers: [] },
+    crew: { executors: [{ id: 'main', engine: 'deepseek', model: 'x', name: '执行官' }], verifiers: [] },
   })
   await ctx.applier('room-1', broken)
   await ctx.applier('room-1', broken)
@@ -179,7 +179,7 @@ test('a file that already exists is an input, not a missing deliverable', async 
         title: '实现',
         deliverable: '切片都在',
         clauseIds: ['out'],
-        packages: [{ title: '切片', files: ['assets/slice-01.png'], clauseIds: ['out'] }],
+        packages: [{ title: '切片', files: ['assets/slice-01.png'], clauseIds: ['out'], executor: 'main' }],
       }],
     },
   }))
@@ -196,7 +196,7 @@ test('a file that already exists is an input, not a missing deliverable', async 
         title: '实现',
         deliverable: '切片都在',
         clauseIds: ['out'],
-        packages: [{ title: '切片', files: ['assets/slice-01.png'], clauseIds: ['out'] }],
+        packages: [{ title: '切片', files: ['assets/slice-01.png'], clauseIds: ['out'], executor: 'main' }],
       }],
     },
   }))
@@ -215,7 +215,7 @@ test('a file that already exists is an input, not a missing deliverable', async 
         title: '实现',
         deliverable: '切片都在',
         clauseIds: ['out'],
-        packages: [{ title: '切片', files: ['assets/slice-01.png'], clauseIds: ['out'] }],
+        packages: [{ title: '切片', files: ['assets/slice-01.png'], clauseIds: ['out'], executor: 'main' }],
       }],
     },
   }))
@@ -235,7 +235,7 @@ test('a plan that covers every file named in the goal opens the crew', async () 
         title: '实现',
         deliverable: '两个文件齐备，交付带证明',
         clauseIds: ['out'],
-        packages: [{ title: '全部', files, clauseIds: ['out'] }],
+        packages: [{ title: '全部', files, clauseIds: ['out'], executor: 'main' }],
       }],
     },
   }))
@@ -269,7 +269,7 @@ test('a valid plan opens the crew and starts the first work stage', async () => 
 test('an executor without a name is labelled by role, not by its engine', async () => {
   // 引擎是身体，不是成员名：规划师没写名字时，界面仍显示“执行官”，不把 Pi 这类引擎名漏给用户。
   const ctx = setup()
-  await ctx.applier('room-1', proposal({ crew: { executors: [{ engine: 'pi' }] } }))
+  await ctx.applier('room-1', proposal({ crew: { executors: [{ id: 'main', engine: 'pi' }] } }))
   const executor = ctx.room.members.find(member => member.role === 'worker')
   assert.equal(executor.name, '执行官')
   assert.equal(executor.body.engine, 'pi')
@@ -294,7 +294,7 @@ test('a high-risk contract waits for the person even on an auto room', async () 
         title: '实现',
         deliverable: '依赖更新',
         clauseIds: ['out'],
-        packages: [{ title: '全部', files: ['package.json'], clauseIds: ['out'] }],
+        packages: [{ title: '全部', files: ['package.json'], clauseIds: ['out'], executor: 'main' }],
       }],
     },
   }))
@@ -322,7 +322,7 @@ test('an engine that needs its own control plane is swapped by the platform in a
   ])
   ctx.room.policy = { files: 'confirm', network: 'model', external: 'ask' }
   await ctx.applier('room-1', proposal({
-    crew: { executors: [{ engine: 'codex', model: 'z', name: '执行官甲' }] },
+    crew: { executors: [{ id: 'main', engine: 'codex', model: 'z', name: '执行官甲' }] },
   }))
   const executor = ctx.room.members.find(member => member.role === 'worker')
   assert.equal(executor.body.engine, 'pi', '只连模型的房间里换一台不需要自己控制面的引擎')
@@ -346,7 +346,7 @@ test('an engine control plane is written on the boundary, apart from the work si
     { id: 'claude', engine: 'claude', name: 'Claude', available: true, models: { default: 'x', options: ['x'] }, capabilities: { tools: true, contracts: true } },
   ])
   await ctx.applier('room-1', proposal({
-    crew: { executors: [{ engine: 'codex', model: 'z', name: '执行官甲' }] },
+    crew: { executors: [{ id: 'main', engine: 'codex', model: 'z', name: '执行官甲' }] },
   }))
   const executor = ctx.room.members.find(member => member.role === 'worker')
   assert.equal(executor.body.engine, 'codex')
@@ -406,41 +406,29 @@ test('an unsupported executor is registered once before the team is built', asyn
       return { instance: item }
     },
   })
-  await ctx.applier('room-1', proposal({ crew: { executors: [{ engine: 'gemini', model: 'g', name: '执行官甲' }] } }))
+  await ctx.applier('room-1', proposal({ crew: { executors: [{ id: 'main', engine: 'gemini', model: 'g', name: '执行官甲' }] } }))
   assert.deepEqual(ensured, ['gemini'])
   const executor = ctx.room.members.find(member => member.role === 'worker')
   assert.equal(executor.body.engine, 'gemini')
   assert.deepEqual(ctx.started, [1])
 })
 
-test('a machine that cannot keep a hard guarantee stops before anyone is opened', async () => {
+test('a hard guarantee gap is recorded on the boundary instead of stopping the plan', async () => {
   const ctx = setup(undefined, {
     readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: machineReport('seatbelt'), sandboxBackend: 'seatbelt' }),
   })
   await ctx.applier('room-1', proposal())
-  // 这是机器的问题，退回给规划师只会再撞一次：只留一条人说得出下文的提示，等修好再继续。
-  assert.deepEqual(ctx.room.members.map(member => member.role), ['lead'])
-  assert.deepEqual(ctx.started, [])
-  assert.deepEqual(ctx.sent, [], '不把机器的问题派给规划师')
-  const notice = ctx.messages.find(message => message.kind === 'system' && /硬保证/.test(message.text ?? ''))
-  assert.ok(notice, '时间线上要说清是哪条保证')
-  assert.match(notice.text, /严格档读隔离/)
-  assert.equal(ctx.room.workRound.openQuestion, '这台机器的沙箱保护不完整：修好后再继续。')
-  assert.equal(ctx.room.workRound.boundary, undefined, '被拦下的方案不写边界')
+  assert.ok(ctx.room.members.length >= 1)
+  assert.ok(ctx.room.workRound.boundary?.gaps?.some(gap => /严格档读隔离/.test(gap.label ?? '')))
 })
 
-test('a machine that was never checked stops the plan instead of running blind', async () => {
+test('a machine without a protection report still applies the plan', async () => {
   const ctx = setup(undefined, {
     readiness: async () => ({ state: 'ok', sandbox: 'on', capabilities: null, sandboxBackend: 'seatbelt' }),
   })
   await ctx.applier('room-1', proposal())
-  assert.deepEqual(ctx.room.members.map(member => member.role), ['lead'])
-  assert.deepEqual(ctx.started, [])
-  assert.deepEqual(ctx.sent, [])
-  const notice = ctx.messages.find(message => message.kind === 'system' && /还没检查过/.test(message.text ?? ''))
-  assert.ok(notice, '时间线上要说清是没检查过')
-  assert.equal(ctx.room.workRound.openQuestion, '这台机器的保护还没检查过：检查完成后在这里回复继续。')
-  assert.equal(ctx.room.workRound.boundary, undefined)
+  assert.ok(ctx.room.members.length >= 1)
+  assert.equal(ctx.room.workRound.boundary?.checked, false)
 })
 
 test('freshness is the base health contract; the plan trusts the report it is handed', async () => {
@@ -463,7 +451,7 @@ test('a writing stage is applied with its deliverable, not a check', async () =>
         title: '世界与骨架',
         deliverable: '设定、境界和六卷大纲',
         clauseIds: ['out'],
-        packages: [{ title: '设定与大纲', files: ['OUTLINE.md'], clauseIds: ['out'] }],
+        packages: [{ title: '设定与大纲', files: ['OUTLINE.md'], clauseIds: ['out'], executor: 'main' }],
       }],
     },
   }))
@@ -478,7 +466,7 @@ test('a normal step gets one verifier, even if the proposal asked for two', asyn
   const ctx = setup()
   await ctx.applier('room-1', proposal({
     crew: {
-      executors: [{ engine: 'claude', model: 'x', name: '执行官甲' }],
+      executors: [{ id: 'main', engine: 'claude', model: 'x', name: '执行官甲' }],
       verifiers: [
         { engine: 'pi', model: 'y', name: '验收员甲' },
         { engine: 'pi', model: 'y', name: '验收员乙' },
@@ -499,7 +487,7 @@ test('the platform picks a verifier from a different vendor than the executor', 
   assert.deepEqual(ctx.started, [1])
 })
 
-test('two independent packages need two executors', async () => {
+test('parallel packages run on the executors named in the plan', async () => {
   const ctx = setup()
   await ctx.applier('room-1', proposal({
     plan: {
@@ -508,13 +496,17 @@ test('two independent packages need two executors', async () => {
         title: '实现',
         deliverable: '两块都完成',
         clauseIds: ['out'],
-        packages: [{ title: '甲', files: ['a.js'], clauseIds: ['out'] }, { title: '乙', files: ['b.js'], clauseIds: ['out'] }],
+        packages: [
+          { title: '甲', files: ['a.js'], clauseIds: ['out'], executor: 'e1' },
+          { title: '乙', files: ['b.js'], clauseIds: ['out'], executor: 'e2' },
+        ],
       }],
     },
+    crew: { executors: [{ id: 'e1', engine: 'claude', name: '执行官甲' }, { id: 'e2', engine: 'claude', name: '执行官乙' }] },
   }))
-  assert.equal(ctx.room.members.length, 1)
-  assert.match(ctx.sent.at(-1).text, /需要 2 位执行官/)
-  assert.deepEqual(ctx.started, [])
+  assert.equal(ctx.room.members.filter(member => member.role === 'worker').length, 2)
+  assert.equal(ctx.room.workRound.orchestration, 'parallel')
+  assert.deepEqual(ctx.started, [1])
 })
 
 test('a machine with one model may still deliver, marked as self-review', async () => {
@@ -523,7 +515,7 @@ test('a machine with one model may still deliver, marked as self-review', async 
   ])
   await ctx.applier('room-1', proposal({
     crew: {
-      executors: [{ engine: 'claude', model: 'x', name: '执行官甲' }],
+      executors: [{ id: 'main', engine: 'claude', model: 'x', name: '执行官甲' }],
       verifiers: [{ engine: 'claude', model: 'x', name: '验收员' }],
     },
   }))
@@ -555,15 +547,15 @@ test('a parallel plan writes orchestration through the round instead of the room
         deliverable: '两块都完成',
         clauseIds: ['out'],
         packages: [
-          { title: '导出', files: ['src/export.js'], clauseIds: ['out'] },
-          { title: '导入', files: ['src/import.js'], clauseIds: ['out'] },
+          { title: '导出', files: ['src/export.js'], clauseIds: ['out'], executor: 'e1' },
+          { title: '导入', files: ['src/import.js'], clauseIds: ['out'], executor: 'e2' },
         ],
       }],
     },
     crew: {
       executors: [
-        { engine: 'claude', model: 'x', name: '执行官甲' },
-        { engine: 'claude', model: 'x2', name: '执行官乙' },
+        { id: 'e1', engine: 'claude', model: 'x', name: '执行官甲' },
+        { id: 'e2', engine: 'claude', model: 'x2', name: '执行官乙' },
       ],
       verifiers: [
         { engine: 'pi', model: 'y', name: '验收员甲' },
@@ -617,7 +609,7 @@ test('a stage starts without any probe record', async () => {
   await ctx.applier('room-1', proposal({
     plan: {
       done: ['导出可用'],
-      stages: [{ title: '实现', deliverable: '导出可用', clauseIds: ['out'], packages: [{ title: '导出', files: ['src/export.js'], clauseIds: ['out'] }] }],
+      stages: [{ title: '实现', deliverable: '导出可用', clauseIds: ['out'], packages: [{ title: '导出', files: ['src/export.js'], clauseIds: ['out'], executor: 'main' }] }],
     },
   }))
   assert.deepEqual(ctx.started, [1])
@@ -643,7 +635,7 @@ test('an unknown engine is refused with the engines this machine actually has', 
   const ctx = setup()
   await ctx.applier('room-1', proposal({
     crew: {
-      executors: [{ engine: 'deepseek', model: 'deepseek-flash', name: '执行官甲' }],
+      executors: [{ id: 'main', engine: 'deepseek', model: 'deepseek-flash', name: '执行官甲' }],
       verifiers: [{ engine: 'pi', model: 'y', name: '验收员' }],
     },
   }))
@@ -664,7 +656,7 @@ test('a model the planner writes is ignored; the engine uses its own default', a
   ])
   await ctx.applier('room-1', proposal({
     crew: {
-      executors: [{ engine: 'pi', model: 'pi/claude-sonnet-4-5', name: '执行官甲' }],
+      executors: [{ id: 'main', engine: 'pi', model: 'pi/claude-sonnet-4-5', name: '执行官甲' }],
       verifiers: [{ engine: 'pi', model: 'deepseek/deepseek-flash', name: '验收员' }],
     },
   }))
@@ -683,7 +675,7 @@ test('a made-up engine name is refused with the engines this machine has, even o
   ])
   await ctx.applier('room-1', proposal({
     crew: {
-      executors: [{ engine: 'openai', model: 'gpt-5', name: '执行官甲' }],
+      executors: [{ id: 'main', engine: 'openai', model: 'gpt-5', name: '执行官甲' }],
       verifiers: [{ engine: 'google', model: 'gemini-2.5-pro', name: '验收员' }],
     },
   }))
@@ -725,7 +717,7 @@ test('an engine written as its CLI name is recognised from the machine, not gues
   ])
   await ctx.applier('room-1', proposal({
     crew: {
-      executors: [{ engine: 'claude-code', name: '执行官甲' }],
+      executors: [{ id: 'main', engine: 'claude-code', name: '执行官甲' }],
       verifiers: [{ engine: 'claude', name: '验收员' }],
     },
   }))

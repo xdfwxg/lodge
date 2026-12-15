@@ -184,8 +184,6 @@ pub async fn register(
             "path": binary.display().to_string(),
             "names": [binary.file_name().and_then(|name| name.to_str()).unwrap_or(&kind)]
         },
-        "helpArgs": ["--help"],
-        "requiredFlags": [],
         "models": { "default": "", "source": "cli" },
         "capabilities": {
             "approvalReview": false,
@@ -323,61 +321,66 @@ fn probe_call_seen(stdout: &str) -> bool {
     })
 }
 
-/// 试 ACP 握手：起进程、发 initialize、等一个带 protocolVersion 的回应。
+/// 用给定参数试一次 ACP 握手：起进程、发 initialize、等一个带 protocolVersion 的回应。
+pub(crate) async fn acp_handshake_with(binary: &Path, args: &[&str], work: &Path) -> bool {
+    #[cfg(unix)]
+    let mut command = tokio::process::Command::new(binary);
+    #[cfg(windows)]
+    let mut command = crate::platform::command_for(binary);
+    command
+        .args(args)
+        .current_dir(work)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    command.process_group(0);
+    crate::sandbox::scrub_env(&mut command);
+    let Ok(mut child) = command.spawn() else { return false };
+    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let _ = child.kill().await;
+        return false;
+    };
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let _ = stdin
+        .write_all(
+            format!(
+                "{}\n",
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": { "protocolVersion": 1, "clientCapabilities": {} }
+                })
+            )
+            .as_bytes(),
+        )
+        .await;
+    let _ = stdin.flush().await;
+    let mut lines = tokio::io::BufReader::new(stdout).lines();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    let mut ok = false;
+    while let Ok(Ok(Some(line))) = tokio::time::timeout_at(deadline, lines.next_line()).await {
+        let Ok(frame) = serde_json::from_str::<Value>(&line) else { continue };
+        if frame.get("id").and_then(Value::as_u64) == Some(1)
+            && frame
+                .get("result")
+                .and_then(|result| result.get("protocolVersion"))
+                .is_some()
+        {
+            ok = true;
+            break;
+        }
+    }
+    let _ = child.kill().await;
+    ok
+}
+
+/// 未知程序注册时试几种常见的 ACP 启动参数，握手成功才算数。
 async fn acp_handshake(binary: &Path, work: &Path) -> Option<&'static [&'static str]> {
     for args in ACP_ARGS {
-        #[cfg(unix)]
-        let mut command = tokio::process::Command::new(binary);
-        #[cfg(windows)]
-        let mut command = crate::platform::command_for(binary);
-        command
-            .args(*args)
-            .current_dir(work)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
-        #[cfg(unix)]
-        command.process_group(0);
-        crate::sandbox::scrub_env(&mut command);
-        let Ok(mut child) = command.spawn() else { continue };
-        let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            let _ = child.kill().await;
-            continue;
-        };
-        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
-        let _ = stdin
-            .write_all(
-                format!(
-                    "{}\n",
-                    serde_json::json!({
-                        "jsonrpc": "2.0",
-                        "id": 1,
-                        "method": "initialize",
-                        "params": { "protocolVersion": 1, "clientCapabilities": {} }
-                    })
-                )
-                .as_bytes(),
-            )
-            .await;
-        let _ = stdin.flush().await;
-        let mut lines = tokio::io::BufReader::new(stdout).lines();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
-        let mut ok = false;
-        while let Ok(Ok(Some(line))) = tokio::time::timeout_at(deadline, lines.next_line()).await {
-            let Ok(frame) = serde_json::from_str::<Value>(&line) else { continue };
-            if frame.get("id").and_then(Value::as_u64) == Some(1)
-                && frame
-                    .get("result")
-                    .and_then(|result| result.get("protocolVersion"))
-                    .is_some()
-            {
-                ok = true;
-                break;
-            }
-        }
-        let _ = child.kill().await;
-        if ok {
+        if acp_handshake_with(binary, args, work).await {
             return Some(args);
         }
     }
@@ -395,8 +398,6 @@ fn acp_profile(kind: &str, display: &str, binary: &Path, args: &'static [&'stati
             "path": binary.display().to_string(),
             "names": [binary.file_name().and_then(|name| name.to_str()).unwrap_or(kind)]
         },
-        "helpArgs": ["--help"],
-        "requiredFlags": [],
         "models": { "source": "cli" },
         "capabilities": {
             "approvalReview": true,

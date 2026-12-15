@@ -1,0 +1,40 @@
+{
+  "id": "cline",
+  "schemaVersion": 1,
+  "display": "Cline",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_CLINE_BIN",
+    "names": [
+      "cline"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "cline.bot"
+    ]
+  },
+  "args": [
+    "--acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".cline",
+    ".config/cline"
+  ],
+  "aliases": [
+    "cline-cli"
+  ],
+  "searchDirs": []
+}

@@ -8,6 +8,7 @@ import { memberDisplayName } from '../../../../members/labels.js'
 import { closeAssignment } from '../../../../assignments.js'
 import { contractRevisionOf } from '../../acceptance/verifiers.js'
 import { lateReviewStillValid } from '../../acceptance/review-policy.js'
+import { turnStartedAtOf } from '../../../../../../shared/turn-time.js'
 import { verdictRetryPrompt } from '../../acceptance/review-prompts.js'
 import { REVIEW_CHECKS } from './checks/index.js'
 import { OWNER, ownerOfFacts, rejectionFactsOf } from './owners.js'
@@ -47,7 +48,7 @@ export const consumeVerdict = async ({
   queueWork = null,
 }) => {
   // 新证据已经让旧复核作废时，忽略旧提示词触发的那一回合，等新回合的结论。
-  if (session.takeStale(memberId)) return false
+  if (session.takeStale(memberId, { startedAt: turnStartedAtOf({ turn }) })) return false
   const pending = session.requestOf(memberId)
   if (pending === undefined) return false
   const late = pending.expired === true

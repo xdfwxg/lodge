@@ -2,6 +2,7 @@
 // 包为空时不限制（老房间没有工作包）；单个执行官拿走这一步全部包。
 import { isAbsolute, relative } from 'node:path'
 import { workerIds } from '../../../room-members.js'
+import { packageExecutorsOf } from '../../../../../shared/crew-proposal.js'
 
 const normalize = (file, root = '') => {
   let value = String(file ?? '').trim().replace(/\\/g, '/')
@@ -15,6 +16,8 @@ const filesOf = pkg => (Array.isArray(pkg?.files) ? pkg.files : []).map(file => 
 // 派发时谁拿到哪一块：每个包一个人，按包顺序对应；只有一位执行官时他拿走全部包。
 const assigneesOf = ({ room, stage, packages }) => {
   const workers = workerIds(room)
+  const explicit = packageExecutorsOf(stage).filter(member => workers.includes(member))
+  if (explicit.length > 0) return explicit
   const proposed = Array.isArray(stage?.assignees)
     ? stage.assignees.filter(member => workers.includes(member))
     : []
@@ -39,6 +42,12 @@ const repairFilesFor = ({ scope, root }) => (Array.isArray(scope) ? scope : [])
 export const packageOfWorker = ({ packages, assignees, memberId }) => {
   const list = Array.isArray(packages) ? packages.filter(Boolean) : []
   if (list.length === 0) return null
+  const explicit = list.filter(item => typeof item?.executor === 'string' && item.executor !== '')
+  if (explicit.length > 0) {
+    const mine = list.filter(item => item.executor === memberId)
+    if (mine.length === 0) return null
+    return mine.length === 1 ? mine[0] : mine
+  }
   if (!Array.isArray(assignees) || assignees.length <= 1) return list.length === 1 ? list[0] : list
   const at = assignees.indexOf(memberId)
   return at < 0 ? null : (list[at] ?? null)
@@ -75,11 +84,12 @@ export const reservedFilesFor = ({ room, stage, memberId, root = '', scope = [] 
   const assignees = assigneesOf({ room, stage, packages })
   if (!assignees.includes(memberId)) return []
   if (assignees.length <= 1) return []
+  const explicit = packages.some(item => typeof item?.executor === 'string' && item.executor !== '')
   const mine = assignees.indexOf(memberId)
   const repairs = new Set(repairFilesFor({ scope, root }))
   return [...new Set([
     ...packages
-      .filter((_pkg, index) => index !== mine)
+      .filter((item, index) => (explicit ? item.executor !== memberId : index !== mine))
       .flatMap(filesOf)
       .map(file => normalize(file, root))
       .filter(Boolean),

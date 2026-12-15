@@ -1,0 +1,39 @@
+{
+  "id": "openhands",
+  "schemaVersion": 1,
+  "display": "OpenHands",
+  "driver": "acp",
+  "binary": {
+    "env": "LODGE_OPENHANDS_BIN",
+    "names": [
+      "openhands"
+    ]
+  },
+  "models": {
+    "source": "cli"
+  },
+  "capabilities": {
+    "approvalReview": true,
+    "mcpApproval": true,
+    "images": false,
+    "tools": true,
+    "contracts": true,
+    "scope": "coarse",
+    "controlHosts": [
+      "all-hands.dev",
+      "openhands.dev"
+    ]
+  },
+  "args": [
+    "acp"
+  ],
+  "env": {},
+  "skills": "catalog-only",
+  "system": "prompt-prefix",
+  "seedPaths": [
+    ".openhands",
+    ".config/openhands"
+  ],
+  "aliases": [],
+  "searchDirs": []
+}

@@ -26,6 +26,8 @@ const room = (over = {}) => ({
 
 const setup = (initial, { busyReview = false, effects = null } = {}) => {
   let current = initial
+  let reviewBusy = busyReview
+  let droppedReview = 0
   const messages = []
   const store = withAssignments({
     readRooms: () => [current],
@@ -69,7 +71,8 @@ const setup = (initial, { busyReview = false, effects = null } = {}) => {
     live: {
       reworkStage: async (target, index, note) => { calls.push({ target, index, note }) },
       isAttached: () => true,
-      busyReview: () => busyReview,
+      busyReview: () => reviewBusy,
+      dropReview: () => { droppedReview += 1; reviewBusy = false; return true },
       resume: async (id, options) => { calls.push({ resume: id, options }) },
       startStage: async (value, index) => { calls.push({ startStage: index }) },
     },
@@ -77,7 +80,7 @@ const setup = (initial, { busyReview = false, effects = null } = {}) => {
     completeRoom: value => value,
     roomFiles: { writeGoal: () => {} },
   })
-  return { store, stages, room: () => current, messages, calls }
+  return { store, stages, room: () => current, messages, calls, drops: () => droppedReview }
 }
 
 test('rewind refuses while a verifier is still reviewing', async () => {
@@ -105,6 +108,16 @@ test('rework records the human objection and re-dispatches the active stage', as
   assert.equal(ctx.calls[0].note, '方向不对')
   assert.equal(ctx.store.readAssignment('as-work').closeReason, 'failed')
   assert.equal(ctx.room().lastPlannerDecision ?? null, null)
+})
+
+test('retry on a blocked step drops the old review, clears the stop and re-dispatches', async () => {
+  const ctx = setup(room({ blocked: { stage: 0, reason: 'timeout', at: 1, text: '这一步超时了' } }), { busyReview: true })
+  const result = await ctx.stages.retry(ctx.room(), { stage: 0 })
+  assert.equal(result.ok, true)
+  assert.equal(ctx.drops(), 1)
+  assert.equal(ctx.room().blocked ?? null, null)
+  assert.equal(ctx.calls.length, 1)
+  assert.equal(ctx.calls[0].index, 0)
 })
 
 test('a human rework goes through the persistent queue with its source', async () => {

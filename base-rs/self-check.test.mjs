@@ -1,4 +1,4 @@
-// 启动自检：边界立不起来时，基座要说清并拒绝开回合，而不是带着全部工具裸奔。
+// 启动自检：问题如实写进健康检查，但不再作为开回合的闸门。
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -41,26 +41,17 @@ try {
   assert.equal(health.self_check.ok, false)
   assert.ok(health.self_check.problems.some(problem => /-e|--extension/.test(problem)), '原因要指出 pi 不认扩展入口')
 
-  // 2. 新回合被拒绝，原因带回来，而不是悄悄跑起来。
+  // 2. 自检问题只报告，不拦回合：基座照常受理，真跑不通由回合事实说。
   const created = await client.createBot({
     name: '边界成员',
     engine: 'pi',
     settings: { soul: '你是执行官' },
   })
   const group = await client.createGroup({ name: '自检群', memberIds: [created.bot.id] })
-  let refused = null
-  try {
-    await client.sendGroupMessage(group.group.id, '你好')
-  } catch (error) {
-    refused = String(error?.message ?? error)
-  }
-  assert.ok(refused !== null, '自检没过时必须拒绝')
-  assert.match(refused, /基座自检没通过/)
-  assert.match(refused, /-e|--extension/)
+  const accepted = await client.sendGroupMessage(group.group.id, '你好')
+  assert.ok(accepted !== null && accepted !== undefined, '自检问题不阻止回合受理')
 
-  // 3. 被拒绝的回合没有起过：线程里没有 digest。
-  const messages = await client.threadMessages(group.group.threadId ?? created.bot.threadId, 50)
-  assert.ok(!messages.messages.some(message => message.kind === 'digest'), '拒绝之后不该留下一个跑过的回合')
+  // 3. 可选的 Pi 坏了也不挡别的引擎。
 
   // 4. Pi 的问题只挡 Pi：同一个基座上，别的引擎照常开回合（纯净包没有 Pi，Codex 必须能用）。
   const other = await client.createBot({

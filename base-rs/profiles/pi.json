@@ -9,17 +9,6 @@
       "pi"
     ]
   },
-  "helpArgs": [
-    "--help"
-  ],
-  "requiredFlags": [
-    "--mode",
-    "--no-session",
-    "--no-context-files",
-    "--extension",
-    "--tools",
-    "--exclude-tools"
-  ],
   "models": {
     "source": "pi-settings"
   },
@@ -31,5 +20,11 @@
     "contracts": true,
     "scope": "exact",
     "controlHosts": []
-  }
+  },
+  "aliases": [
+    "pi-cli"
+  ],
+  "searchDirs": [
+    ".pi/agent/bin"
+  ]
 }

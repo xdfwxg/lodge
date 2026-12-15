@@ -391,14 +391,14 @@ test('parallel workers carry their submitted proof into the merged result', asyn
     worktrees: { executor: '/worker-a', 'executor-2': '/worker-b' },
   })
   const store = fakeStore(room)
-  for (const worker of ['executor', 'executor-2']) {
+  for (const [worker, outcome] of [['executor', 'c1'], ['executor-2', 'c2']]) {
     store.appendMessage('room-1', {
       kind: 'evidence',
       authorId: worker,
       meta: {
         stage: 0,
         kind: 'result',
-        proofSubmission: { kind: 'command', entry: 'true', steps: [] },
+        proofSubmission: { kind: 'command', entry: 'true', steps: [{ run: 'true', outcomes: [outcome] }] },
       },
     })
   }
@@ -414,4 +414,6 @@ test('parallel workers carry their submitted proof into the merged result', asyn
   assert.ok(result)
   assert.equal(result.meta.proof.status, 'verified')
   assert.equal(result.meta.proofSubmissions.length, 2)
+  // 合并结果里的证明带着 outcomeChecks；复核和未覆盖对账从同一份 proof 派生，不再另存 checks。
+  assert.deepEqual(result.meta.proof.outcomeChecks.map(check => check.outcomeId), ['c1', 'c2'])
 })

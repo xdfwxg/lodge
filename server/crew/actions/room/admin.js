@@ -127,10 +127,6 @@ export const createAdminActions = deps => {
         }
         // 基座给不出这一档就不让选，不把“只连模型”做成一句空话。
         if (!modes.includes('model')) return fail('conflict', '这个基座还不支持“只连模型”；先升级基座。')
-        const unscoped = (room.members ?? []).filter(member => !supportsToolScoping(member.body?.capabilities?.scope))
-        if (unscoped.length > 0) {
-          return fail('conflict', `这间房里有成员的模型不支持“只连模型”：${unscoped.map(member => member.name).join('、')}。`)
-        }
       }
       const { failures, patched } = await patchPolicy(room, policy)
       if (failures.length > 0) {

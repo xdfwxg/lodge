@@ -32,6 +32,8 @@ pub struct Discovered {
     pub model_source: &'static str,
     pub model_label: &'static str,
     pub default_model: &'static str,
+    /// 引擎画像里的别名；产品按 id / aliases / displayName 归一，不再自己维护名字表。
+    pub aliases: &'static [&'static str],
     pub binary: Option<PathBuf>,
     pub version: Option<String>,
     /// 能探测到登录状态就带上；探测不了保持 None，不猜。
@@ -61,9 +63,9 @@ impl Discovered {
             let (default, options) = pi_models();
             json!({ "default": default, "options": options })
         } else if self.model_source == "cli" {
-            // 模型来自 CLI 自己的配置（claude）：基座不猜厂商模型名，空 model 就不传 --model。
-            // 但 CLI 配置里的“小快模型”是它自己声明的，读出来交给产品做按风险分配。
-            let fast = cli_fast_model();
+            // 模型来自 CLI 自己的配置（claude 和 ACP 引擎）：基座不猜厂商模型名，空 model 就不传 --model。
+            // 只有 claude 的配置里有“小快模型”；其他引擎不拿 claude 的设置冒名顶替。
+            let fast = if self.kind == "claude" { cli_fast_model() } else { String::new() };
             json!({ "default": "", "options": [], "source": "cli", "fast": fast })
         } else {
             let default = self.default_model;
@@ -91,6 +93,7 @@ impl Discovered {
             "instanceId": self.kind,
             "driverKind": self.kind,
             "displayName": self.name,
+            "aliases": self.aliases,
             "binary": self.binary.as_ref().map(|path| path.display().to_string()),
             "version": self.version,
             "snapshot": snapshot,
@@ -114,13 +117,17 @@ impl Discovered {
     }
 }
 
-/// 主流但不是我们驱动的 Agent：只在列表里报“装没装”，不执行、不声明能力。
+/// 主流但不是我们内置驱动的 Agent：只在列表里报“装没装”，不执行、不声明能力。
 /// 用户装了什么就得能看到；能做不能说成能用，不能做也不能装作不存在。
+/// 有内置画像的（Gemini、Cursor、OpenCode 等）走画像，不在这里重复列。
 const KNOWN_AGENTS: &[(&str, &str, &str)] = &[
-    ("gemini", "Gemini CLI", "gemini"),
-    ("opencode", "OpenCode", "opencode"),
-    ("cursor-agent", "Cursor Agent", "cursor-agent"),
     ("aider", "Aider", "aider"),
+    ("crush", "Crush", "crush"),
+    ("openclaw", "OpenClaw", "openclaw"),
+    ("poolside", "Poolside", "pool"),
+    ("hermes", "Hermes Agent", "hermes"),
+    ("stakpak", "Stakpak", "stakpak"),
+    ("vtcode", "VT Code", "vtcode"),
 ];
 
 /// 列表只读记录：磁盘上的命令在不在是廉价事实，探针结果按指纹复用。
@@ -136,8 +143,8 @@ fn profile_specs() -> Vec<DriverSpec> {
             binary_env: profile.binary_env,
             binary_path: profile.binary_path,
             binaries: profile.binaries,
-            help_args: profile.help_args,
-            required_flags: profile.required_flags,
+            aliases: profile.aliases,
+            search_dirs: profile.search_dirs,
             capabilities: profile.capabilities,
         })
         .collect()
@@ -165,6 +172,7 @@ pub fn list(store: &Store) -> Vec<Discovered> {
         list.push(Discovered {
             kind: kind.to_string(),
             name: display.to_string(),
+            aliases: &[],
             model_source: "",
             model_label: "",
             default_model: "",
@@ -187,6 +195,7 @@ fn describe(spec: &DriverSpec, store: &Store) -> Discovered {
         return Discovered {
             kind: spec.kind.to_string(),
             name: spec.display.to_string(),
+            aliases: spec.aliases,
             model_source: spec.model_source,
             model_label: spec.model_label,
             default_model: "",
@@ -210,6 +219,7 @@ fn describe(spec: &DriverSpec, store: &Store) -> Discovered {
         return Discovered {
             kind: spec.kind.to_string(),
             name: spec.display.to_string(),
+            aliases: spec.aliases,
             model_source: spec.model_source,
             model_label: spec.model_label,
             default_model: "",
@@ -276,6 +286,7 @@ fn from_fact(spec: &DriverSpec, binary: PathBuf, fact: &Value) -> Discovered {
     Discovered {
         kind: spec.kind.to_string(),
         name: spec.display.to_string(),
+        aliases: spec.aliases,
         model_source: spec.model_source,
         model_label: spec.model_label,
         default_model: default_model_of(spec),
@@ -386,23 +397,22 @@ async fn probe_one(spec: &DriverSpec, binary: &Path, fingerprint: &str, store: &
     if let Some(version) = version_of(binary).await {
         fact["version"] = json!(version);
     }
-    // 帮助里找不到我们依赖的参数：这一版驱动不了，不靠“命令在”冒充可用。
-    if !spec.required_flags.is_empty() {
-        match help_of(binary, spec.help_args).await {
-            Some(help) => {
-                if let Some(missing) = spec.required_flags.iter().find(|flag| !help.contains(**flag)) {
-                    fact["reason"] = json!(format!(
-                        "这个版本的 {} 缺 {}：先升级再用。",
-                        spec.kind, missing
-                    ));
-                    return fact;
-                }
-            }
-            None => {
+    // ACP 引擎先做一次轻握手：命令在但协议不通（参数不对/版本不支持）不能冒充可用。
+    if let Some(profile) = crate::drivers::profiles::find(spec.kind) {
+        if profile.driver == crate::drivers::profiles::ProfileDriver::Acp {
+            let work = store
+                .dir()
+                .join("probe-acp")
+                .join(format!("{}-{}", spec.kind, crate::store::now()));
+            let _ = std::fs::create_dir_all(&work);
+            let args: Vec<&str> = profile.args.to_vec();
+            let ok = crate::registration::acp_handshake_with(binary, &args, &work).await;
+            let _ = std::fs::remove_dir_all(&work);
+            if !ok {
+                fact["state"] = json!(STATE_UNAVAILABLE);
                 fact["reason"] = json!(format!(
-                    "读不到 {} 的帮助：这个版本不认 {}，先升级。",
-                    spec.kind,
-                    spec.help_args.join(" ")
+                    "{} 没有完成 ACP 握手；确认这台程序的版本支持 ACP 并已登录。",
+                    spec.display
                 ));
                 return fact;
             }
@@ -518,6 +528,7 @@ fn stale_discovered(stale: &crate::drivers::profiles::StaleProfile, dirs: &[Path
     Discovered {
         kind: stale.id.clone(),
         name: stale.display.clone(),
+        aliases: &[],
         model_source: "",
         model_label: "",
         default_model: "",
@@ -572,33 +583,18 @@ fn locate(spec: &DriverSpec) -> Option<PathBuf> {
             }
         }
     }
-    let dirs = search_dirs();
+    let mut dirs = search_dirs();
+    append_profile_dirs(&mut dirs, spec.search_dirs);
     spec.binaries.iter().find_map(|name| find_in(&dirs, name))
 }
 
-async fn help_of(binary: &Path, args: &[&str]) -> Option<String> {
-    let mut command = crate::platform::command_for(binary);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    #[cfg(unix)]
-    command.process_group(0);
-    crate::platform::hide_window(&mut command);
-    let child = command.spawn().ok()?;
-    let output = tokio::time::timeout(Duration::from_secs(4), child.wait_with_output())
-        .await
-        .ok()?
-        .ok()?;
-    // 帮助可能写在 stdout 也可能写在 stderr；两边都看。
-    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-    text.push_str(&String::from_utf8_lossy(&output.stderr));
-    if text.trim().is_empty() {
-        None
-    } else {
-        Some(text)
+/// 画像自己的安装目录（相对 HOME）补进发现目录；常见包管理器目录仍由平台统一给。
+fn append_profile_dirs(dirs: &mut Vec<PathBuf>, relative: &[&'static str]) {
+    let Some(home) = crate::platform::home_dir() else { return };
+    for entry in relative {
+        if !entry.trim().is_empty() {
+            dirs.push(home.join(entry));
+        }
     }
 }
 
@@ -667,7 +663,8 @@ pub fn locate_profile(profile: &Profile) -> Option<PathBuf> {
             }
         }
     }
-    let dirs = search_dirs();
+    let mut dirs = search_dirs();
+    append_profile_dirs(&mut dirs, profile.search_dirs);
     profile
         .binaries
         .iter()
@@ -769,8 +766,8 @@ mod tests {
 
     #[test]
     fn a_stale_profile_for_a_known_agent_does_not_get_a_second_row() {
-        // gemini 这类 id 由 KNOWN_AGENTS 负责列；旧画像再列一次会出现两行同一个 id。
-        assert!(stale_is_duplicate("gemini", &[]));
+        // aider 这类没有内置画像的 id 由 KNOWN_AGENTS 负责列；旧画像再列一次会出现两行同一个 id。
+        assert!(stale_is_duplicate("aider", &[]));
         assert!(!stale_is_duplicate("my-agent", &[]));
     }
 

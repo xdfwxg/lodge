@@ -89,3 +89,26 @@ test('a session with no checkpoint starts empty', () => {
   assert.equal(session.current(), null)
   assert.equal(session.isBusy(), false)
 })
+
+test('a turn started after the new request is accepted despite the old stale mark', () => {
+  // 真房：复核重开后，验收员的新回合被判成旧拍迟到者吞掉，房间一直挂在“验收员还在看”。
+  const session = createReviewSession({ store, roomId: 'room-1', deliver: () => {} })
+  session.begin(roundOf(['verifier']))
+  session.dropRound()
+  // 实际派发顺序：begin 时请求表还是空的，请求随后逐人加入。
+  session.begin({ stage: 0, total: 1, required: 1, requests: new Map() })
+  session.attach('verifier', { verifier: 'verifier', stage: 0, requestedAt: 1_000 })
+  assert.equal(session.takeStale('verifier', { startedAt: 1_001 }), false)
+  assert.equal(session.isBusy(), true)
+  assert.equal(session.requestOf('verifier').requestedAt, 1_000)
+})
+
+test('an old turn started before the new request is still ignored', () => {
+  const session = createReviewSession({ store, roomId: 'room-1', deliver: () => {} })
+  session.begin(roundOf(['verifier']))
+  session.dropRound()
+  session.begin({ stage: 0, total: 1, required: 1, requests: new Map() })
+  session.attach('verifier', { verifier: 'verifier', stage: 0, requestedAt: 1_000 })
+  assert.equal(session.takeStale('verifier', { startedAt: 999 }), true)
+  assert.equal(session.isBusy(), true)
+})
