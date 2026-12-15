@@ -65,6 +65,78 @@ jobs:
             if (-not (Test-Path $file)) { throw "missing $file" }
           }
 
+      - name: Discovery smoke (Codex outside PATH)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = Join-Path (Get-Location) 'release/win-unpacked/resources/base-rs/lodge-base-slice.exe'
+          $root = Join-Path $env:TEMP 'lodge-discovery-smoke'
+          Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $root | Out-Null
+
+          function Write-FakeCodex([string]$dir) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $shim = Join-Path $dir 'codex.cmd'
+            @'
+          @echo off
+          if /i "%1"=="--version" (
+            echo codex-cli 0.177.4
+            exit /b 0
+          )
+          echo Usage: codex exec --json --skip-git-repo-check --sandbox
+          '@ | Set-Content -Path $shim -Encoding ascii
+            return $shim
+          }
+
+          function Start-Base([int]$port, [string]$db) {
+            $out = Join-Path $root "base-$port.out.log"
+            $err = Join-Path $root "base-$port.err.log"
+            $env:LODGE_SANDBOX = 'off'
+            Remove-Item Env:LODGE_CODEX_BIN -ErrorAction SilentlyContinue
+            $p = Start-Process -FilePath $base -ArgumentList '--port', "$port", '--db', $db -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Milliseconds 250
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/health" -TimeoutSec 2
+                if ($health.ok -eq $true) { return $p }
+              } catch {}
+              if ($p.HasExited) { throw "base exited early: $(Get-Content $err -Raw -ErrorAction SilentlyContinue)" }
+            }
+            throw 'base did not become healthy'
+          }
+
+          $expectedOfficial = Write-FakeCodex (Join-Path $env:LOCALAPPDATA 'Programs\OpenAI\Codex\bin')
+          $p = Start-Base 18911 (Join-Path $root 'official.db')
+          try {
+            $instances = (Invoke-RestMethod -Uri 'http://127.0.0.1:18911/api/instances').instances
+            $codex = $instances | Where-Object { $_.instanceId -eq 'codex' }
+            if (-not $codex) { throw 'codex was not discovered at the official installer path' }
+            if ($codex.binary -ne $expectedOfficial) { throw "codex binary mismatch: $($codex.binary) (expected $expectedOfficial)" }
+            $probed = (Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:18911/api/instances/probe' -ContentType 'application/json' -Body '{"kinds":["codex"]}').instances
+            $codex = $probed | Where-Object { $_.instanceId -eq 'codex' }
+            if ($codex.snapshot.state -ne 'available') { throw "codex probe state: $($codex.snapshot.state) $($codex.snapshot.reason)" }
+            if ($codex.version -ne 'codex-cli 0.177.4') { throw "codex version: $($codex.version)" }
+            Write-Host "official path discovery ok: $($codex.binary) $($codex.version)"
+          } finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+
+          $customDir = Join-Path $root 'registry-bin'
+          $expectedCustom = Write-FakeCodex $customDir
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          try {
+            [Environment]::SetEnvironmentVariable('Path', "$customDir;$userPath", 'User')
+            $p = Start-Base 18912 (Join-Path $root 'registry.db')
+            try {
+              $instances = (Invoke-RestMethod -Uri 'http://127.0.0.1:18912/api/instances').instances
+              $codex = $instances | Where-Object { $_.instanceId -eq 'codex' }
+              if (-not $codex) { throw 'codex was not discovered from the registry user PATH' }
+              if ($codex.binary -ne $expectedCustom) { throw "registry path binary mismatch: $($codex.binary) (expected $expectedCustom)" }
+              Write-Host "registry PATH discovery ok: $($codex.binary)"
+            } finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          } finally {
+            [Environment]::SetEnvironmentVariable('Path', $userPath, 'User')
+            Remove-Item $expectedOfficial, $expectedCustom -Force -ErrorAction SilentlyContinue
+          }
+
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer-${{ inputs.runtimes }}
