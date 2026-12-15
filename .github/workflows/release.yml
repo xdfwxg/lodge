@@ -28,7 +28,7 @@ jobs:
       # 发版和本地跑同一份清单：不再手写一个子集（旧版漏了依赖、验收、基座和沙箱）。
       - run: npm run check:done
       - run: npm run prepare:base
-      - run: npm run prepare:runtimes
+      - run: npm run prepare:runtimes -- --none
       - run: npm run build
       - run: npx electron-builder --mac --arm64 --publish never
 
@@ -43,12 +43,10 @@ jobs:
           test -f "$app/Contents/Resources/app/node_modules/nodemailer/package.json"
           test -x "$app/Contents/Resources/base-rs/lodge-base-slice"
           file "$app/Contents/Resources/base-rs/lodge-base-slice" | grep -q 'arm64'
-          test -f "$app/Contents/Resources/runtimes/pi/pi"
-          file "$app/Contents/Resources/runtimes/pi/pi" | grep -q 'arm64'
           test -f "$app/Contents/Resources/licenses/third_party/OpenMausBot-LICENSE.txt"
 
       - name: Smoke test packaged app
-        run: node scripts/smoke-package.mjs --app release/mac-arm64/Lodge.app --gui
+        run: node scripts/smoke-package.mjs --app release/mac-arm64/Lodge.app --clean --gui
 
       - name: Verify ad-hoc signatures
         run: |

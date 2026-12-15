@@ -9,6 +9,8 @@ directories:
 files:
   - electron/**
   - shared/**
+  # electron/main.mjs 从 asar 里 import ../platform/paths.js；server 在 asar 外用 extraResources 的同一份。
+  - platform/**
   - package.json
 
 extraResources:
