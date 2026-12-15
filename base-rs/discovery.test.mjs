@@ -1,7 +1,7 @@
 // 发现只读记录：列表不执行用户的程序；检查按需跑，并且会验证驱动依赖的参数。
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -147,6 +147,53 @@ try {
     assert.deepEqual(old.capabilities, {}, '不可用就不声明能力')
   } finally {
     oldChild.kill('SIGKILL')
+  }
+
+  // Finder 启动的应用只有最小 PATH：装在 ~/.local/bin 的 node 脚本 CLI 要在检查时能拉起 node。
+  if (process.platform !== 'win32') {
+    const minimalHome = join(dataDir, 'minimal-home')
+    const localBin = join(minimalHome, '.local', 'bin')
+    mkdirSync(localBin, { recursive: true })
+    symlinkSync(process.execPath, join(localBin, 'node'))
+    const nodeCodex = join(localBin, 'codex')
+    writeFileSync(nodeCodex, [
+      '#!/usr/bin/env node',
+      "if (process.argv.includes('--version')) { console.log('codex-cli 0.999.0'); process.exit(0) }",
+      "console.log('Usage: codex exec --json --skip-git-repo-check --sandbox')",
+      '',
+    ].join('\n'))
+    chmodSync(nodeCodex, 0o755)
+    const minimalPort = port + 401
+    const minimal= spawn(bin, ['--port', String(minimalPort), '--db', join(dataDir, 'minimal.db')], {
+      env: {
+        ...process.env,
+        HOME: minimalHome,
+        PATH: '/usr/bin:/bin',
+        LODGE_CODEX_BIN: '',
+        LODGE_SANDBOX: 'off',
+      },
+      stdio: ['ignore', 'inherit', 'inherit'],
+    })
+    try {
+      await waitFor(async () => {
+        try {
+          return (await fetch(`http://127.0.0.1:${minimalPort}/api/health`)).ok
+        } catch {
+          return false
+        }
+      }, 'minimal health')
+      const checked = await fetch(`http://127.0.0.1:${minimalPort}/api/instances/probe`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kinds: ['codex'] }),
+      }).then(response => response.json())
+      const codex = checked.instances.find(item => item.instanceId === 'codex')
+      assert.equal(codex.binary, nodeCodex, 'codex is discovered from ~/.local/bin without a shell PATH')
+      assert.equal(codex.snapshot.state, 'available', 'node-shebang CLI can be checked under the minimal PATH')
+      assert.equal(codex.version, 'codex-cli 0.999.0')
+    } finally {
+      minimal.kill('SIGKILL')
+    }
   }
 } finally {
   child.kill('SIGKILL')

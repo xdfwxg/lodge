@@ -293,6 +293,35 @@ pub fn executable_in(dir: &Path, name: &str) -> Option<PathBuf> {
     }
 }
 
+/// 子进程用的 PATH：从 Finder/Explorer 启动的应用只有最小 PATH，而 CLI 常常是
+/// node 脚本或 npm 包装，需要能找到解释器和常见安装目录里的工具。
+pub fn child_path() -> std::ffi::OsString {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|value| std::env::split_paths(&value).collect())
+        .unwrap_or_default();
+    dirs.extend(registry_path_dirs());
+    dirs.extend(fallback_search_dirs());
+    joined_path(&dirs)
+}
+
+fn joined_path(dirs: &[PathBuf]) -> std::ffi::OsString {
+    let mut seen = std::collections::HashSet::new();
+    let kept: Vec<&PathBuf> = dirs
+        .iter()
+        .filter(|dir| {
+            if dir.as_os_str().is_empty() {
+                return false;
+            }
+            #[cfg(windows)]
+            let key = dir.to_string_lossy().to_lowercase();
+            #[cfg(not(windows))]
+            let key = dir.to_string_lossy().into_owned();
+            seen.insert(key)
+        })
+        .collect();
+    std::env::join_paths(kept).unwrap_or_else(|_| std::env::var_os("PATH").unwrap_or_default())
+}
+
 /// 可执行入口。Windows 的 .cmd/.bat 必须经 cmd 启动；pi 通常是 .exe，直接起。
 pub fn command_for(binary: &Path) -> tokio::process::Command {
     #[cfg(windows)]
@@ -305,10 +334,13 @@ pub fn command_for(binary: &Path) -> tokio::process::Command {
         if extension == "cmd" || extension == "bat" {
             let mut command = tokio::process::Command::new("cmd");
             command.args(["/d", "/s", "/c"]).arg(binary);
+            command.env("PATH", child_path());
             return command;
         }
     }
-    tokio::process::Command::new(binary)
+    let mut command = tokio::process::Command::new(binary);
+    command.env("PATH", child_path());
+    command
 }
 
 /// 把 `LODGE_WORK_ROOTS` 拆成根：Windows 用 `;`，Unix 用 `:`；两边都接受逗号。
@@ -390,6 +422,7 @@ pub fn shell_command(script: &str) -> tokio::process::Command {
     {
         let mut command = tokio::process::Command::new("cmd");
         command.args(["/d", "/s", "/c", script]);
+        command.env("PATH", child_path());
         hide_window(&mut command);
         command
     }
@@ -397,6 +430,7 @@ pub fn shell_command(script: &str) -> tokio::process::Command {
     {
         let mut command = tokio::process::Command::new("/bin/sh");
         command.args(["-c", script]);
+        command.env("PATH", child_path());
         command
     }
 }
@@ -556,6 +590,24 @@ mod tests {
             "C:\\expanded\\bin;%LODGE_MISSING_VAR%\\x"
         );
         std::env::remove_var("LODGE_PLATFORM_EXPAND_TEST");
+    }
+
+    #[test]
+    fn child_path_keeps_existing_entries_and_adds_common_install_dirs() {
+        let joined = joined_path(&[
+            PathBuf::from("/one"),
+            PathBuf::from(""),
+            PathBuf::from("/two"),
+        ]);
+        let value = joined.to_string_lossy();
+        assert!(value.contains("one"));
+        assert!(value.contains("two"));
+        assert!(!value.contains("::"), "empty entries are dropped");
+        let full = child_path().to_string_lossy().into_owned();
+        if cfg!(target_os = "macos") {
+            assert!(full.split(':').any(|dir| dir == "/usr/local/bin"));
+            assert!(full.split(':').any(|dir| dir == "/opt/homebrew/bin"));
+        }
     }
 
     #[test]

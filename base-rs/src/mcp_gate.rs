@@ -128,6 +128,7 @@ fn command_of(upstream: &Value) -> Result<Command, String> {
         .and_then(Value::as_str)
         .ok_or_else(|| "上游定义里没有 command".to_string())?;
     let mut command = Command::new(program);
+    command.env("PATH", crate::platform::child_path());
     if let Some(args) = upstream.get("args").and_then(Value::as_array) {
         for arg in args {
             match arg.as_str() {

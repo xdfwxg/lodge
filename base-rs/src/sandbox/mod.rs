@@ -95,10 +95,15 @@ fn proxy_url(port: u16, auth: Option<&str>) -> String {
 pub fn scrub_env(command: &mut tokio::process::Command) {
     command.env_clear();
     for key in ENV_KEEP {
+        if *key == "PATH" {
+            continue;
+        }
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
         }
     }
+    // Finder/Explorer 启的基座只有最小 PATH；引擎可能是 node 脚本，要能找到解释器。
+    command.env("PATH", crate::platform::child_path());
 }
 
 /// `/api/health` 的 box 字段：本机现在能不能给沙箱，不猜。
