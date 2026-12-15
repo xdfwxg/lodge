@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { EngineSettings, agentEmptyTextOf, agentRowOf, agentRowsOf, agentStateLabel, looksLikePathOf, missingAgentNamesOf, versionLabelOf } from './engine-settings.js'
+import { EngineSettings, agentEmptyTextOf, agentRowOf, agentRowsOf, agentStateLabel, autoCheckKindsOf, looksLikePathOf, missingAgentNamesOf, versionLabelOf } from './engine-settings.js'
 
 test('the version line leaves out the name it sits next to', () => {
   assert.equal(versionLabelOf('2.1.311 (Claude Code)', 'Claude Code'), '2.1.311')
@@ -137,4 +137,11 @@ test('the settings list offers one entry: type a name or paste a path', () => {
 test('a usable agent gets no 接入 action', () => {
   const row = agentRowOf({ id: 'pi', name: 'Pi', state: 'available', available: true, authenticated: true })
   assert.equal(row.canRegister, false)
+})
+
+test('opening settings checks unknown agents and rescans when none were found', () => {
+  assert.deepEqual(autoCheckKindsOf([{ id: 'codex', state: 'unknown' }]), ['codex'])
+  assert.deepEqual(autoCheckKindsOf([]), [], '一台都没找到时整机重扫，不把空列表当结束')
+  assert.equal(autoCheckKindsOf([], '没连上基座，读不到这台电脑上的 Agent。'), null)
+  assert.equal(autoCheckKindsOf([{ id: 'pi', state: 'available' }]), null)
 })

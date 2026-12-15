@@ -61,6 +61,161 @@ fn kernel_release() -> Option<String> {
     None
 }
 
+/// Codex 在 Windows 上不总是进 PATH：官方安装器、桌面版管理的 CLI 和独立包各有固定位置。
+/// 这里只列目录，不执行程序；找不到的目录在搜索时自然跳过。
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn codex_search_dirs(local: &Path, home: &Path) -> Vec<PathBuf> {
+    let mut dirs = vec![
+        // 官方安装器（chatgpt.com/codex/install.ps1）默认装到这里并写用户 PATH。
+        local.join("Programs").join("OpenAI").join("Codex").join("bin"),
+        local.join("Programs").join("Codex").join("bin"),
+        local.join("Programs").join("Codex"),
+        // 桌面版管理的 CLI。
+        local.join("OpenAI").join("Codex").join("bin"),
+        // 独立包缓存。
+        home.join(".codex").join("packages").join("standalone").join("current").join("bin"),
+        home.join(".codex").join(".sandbox-bin"),
+    ];
+    // 桌面版把 CLI 放在 bin/<build>/codex.exe：把这一层的子目录也交给发现。
+    let managed = local.join("OpenAI").join("Codex").join("bin");
+    if let Ok(entries) = std::fs::read_dir(&managed) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                let nested = path.join("bin");
+                if nested.is_dir() {
+                    dirs.push(nested);
+                }
+                dirs.push(path);
+            }
+        }
+    }
+    // 安装器/桌面版自己的入口变量；给了就直接当目录或文件位置用。
+    for name in ["CODEX_CLI_PATH", "CODEX_INSTALL_DIR"] {
+        if let Some(value) = std::env::var_os(name).filter(|value| !value.is_empty()) {
+            let path = PathBuf::from(value);
+            if path.is_file() {
+                if let Some(parent) = path.parent() {
+                    dirs.push(parent.to_path_buf());
+                }
+            } else {
+                dirs.push(path.join("bin"));
+                dirs.push(path);
+            }
+        }
+    }
+    dirs
+}
+
+/// 展开 `%VAR%`：注册表里的 PATH 常是 REG_EXPAND_SZ。
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn expand_env_vars(value: &str) -> String {
+    let mut out = String::new();
+    let mut rest = value;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('%') else {
+            out.push('%');
+            rest = after;
+            continue;
+        };
+        let name = &after[..end];
+        match if name.is_empty() { None } else { std::env::var(name).ok() } {
+            Some(expanded) => out.push_str(&expanded),
+            None => {
+                out.push('%');
+                out.push_str(name);
+                out.push('%');
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(windows)]
+fn registry_value(root: windows_sys::Win32::System::Registry::HKEY, key_path: &str, name: &str) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, KEY_READ,
+    };
+    const ERROR_SUCCESS: u32 = 0;
+    let key_path_wide: Vec<u16> = key_path.encode_utf16().chain(std::iter::once(0)).collect();
+    let name_wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut key: HKEY = std::ptr::null_mut();
+    let code = unsafe {
+        RegOpenKeyExW(root, key_path_wide.as_ptr(), 0, KEY_READ, &mut key)
+    };
+    if code != ERROR_SUCCESS {
+        return None;
+    }
+    let mut value_type = 0u32;
+    let mut size = 0u32;
+    let first = unsafe {
+        RegQueryValueExW(
+            key,
+            name_wide.as_ptr(),
+            std::ptr::null(),
+            &mut value_type,
+            std::ptr::null_mut(),
+            &mut size,
+        )
+    };
+    if first != ERROR_SUCCESS || size == 0 {
+        unsafe { RegCloseKey(key) };
+        return None;
+    }
+    let mut buffer = vec![0u8; size as usize];
+    let second = unsafe {
+        RegQueryValueExW(
+            key,
+            name_wide.as_ptr(),
+            std::ptr::null(),
+            &mut value_type,
+            buffer.as_mut_ptr(),
+            &mut size,
+        )
+    };
+    unsafe { RegCloseKey(key) };
+    if second != ERROR_SUCCESS {
+        return None;
+    }
+    let units: Vec<u16> = buffer
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    Some(String::from_utf16_lossy(&units).trim_end_matches('\0').to_string())
+}
+
+/// 进程从 Explorer 继承的 PATH 可能是旧的（装完 CLI 后没重启资源管理器）：
+/// 发现时再读一次注册表里的用户和系统 PATH。只在 Windows 上有内容。
+#[cfg(windows)]
+pub fn registry_path_dirs() -> Vec<PathBuf> {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    let mut raw = Vec::new();
+    if let Some(value) = registry_value(HKEY_CURRENT_USER, "Environment", "Path") {
+        raw.push(value);
+    }
+    if let Some(value) = registry_value(
+        HKEY_LOCAL_MACHINE,
+        "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment",
+        "Path",
+    ) {
+        raw.push(value);
+    }
+    raw.iter()
+        .map(|value| expand_env_vars(value))
+        .flat_map(|value| std::env::split_paths(&value).map(PathBuf::from).collect::<Vec<_>>())
+        .filter(|path| !path.as_os_str().is_empty())
+        .collect()
+}
+
+#[cfg(not(windows))]
+pub fn registry_path_dirs() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 /// PATH 之外的常见安装目录。只服务发现，不改 PATH。
 pub fn fallback_search_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
@@ -72,8 +227,10 @@ pub fn fallback_search_dirs() -> Vec<PathBuf> {
             dirs.push(home.join(".cargo").join("bin"));
             // winget / Microsoft Store 的命令别名：codex、claude 这类 CLI 会落在这里。
             if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-                dirs.push(PathBuf::from(&local).join("Microsoft").join("WindowsApps"));
-                dirs.push(PathBuf::from(&local).join("Programs"));
+                let local = PathBuf::from(&local);
+                dirs.push(local.join("Microsoft").join("WindowsApps"));
+                dirs.push(local.join("Programs"));
+                dirs.extend(codex_search_dirs(&local, &home));
             }
             if let Some(appdata) = std::env::var_os("APPDATA") {
                 dirs.push(PathBuf::from(appdata).join("npm"));
@@ -389,5 +546,27 @@ mod tests {
         let root = std::env::temp_dir().join("lodge-platform-root");
         assert!(path_under(&root.join("work"), &root));
         assert!(!path_under(&root.with_extension("other"), &root));
+    }
+
+    #[test]
+    fn registry_path_expands_known_variables_and_keeps_unknown_ones() {
+        std::env::set_var("LODGE_PLATFORM_EXPAND_TEST", "C:\\expanded");
+        assert_eq!(
+            expand_env_vars("%LODGE_PLATFORM_EXPAND_TEST%\\bin;%LODGE_MISSING_VAR%\\x"),
+            "C:\\expanded\\bin;%LODGE_MISSING_VAR%\\x"
+        );
+        std::env::remove_var("LODGE_PLATFORM_EXPAND_TEST");
+    }
+
+    #[test]
+    fn codex_search_dirs_cover_the_official_installer_and_desktop_layout() {
+        let local = PathBuf::from("/tmp/lodge-local");
+        let home = PathBuf::from("/tmp/lodge-home");
+        let dirs = codex_search_dirs(&local, &home);
+        assert!(dirs.contains(&local.join("Programs").join("OpenAI").join("Codex").join("bin")));
+        assert!(dirs.contains(&local.join("OpenAI").join("Codex").join("bin")));
+        assert!(dirs.contains(
+            &home.join(".codex").join("packages").join("standalone").join("current").join("bin")
+        ));
     }
 }

@@ -633,9 +633,17 @@ pub fn search_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|value| std::env::split_paths(&value).collect())
         .unwrap_or_default();
+    // Windows 的进程 PATH 可能是安装 CLI 之前的旧快照；再读一次注册表。
+    dirs.extend(crate::platform::registry_path_dirs());
     dirs.extend(crate::platform::fallback_search_dirs());
     let mut seen = std::collections::HashSet::new();
-    dirs.into_iter().filter(|dir| seen.insert(dir.clone())).collect()
+    dirs.into_iter().filter(|dir| {
+        #[cfg(windows)]
+        let key = dir.to_string_lossy().to_lowercase();
+        #[cfg(not(windows))]
+        let key = dir.to_string_lossy().into_owned();
+        seen.insert(key)
+    }).collect()
 }
 
 /// pi 的实际入口：显式 `LODGE_PI_BIN` 优先，否则按 PATH 找。驱动和严格档的读白名单共用这一份。

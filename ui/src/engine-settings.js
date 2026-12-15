@@ -66,6 +66,16 @@ export const agentRowsOf = engines => (engines ?? [])
 // 空列表有两种：真的没装，和读不到。后者要把原因写在原地。
 export const agentEmptyTextOf = issue => (typeof issue === 'string' && issue !== '' ? issue : '没有找到 Agent。')
 
+// 打开设置时该检查哪些：没检查过的点名检查；一台都没找到（且不是读不到）就整机再扫一遍。
+// 返回 null 表示不用跑；返回空数组表示重扫全部。
+export const autoCheckKindsOf = (engines, issue = '') => {
+  if (typeof issue === 'string' && issue !== '') return null
+  const list = Array.isArray(engines) ? engines : []
+  const unknown = list.filter(engine => engine?.state === 'unknown').map(engine => engine.id)
+  if (unknown.length > 0) return unknown
+  return list.length === 0 ? [] : null
+}
+
 // 没找到的引擎不进列表，但不能静默：要说清少了谁，并给出粘贴路径的入口。
 // 只报“有画像、本来该自动发现”的那几台；名单之外的 Agent 不在这里凑数。
 export const missingAgentNamesOf = engines => (engines ?? [])
@@ -131,8 +141,9 @@ export function EngineSettings({ open = false, engines = [], issue = '', onRefre
   }
 
   const runCheck = async kinds => {
-    const wanted = kinds.filter(kind => typeof kind === 'string' && kind !== '')
-    if (wanted.length === 0) return
+    // 空的名单不是“不用查”，而是“整机重新扫一遍”：列表为空时按检查也要能发现新装的 Agent。
+    const wanted = (Array.isArray(kinds) ? kinds : [])
+      .filter(kind => typeof kind === 'string' && kind !== '')
     setChecking(true)
     try {
       await checkEngines(wanted)
@@ -144,7 +155,8 @@ export function EngineSettings({ open = false, engines = [], issue = '', onRefre
     }
   }
 
-  // 打开设置就是真实需要：没检查过的 Agent 检查一次；列表本身从不执行程序。
+  // 打开设置就是真实需要：没检查过的 Agent 检查一次；一台都没找到时整机再扫一次。
+  // 列表本身从不执行程序，这一步只在用户打开设置时发生。
   useEffect(() => {
     if (!open) {
       checkedOnOpen.current = false
@@ -152,10 +164,10 @@ export function EngineSettings({ open = false, engines = [], issue = '', onRefre
     }
     if (checkedOnOpen.current) return
     checkedOnOpen.current = true
-    const unknown = list.filter(engine => engine.state === 'unknown').map(engine => engine.id)
-    if (unknown.length === 0) return
-    void runCheck(unknown)
-  }, [open, list])
+    const wanted = autoCheckKindsOf(list, issue)
+    if (wanted === null) return
+    void runCheck(wanted)
+  }, [open, list, issue])
 
   useEffect(() => {
     if (!open) reset()

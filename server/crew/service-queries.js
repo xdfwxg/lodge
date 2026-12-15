@@ -185,6 +185,11 @@ export const createServiceQueries = ({
     })
   }
 
+  // 检查或接入会改变引擎事实；下一次状态请求要立刻读到，不等短缓存过期。
+  const invalidateEngines = () => {
+    upstream = { ...upstream, at: 0, engines: null, enginesIssue: '' }
+  }
+
   // 显式检查：只有这里会执行用户机器上的引擎命令；列表永远只读记录。
   const checkEngines = async (kinds = []) => {
     const wanted = Array.isArray(kinds)
@@ -198,7 +203,9 @@ export const createServiceQueries = ({
       }
     }
     try {
-      return ok({ engines: await engine.probe(wanted) })
+      const engines = await engine.probe(wanted)
+      invalidateEngines()
+      return ok({ engines })
     } catch (error) {
       return fail('upstream', `没能检查这台电脑上的 Agent：${String(error?.message ?? error)}`)
     }
@@ -220,6 +227,7 @@ export const createServiceQueries = ({
         ...(wanted === '' ? {} : { id: wanted }),
         ...(target === '' ? {} : { path: target }),
       })
+      invalidateEngines()
       return ok({ engines })
     } catch (error) {
       return fail('upstream', String(error?.message ?? error))

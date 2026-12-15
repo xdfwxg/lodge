@@ -295,3 +295,35 @@ test('a base without the register endpoint says to upgrade instead of pretending
   assert.equal(result.reason, 'upstream')
   assert.match(result.error, /升级基座/)
 })
+
+test('a check reaches the next state request without waiting for the engine cache', async () => {
+  let listed = [{ id: 'pi', state: 'available' }]
+  const queries = createServiceQueries({
+    store: {
+      readRooms: () => [],
+      readProfile: () => ({ name: '', avatar: null }),
+    },
+    engine: {
+      instances: async () => listed,
+      probe: async kinds => {
+        listed = listed.map(item => (
+          kinds.includes(item.id) ? { ...item, state: 'available' } : item
+        ))
+        return listed
+      },
+      features: async () => ({ skillsLibrary: false }),
+    },
+    roles: null,
+    roomFiles: null,
+    files: null,
+  })
+  const before = await queries.state()
+  assert.deepEqual(before.engines.map(item => item.id), ['pi'])
+  // 底层发现结果变了，但状态还吃着短缓存。
+  listed = [{ id: 'codex', state: 'unknown' }, ...listed]
+  const cached = await queries.state()
+  assert.deepEqual(cached.engines.map(item => item.id), ['pi'])
+  await queries.checkEngines(['codex'])
+  const after = await queries.state()
+  assert.deepEqual(after.engines.map(item => item.id), ['codex', 'pi'])
+})
