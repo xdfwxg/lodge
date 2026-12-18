@@ -300,6 +300,17 @@ Agent 平台的目标只有三条：
 6. 新预算或限制迟到点要停、交回人，并写明理由——限制是保险丝，不是判断。
 7. 新控制先问：它在限制边界，还是在替 agent 踩节拍？后者放回运行面；房间不得拥有回合 API 或存活时钟。
 
+## 游戏厅（狼人杀，2026-12-16）
+
+独立于房间引擎的演示/评测模块，放在 `server/arena/`，复用基座引擎接入与沙箱，不新增房型。
+
+- **规则内核**（`werewolf/rules.js`）：纯状态机，固定种子发牌；6 人局（2 狼人、预言家、女巫、2 村民），夜晚顺序为狼刀 → 查验 → 女巫用药，白天依次发言后投票，平票不出局。每个席位只能看到 `observationOf` 给出的视角，别的身份和夜间动作不出现在视角里。
+- **裁判 MCP**（`werewolf/mcp-server.mjs`）：每席一份 `gated:false` 的基座 MCP 服务，只读本席位 `.werewolf/turn.json`，把合法动作追加到 `.werewolf/actions.jsonl`；工具为 `wolf_observe`、`wolf_speak`、`wolf_wolf_speak`、`wolf_night`、`wolf_vote`。工具名按当回合允许集合裁剪，非法动作当场拒绝并返回原因；宿主在真实状态上再校验一次。
+- **引擎与隔离**（`werewolf/runner.js`）：每席一个独立基座 bot/群和工作目录，租约只挂本席位的游戏 MCP、不给原生工具、只走模型代理、不开放额外网站。每回合前宿主写 `turn.json`，回合结束后读 `actions.jsonl`；引擎返回空回合催一次（30 秒上限），超时或仍不提交按规则确定性兜底并留痕。整局日志和用量落在 `.data/arena/matches.json`，基座 bot/群/MCP 在对局结束后清理。
+- **固定赛制与成绩**（`werewolf/league.js`）：固定牌局种子和配对轮换，按角色平衡累计胜率为主指标，附 Wilson 95% 区间、按身份胜率和兜底/违规计数；样本少于 3 场提示样本不足。局内隐藏引擎名，结束揭晓。
+- **观战页**（`server/arena/server.js` + `public/index.html`）：单页直播/回放/历史与成绩单，默认隐藏身份和夜间动作，可切上帝视角；读同一份事件账。
+- 运行：`npm run arena:wolf`（默认 `127.0.0.1:8789`；`ARENA_PORT`、`ARENA_DATA_DIR`、`WEREWOLF_TURN_TIMEOUT_MS` 可覆盖）。测试见 `server/arena/werewolf/rules.test.js`、`server/arena/werewolf/mcp-server.test.js`、`server/arena/werewolf/league.test.js`、`server/arena/werewolf/runner.test.js`。
+
 ## 文档地图
 
 - `docs/bots.md`（本文）：agent 平台的目标、必须原则、设计思想、实现结构、运行、界面和验收，以及任务包和事实投影。

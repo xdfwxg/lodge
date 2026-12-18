@@ -96,6 +96,21 @@ const run = (store, body, engine = fakeEngine(), workspace = null, parentRoom = 
   intoRoom,
 })
 
+test('room creation waits for role skill packs to be installed', async () => {
+  const store = createStore({ dataDir: temp('lodge-skill-gate-data-') })
+  let ensured = 0
+  const failPorts = { ...createCrewPorts(), skillPacks: { ensure: async () => { ensured += 1; return false } } }
+  const blocked = await run(store, { goal: '做事', roomType: 'studio', verify: 'manual' }, fakeEngine(), null, null, failPorts)
+  assert.equal(blocked.ok, false)
+  assert.equal(ensured, 1)
+  assert.match(blocked.error, /技能包/)
+
+  const okPorts = { ...createCrewPorts(), skillPacks: { ensure: async () => { ensured += 1; return true } } }
+  const built = await run(store, { goal: '做事', roomType: 'studio', verify: 'manual' }, fakeEngine(), null, null, okPorts)
+  assert.equal(built.ok, true, built.error)
+  assert.equal(ensured, 2)
+})
+
 test('a studio room still builds when the base sandbox is off', async () => {
   // 沙箱是平台自己的隔离层，不能挡住产品使用；关掉时照常建房，引擎跑自己的边界。
   const store = createStore({ dataDir: temp('lodge-sandbox-off-data-') })

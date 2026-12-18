@@ -94,7 +94,8 @@
     "check:base": "npm run base:rs:unit && npm run base:rs:test",
     "gc:worktrees": "node scripts/gc-worktrees.mjs",
     "check:chain": "node scripts/check-chain.mjs",
-    "prepare:server-deps": "node scripts/prepare-server-deps.mjs"
+    "prepare:server-deps": "node scripts/prepare-server-deps.mjs",
+    "arena:wolf": "node server/arena/server.js"
   },
   "dependencies": {
     "chrome-devtools-mcp": "1.13.0",

@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Lodge 游戏厅 · 狼人杀</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #111214;
+    --panel: #191b1f;
+    --line: #2c3036;
+    --text: #eceef2;
+    --dim: #9aa3af;
+    --accent: #8fb7ff;
+    --good: #8fd6a8;
+    --bad: #ff9c93;
+    --wolf: #ffb25c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: .02em; }
+  h2 { font-size: 15px; margin: 0 0 10px; font-weight: 600; }
+  .muted { color: var(--dim); }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 18px; }
+  button { background: var(--text); color: #101214; border: 0; border-radius: 8px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  button:disabled { opacity: .45; cursor: default; }
+  label.toggle { display: inline-flex; gap: 6px; align-items: center; color: var(--dim); cursor: pointer; }
+  .status { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  .pill { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; color: var(--dim); }
+  .pill.live { color: var(--accent); border-color: #38507c; }
+  .pill.win { color: var(--good); border-color: #315f46; }
+  .pill.fail { color: var(--bad); border-color: #6b3833; }
+  .seats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .seat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; min-height: 92px; }
+  .seat.dead { opacity: .5; }
+  .seat .num { font-weight: 700; font-size: 16px; }
+  .seat .role { margin-top: 6px; font-weight: 600; }
+  .seat .role.wolf { color: var(--wolf); }
+  .seat .role.seer { color: var(--accent); }
+  .seat .role.witch { color: #d5a6ff; }
+  .seat .role.villager { color: var(--good); }
+  .seat .engine { margin-top: 4px; font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; }
+  @media (max-width: 820px) { .seats { grid-template-columns: repeat(3, 1fr); } .cols { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 16px; }
+  .log { display: flex; flex-direction: column; gap: 8px; max-height: 520px; overflow: auto; }
+  .entry { border-left: 2px solid var(--line); padding: 2px 0 2px 10px; }
+  .entry .meta { color: var(--dim); font-size: 12px; margin-bottom: 1px; }
+  .entry.speech .text { white-space: pre-wrap; }
+  .entry.death { border-color: #6b3833; }
+  .entry.win { border-color: #315f46; }
+  .entry.god { border-color: #35415c; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 500; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .history button { display: block; width: 100%; text-align: left; background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-weight: 400; }
+  .history button.on { border-color: var(--accent); }
+  .error { color: var(--bad); margin-left: 6px; }
+  .empty { color: var(--dim); padding: 18px 4px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Lodge 游戏厅 · 狼人杀</h1>
+    <span class="muted" id="engines"></span>
+  </header>
+  <div class="bar">
+    <button id="start">开一局</button>
+    <button id="stop" class="ghost" style="display:none">停止</button>
+    <label class="toggle"><input type="checkbox" id="god" /> 上帝视角</label>
+    <span class="error" id="error"></span>
+  </div>
+  <div class="status" id="status"></div>
+  <div class="seats" id="seats"></div>
+  <div class="cols">
+    <div>
+      <section>
+        <h2 id="log-title">对局记录</h2>
+        <div class="log" id="log"></div>
+      </section>
+    </div>
+    <div>
+      <section>
+        <h2>成绩单</h2>
+        <div id="scoreboard"></div>
+      </section>
+      <section class="history">
+        <h2>历史对局</h2>
+        <div id="history"></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id)
+  let state = null
+  let selectedMatch = null
+  let busy = false
+  const roleOrder = ['wolf', 'seer', 'witch', 'villager']
+  const roleNames = { wolf: '狼人', seer: '预言家', witch: '女巫', villager: '村民' }
+
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
+
+  async function fetchState() {
+    const params = new URLSearchParams()
+    if ($('god').checked) params.set('god', '1')
+    if (selectedMatch) params.set('match', selectedMatch)
+    const response = await fetch('/api/arena/state' + (params.toString() === '' ? '' : '?' + params.toString()), { cache: 'no-store' })
+    if (!response.ok) throw new Error('读取状态失败')
+    return response.json()
+  }
+
+  function eventLine(event) {
+    const p = event.payload || {}
+    const seat = n => `${n} 号位`
+    if (event.type === 'speech') return { cls: 'speech', meta: `第 ${p.day} 天 · ${seat(p.seat)}`, text: p.text }
+    if (event.type === 'silent') return { cls: 'speech', meta: `第 ${p.day} 天 · ${seat(p.seat)}`, text: '（本回合没有发言）' }
+    if (event.type === 'death') {
+      const list = Array.isArray(p.seats) ? p.seats : []
+      return { cls: 'death', meta: `第 ${p.day} 夜`, text: list.length === 0 ? '平安夜，没有人死亡。' : `${list.map(seat).join('、')} 死亡。` }
+    }
+    if (event.type === 'vote') return { cls: '', meta: `第 ${p.day} 天 · 投票`, text: `${seat(p.seat)} 投给 ${seat(p.target)}${p.fallback ? '（规则兜底）' : ''}` }
+    if (event.type === 'exile') {
+      const text = p.exiled ? `${seat(p.exiled)} 被放逐。` : p.tie ? '平票，无人出局。' : '无人出局。'
+      return { cls: 'death', meta: `第 ${p.day} 天 · 结果`, text }
+    }
+    if (event.type === 'winner') return { cls: 'win', meta: '结局', text: p.winner === 'wolves' ? '狼人阵营获胜。' : '好人阵营获胜。' }
+    if (event.type === 'night.action') {
+      if (p.action === 'kill') return { cls: 'god', meta: `第 ${p.day} 夜 · 狼人`, text: `${seat(p.seat)} 击杀 ${seat(p.target)}` }
+      if (p.action === 'check') return { cls: 'god', meta: `第 ${p.day} 夜 · 预言家`, text: `${seat(p.seat)} 查验 ${seat(p.target)}：${p.isWolf ? '是狼人' : '不是狼人'}` }
+      if (p.action === 'save') return { cls: 'god', meta: `第 ${p.day} 夜 · 女巫`, text: `${seat(p.seat)} 使用解药救下 ${seat(p.target)}` }
+      if (p.action === 'poison') return { cls: 'god', meta: `第 ${p.day} 夜 · 女巫`, text: `${seat(p.seat)} 使用毒药毒了 ${seat(p.target)}` }
+      return { cls: 'god', meta: `第 ${p.day} 夜 · 女巫`, text: `${seat(p.seat)} 没有用药` }
+    }
+    if (event.type === 'wolf.chat') return { cls: 'god', meta: `第 ${p.day} 夜 · 狼队频道 · ${seat(p.seat)}`, text: p.text }
+    if (event.type === 'turn.fallback') return { cls: 'god', meta: `第 ${p.day} 天 · 兜底`, text: `${seat(p.seat)} 没提交动作，平台按规则兜底` }
+    if (event.type === 'action.rejected') return { cls: 'god', meta: '被拒动作', text: `${seat(p.seat)} 的 ${esc(p.action)} 被拒绝：${esc(p.reason)}` }
+    if (event.type === 'match.failed') return { cls: 'death', meta: '对局失败', text: p.error || '' }
+    return null
+  }
+
+  function renderMatch() {
+    const match = selectedMatch && state?.match ? state.match : (state?.active ?? state?.match ?? null)
+    const seatsEl = $('seats')
+    const statusEl = $('status')
+    const logEl = $('log')
+    const startBtn = $('start')
+    const stopBtn = $('stop')
+    const live = state?.active !== null && state?.active !== undefined
+    startBtn.disabled = busy || live
+    startBtn.textContent = live ? '对局进行中…' : '开一局'
+    stopBtn.style.display = live ? '' : 'none'
+    if (!match) {
+      statusEl.innerHTML = `<span class="pill">等待开局</span><span class="muted">默认 6 人局 · 每个可用引擎席位相同</span>`
+      seatsEl.innerHTML = Array.from({ length: 6 }, (_, at) => `<div class="seat"><div class="num">${at + 1} 号位</div><div class="muted">等待</div></div>`).join('')
+      logEl.innerHTML = '<div class="empty">点“开一局”，六个席位会用本机可用的引擎开打。</div>'
+      return
+    }
+    const ended = match.status === 'ended' || match.status === 'failed' || match.status === 'aborted'
+    const winnerText = match.status === 'ended'
+      ? (match.winner === 'wolves' ? '狼人阵营获胜' : '好人阵营获胜')
+      : match.status === 'failed' ? `未完成：${match.error || '出错'}`
+        : match.status === 'aborted' ? '已停止' : '进行中'
+    const pillClass = match.status === 'ended' ? 'win' : match.status === 'failed' ? 'fail' : 'live'
+    statusEl.innerHTML = [
+      `<span class="pill ${pillClass}">${esc(winnerText)}</span>`,
+      match.status === 'running' ? `<span class="pill live">第 ${match.day} ${match.phase.startsWith('night') ? '夜' : '天'} · ${esc(match.phaseName)}</span>` : '',
+      `<span class="muted">牌局 #${match.index + 1} · 种子 ${match.seed}</span>`,
+      selectedMatch ? '<button class="ghost" id="back">返回当前</button>' : '',
+    ].join('')
+    const back = $('back')
+    if (back) back.onclick = () => { selectedMatch = null; refresh() }
+    seatsEl.innerHTML = match.seats.map(seat => {
+      const roleCls = seat.role || ''
+      const roleText = seat.roleName ? seat.roleName : (ended ? '身份未知' : '身份未知')
+      return `<div class="seat ${seat.alive ? '' : 'dead'}">
+        <div class="num">${seat.seat} 号位 <span class="muted" style="font-weight:400">${seat.alive ? '存活' : '出局'}</span></div>
+        <div class="role ${esc(roleCls)}">${esc(roleText)}</div>
+        ${seat.engine ? `<div class="engine">${esc(seat.engine)}</div>` : '<div class="engine muted">引擎局内隐藏</div>'}
+      </div>`
+    }).join('')
+    const entries = (match.events || []).map(eventLine).filter(Boolean)
+    logEl.innerHTML = entries.length === 0
+      ? '<div class="empty">刚开局，等第一夜行动。</div>'
+      : entries.map(item => `<div class="entry ${item.cls}"><div class="meta">${esc(item.meta)}</div><div class="text">${esc(item.text)}</div></div>`).join('')
+    logEl.scrollTop = logEl.scrollHeight
+    $('log-title').textContent = selectedMatch ? `历史回放 · ${match.id}` : `对局记录 · ${match.id}`
+  }
+
+  function renderScoreboard() {
+    const list = state?.scoreboard ?? []
+    if (list.length === 0) {
+      $('scoreboard').innerHTML = '<div class="empty">还没有完成的对局。</div>'
+      return
+    }
+    const rows = list.map(entry => {
+      const roles = roleOrder.map(role => {
+        const item = entry.roles?.[role]
+        return item && item.games > 0 ? `${roleNames[role]} ${item.wins}/${item.games}` : ''
+      }).filter(Boolean).join(' · ')
+      const ci = entry.interval ? `${Math.round(entry.interval.low * 100)}%–${Math.round(entry.interval.high * 100)}%` : '—'
+      const sample = entry.games < 3 ? ' <span class="muted">样本不足</span>' : ''
+      return `<tr>
+        <td>${esc(entry.engine)}${sample}</td>
+        <td class="num">${entry.wins}/${entry.games}</td>
+        <td class="num">${Math.round(entry.balancedWinRate * 100)}%</td>
+        <td class="num">${ci}</td>
+        <td>${esc(roles)}</td>
+        <td class="num">${entry.fallbacks + entry.violations}</td>
+      </tr>`
+    }).join('')
+    $('scoreboard').innerHTML = `<table><thead><tr><th>引擎</th><th class="num">胜/场</th><th class="num">角色平衡胜率</th><th class="num">95% 区间</th><th>按身份</th><th class="num">兜底/违规</th></tr></thead><tbody>${rows}</tbody></table>`
+  }
+
+  function renderHistory() {
+    const list = state?.matches ?? []
+    if (list.length === 0) {
+      $('history').innerHTML = '<div class="empty">对局结束后会留在这里，点开可回放。</div>'
+      return
+    }
+    $('history').innerHTML = list.map(match => {
+      const engines = (match.engines || []).map(item => item.name).join(' / ')
+      const result = match.status === 'ended' ? (match.winner === 'wolves' ? '狼人胜' : '好人胜') : match.status === 'running' ? '进行中' : '未完成'
+      return `<button data-id="${esc(match.id)}" class="${selectedMatch === match.id ? 'on' : ''}"><b>牌局 #${match.index + 1}</b> · ${esc(result)} · 种子 ${match.seed}<br><span class="muted">${esc(engines)}</span></button>`
+    }).join('')
+    for (const btn of $('history').querySelectorAll('button')) {
+      btn.onclick = () => { selectedMatch = btn.dataset.id; refresh() }
+    }
+  }
+
+  function render() {
+    if (!state) return
+    $('engines').textContent = (state.engines ?? []).length > 0
+      ? `可用引擎：${state.engines.map(item => item.name).join(' / ')}`
+      : '还没有可用引擎'
+    const upcoming = state.upcoming
+    const startBtn = $('start')
+    if (startBtn.disabled && !busy && !(state.active)) startBtn.disabled = (state.engines ?? []).length === 0
+    if ((state.engines ?? []).length === 0) startBtn.disabled = true
+    void upcoming
+    renderMatch()
+    renderScoreboard()
+    renderHistory()
+  }
+
+  async function refresh() {
+    try {
+      state = await fetchState()
+      $('error').textContent = ''
+      render()
+    } catch (error) {
+      $('error').textContent = String(error?.message ?? error)
+    }
+  }
+
+  $('start').onclick = async () => {
+    busy = true
+    $('error').textContent = ''
+    selectedMatch = null
+    try {
+      const response = await fetch('/api/arena/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+      const body = await response.json()
+      if (!response.ok || body.ok !== true) throw new Error(body.error || '开局失败')
+      state = body.state ?? await fetchState()
+      render()
+    } catch (error) {
+      $('error').textContent = String(error?.message ?? error)
+    } finally {
+      busy = false
+      render()
+    }
+  }
+  $('stop').onclick = async () => {
+    if (!confirm('停止当前对局？')) return
+    await fetch('/api/arena/stop', { method: 'POST' })
+    await refresh()
+  }
+  $('god').onchange = () => { void refresh() }
+  setInterval(() => { void refresh() }, 1000)
+  void refresh()
+})()
+</script>
+</body>
+</html>

@@ -12,6 +12,7 @@ import { setCommandRunner } from './command-runner.js'
 // 应用层只依赖这组端口；具体存储/工作区/运行时实现只在组合根装配。
 export const createCrewPorts = ({
   memoryRoot,
+  skillPacks = null,
   browserMcp = null,
   desktopMcp = null,
   attachments = null,
@@ -35,6 +36,7 @@ export const createCrewPorts = ({
   // 截图渲染也只走基座登记的执行者。
   if (typeof capture === 'function') setCaptureRunner(capture)
   return {
+  skillPacks,
   browserMcp,
   desktopMcp,
   attachments,

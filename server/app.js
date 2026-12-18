@@ -208,6 +208,7 @@ const buildApp = async ({ root, dataDir, env, releaseLock, onListenerLost = null
 
   const ports = createCrewPorts({
     memoryRoot: join(dataDir, 'memory'),
+    skillPacks: { ensure: ensureSkillPacks },
     browserMcp: { ensure: () => ensureBrowserMcp(engine) },
     desktopMcp: { ensure: () => ensureDesktopMcp(engine) },
     attachments: baseForAttachments,

@@ -109,6 +109,13 @@ export const createRealRoom = async ({ store, engine, live, emit, body, workspac
       ? '后台服务比应用旧，缺这次要用的能力；更新并重启后台服务后再建房间'
       : '没连上后台服务；先确认它在运行，再建房间')
   }
+  // 角色技能包由 Lodge 装进基座技能库；基座晚于 Lodge 启动时，建房这一刻补装。
+  if (ports.skillPacks !== null && ports.skillPacks !== undefined) {
+    const skillsReady = await ports.skillPacks.ensure?.()
+    if (skillsReady !== true) {
+      return fail('conflict', '角色技能包还没装好；等后台服务连上后再建房间')
+    }
+  }
 
   // 进入执行时沿用聊天室的真实文件夹；聊天室自己的临时目录不搬过去，执行换一份干净的工作区。
   const chatFolder = intoRoom !== null && intoRoom.workspace?.provider !== 'plain' && typeof intoRoom.sourceRepo === 'string'
